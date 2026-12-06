@@ -12,11 +12,11 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/forge"
-	"github.com/git-pages/git-pages/internal/secretbox"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/forge"
+	"github.com/forge-pages/forge-pages/internal/secretbox"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 const loginTTL = 15 * time.Minute

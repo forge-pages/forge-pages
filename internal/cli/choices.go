@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/forge-pages/forge-pages/internal/apitypes"
 )
 
 // fetch GETs a list for a picker (never printed, even with --json).
@@ -20,13 +22,13 @@ func (g *Globals) fetch(cmd *cobra.Command, path string, out any) error {
 }
 
 // projectArg picks a project by name. keep filters the candidates (nil: all readable projects).
-func (g *Globals) projectArg(keep func(projectView) bool) argPick {
+func (g *Globals) projectArg(keep func(apitypes.Project) bool) argPick {
 	return argPick{
 		Name: "project",
 		Hint: "List projects with: git pages project list",
 		Choices: func(cmd *cobra.Command, _ []string) ([]Choice, error) {
-			var ps []projectView
-			if err := g.fetch(cmd, "/api/v1/projects", &ps); err != nil {
+			var ps []apitypes.Project
+			if err := g.fetch(cmd, apitypes.ProjectsPath, &ps); err != nil {
 				return nil, err
 			}
 			var out []Choice
@@ -40,8 +42,8 @@ func (g *Globals) projectArg(keep func(projectView) bool) argPick {
 	}
 }
 
-func canWrite(p projectView) bool { return p.Permission == "write" || p.Permission == "admin" }
-func isAdmin(p projectView) bool  { return p.Permission == "admin" }
+func canWrite(p apitypes.Project) bool { return p.Permission == "write" || p.Permission == "admin" }
+func isAdmin(p apitypes.Project) bool  { return p.Permission == "admin" }
 
 // repoArg picks a repository (<host>/<owner>/<repo>) among existing projects.
 func (g *Globals) repoArg() argPick {
@@ -71,7 +73,7 @@ func (g *Globals) previewArg() argPick {
 				URL       string    `json:"url"`
 				UpdatedAt time.Time `json:"updated_at"`
 			}
-			if err := g.fetch(cmd, projectPath(prev[0])+"/previews", &ps); err != nil {
+			if err := g.fetch(cmd, apitypes.ProjectPath(prev[0])+"/previews", &ps); err != nil {
 				return nil, err
 			}
 			var out []Choice
@@ -96,7 +98,7 @@ func (g *Globals) tokenArg() argPick {
 				ExpiresAt       *time.Time `json:"expires_at"`
 				LastUsedAt      *time.Time `json:"last_used_at"`
 			}
-			if err := g.fetch(cmd, projectPath(prev[0])+"/tokens", &ts); err != nil {
+			if err := g.fetch(cmd, apitypes.ProjectPath(prev[0])+"/tokens", &ts); err != nil {
 				return nil, err
 			}
 			var out []Choice

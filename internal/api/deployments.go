@@ -6,16 +6,15 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"strconv"
 
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/auth"
-	"github.com/git-pages/git-pages/internal/deploy"
-	"github.com/git-pages/git-pages/internal/forge"
-	"github.com/git-pages/git-pages/internal/perms"
-	"github.com/git-pages/git-pages/internal/projects"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/auth"
+	"github.com/forge-pages/forge-pages/internal/deploy"
+	"github.com/forge-pages/forge-pages/internal/forge"
+	"github.com/forge-pages/forge-pages/internal/perms"
+	"github.com/forge-pages/forge-pages/internal/projects"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 func ciCaller(p *auth.Principal) (deploy.Caller, error) {
@@ -121,7 +120,7 @@ func (a *API) deletePreview(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"deleted": deleted, "project": p.Name, "environment": "pr-" + strconv.FormatInt(n, 10)}, nil
+	return map[string]any{"deleted": deleted, "project": p.Name, "environment": projects.EnvironmentName(int(n))}, nil
 }
 
 // project resolves {p} for a human and requires a permission.

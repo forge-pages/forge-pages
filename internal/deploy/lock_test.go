@@ -6,18 +6,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/apierr"
 )
+
+var firstRepo = repoKey{forge: "forge.example", id: "1"}
 
 func TestLockOneRunsOneWaitsNewestWins(t *testing.T) {
 	var l locks
 	ctx := context.Background()
-	release1, err := l.acquire(ctx, 1)
+	release1, err := l.acquire(ctx, firstRepo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Other projects are independent.
-	releaseOther, err := l.acquire(ctx, 2)
+	releaseOther, err := l.acquire(ctx, repoKey{forge: "forge.example", id: "2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,9 +30,9 @@ func TestLockOneRunsOneWaitsNewestWins(t *testing.T) {
 		err     error
 	}
 	second, third := make(chan result, 1), make(chan result, 1)
-	go func() { r, err := l.acquire(ctx, 1); second <- result{r, err} }()
-	waitFor(t, func() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.m[1].waiting != nil })
-	go func() { r, err := l.acquire(ctx, 1); third <- result{r, err} }()
+	go func() { r, err := l.acquire(ctx, firstRepo); second <- result{r, err} }()
+	waitFor(t, func() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.m[firstRepo].waiting != nil })
+	go func() { r, err := l.acquire(ctx, firstRepo); third <- result{r, err} }()
 
 	r2 := <-second
 	if e, ok := apierr.As(r2.err); !ok || e.Code != "superseded" || e.Status != 409 {
@@ -47,24 +49,24 @@ func TestLockOneRunsOneWaitsNewestWins(t *testing.T) {
 		t.Fatal(r3.err)
 	}
 	r3.release()
-	if _, held := l.m[1]; held {
+	if _, held := l.m[firstRepo]; held {
 		t.Fatal("lock not released")
 	}
 }
 
 func TestLockWaiterCancelled(t *testing.T) {
 	var l locks
-	release, _ := l.acquire(context.Background(), 1)
+	release, _ := l.acquire(context.Background(), firstRepo)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { _, err := l.acquire(ctx, 1); done <- err }()
-	waitFor(t, func() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.m[1].waiting != nil })
+	go func() { _, err := l.acquire(ctx, firstRepo); done <- err }()
+	waitFor(t, func() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.m[firstRepo].waiting != nil })
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("want context.Canceled, got %v", err)
 	}
 	release()
-	if _, held := l.m[1]; held {
+	if _, held := l.m[firstRepo]; held {
 		t.Fatal("lock still held after the cancelled waiter")
 	}
 }

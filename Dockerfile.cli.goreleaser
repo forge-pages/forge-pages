@@ -2,6 +2,7 @@
 FROM alpine:3.22
 ARG TARGETPLATFORM
 RUN apk add --no-cache ca-certificates git
-COPY --chmod=0755 ${TARGETPLATFORM}/git-pages /usr/local/bin/git-pages
+COPY --chmod=0755 ${TARGETPLATFORM}/forge-pages /usr/local/bin/forge-pages
+RUN ln -s forge-pages /usr/local/bin/git-pages && ln -s forge-pages /usr/local/bin/fp
 ENTRYPOINT []
-CMD ["git-pages", "--help"]
+CMD ["forge-pages", "--help"]

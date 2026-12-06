@@ -1,6 +1,6 @@
 # Server config for the containerised server (compose-dev.yml + compose-server.yml).
 # Forge URLs use compose service names; the CLI also runs in a container (`docker compose run --rm cli …`),
-# so it reaches the server as http://git-pages:8080, which is also the OIDC audience.
+# so it reaches the server as http://forge-pages:8080, which is also the OIDC audience.
 public_url: http://localhost:8080
 base_domain: pages.localhost
 listen: ":8080"
@@ -13,12 +13,12 @@ log:
   level: debug
 
 oidc:
-  audience: http://git-pages:8080
+  audience: http://forge-pages:8080
 
 forges:
   - host: fakeforge
     type: fake
-    url: http://git-pages-fakeforge:9000
+    url: http://forge-pages-fakeforge:9000
 
 devseed:
   accounts:

@@ -2,10 +2,10 @@
 
 ## 5.1 Server config
 
-Location: `/etc/git-pages/server.yml`, `--config`, or `$GIT_PAGES_CONFIG`. Without a file, the server is configured from env vars alone.
+Location: `/etc/forge-pages/server.yml`, `--config`, or `$FORGE_PAGES_CONFIG`. Without a file, the server is configured from env vars alone.
 
 - `${VAR}` and `${VAR:-default}` in the file are replaced from the environment before parsing. An unset variable without a default is an error.
-- Every scalar key can be overridden by an env var `GIT_PAGES_<PATH>`, with the YAML path upper-cased and joined by `_` (e.g. `GIT_PAGES_PUBLIC_URL`, `GIT_PAGES_PREVIEWS_TTL`, `GIT_PAGES_LIMITS_MAX_UPLOAD_SIZE`). `GIT_PAGES_<PATH>_FILE` reads the value from a file. Lists of strings take comma-separated values. The `forges` list can only be set in the file.
+- Every scalar key can be overridden by an env var `FORGE_PAGES_<PATH>`, with the YAML path upper-cased and joined by `_` (e.g. `FORGE_PAGES_PUBLIC_URL`, `FORGE_PAGES_PREVIEWS_TTL`, `FORGE_PAGES_LIMITS_MAX_UPLOAD_SIZE`). `FORGE_PAGES_<PATH>_FILE` reads the value from a file. Lists of strings take comma-separated values. The `forges` list can only be set in the file.
 - Secrets can be given as `*_file` keys (`encryption_key_file`, `client_secret_file`).
 - Durations accept Go syntax plus days (`90s`, `12h`, `7d`, `1d12h`); sizes accept `KiB`/`MiB`/`GiB` (and `KB`/`MB`/`GB`).
 - Unknown keys are an error.
@@ -79,7 +79,7 @@ A forge of `type: fake` exists for development and tests only (the in-repo fake 
 
 There's **no repo allowlist in the server config**. Which repos may deploy is decided by enabled namespaces, which accounts manage through the CLI ([Accounts & permissions](02-accounts-and-permissions.md)).
 
-## 5.2 Repo config: `git-pages.yml`
+## 5.2 Repo config: `forge-pages.yml`
 
 This file is optional. It's read from the repository root by the CLI (override with `--config`), sent with the deployment, and validated by the server. Unknown keys are an error (to catch typos).
 

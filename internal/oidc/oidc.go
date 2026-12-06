@@ -14,7 +14,7 @@ import (
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 
-	"github.com/git-pages/git-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/config"
 )
 
 // ClockSkew is the allowed clock difference for exp/nbf/iat.

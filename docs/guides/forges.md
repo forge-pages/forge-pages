@@ -1,6 +1,6 @@
 # Forge setup
 
-git-pages talks to each forge in two ways:
+forge-pages talks to each forge in two ways:
 
 - **CI identity tokens** (OIDC) prove which repository and ref a CI job runs for. No setup on the forge, apart from enabling them in the workflow.
 - **OAuth** logs humans in (`git pages login`) and checks their permissions live. This needs **one OAuth app per forge**.
@@ -51,7 +51,7 @@ forges:
 
 1. _Settings → Applications → Manage OAuth2 applications_.
 2. Redirect URI: `https://pages.example.com/auth/codeberg.org/callback`. Confidential client.
-3. Forgejo/Gitea OAuth tokens are scoped by the token request; git-pages asks for `read:user read:organization read:repository`.
+3. Forgejo/Gitea OAuth tokens are scoped by the token request; forge-pages asks for `read:user read:organization read:repository`.
 
 Forgejo/Gitea have no device flow, so `git pages login` opens a browser.
 

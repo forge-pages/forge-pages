@@ -16,17 +16,17 @@ jobs:
     enable-openid-connect: true # job-level; Forgejo rejects it at workflow level
     steps:
       - uses: actions/checkout@v4
-      - run: /opt/git-pages-bin/git-pages deploy .
+      - run: /opt/forge-pages-bin/forge-pages deploy .
         env:
-          GIT_PAGES_SERVER: http://git-pages:8080 # the host, see setup.sh
-          GIT_PAGES_FORGE_TOKEN: ${{ github.token }}
+          FORGE_PAGES_SERVER: http://forge-pages:8080 # the host, see setup.sh
+          FORGE_PAGES_FORGE_TOKEN: ${{ github.token }}
 
   cleanup:
     if: github.event.action == 'closed'
     runs-on: docker
     enable-openid-connect: true
     steps:
-      - run: /opt/git-pages-bin/git-pages deploy --delete
+      - run: /opt/forge-pages-bin/forge-pages deploy --delete
         env:
-          GIT_PAGES_SERVER: http://git-pages:8080 # the host, see setup.sh
-          GIT_PAGES_FORGE_TOKEN: ${{ github.token }}
+          FORGE_PAGES_SERVER: http://forge-pages:8080 # the host, see setup.sh
+          FORGE_PAGES_FORGE_TOKEN: ${{ github.token }}

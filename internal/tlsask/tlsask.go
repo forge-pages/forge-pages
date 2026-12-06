@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/git-pages/git-pages/internal/serve"
-	"github.com/git-pages/git-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/serve"
+	"github.com/forge-pages/forge-pages/internal/store"
 )
 
 // Handler approves certificates only for existing hosts.

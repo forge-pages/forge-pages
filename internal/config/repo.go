@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -16,9 +17,9 @@ import (
 )
 
 // RepoFileName is the default repo config file name.
-const RepoFileName = "git-pages.yml"
+const RepoFileName = "forge-pages.yml"
 
-// Repo is the optional repo config, git-pages.yml (spec 5.2).
+// Repo is the optional repo config, forge-pages.yml (spec 5.2).
 type Repo struct {
 	// Project-level, applied on production deploys only.
 	Name   string `yaml:"name,omitempty" json:"name,omitempty"`
@@ -56,7 +57,7 @@ func (r *Repo) NotFoundPage() string {
 	return r.NotFound
 }
 
-// ParseRepo parses git-pages.yml strictly: unknown keys are errors.
+// ParseRepo parses forge-pages.yml strictly: unknown keys are errors.
 func ParseRepo(raw []byte) (*Repo, error) {
 	var r Repo
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
@@ -65,7 +66,7 @@ func ParseRepo(raw []byte) (*Repo, error) {
 		msg := strings.ReplaceAll(err.Error(), "not found in type config.Repo", "is not a known setting")
 		msg = strings.ReplaceAll(msg, "not found in type config.", "is not a known setting in ")
 		msg = strings.TrimPrefix(msg, "yaml: unmarshal errors:\n")
-		return nil, fmt.Errorf("git-pages.yml: %s", strings.TrimSpace(msg))
+		return nil, fmt.Errorf("forge-pages.yml: %s", strings.TrimSpace(msg))
 	}
 	if err := r.Validate(); err != nil {
 		return nil, err
@@ -76,6 +77,9 @@ func ParseRepo(raw []byte) (*Repo, error) {
 // LoadRepo reads and parses a repo config file. A missing file yields an empty config.
 func LoadRepo(file string, mustExist bool) (*Repo, error) {
 	raw, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) && !mustExist && filepath.Base(file) == RepoFileName {
+		raw, err = os.ReadFile(filepath.Join(filepath.Dir(file), "git-pages.yml"))
+	}
 	if errors.Is(err, os.ErrNotExist) && !mustExist {
 		return &Repo{}, nil
 	}
@@ -172,7 +176,7 @@ func (r *Repo) Validate() error {
 		}
 	}
 	if len(errs) > 0 {
-		return fmt.Errorf("invalid git-pages.yml:\n  - %s", strings.Join(errs, "\n  - "))
+		return fmt.Errorf("invalid forge-pages.yml:\n  - %s", strings.Join(errs, "\n  - "))
 	}
 	return nil
 }

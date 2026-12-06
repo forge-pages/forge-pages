@@ -5,8 +5,8 @@
 ```
 git pages deploy ./dist
   1. detect CI (GitHub / GitLab / Forgejo / Woodpecker / generic) from env vars
-  2. obtain credentials: CI identity token (aud = server public URL) or GIT_PAGES_TOKEN
-  3. read repo config (git-pages.yml at repo root, if present)
+  2. obtain credentials: CI identity token (aud = server public URL) or FORGE_PAGES_TOKEN
+  3. read repo config (forge-pages.yml at repo root, if present)
   4. decide target: production or preview pr-<n> (from CI context; server re-checks)
   5. tar + gzip the directory, stream POST /api/v1/deployments
   6. server: authenticate → authorize → resolve/create project → extract to staging
@@ -43,7 +43,7 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 
 - Created by a repo admin: `git pages token create github.com/acme/docs [--allow-production] [--expires 365d]`. The token is shown once and stored hashed.
 - Scoped to **one repository**. **Previews only, unless `--allow-production`** is given.
-- Sent as `Authorization: Bearer gp_…` (env `GIT_PAGES_TOKEN`). The token can't prove a ref or PR, so the CLI-supplied target and PR number are trusted within the token's scope.
+- Sent as `Authorization: Bearer fp_…` (env `FORGE_PAGES_TOKEN`). The token can't prove a ref or PR, so the CLI-supplied target and PR number are trusted within the token's scope.
 - Repo admins can list and revoke tokens. Tokens are also revoked when their project is deleted, or when the account that created them is removed.
 
 ## 3.3 Authorization
@@ -62,14 +62,14 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 
 ## 3.5 Activation, retention, rollback
 
-- Upload → extract into `data/staging/<id>` → validate → move to `data/deployments/<id>` → in one SQLite transaction, set the environment's active deployment. Requests in flight keep serving the old files, and nothing is ever half-deployed.
+- Upload and validate in a temporary directory under `data/staging/`. During one SQLite transaction, move the files to `data/deployments/<id>` and commit the project name and the environment's active deployment together. Requests in flight can continue serving the old files.
 - **Production retention**: keep the last **3** deployments (configurable). Older ones are deleted by the GC.
 - **Rollback**: `git pages rollback <project> [<deployment-id>]` reactivates a retained production deployment. The next production deploy supersedes it as usual.
 - **Preview retention**: only the latest deployment per preview.
 
 ## 3.6 Preview cleanup
 
-1. **Explicit**: CI runs `git pages deploy --delete` (alias `git pages preview delete`) on PR close. Templates handle this: GitHub/Forgejo `pull_request: closed`, GitLab environment `on_stop`.
+1. **Explicit**: CI runs `git pages deploy --delete` (alias `git pages preview delete`) on PR close. The GitHub template uses a preview-only deploy token for `pull_request: closed`. Forgejo uses the close event, and GitLab uses environment `on_stop`.
 2. **TTL garbage collector**: previews not updated for **30 days** (configurable) are deleted. This catches failed jobs, missing workflows and fork edge cases.
 3. Humans can delete previews: `git pages preview delete <project> <n>`.
 

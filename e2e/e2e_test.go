@@ -1,6 +1,6 @@
 //go:build e2e
 
-// Package e2e runs git-pages in-process on :8080/:8081 against the compose-dev dependency containers:
+// Package e2e runs forge-pages in-process on :8080/:8081 against the compose-dev dependency containers:
 // Caddy (on-demand TLS for *.pages.localhost), the fake forge, and, with the forgejo profile, a real
 // Forgejo with an Actions runner and OIDC.
 //
@@ -29,16 +29,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/server"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/server"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 var (
 	srv        *server.Server
 	fakeforge  = env("FAKEFORGE_URL", "http://localhost:9000")
 	forgejoURL = env("FORGEJO_URL", "http://localhost:3000")
-	password   = env("PASSWORD", "git-pages-dev")
+	password   = env("PASSWORD", "forge-pages")
 )
 
 const (
@@ -58,7 +58,7 @@ func TestMain(m *testing.M) {
 }
 
 func run(m *testing.M) int {
-	dataDir, err := os.MkdirTemp("", "git-pages-e2e-*")
+	dataDir, err := os.MkdirTemp("", "forge-pages-e2e-*")
 	if err != nil {
 		panic(err)
 	}
@@ -76,7 +76,7 @@ forges:
   - host: fakeforge
     type: fake
     url: %s
-    oauth: {client_id: git-pages-e2e, client_secret: e2e}
+    oauth: {client_id: forge-pages-e2e, client_secret: e2e}
   - host: localhost:3000
     type: forgejo
     url: %s
@@ -95,29 +95,47 @@ forges:
 	if err != nil {
 		panic(err)
 	}
+	defer srv.Close()
+	defer cancel()
+	public, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "e2e: public listener:", err)
+		return 1
+	}
+	defer public.Close()
+	internal, err := net.Listen("tcp", cfg.InternalListen)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "e2e: internal listener:", err)
+		return 1
+	}
+	defer internal.Close()
 	done := make(chan error, 1)
-	go func() { done <- srv.Run(ctx) }()
+	go func() { done <- srv.Serve(ctx, public, internal) }()
 	if err := waitHTTP(publicURL+"/healthz", 15*time.Second); err != nil {
-		fmt.Fprintln(os.Stderr, "e2e: server did not start (is :8080 in use?):", err)
+		fmt.Fprintln(os.Stderr, "e2e: server did not start:", err)
 		cancel()
+		if err := <-done; err != nil {
+			fmt.Fprintln(os.Stderr, "e2e: server:", err)
+		}
 		return 1
 	}
 	code := m.Run()
 	cancel()
 	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, "e2e: server:", err)
+		return 1
 	}
-	_ = srv.Close()
 	return code
 }
 
 func waitHTTP(u string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	client := &http.Client{Timeout: time.Second}
 	for {
-		resp, err := http.Get(u)
+		resp, err := client.Get(u)
 		if err == nil {
 			_ = resp.Body.Close()
-			if resp.StatusCode < 500 {
+			if resp.StatusCode == http.StatusOK {
 				return nil
 			}
 			err = fmt.Errorf("HTTP %d", resp.StatusCode)
@@ -233,7 +251,7 @@ func deployFake(t *testing.T, token, html string) {
 		t.Fatal(err)
 	}
 	// Use the real CLI code path.
-	out, err := runCLI(t, map[string]string{"GIT_PAGES_ID_TOKEN": token}, "deploy", dir, "--server", publicURL, "--production", "--no-comment")
+	out, err := runCLI(t, map[string]string{"FORGE_PAGES_ID_TOKEN": token}, "deploy", dir, "--server", publicURL, "--production", "--no-comment")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s", err, out)
 	}
@@ -301,7 +319,7 @@ func (f forgejo) comments(n int) []string {
 	}
 	var out []string
 	for _, c := range cs {
-		if strings.Contains(c.Body, "<!-- git-pages:preview -->") {
+		if strings.Contains(c.Body, "<!-- forge-pages:preview -->") {
 			out = append(out, c.Body)
 		}
 	}

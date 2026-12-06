@@ -9,13 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/accounts"
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/forge"
-	"github.com/git-pages/git-pages/internal/oidc"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/accounts"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/forge"
+	"github.com/forge-pages/forge-pages/internal/oidc"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 // ProjectDeleter deletes a project and its files (implemented by the deploy service).
@@ -182,7 +182,13 @@ func (s *Service) Allowed(ctx context.Context, forgeHost, nsID, nsPath string) (
 			return false, err
 		}
 		for _, ns := range nss {
-			if ns.ForgeNamespaceID == nsID || oidc.MatchesGitLabNamespace(nsPath, ns.Path) {
+			if ns.ForgeNamespaceID == nsID {
+				return true, nil
+			}
+			// A path may be reassigned to another group. Use path-based ancestry only
+			// while we can verify the registered group's path by its immutable ID.
+			if ns.CheckedAt != nil && (nsID == "" || !strings.EqualFold(nsPath, ns.Path)) &&
+				oidc.MatchesGitLabNamespace(nsPath, ns.Path) {
 				return true, nil
 			}
 		}
@@ -195,8 +201,7 @@ func (s *Service) Allowed(ctx context.Context, forgeHost, nsID, nsPath string) (
 	return err == nil, err
 }
 
-// RefreshGitLab re-reads every enabled GitLab namespace by ID and disables those whose path changed
-// or that vanished (mitigates path resurrection, spec 8.2).
+// RefreshGitLab re-reads enabled GitLab namespaces by ID to verify their paths (spec 8.2).
 func (s *Service) RefreshGitLab(ctx context.Context) {
 	nss, err := s.Store.ListNamespaces(ctx)
 	if err != nil {
@@ -214,9 +219,11 @@ func (s *Service) RefreshGitLab(ctx context.Context) {
 		}
 		cur, err := f.NamespaceByID(ctx, tok, ns.ForgeNamespaceID)
 		switch {
-		case errors.Is(err, forge.ErrNotFound):
-			s.Log.Warn("disabling GitLab namespace: it no longer exists (or isn't visible)", "forge", ns.Forge, "path", ns.Path, "id", ns.ForgeNamespaceID)
-			_ = s.Store.DeleteNamespace(ctx, ns.ID)
+		case errors.Is(err, forge.ErrNotFound), errors.Is(err, forge.ErrUnauthorized):
+			s.Log.Warn("GitLab namespace path could not be verified; keeping its ID enabled", "forge", ns.Forge, "path", ns.Path, "id", ns.ForgeNamespaceID)
+			if err := s.Store.SetNamespaceChecked(ctx, db.SetNamespaceCheckedParams{ID: ns.ID, Path: ns.Path}); err != nil {
+				s.Log.Error("clearing GitLab namespace path verification", "err", err)
+			}
 		case err != nil:
 			s.Log.Warn("gitlab namespace refresh failed; will retry", "forge", ns.Forge, "path", ns.Path, "err", err)
 		case !strings.EqualFold(cur.Path, ns.Path):

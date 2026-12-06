@@ -1,18 +1,18 @@
 #!/bin/sh
-# Install git-pages: the binary, the git-pages(1) man page and (optionally) the `gp` short name.
+# Install forge-pages, the git-pages subcommand, the man pages, and the optional fp alias.
 #
-#   curl -fsSL https://github.com/git-pages/git-pages/releases/latest/download/install.sh | sh
-#   sh install.sh [--version x.y.z] [--prefix DIR] [--no-gp]
+#   curl -fsSL https://github.com/forge-pages/forge-pages/releases/latest/download/install.sh | sh
+#   sh install.sh [--version x.y.z] [--prefix DIR] [--no-fp]
 #
 #   --version   release to install (default: latest)
 #   --prefix    install prefix (default: /usr/local if writable, else ~/.local)
-#   --no-gp     don't create the `gp` symlink
+#   --no-fp     don't create the `fp` symlink
 set -eu
 
-REPO_URL=https://github.com/git-pages/git-pages
+REPO_URL=https://github.com/forge-pages/forge-pages
 version=latest
 prefix=
-gp=true
+fp=true
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -20,7 +20,7 @@ while [ $# -gt 0 ]; do
     --version=*) version=${1#*=}; shift ;;
     --prefix) prefix=$2; shift 2 ;;
     --prefix=*) prefix=${1#*=}; shift ;;
-    --no-gp) gp=false; shift ;;
+    --no-fp|--no-gp) fp=false; shift ;;
     -h | --help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -58,8 +58,8 @@ version=${version#v}
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
-archive=git-pages_${version}_${os}_${arch}.tar.gz
-say "downloading git-pages $version ($os/$arch)"
+archive=forge-pages_${version}_${os}_${arch}.tar.gz
+say "downloading forge-pages $version ($os/$arch)"
 curl -fsSL -o "$tmp/$archive" "$REPO_URL/releases/download/$version/$archive"
 curl -fsSL -o "$tmp/checksums.txt" "$REPO_URL/releases/download/$version/checksums.txt"
 (
@@ -71,28 +71,35 @@ curl -fsSL -o "$tmp/checksums.txt" "$REPO_URL/releases/download/$version/checksu
 tar -xzf "$tmp/$archive" -C "$tmp"
 
 mkdir -p "$bindir" "$mandir"
-install -m 0755 "$tmp/git-pages" "$bindir/git-pages"
-say "installed $bindir/git-pages"
+install -m 0755 "$tmp/forge-pages" "$bindir/forge-pages"
+say "installed $bindir/forge-pages"
 if ls "$tmp"/man/*.1 >/dev/null 2>&1; then
   install -m 0644 "$tmp"/man/*.1 "$mandir/"
   say "installed man pages to $mandir (git pages --help)"
 fi
 
-# `gp` is optional: skip it if the name already means something else (e.g. PARI/GP).
-if $gp; then
-  existing=$(command -v gp 2>/dev/null || true)
-  if [ -n "$existing" ] && [ "$existing" != "$bindir/gp" ]; then
-    warn "'gp' already resolves to $existing; not creating the gp symlink (use 'git pages' instead)"
-  elif [ -e "$bindir/gp" ] && [ ! -L "$bindir/gp" ]; then
-    warn "$bindir/gp exists and isn't a symlink; not touching it"
-  else
-    ln -sf git-pages "$bindir/gp"
-    say "created $bindir/gp → git-pages"
+install_alias() {
+  alias_name=$1
+  alias_path=$bindir/$alias_name
+  if [ -L "$alias_path" ] && [ "$(readlink "$alias_path")" = forge-pages ]; then
+    return
   fi
+  existing=$(command -v "$alias_name" 2>/dev/null || true)
+  if [ -e "$alias_path" ] || [ -L "$alias_path" ] || [ -n "$existing" ]; then
+    warn "'$alias_name' already exists at ${existing:-$alias_path}; run 'forge-pages alias install --force' to replace the alias in the install directory"
+    return
+  fi
+  ln -s forge-pages "$alias_path"
+  say "created $alias_path → forge-pages"
+}
+
+install_alias git-pages
+if $fp; then
+  install_alias fp
 fi
 
 case :$PATH: in
   *:"$bindir":*) ;;
   *) warn "$bindir is not on your PATH; add it to use 'git pages'" ;;
 esac
-say "done. Run 'git pages doctor' to check your setup."
+say "done. Run 'forge-pages doctor' to check your setup."

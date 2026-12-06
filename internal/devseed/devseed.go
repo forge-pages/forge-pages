@@ -9,7 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/git-pages/git-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store"
 )
 
 // Apply is set by devseed_enabled.go (build tag devseed). It is nil in release builds.
@@ -25,7 +25,7 @@ type Seed struct {
 			UserID   string `yaml:"user_id"`
 			Username string `yaml:"username"`
 		} `yaml:"identities"`
-		// Sessions are fixed session tokens (gps_…) so scripts can use the API without logging in.
+		// Sessions are fixed session tokens (fps_…) so scripts can use the API without logging in.
 		Sessions []string `yaml:"sessions"`
 	} `yaml:"accounts"`
 	Namespaces []struct {

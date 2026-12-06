@@ -1,11 +1,11 @@
-# git-pages
+# forge-pages
 
 A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview environments for every pull request**.
 
 - **Works with GitHub, GitLab and Forgejo/Gitea.** That covers github.com and GitHub Enterprise Server, gitlab.com and self-managed GitLab, and Codeberg or your own Forgejo. Any other CI can use deploy tokens.
-- **No secrets in CI.** Pipelines authenticate with the OIDC identity token the forge already issues to every job. A static deploy token is available as a fallback.
+- **OIDC for deployments.** Pipelines can authenticate with CI identity tokens. A repo-scoped deploy token is available for GitHub preview cleanup and forges without OIDC.
 - **Previews per PR/MR.** For example `pr-42.docs-acme.pages.example.com`. The URL is posted as a sticky comment on the PR (and shown in the GitLab MR widget). Previews are cleaned up when the PR closes.
-- **Your CI builds, git-pages serves.** The server never clones repos or runs builds. It receives a tarball and serves it.
+- **Your CI builds, forge-pages serves.** The server never clones repos or runs builds. It receives a tarball and serves it.
 - **Simple to run.** One Go binary, one SQLite file and one data directory, behind Caddy.
 - **No web UI (for now).** A CLI for pipelines, the same CLI for humans, and one server config file.
 
@@ -16,14 +16,14 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 ```
  ┌──────────── your forge (GitHub / GitLab / Forgejo) ─────────────┐
  │  push to main / open PR  ──►  CI job: build site                │
- │                               git-pages deploy ./dist           │
+ │                               forge-pages deploy ./dist           │
  │                                 │  OIDC token + site.tar.gz     │
  └─────────────────────────────────┼───────────────────────────────┘
                                    ▼
           ┌─────── Caddy (TLS, on-demand certs) ───────┐
           │                                            │
           ▼                                            │
-   git-pages server  ── verifies token against forge JWKS
+   forge-pages server  ── verifies token against forge JWKS
      │  SQLite (accounts, namespaces, projects)
      │  /data/deployments/…  (extracted sites)
      ▼
@@ -36,16 +36,16 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 2. A user logs in with their forge account (`git pages login`). Every repo they own can now deploy. They can also enable orgs or groups they administer.
 3. A repo adds one CI step. Pushes to the production branch go live. PRs get a preview and a comment.
 
-Who may manage a project is decided **live by the forge**. If you can push to the repo, you can manage its previews. git-pages keeps no ACLs of its own.
+Who may manage a project is decided **live by the forge**. If you can push to the repo, you can manage its previews. forge-pages keeps no ACLs of its own.
 
 ## Quick look
 
-**Install** (Linux/macOS): `curl -fsSL https://github.com/git-pages/git-pages/releases/latest/download/install.sh | sh`
+**Install** (Linux/macOS): `curl -fsSL https://github.com/forge-pages/forge-pages/releases/latest/download/install.sh | sh`
 
-**CLI**: installed as `git-pages`, so it works as a git subcommand, with `gp` as an optional short name:
+**CLI** works as `forge-pages`, `fp`, or `git pages`. The installer and release archives include the executable Git uses for the subcommand.
 
 ```sh
-git pages login                         # or: gp login
+git pages login                         # or: fp login
 git pages namespace enable github.com/acme
 git pages preview list docs-acme
 git pages tui                           # browse and manage everything in a terminal UI
@@ -57,7 +57,7 @@ git pages tui                           # browse and manage everything in a term
 permissions: { contents: read, id-token: write, pull-requests: write }
 steps:
   - run: npm ci && npm run build
-  - uses: git-pages/action@v1
+  - uses: forge-pages/action@v1
     with:
       server: https://pages.example.com
       dir: dist
@@ -73,7 +73,7 @@ include:
       dir: public
 ```
 
-**Repo config (optional)**: `git-pages.yml`
+**Repo config (optional)**: `forge-pages.yml`
 
 ```yaml
 domain: docs.tool.com

@@ -16,7 +16,7 @@
 → Deploys require an _enabled namespace_. A valid signature is necessary but not sufficient.
 
 **Namespace or repo rename/recreation ("resurrection") attacks.**
-→ Namespaces, projects and name bindings are keyed by immutable forge IDs, never by paths. **Exception**: GitLab namespace matching uses `namespace_path` (it covers subgroups). If an enabled GitLab group is renamed or deleted and someone else registers the old path, their repos would match. Mitigation: the server refreshes enabled GitLab namespaces by ID daily (using the enabling account's token, or anonymously for public groups). It disables any namespace whose path no longer matches, and logs a warning.
+→ Namespaces, projects and name bindings use immutable forge IDs. GitLab subgroup matching also uses the parent group's `namespace_path` prefix. The server checks GitLab namespace paths by ID daily using the enabling account's token or anonymous access for public groups. If the path changes, the server disables the registration. If the API cannot confirm the group exists or is visible, the server keeps its immutable ID enabled and suspends path-based matching until verification succeeds.
 → **Forgejo 15 tokens carry only paths.** The server resolves the repository on the forge, by path, at the time of each deploy, and binds by the IDs the forge returns. A token issued for `acme/docs` is therefore attributed to whatever repository has that path at deploy time; since tokens are short-lived (≤ `oidc.max_token_age`), the window is a rename or re-creation within minutes of the token being issued. IDs are never parsed out of names or `sub`.
 
 **A PR promotes itself to production or claims a domain or name.**

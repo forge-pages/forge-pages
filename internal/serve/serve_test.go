@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 type fixture struct {
@@ -59,7 +59,11 @@ func (f *fixture) site(t testing.TB, name string, pr int, cfg config.Repo, files
 		n := int64(pr)
 		prn = &n
 	}
-	d, err := f.st.CreateDeployment(ctx, db.CreateDeploymentParams{ProjectID: p.ID, Environment: env, PreviewNumber: prn, Config: string(raw)})
+	id, err := f.st.ReserveDeploymentID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.st.CreateDeployment(ctx, db.CreateDeploymentParams{ID: id, ProjectID: p.ID, Environment: env, PreviewNumber: prn, Config: string(raw)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,29 +10,35 @@ import (
 )
 
 const createDeployment = `-- name: CreateDeployment :one
-INSERT INTO deployments (project_id, environment, preview_number, status, commit_sha, ref, config, created_by, created_at)
-VALUES (?, ?, ?, 'staging', ?, ?, ?, ?, ?) RETURNING id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at
+INSERT INTO deployments (id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at)
+VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?) RETURNING id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at
 `
 
 type CreateDeploymentParams struct {
+	ID            int64
 	ProjectID     int64
 	Environment   string
 	PreviewNumber *int64
 	CommitSha     string
 	Ref           string
 	Config        string
+	FileCount     int64
+	SizeBytes     int64
 	CreatedBy     string
 	CreatedAt     int64
 }
 
 func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentParams) (Deployment, error) {
 	row := q.db.QueryRowContext(ctx, createDeployment,
+		arg.ID,
 		arg.ProjectID,
 		arg.Environment,
 		arg.PreviewNumber,
 		arg.CommitSha,
 		arg.Ref,
 		arg.Config,
+		arg.FileCount,
+		arg.SizeBytes,
 		arg.CreatedBy,
 		arg.CreatedAt,
 	)
@@ -78,18 +84,12 @@ func (q *Queries) DeleteDeployment(ctx context.Context, id int64) error {
 	return err
 }
 
-const finishDeployment = `-- name: FinishDeployment :exec
-UPDATE deployments SET status = 'active', file_count = ?, size_bytes = ? WHERE id = ?
+const deleteStaleStagingDeployments = `-- name: DeleteStaleStagingDeployments :exec
+DELETE FROM deployments WHERE status = 'staging' AND created_at < ?
 `
 
-type FinishDeploymentParams struct {
-	FileCount int64
-	SizeBytes int64
-	ID        int64
-}
-
-func (q *Queries) FinishDeployment(ctx context.Context, arg FinishDeploymentParams) error {
-	_, err := q.db.ExecContext(ctx, finishDeployment, arg.FileCount, arg.SizeBytes, arg.ID)
+func (q *Queries) DeleteStaleStagingDeployments(ctx context.Context, createdAt int64) error {
+	_, err := q.db.ExecContext(ctx, deleteStaleStagingDeployments, createdAt)
 	return err
 }
 
@@ -229,36 +229,23 @@ func (q *Queries) ListProjectDeployments(ctx context.Context, projectID int64) (
 	return items, nil
 }
 
-const listStaleStagingDeployments = `-- name: ListStaleStagingDeployments :many
-SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at FROM deployments WHERE status = 'staging' AND created_at < ?
+const listPublishedDeploymentIDs = `-- name: ListPublishedDeploymentIDs :many
+SELECT id FROM deployments WHERE status != 'staging' ORDER BY id
 `
 
-func (q *Queries) ListStaleStagingDeployments(ctx context.Context, createdAt int64) ([]Deployment, error) {
-	rows, err := q.db.QueryContext(ctx, listStaleStagingDeployments, createdAt)
+func (q *Queries) ListPublishedDeploymentIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listPublishedDeploymentIDs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Deployment{}
+	items := []int64{}
 	for rows.Next() {
-		var i Deployment
-		if err := rows.Scan(
-			&i.ID,
-			&i.ProjectID,
-			&i.Environment,
-			&i.PreviewNumber,
-			&i.Status,
-			&i.CommitSha,
-			&i.Ref,
-			&i.Config,
-			&i.FileCount,
-			&i.SizeBytes,
-			&i.CreatedBy,
-			&i.CreatedAt,
-		); err != nil {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -267,6 +254,17 @@ func (q *Queries) ListStaleStagingDeployments(ctx context.Context, createdAt int
 		return nil, err
 	}
 	return items, nil
+}
+
+const reserveDeploymentID = `-- name: ReserveDeploymentID :one
+UPDATE deployment_sequence SET last_id = last_id + 1 RETURNING last_id
+`
+
+func (q *Queries) ReserveDeploymentID(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, reserveDeploymentID)
+	var last_id int64
+	err := row.Scan(&last_id)
+	return last_id, err
 }
 
 const setDeploymentStatus = `-- name: SetDeploymentStatus :exec

@@ -6,20 +6,20 @@
 #
 # Creates:
 #   - users forgejo-admin (site admin), alice (owner of org acme), bob (team "writers": write on acme/docs)
-#     all with password $PASSWORD (default: git-pages-dev)
-#   - an OAuth2 app "git-pages" (callback http://localhost:8080/auth/localhost:3000/callback);
+#     all with password $PASSWORD (default: forge-pages)
+#   - an OAuth2 app "forge-pages" (callback http://localhost:8080/auth/localhost:3000/callback);
 #     credentials go to dev/forgejo.local.env (FORGEJO_OAUTH_CLIENT_ID / FORGEJO_OAUTH_CLIENT_SECRET)
 #   - repo acme/docs from examples/static-site + .forgejo/workflows/pages.yml
-#   - a linux git-pages binary in .data/forgejo/bin, mounted into job containers at /opt/git-pages-bin
+#   - a linux forge-pages binary in .data/forgejo/bin, mounted into job containers at /opt/forge-pages-bin
 #   - a registered runner (label `docker`). Job containers resolve `forgejo` (the runner's instance URL,
-#     used for checkout, the API and OIDC) and `git-pages` (the server on the host's :8080) to the
+#     used for checkout, the API and OIDC) and `forge-pages` (the server on the host's :8080) to the
 #     host gateway, so this works on Linux and Docker Desktop alike.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 root=$PWD
 url=${FORGEJO_URL:-http://localhost:3000}
-pass=${PASSWORD:-git-pages-dev}
+pass=${PASSWORD:-forge-pages}
 dc=(docker compose -f compose-dev.yml --profile forgejo)
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -41,15 +41,15 @@ for u in alice bob; do
     "{\"username\":\"$u\",\"email\":\"$u@forgejo.localhost\",\"password\":\"$pass\",\"must_change_password\":false}" >/dev/null
 done
 
-log "OAuth2 app for git-pages"
+log "OAuth2 app for forge-pages"
 envfile=dev/forgejo.local.env
 if [[ ! -s $envfile ]]; then
   # Apps can't be read back with their secret, so recreate it when the env file is missing.
-  for id in $(api forgejo-admin GET /user/applications/oauth2 | jq -r '.[] | select(.name=="git-pages") | .id'); do
+  for id in $(api forgejo-admin GET /user/applications/oauth2 | jq -r '.[] | select(.name=="forge-pages") | .id'); do
     api forgejo-admin DELETE "/user/applications/oauth2/$id" >/dev/null
   done
   app=$(api forgejo-admin POST /user/applications/oauth2 \
-    '{"name":"git-pages","confidential_client":true,"redirect_uris":["http://localhost:8080/auth/localhost:3000/callback"]}')
+    '{"name":"forge-pages","confidential_client":true,"redirect_uris":["http://localhost:8080/auth/localhost:3000/callback"]}')
   {
     echo "FORGEJO_OAUTH_CLIENT_ID=$(jq -r .client_id <<<"$app")"
     echo "FORGEJO_OAUTH_CLIENT_SECRET=$(jq -r .client_secret <<<"$app")"
@@ -84,11 +84,11 @@ if [[ $remote_wf != "$(cat dev/forgejo/pages.yml)" ]]; then
   git -C "$tmp" push -q "$remote" main
 fi
 
-log "building linux git-pages binary for job containers"
+log "building linux forge-pages binary for job containers"
 arch=$(docker info --format '{{.Architecture}}')
 case $arch in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac
 mkdir -p .data/forgejo/bin
-CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -o .data/forgejo/bin/git-pages ./cmd/git-pages
+CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -o .data/forgejo/bin/forge-pages ./cmd/forge-pages
 bindir=$root/.data/forgejo/bin
 
 log "runner"
@@ -101,7 +101,7 @@ if ! "${dc[@]}" exec -T forgejo-runner test -f /data/.runner; then
     forgejo-runner generate-config > config.yml
     sed -i \
       -e 's|^  network: .*|  network: host|' \
-      -e 's|^  options:.*|  options: -v $bindir:/opt/git-pages-bin:ro --add-host=forgejo:host-gateway --add-host=git-pages:host-gateway|' \
+      -e 's|^  options:.*|  options: -v $bindir:/opt/forge-pages-bin:ro --add-host=forgejo:host-gateway --add-host=forge-pages:host-gateway|' \
       -e 's|^  valid_volumes: .*|  valid_volumes: [\"$bindir\"]|' \
       config.yml
   "

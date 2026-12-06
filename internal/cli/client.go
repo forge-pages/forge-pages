@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/version"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/version"
 )
 
-// Credentials are stored in ~/.config/git-pages/credentials.json (mode 0600), keyed by server URL.
+// Credentials are stored in ~/.config/forge-pages/credentials.json (mode 0600), keyed by server URL.
 type Credentials struct {
 	Default string                  `json:"default,omitempty"`
 	Servers map[string]*ServerLogin `json:"servers"`
@@ -39,7 +39,7 @@ func credentialsPath(g *Globals) (string, error) {
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "git-pages", "credentials.json"), nil
+	return filepath.Join(dir, "forge-pages", "credentials.json"), nil
 }
 
 func loadCredentials(g *Globals) (*Credentials, error) {
@@ -49,6 +49,10 @@ func loadCredentials(g *Globals) (*Credentials, error) {
 		return c, err
 	}
 	raw, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		p = filepath.Join(filepath.Dir(filepath.Dir(p)), "git-pages", "credentials.json")
+		raw, err = os.ReadFile(p)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return c, nil
 	}
@@ -99,11 +103,11 @@ func normalizeServer(s string) (string, error) {
 	return u.String(), nil
 }
 
-// serverURL resolves --server, GIT_PAGES_SERVER, or the most recent login.
+// serverURL resolves --server, FORGE_PAGES_SERVER, or the most recent login.
 func (g *Globals) serverURL() (string, error) {
 	s := g.Server
 	if s == "" {
-		s = g.env("GIT_PAGES_SERVER")
+		s = g.env("FORGE_PAGES_SERVER")
 	}
 	if s == "" {
 		if c, err := loadCredentials(g); err == nil {
@@ -112,7 +116,7 @@ func (g *Globals) serverURL() (string, error) {
 	}
 	if s == "" {
 		return "", apierr.BadRequest("no_server", "no server given").
-			WithHint("Pass --server https://pages.example.com, set GIT_PAGES_SERVER, or log in first.")
+			WithHint("Pass --server https://pages.example.com, set FORGE_PAGES_SERVER, or log in first.")
 	}
 	return normalizeServer(s)
 }
@@ -165,7 +169,7 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 
 func (c *Client) send(req *http.Request, out any) error {
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "git-pages/"+version.Get().Version)
+	req.Header.Set("User-Agent", "forge-pages/"+version.Get().Version)
 	if c.Token != "" && req.Header.Get("Authorization") == "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
@@ -194,9 +198,4 @@ func (c *Client) send(req *http.Request, out any) error {
 		}
 	}
 	return nil
-}
-
-// projectPath escapes a project reference (name or host/owner/repo) as one path segment.
-func projectPath(ref string) string {
-	return "/api/v1/projects/" + url.PathEscape(strings.Trim(ref, "/"))
 }

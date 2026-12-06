@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/fakeforge"
+	"github.com/forge-pages/forge-pages/internal/fakeforge"
 )
 
 func env(k, def string) string {

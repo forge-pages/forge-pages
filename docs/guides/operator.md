@@ -1,6 +1,6 @@
 # Operator guide
 
-How to run a git-pages server: install, DNS, claiming, backups and upgrades. The reference setup is the docker compose stack in [`infrastructure/`](../../infrastructure/README.md): the git-pages server plus Caddy for TLS.
+How to run a forge-pages server: install, DNS, claiming, backups and upgrades. The reference setup is the docker compose stack in [`infrastructure/`](../../infrastructure/README.md): the forge-pages server plus Caddy for TLS.
 
 ## 1. Prerequisites
 
@@ -20,17 +20,17 @@ The wildcard covers projects (`docs-acme.pages.example.com`) and, per RFC 4592, 
 ## 3. Install
 
 ```sh
-git clone https://github.com/git-pages/docker-compose.git git-pages && cd git-pages
+git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages
 git checkout "$(git tag --sort=-v:refname | grep -v beta | head -1)"
-./gp-infra setup
-./gp-infra start
+./fp-infra setup
+./fp-infra start
 ```
 
-`setup` creates `.env` (mode 0600) and `server.yml`, generates `GIT_PAGES_ENCRYPTION_KEY`, asks for the base domain and ACME e-mail, and checks ports 80/443. Remove forges you don't use from `server.yml`. All settings are documented in [spec 5.1](../spec/05-configuration.md#51-server-config); every key can be overridden with `GIT_PAGES_<KEY>` env vars.
+`setup` creates `.env` (mode 0600) and `server.yml`, generates `FORGE_PAGES_ENCRYPTION_KEY`, asks for the base domain and ACME e-mail, and checks ports 80/443. Remove forges you don't use from `server.yml`. All settings are documented in [spec 5.1](../spec/05-configuration.md#51-server-config); every key can be overridden with `FORGE_PAGES_<KEY>` env vars.
 
 ### Without docker compose
 
-The server is a single static binary: `git-pages server --config /etc/git-pages/server.yml`. Put any reverse proxy in front; for custom domains and previews it needs on-demand TLS gated by `GET http://127.0.0.1:8081/tls/ask?domain=<host>` (see `infrastructure/Caddyfile`). Never expose the internal listener.
+The server is a single static binary: `forge-pages server --config /etc/forge-pages/server.yml`. Put any reverse proxy in front; for custom domains and previews it needs on-demand TLS gated by `GET http://127.0.0.1:8081/tls/ask?domain=<host>` (see `infrastructure/Caddyfile`). Never expose the internal listener.
 
 ## 4. Claim the server
 
@@ -52,30 +52,32 @@ There are no server-local admin commands. If every admin loses access to their f
 ## 5. Backups
 
 ```sh
-./gp-infra backup                       # → backups/git-pages-<ts>.tar.gz.gpg
-./gp-infra backup-verify backups/…gpg
-./gp-infra backup-restore backups/…gpg
+./fp-infra backup                       # → backups/forge-pages-<ts>.tar.gz.gpg
+./fp-infra backup-verify backups/…gpg
+./fp-infra backup-restore backups/…gpg
 ```
 
-A backup is a consistent snapshot taken inside the server container (`git-pages server backup`: SQLite `VACUUM INTO` plus all deployment directories), together with `.env` and `server.yml`, encrypted with `gpg --symmetric`. Set `BACKUP_PASSPHRASE` in `.env` for cron:
+A backup captures SQLite and its published deployment files together inside the server container. The server can continue serving sites while the snapshot runs. The snapshot holds a SQLite write lock until it finishes copying files, so database writes can time out during large backups. `fp-infra` adds `.env` and `server.yml` to the archive and encrypts it with `gpg --symmetric`. Set `BACKUP_PASSPHRASE` in `.env` for cron:
 
 ```cron
-17 3 * * * cd /opt/git-pages && ./gp-infra backup >> backups/backup.log 2>&1
+17 3 * * * cd /opt/forge-pages && ./fp-infra backup >> backups/backup.log 2>&1
 ```
 
 The encryption key in `.env` protects stored forge OAuth tokens. Without it, restored servers still work, but users have to log in again.
 
+Forge Pages can open an existing `git-pages.db` in the same data directory and restore backups made with the old name. The new defaults are `forge-pages.db`, `/etc/forge-pages/server.yml`, and `FORGE_PAGES_*` environment variables. The server still accepts the old config path and environment variables.
+
 ## 6. Upgrades
 
 ```sh
-./gp-infra update            # latest stable release
-./gp-infra update 1.2.3      # a specific release
+./fp-infra update            # latest stable release
+./fp-infra update 1.2.3      # a specific release
 ```
 
 `update` takes a backup, checks out the release tag of the compose repo (which pins the image in `versions.env`), pulls and restarts. Database migrations run automatically on startup. Read the changelog for breaking changes before major upgrades.
 
 ## 7. Monitoring
 
-- `GET /healthz` on the public listener (the container healthcheck uses `git-pages healthcheck`).
-- Logs are JSON in the example config (`log.format: json`); `./gp-infra logs git-pages`.
+- `GET /healthz` on the public listener (the container healthcheck uses `forge-pages healthcheck`).
+- Logs are JSON in the example config (`log.format: json`); `./fp-infra logs forge-pages`.
 - Watch Let's Encrypt rate limits if you expect many previews: each preview host gets its own certificate. Caddy falls back to ZeroSSL automatically.

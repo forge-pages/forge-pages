@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/forge-pages/forge-pages/internal/config"
 )
 
 // CI systems.
@@ -42,10 +44,8 @@ var prRef = regexp.MustCompile(`^refs/pull/(\d+)/`)
 
 // Detect inspects the environment.
 func Detect(getenv func(string) string) Env {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
 	e := Env{getenv: getenv}
+	getenv = e.Getenv
 	switch {
 	case getenv("FORGEJO_ACTIONS") != "" || getenv("GITEA_ACTIONS") != "":
 		e.Name = Forgejo
@@ -72,7 +72,7 @@ func Detect(getenv func(string) string) Env {
 }
 
 func (e *Env) fromActions() {
-	g := e.getenv
+	g := e.Getenv
 	e.Repo, e.SHA, e.Ref = g("GITHUB_REPOSITORY"), g("GITHUB_SHA"), g("GITHUB_REF")
 	ev := g("GITHUB_EVENT_NAME")
 	if ev != "pull_request" && ev != "pull_request_target" {
@@ -107,19 +107,16 @@ func (e *Env) fromActions() {
 
 // Getenv reads a variable from the environment the Env was detected from.
 func (e Env) Getenv(k string) string {
-	if e.getenv == nil {
-		return os.Getenv(k)
-	}
-	return e.getenv(k)
+	return config.Getenv(e.getenv, k)
 }
 
 // IsActions reports whether this is GitHub or Forgejo/Gitea Actions.
 func (e Env) IsActions() bool { return e.Name == GitHub || e.Name == Forgejo }
 
-// IDToken returns a CI identity token for the audience: GIT_PAGES_ID_TOKEN if set, otherwise
+// IDToken returns a CI identity token for the audience: FORGE_PAGES_ID_TOKEN if set, otherwise
 // requested from the Actions runtime (GitHub, Forgejo ≥ 15).
 func (e Env) IDToken(ctx context.Context, audience string, client *http.Client) (string, error) {
-	if t := strings.TrimSpace(e.Getenv("GIT_PAGES_ID_TOKEN")); t != "" {
+	if t := strings.TrimSpace(e.Getenv("FORGE_PAGES_ID_TOKEN")); t != "" {
 		return t, nil
 	}
 	reqURL, reqTok := e.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL"), e.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
@@ -130,9 +127,9 @@ func (e Env) IDToken(ctx context.Context, audience string, client *http.Client) 
 		case Forgejo:
 			return "", errors.New("no CI identity token available: set `enable-openid-connect: true` (Forgejo ≥ 15) or `permissions: id-token: write` (Gitea), or use a deploy token")
 		case GitLab:
-			return "", errors.New("no CI identity token: declare it with `id_tokens: GIT_PAGES_ID_TOKEN: aud: <server URL>`")
+			return "", errors.New("no CI identity token: declare it with `id_tokens: FORGE_PAGES_ID_TOKEN: aud: <server URL>`")
 		}
-		return "", errors.New("no credentials: set GIT_PAGES_TOKEN (deploy token) or GIT_PAGES_ID_TOKEN")
+		return "", errors.New("no credentials: set FORGE_PAGES_TOKEN (deploy token) or FORGE_PAGES_ID_TOKEN")
 	}
 	u, err := url.Parse(reqURL)
 	if err != nil {
@@ -177,7 +174,7 @@ type Outputs struct {
 	Warnings    []string
 }
 
-// WriteOutputs writes $GITHUB_OUTPUT and the job summary (Actions) or git-pages.env (GitLab dotenv).
+// WriteOutputs writes $GITHUB_OUTPUT and the job summary (Actions) or forge-pages.env (GitLab dotenv).
 func (e Env) WriteOutputs(o Outputs) error {
 	switch {
 	case e.IsActions():
@@ -190,18 +187,26 @@ func (e Env) WriteOutputs(o Outputs) error {
 			return appendFile(p, summary(o))
 		}
 	case e.Name == GitLab:
-		return os.WriteFile("git-pages.env", []byte(fmt.Sprintf("GIT_PAGES_URL=%s\nGIT_PAGES_PROJECT=%s\nGIT_PAGES_ENVIRONMENT=%s\n", o.URL, o.Project, o.Environment)), 0o600)
+		return errors.Join(
+			writeDotenv("forge-pages.env", "FORGE_PAGES", o),
+			writeDotenv("git-pages.env", "GIT_PAGES", o),
+		)
 	}
 	return nil
+}
+
+func writeDotenv(path, prefix string, o Outputs) error {
+	body := fmt.Sprintf("%[1]s_URL=%[2]s\n%[1]s_PROJECT=%[3]s\n%[1]s_ENVIRONMENT=%[4]s\n", prefix, o.URL, o.Project, o.Environment)
+	return os.WriteFile(path, []byte(body), 0o600)
 }
 
 func summary(o Outputs) string {
 	var b strings.Builder
 	if o.Deleted {
-		fmt.Fprintf(&b, "### git-pages\n\nPreview `%s` of `%s` was removed.\n", o.Environment, o.Project)
+		fmt.Fprintf(&b, "### forge-pages\n\nPreview `%s` of `%s` was removed.\n", o.Environment, o.Project)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "### git-pages\n\n| | |\n|---|---|\n| Project | `%s` |\n| Environment | `%s` |\n| URL | %s |\n", o.Project, o.Environment, o.URL)
+	fmt.Fprintf(&b, "### forge-pages\n\n| | |\n|---|---|\n| Project | `%s` |\n| Environment | `%s` |\n| URL | %s |\n", o.Project, o.Environment, o.URL)
 	for _, w := range o.Warnings {
 		fmt.Fprintf(&b, "\n> [!NOTE]\n> %s\n", w)
 	}

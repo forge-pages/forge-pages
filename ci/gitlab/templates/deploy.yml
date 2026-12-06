@@ -1,7 +1,7 @@
 spec:
   inputs:
     server:
-      description: git-pages server URL, e.g. https://pages.example.com
+      description: forge-pages server URL, e.g. https://pages.example.com
     dir:
       description: Directory with the built site (an artifact of `build_job`)
       default: public
@@ -12,14 +12,14 @@ spec:
       description: Stage for the deploy and stop jobs
       default: deploy
     image:
-      description: CI image with the git-pages CLI
-      default: ghcr.io/git-pages/git-pages-cli:1
+      description: CI image with the forge-pages CLI
+      default: ghcr.io/forge-pages/forge-pages-cli:1
     job_prefix:
       description: Prefix for the generated job names
       default: pages
 ---
 # Deploys production on the default branch and a pr-<n> preview for merge request pipelines.
-# The preview comment is posted when GIT_PAGES_GITLAB_TOKEN (project access token, `api`
+# The preview comment is posted when FORGE_PAGES_GITLAB_TOKEN (project access token, `api`
 # scope, Reporter+) is set as a CI/CD variable; without it the MR widget still links the
 # preview through `environment:url`.
 
@@ -31,18 +31,18 @@ spec:
       artifacts: true
       optional: true
   id_tokens:
-    GIT_PAGES_ID_TOKEN:
+    FORGE_PAGES_ID_TOKEN:
       aud: $[[ inputs.server ]]
   variables:
-    GIT_PAGES_SERVER: $[[ inputs.server ]]
+    FORGE_PAGES_SERVER: $[[ inputs.server ]]
   script:
-    - git-pages deploy "$[[ inputs.dir ]]"
+    - forge-pages deploy "$[[ inputs.dir ]]"
   artifacts:
     reports:
-      dotenv: git-pages.env
+      dotenv: forge-pages.env
   environment:
     name: pages/$CI_COMMIT_REF_SLUG
-    url: $GIT_PAGES_URL
+    url: $FORGE_PAGES_URL
     on_stop: "$[[ inputs.job_prefix ]]:stop"
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -53,13 +53,13 @@ spec:
   image: $[[ inputs.image ]]
   needs: []
   id_tokens:
-    GIT_PAGES_ID_TOKEN:
+    FORGE_PAGES_ID_TOKEN:
       aud: $[[ inputs.server ]]
   variables:
-    GIT_PAGES_SERVER: $[[ inputs.server ]]
+    FORGE_PAGES_SERVER: $[[ inputs.server ]]
     GIT_STRATEGY: none
   script:
-    - git-pages deploy --delete
+    - forge-pages deploy --delete
   environment:
     name: pages/$CI_COMMIT_REF_SLUG
     action: stop

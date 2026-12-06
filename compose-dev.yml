@@ -1,9 +1,9 @@
-# Dependency containers for local development. The git-pages server itself runs
+# Dependency containers for local development. The forge-pages server itself runs
 # on the host (run config "Server") or via the compose-server.yml overlay.
-name: git-pages-local-dev
+name: forge-pages-local-dev
 
 services:
-  git-pages-caddy:
+  forge-pages-caddy:
     # TLS for *.pages.localhost; on-demand certs gated by the server's /tls/ask on the host.
     image: caddy:2.10.0 # renovate
     ports: ["80:80", "443:443", "443:443/udp"]
@@ -13,7 +13,7 @@ services:
       - caddy-config:/config
     extra_hosts: ["host.docker.internal:host-gateway"]
 
-  git-pages-fakeforge:
+  forge-pages-fakeforge:
     # OIDC issuer + OAuth (device & code) + forge API, seeded from dev/fakeforge.yml.
     build: { context: ., dockerfile: dev/fakeforge.Dockerfile }
     environment:

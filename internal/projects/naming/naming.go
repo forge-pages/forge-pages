@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/git-pages/git-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/config"
 )
 
 // MaxLen is the DNS label limit.
@@ -16,7 +16,7 @@ const MaxLen = 63
 var reserved = map[string]bool{
 	"api": true, "www": true, "admin": true, "auth": true, "login": true, "static": true,
 	"assets": true, "status": true, "mail": true, "smtp": true, "ftp": true, "localhost": true,
-	"git-pages": true, "pages": true, "docs-git-pages-internal": true, "metrics": true, "tls": true,
+	"forge-pages": true, "git-pages": true, "pages": true, "docs-forge-pages-internal": true, "docs-git-pages-internal": true, "metrics": true, "tls": true,
 }
 
 // Default returns the default project name for a repo: "<repo>-<owner path, innermost first>".

@@ -2,28 +2,37 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/serve"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/projects"
+	"github.com/forge-pages/forge-pages/internal/serve"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 // DeletePreview removes a preview and its deployments. It reports whether it existed.
 func (s *Service) DeletePreview(ctx context.Context, p db.Project, n int) (bool, error) {
-	release, err := s.locks.acquire(ctx, p.ID)
+	release, err := s.locks.acquire(ctx, repoKey{p.Forge, p.ForgeRepoID})
 	if err != nil {
 		return false, err
 	}
 	defer release()
+	return s.deletePreview(ctx, p, n, nil)
+}
+
+func (s *Service) deletePreview(ctx context.Context, p db.Project, n int, expiresBefore *int64) (bool, error) {
 	var ids []int64
 	existed := false
-	err = s.Store.Tx(ctx, func(q *db.Queries) error {
+	err := s.Store.Tx(ctx, func(q *db.Queries) error {
 		pv, err := q.GetPreview(ctx, db.GetPreviewParams{ProjectID: p.ID, Number: int64(n)})
+		if expiresBefore != nil && (store.IsNotFound(err) || err == nil && pv.UpdatedAt >= *expiresBefore) {
+			return nil
+		}
 		if err == nil {
 			existed = true
 			if err := q.DeletePreview(ctx, pv.ID); err != nil {
@@ -32,7 +41,7 @@ func (s *Service) DeletePreview(ctx context.Context, p db.Project, n int) (bool,
 		} else if !store.IsNotFound(err) {
 			return err
 		}
-		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: p.ID, Environment: "pr-" + strconv.Itoa(n)})
+		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: p.ID, Environment: projects.EnvironmentName(n)})
 		if err != nil {
 			return err
 		}
@@ -57,7 +66,7 @@ func (s *Service) DeletePreview(ctx context.Context, p db.Project, n int) (bool,
 // DeleteProject deletes a project, its deployments, previews, domain and deploy tokens.
 // Its name is released immediately.
 func (s *Service) DeleteProject(ctx context.Context, p db.Project) error {
-	release, err := s.locks.acquire(ctx, p.ID)
+	release, err := s.locks.acquire(ctx, repoKey{p.Forge, p.ForgeRepoID})
 	if err != nil {
 		return err
 	}
@@ -92,7 +101,7 @@ func (s *Service) removeDirs(ids []int64) {
 
 // Rollback reactivates a retained production deployment: the given one, or the one before the active one.
 func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64) (db.Deployment, error) {
-	release, err := s.locks.acquire(ctx, p.ID)
+	release, err := s.locks.acquire(ctx, repoKey{p.Forge, p.ForgeRepoID})
 	if err != nil {
 		return db.Deployment{}, err
 	}
@@ -154,7 +163,8 @@ func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64
 func (s *Service) GC(ctx context.Context) {
 	now := s.now()
 	// Preview TTL.
-	stale, err := s.Store.ListStalePreviews(ctx, now.Add(-s.Cfg.Previews.TTL.D()).Unix())
+	expiresBefore := now.Add(-s.Cfg.Previews.TTL.D()).Unix()
+	stale, err := s.Store.ListStalePreviews(ctx, expiresBefore)
 	if err != nil {
 		s.Log.Error("gc: listing stale previews", "err", err)
 	}
@@ -163,9 +173,9 @@ func (s *Service) GC(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		if _, err := s.DeletePreview(ctx, p, int(pv.Number)); err != nil {
+		if deleted, err := s.deletePreview(ctx, p, int(pv.Number), &expiresBefore); err != nil {
 			s.Log.Error("gc: deleting preview", "project", p.Name, "preview", pv.Number, "err", err)
-		} else {
+		} else if deleted {
 			s.Log.Info("gc: preview expired", "project", p.Name, "preview", pv.Number)
 		}
 	}
@@ -178,10 +188,8 @@ func (s *Service) GC(ctx context.Context) {
 		}
 	}
 	// Staging rows abandoned by crashed deploys.
-	if ds, err := s.Store.ListStaleStagingDeployments(ctx, now.Add(-time.Hour).Unix()); err == nil {
-		for _, d := range ds {
-			_ = s.Store.DeleteDeployment(ctx, d.ID)
-		}
+	if err := s.Store.DeleteStaleStagingDeployments(ctx, now.Add(-time.Hour).Unix()); err != nil {
+		s.Log.Error("gc: pruning abandoned staging records", "err", err)
 	}
 	s.sweep(ctx, now)
 }
@@ -193,24 +201,43 @@ func (s *Service) sweep(ctx context.Context, now time.Time) {
 		s.Log.Error("gc: listing deployments", "err", err)
 		return
 	}
-	known := map[string]bool{}
+	known := make(map[int64]bool, len(ids))
 	for _, id := range ids {
-		known[strconv.FormatInt(id, 10)] = true
+		known[id] = true
 	}
 	depDir := filepath.Join(s.Cfg.DataDir, "deployments")
 	entries, _ := os.ReadDir(depDir)
 	for _, e := range entries {
-		if !known[e.Name()] {
-			if err := os.RemoveAll(filepath.Join(depDir, e.Name())); err == nil {
-				s.Log.Debug("gc: removed orphan deployment directory", "dir", e.Name())
-			}
+		id, err := strconv.ParseInt(e.Name(), 10, 64)
+		if err != nil || known[id] {
+			continue
+		}
+		if err := s.removeOrphan(ctx, id, filepath.Join(depDir, e.Name())); err != nil {
+			s.Log.Error("gc: checking orphan deployment directory", "dir", e.Name(), "err", err)
 		}
 	}
+	if !s.staging.TryLock() {
+		return
+	}
+	defer s.staging.Unlock()
 	stagingDir := filepath.Join(s.Cfg.DataDir, "staging")
 	entries, _ = os.ReadDir(stagingDir)
 	for _, e := range entries {
-		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > time.Hour && !known[e.Name()] {
-			_ = os.RemoveAll(filepath.Join(stagingDir, e.Name()))
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > time.Hour {
+			if err := os.RemoveAll(filepath.Join(stagingDir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+				s.Log.Error("gc: removing staging directory", "dir", e.Name(), "err", err)
+			}
 		}
 	}
+}
+
+// Recheck under the same SQLite write lock held while a deployment is moved into place.
+func (s *Service) removeOrphan(ctx context.Context, id int64, path string) error {
+	return s.Store.Tx(ctx, func(q *db.Queries) error {
+		_, err := q.GetDeployment(ctx, id)
+		if store.IsNotFound(err) {
+			return os.RemoveAll(path)
+		}
+		return err
+	})
 }

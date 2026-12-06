@@ -24,7 +24,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	render(w, template.HTML(`<p>Fake forge for git-pages development.</p><ul>
+	render(w, template.HTML(`<p>Fake forge for forge-pages development.</p><ul>
 <li><a href="/.well-known/openid-configuration">OIDC discovery</a></li>
 <li><a href="/mint?repo=acme/docs">/mint?repo=acme/docs&amp;ref=refs/heads/main&amp;aud=…&amp;shape=github|gitlab|forgejo</a></li>
 <li><a href="/login/device">Device login approvals</a></li>

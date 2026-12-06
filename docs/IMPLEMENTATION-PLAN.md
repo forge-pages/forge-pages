@@ -17,30 +17,30 @@ How to get from the [spec](spec/README.md) to a v1.0 release. The local and prod
 
 ## 2. Technology choices
 
-| Concern     | Choice                                                                                                                                                 | Why                                                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| Language    | Go (latest stable, pinned via `toolchain` in `go.mod`)                                                                                                 | Decided during design                                                                             |
-| CLI         | `spf13/cobra` + `cobra/doc`                                                                                                                            | Subcommands, completions, and generates the `git-pages(1)` man page that `git pages --help` needs |
-| HTTP        | stdlib `net/http` (method + path patterns)                                                                                                             | No router dependency needed                                                                       |
-| SQLite      | `modernc.org/sqlite`                                                                                                                                   | Pure Go → `CGO_ENABLED=0`, static binary                                                          |
-| Queries     | `sqlc` + embedded SQL migrations (small runner, `schema_migrations` table)                                                                             | Type-safe queries and plain SQL                                                                   |
-| OIDC        | `coreos/go-oidc/v3` (one verifier per configured issuer)                                                                                               | JWKS caching and key rotation handled                                                             |
-| OAuth       | `golang.org/x/oauth2`                                                                                                                                  | Authorization code + PKCE **and** device flow (`DeviceAuth`)                                      |
-| YAML        | `gopkg.in/yaml.v3` with `KnownFields(true)`                                                                                                            | Unknown keys in `git-pages.yml` are errors                                                        |
-| Logging     | `log/slog` (text in dev, JSON in prod)                                                                                                                 | stdlib                                                                                            |
-| Lint/format | `golangci-lint`, `gofumpt`; Prettier for md/yaml/json (as in poweruptime)                                                                              |                                                                                                   |
-| Releases    | GoReleaser (binaries, archives with man page, checksums, multi-arch images) triggered by tags; Changesets for versioning/changelog (as in poweruptime) | Same release habits as poweruptime                                                                |
-| Commits     | Conventional commits, checked by `dafnik/commitlint`                                                                                                   | As in poweruptime                                                                                 |
+| Concern     | Choice                                                                                                                                                 | Why                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Language    | Go (latest stable, pinned via `toolchain` in `go.mod`)                                                                                                 | Decided during design                                                                               |
+| CLI         | `spf13/cobra` + `cobra/doc`                                                                                                                            | Subcommands, completions, and generates the `forge-pages(1)` man page that `git pages --help` needs |
+| HTTP        | stdlib `net/http` (method + path patterns)                                                                                                             | No router dependency needed                                                                         |
+| SQLite      | `modernc.org/sqlite`                                                                                                                                   | Pure Go → `CGO_ENABLED=0`, static binary                                                            |
+| Queries     | `sqlc` + embedded SQL migrations (small runner, `schema_migrations` table)                                                                             | Type-safe queries and plain SQL                                                                     |
+| OIDC        | `coreos/go-oidc/v3` (one verifier per configured issuer)                                                                                               | JWKS caching and key rotation handled                                                               |
+| OAuth       | `golang.org/x/oauth2`                                                                                                                                  | Authorization code + PKCE **and** device flow (`DeviceAuth`)                                        |
+| YAML        | `gopkg.in/yaml.v3` with `KnownFields(true)`                                                                                                            | Unknown keys in `forge-pages.yml` are errors                                                        |
+| Logging     | `log/slog` (text in dev, JSON in prod)                                                                                                                 | stdlib                                                                                              |
+| Lint/format | `golangci-lint`, `gofumpt`; Prettier for md/yaml/json (as in poweruptime)                                                                              |                                                                                                     |
+| Releases    | GoReleaser (binaries, archives with man page, checksums, multi-arch images) triggered by tags; Changesets for versioning/changelog (as in poweruptime) | Same release habits as poweruptime                                                                  |
+| Commits     | Conventional commits, checked by `dafnik/commitlint`                                                                                                   | As in poweruptime                                                                                   |
 
 ## 3. Repository layout
 
 ```
 cmd/
-  git-pages/            main.go: the one binary (server + CLI); argv[0]-agnostic (git-pages, gp)
+  forge-pages/            main.go: the one binary (server + CLI); argv[0]-agnostic (forge-pages, fp)
   fakeforge/            fake forge for local dev & tests (OIDC issuer, OAuth, API)
 internal/
   cli/                  cobra commands: CI (deploy) + human (login, project, …), man page gen
-  config/               server config (yaml + GIT_PAGES_* env + *_file), repo config (git-pages.yml)
+  config/               server config (yaml + FORGE_PAGES_* env + *_file), repo config (forge-pages.yml)
   store/                SQLite open (WAL, busy_timeout, foreign_keys), migrations/, sqlc queries
   oidc/                 multi-issuer verifier, per-forge claim normalisation
   forge/                Forge interface + github/, gitlab/, forgejo/ (gitea reuses it), fake/
@@ -64,9 +64,9 @@ examples/               static-site/, spa/, redirects/: sample sites for dev and
 e2e/                    end-to-end tests (go test -tags e2e)
 .run/                   GoLand run configurations (shared, committed)
 compose-dev.yml         dependency containers for local dev
-compose-server.yml      overlay: containerised git-pages server (+ CLI runner)
+compose-server.yml      overlay: containerised forge-pages server (+ CLI runner)
 Dockerfile              server image (distroless static, nonroot)
-Dockerfile.cli          CI image (alpine + sh + git + git-pages)
+Dockerfile.cli          CI image (alpine + sh + git + forge-pages)
 Makefile                the same tasks as the run configs, for terminal users
 .goreleaser.yaml, .changeset/, package.json (tooling only: changesets, prettier)
 docs/                   spec/, adr/, IMPLEMENTATION-PLAN.md, guides/ (operator, forges, CI)
@@ -77,29 +77,29 @@ docs/                   spec/, adr/, IMPLEMENTATION-PLAN.md, guides/ (operator, 
 
 ### 4.1 Mapping from poweruptime
 
-| poweruptime                                                                   | git-pages                                                                                                              | Notes                                                 |
+| poweruptime                                                                   | forge-pages                                                                                                            | Notes                                                 |
 | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | `compose-dev.yml` (postgres, rabbitmq, apprise)                               | `compose-dev.yml` (caddy, fakeforge; profile `forgejo`: forgejo + runner; profile `gitlab`: gitlab-ce + runner)        | No database container: SQLite is a file in `./.data/` |
-| `backend/compose.yml`, `web/compose.yml` overlays                             | `compose-server.yml` overlay (git-pages server built from `Dockerfile`, plus a `cli` service under profile `cli`)      | For the "Containerized" run config                    |
+| `backend/compose.yml`, `web/compose.yml` overlays                             | `compose-server.yml` overlay (forge-pages server built from `Dockerfile`, plus a `cli` service under profile `cli`)    | For the "Containerized" run config                    |
 | `.run/*.run.xml` (IntelliJ)                                                   | `.run/*.run.xml` (GoLand / IntelliJ + Go plugin)                                                                       | See 4.5                                               |
-| `infrastructure/{_base,local,prod}.yml`, `versions.env`, `.env.example`, `pu` | `infrastructure/{_base,local,prod}.yml`, `versions.env`, `.env.example`, `server.example.yml`, `Caddyfile`, `gp-infra` | See §5                                                |
-| `backend/HealthCheck.java` (distroless has no curl)                           | `git-pages healthcheck` subcommand                                                                                     | Same reason                                           |
+| `infrastructure/{_base,local,prod}.yml`, `versions.env`, `.env.example`, `pu` | `infrastructure/{_base,local,prod}.yml`, `versions.env`, `.env.example`, `server.example.yml`, `Caddyfile`, `fp-infra` | See §5                                                |
+| `backend/HealthCheck.java` (distroless has no curl)                           | `forge-pages healthcheck` subcommand                                                                                   | Same reason                                           |
 | `package.json` scripts                                                        | `Makefile` targets (+ `package.json` for changesets/prettier only)                                                     |                                                       |
 | `DEVELOPER.md`, `CONTRIBUTING.md`                                             | same                                                                                                                   |                                                       |
 
 ### 4.2 `compose-dev.yml`
 
 ```yaml
-name: git-pages-local-dev
+name: forge-pages-local-dev
 
 services:
-  git-pages-caddy: # TLS for *.pages.localhost, on-demand gated by the server running on the host
+  forge-pages-caddy: # TLS for *.pages.localhost, on-demand gated by the server running on the host
     image: caddy:2 # pinned in versions.env-style comment for renovate
     ports: ['80:80', '443:443']
     volumes: ['./dev/Caddyfile:/etc/caddy/Caddyfile:ro', 'caddy-data:/data']
     extra_hosts: ['host.docker.internal:host-gateway']
 
-  git-pages-fakeforge: # OIDC issuer + OAuth (device & code) + forge API
+  forge-pages-fakeforge: # OIDC issuer + OAuth (device & code) + forge API
     build: { context: ., dockerfile: dev/fakeforge.Dockerfile }
     ports: ['9000:9000']
 
@@ -138,8 +138,8 @@ https:// {
 - **Base domain `pages.localhost`.** Browsers and curl resolve `*.localhost` to loopback, so `http://docs-acme.pages.localhost:8080` (direct) and `https://pr-1.docs-acme.pages.localhost` (via Caddy; run `caddy trust` once, or accept the warning) work without editing `/etc/hosts`. The CLI talks to `http://localhost:8080` directly.
 - `dev/server.dev.yml`: server config for running on the host. Data in `./.data`, forges: `fakeforge` (`http://localhost:9000`), `localhost:3000` (Forgejo, issuer `http://localhost:3000/api/actions`).
 - `dev/server.container.yml`: the same for the containerised server (forge URLs use compose service names). In this mode the CLI also runs in a container (`docker compose run --rm cli …`), so the token issuer URL and the server's view of it match.
-- `dev/deploy.sh <dir> [pr-number] [repo] [ref]`: mints a CI identity token from the fake forge (`/mint?repo=acme/docs&ref=…`) and runs `go run ./cmd/git-pages deploy`. This makes the CI path testable without CI.
-- `dev/forgejo/setup.sh`: idempotent seeding for the `forgejo` profile. It creates an admin, an OAuth app for git-pages (callback `http://localhost:8080/auth/localhost:3000/callback`), org `acme`, repo `docs` from `examples/static-site` with a workflow using `enable-openid-connect: true`, and registers the runner.
+- `dev/deploy.sh <dir> [pr-number] [repo] [ref]`: mints a CI identity token from the fake forge (`/mint?repo=acme/docs&ref=…`) and runs `go run ./cmd/forge-pages deploy`. This makes the CI path testable without CI.
+- `dev/forgejo/setup.sh`: idempotent seeding for the `forgejo` profile. It creates an admin, an OAuth app for forge-pages (callback `http://localhost:8080/auth/localhost:3000/callback`), org `acme`, repo `docs` from `examples/static-site` with a workflow using `enable-openid-connect: true`, and registers the runner.
 - `.data/` and `dev/*.local.*` are git-ignored.
 
 **fakeforge** (`cmd/fakeforge`, also used as a library by Go tests):
@@ -155,7 +155,7 @@ Administration only ever happens through the CLI on the admin's machine, talking
 
 - `internal/devseed` is compiled **only** with `-tags devseed`. On startup it reads a `devseed:` section of the server config (accounts, linked fake-forge identities, enabled namespaces, invites) and upserts it into the database.
 - The dev configs (`dev/server.dev.yml`, `dev/server.container.yml`), the e2e suite and the action self-test (`ci/self-test.server.yml`) use it. Run configurations and `make run` pass the tag.
-- Release builds (GoReleaser, both images) never set the tag. If a `devseed:` section is present, a normal binary rejects the config with an error. A CI check asserts that `git-pages version --json` of release artifacts reports `"devseed": false`.
+- Release builds (GoReleaser, both images) never set the tag. If a `devseed:` section is present, a normal binary rejects the config with an error. A CI check asserts that `forge-pages version --json` of release artifacts reports `"devseed": false`.
 
 ### 4.5 Run configurations (`.run/`, committed)
 
@@ -178,28 +178,28 @@ Administration only ever happens through the CLI on the admin's machine, talking
 
 ## 5. Production infrastructure (`infrastructure/`)
 
-Mirrored to a `git-pages/docker-compose` repository by a workflow, as poweruptime's `infra-mirror.yml` does.
+Mirrored to `github.com/forge-pages/docker-compose` by a workflow, as poweruptime's `infra-mirror.yml` does.
 
-| File                 | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `_base.yml`          | `git-pages` (image `ghcr.io/git-pages/git-pages:${GIT_PAGES_VERSION:?}`, volume `git-pages-data:/data`, `server.yml` mounted read-only, `env_file: .env`, healthcheck) and `caddy` (`${CADDY_IMAGE:?}`, volumes `caddy-data`, `caddy-config`). Internal network between them; only Caddy is published.                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `prod.yml`           | Ports `80`, `443`, `443/udp`; `Caddyfile` with `email {$ACME_EMAIL}` and `on_demand_tls { ask http://git-pages:8081/tls/ask }`, catch-all `https://` with `tls { on_demand }` → `reverse_proxy git-pages:8080`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `local.yml`          | `local_certs`, base domain `pages.localhost`, for trying the production stack locally (`./gp-infra --local start`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `versions.env`       | `CADDY_IMAGE="caddy:2.x.y" # renovate`, `GIT_PAGES_VERSION="x.y.z"`. Renovate updates it with the same regex manager as poweruptime.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `.env.example`       | `PUBLIC_URL`, `BASE_DOMAIN`, `ACME_EMAIL`, `GIT_PAGES_ENCRYPTION_KEY`, per-forge OAuth client IDs and secrets.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `server.example.yml` | Forge list and limits; secrets reference env vars.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `gp-infra`           | Helper script modelled on `pu`, with `--local` and `--dry-run`: `setup` (copy `.env`, generate the encryption key, prompt for the base domain, open the editor, check ports 80/443), `start`, `stop`, `restart`, `ps`, `logs`, `pull`, `update` (backup → checkout tag → pull → up), `backup` (`docker exec` → `git-pages server backup` _inside the server container_ → gpg-encrypted archive), `backup-verify`, `backup-restore`, `config`, `version`. After the first `start` it prints a reminder: _"Server is unclaimed. Run `git pages login --server <PUBLIC_URL>` from your machine now to become admin."_ It only manages the compose stack; it never administers git-pages itself (that happens via the CLI and the API). |
-| `README.md`          | Install, DNS (`pages.example.com` + `*.pages.example.com`), OAuth app setup per forge, update, backup/restore.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| File                 | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `_base.yml`          | `forge-pages` (image `ghcr.io/forge-pages/forge-pages:${FORGE_PAGES_VERSION:?}`, volume `forge-pages-data:/data`, `server.yml` mounted read-only, `env_file: .env`, healthcheck) and `caddy` (`${CADDY_IMAGE:?}`, volumes `caddy-data`, `caddy-config`). Internal network between them; only Caddy is published.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `prod.yml`           | Ports `80`, `443`, `443/udp`; `Caddyfile` with `email {$ACME_EMAIL}` and `on_demand_tls { ask http://forge-pages:8081/tls/ask }`, catch-all `https://` with `tls { on_demand }` → `reverse_proxy forge-pages:8080`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `local.yml`          | `local_certs`, base domain `pages.localhost`, for trying the production stack locally (`./fp-infra --local start`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `versions.env`       | `CADDY_IMAGE="caddy:2.x.y" # renovate`, `FORGE_PAGES_VERSION="x.y.z"`. Renovate updates it with the same regex manager as poweruptime.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `.env.example`       | `PUBLIC_URL`, `BASE_DOMAIN`, `ACME_EMAIL`, `FORGE_PAGES_ENCRYPTION_KEY`, per-forge OAuth client IDs and secrets.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `server.example.yml` | Forge list and limits; secrets reference env vars.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `fp-infra`           | Helper script modelled on `pu`, with `--local` and `--dry-run`: `setup` (copy `.env`, generate the encryption key, prompt for the base domain, open the editor, check ports 80/443), `start`, `stop`, `restart`, `ps`, `logs`, `pull`, `update` (backup → checkout tag → pull → up), `backup` (`docker exec` → `forge-pages server backup` _inside the server container_ → gpg-encrypted archive), `backup-verify`, `backup-restore`, `config`, `version`. After the first `start` it prints a reminder: _"Server is unclaimed. Run `git pages login --server <PUBLIC_URL>` from your machine now to become admin."_ It only manages the compose stack; it never administers forge-pages itself (that happens via the CLI and the API). |
+| `README.md`          | Install, DNS (`pages.example.com` + `*.pages.example.com`), OAuth app setup per forge, update, backup/restore.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## 6. CI/CD for this repository
 
-| Workflow      | Trigger                      | Jobs                                                                                                                                                                                                                                                                                         |
-| ------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`      | PR, push to `main`           | commitlint · prettier check · `golangci-lint` · `go test -race ./...` (unit + integration with fakeforge) · `sqlc diff` / generate check · **e2e** (compose-dev + `forgejo` profile, `go test -tags e2e`) · **action self-test** (below)                                                     |
-| `release.yml` | tags `x.y.z`, `x.y.z-beta.n` | GoReleaser: binaries (linux/darwin/windows × amd64/arm64) + man page + checksums; images `git-pages` and `git-pages-cli`, multi-arch, to GHCR + Docker Hub; tags `x.y.z`/`latest` or `x.y.z-beta.n`/`x.y.z-beta`/`latest-beta` (as poweruptime); release notes from the Changesets changelog |
-| `mirror.yml`  | push to `main` / release     | Mirror `infrastructure/` → docker-compose repo, `actions/deploy/` → action repo (move the `v1` tag on release; also mirrored to Codeberg), `ci/gitlab/` → gitlab.com component project                                                                                                       |
-| `docs.yml`    | PR, push to `main`           | **Dogfooding**: deploy `docs/` (rendered) to a real git-pages instance with the action, producing PR previews and comments                                                                                                                                                                   |
-| Renovate      | schedule                     | gomod, github-actions, docker, `versions.env` regex manager; grouping rules as in poweruptime                                                                                                                                                                                                |
+| Workflow      | Trigger                      | Jobs                                                                                                                                                                                                                                                                                             |
+| ------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ci.yml`      | PR, push to `main`           | commitlint · prettier check · `golangci-lint` · `go test -race ./...` (unit + integration with fakeforge) · `sqlc diff` / generate check · **e2e** (compose-dev + `forgejo` profile, `go test -tags e2e`) · **action self-test** (below)                                                         |
+| `release.yml` | tags `x.y.z`, `x.y.z-beta.n` | GoReleaser: binaries (linux/darwin/windows × amd64/arm64) + man page + checksums; images `forge-pages` and `forge-pages-cli`, multi-arch, to GHCR + Docker Hub; tags `x.y.z`/`latest` or `x.y.z-beta.n`/`x.y.z-beta`/`latest-beta` (as poweruptime); release notes from the Changesets changelog |
+| `mirror.yml`  | push to `main` / release     | Mirror `infrastructure/` → docker-compose repo, `actions/deploy/` → action repo (move the `v1` tag on release; also mirrored to Codeberg), `ci/gitlab/` → gitlab.com component project                                                                                                           |
+| `docs.yml`    | PR, push to `main`           | **Dogfooding**: deploy `docs/` (rendered) to a real forge-pages instance with the action, producing PR previews and comments                                                                                                                                                                     |
+| Renovate      | schedule                     | gomod, github-actions, docker, `versions.env` regex manager; grouping rules as in poweruptime                                                                                                                                                                                                    |
 
 **Action self-test** (real GitHub OIDC without external infrastructure): the job starts the freshly built server image as a background container, configured with GitHub's issuer and audience `http://localhost:8080`. The image is built with the `devseed` build tag, and `ci/self-test.server.yml` pre-enables the repo owner's namespace (see §4.4). The job then runs `./actions/deploy` against `examples/static-site`, and asserts the content with curl and `Host: …` headers.
 
@@ -209,11 +209,11 @@ Each milestone is a set of PRs that can be merged on their own. "Done when" is t
 
 ### M0: Foundations & dev infrastructure
 
-- [x] Go module, `cmd/git-pages` with cobra root, `version`, `healthcheck`, `server` (only `/healthz`). The binary works under any `argv[0]`.
-- [x] Config loading: YAML + `GIT_PAGES_*` env + `*_file`, validation with helpful errors.
+- [x] Go module, `cmd/forge-pages` with cobra root, `version`, `healthcheck`, `server` (only `/healthz`). The binary works under any `argv[0]`.
+- [x] Config loading: YAML + `FORGE_PAGES_*` env + `*_file`, validation with helpful errors.
 - [x] Store: SQLite (WAL, `busy_timeout`, `foreign_keys`), migration runner, initial schema (all v1 tables), sqlc setup.
 - [x] fakeforge v0: discovery, JWKS, `/mint`.
-- [x] `Dockerfile` (distroless static nonroot, `HEALTHCHECK ["git-pages","healthcheck"]`), `Dockerfile.cli`.
+- [x] `Dockerfile` (distroless static nonroot, `HEALTHCHECK ["forge-pages","healthcheck"]`), `Dockerfile.cli`.
 - [x] `compose-dev.yml`, `compose-server.yml`, `dev/` configs, `.run/` configs, `Makefile`.
 - [x] `DEVELOPER.md`, `CONTRIBUTING.md`, Changesets + Prettier + commitlint, `ci.yml` (lint + test), Renovate.
 
@@ -228,7 +228,7 @@ Each milestone is a set of PRs that can be merged on their own. "Done when" is t
 - [x] Deploy API: streaming multipart upload, safe extraction (no `..`/absolute/links/devices, size and count limits while streaming), staging → atomic activation, production retention, per-project deploy lock.
 - [x] Repo config parsing (strict), stored per deployment; `name`/`domain` applied on production deploys only.
 - [x] Serving: host routing (base / project / `pr-n` / 404), resolution order (redirects → file → dir index & slash redirect → clean URLs → SPA → custom 404 → built-in), header rules, ETag/Last-Modified/Range, `X-Robots-Tag` on previews.
-- [x] CLI `deploy`: CI detection (GitHub, Forgejo/Gitea, GitLab, generic `GIT_PAGES_ID_TOKEN`), tar.gz streaming, outputs (`GITHUB_OUTPUT`, job summary, GitLab dotenv).
+- [x] CLI `deploy`: CI detection (GitHub, Forgejo/Gitea, GitLab, generic `FORGE_PAGES_ID_TOKEN`), tar.gz streaming, outputs (`GITHUB_OUTPUT`, job summary, GitLab dotenv).
 - [x] Fuzz tests: archive extraction, path resolution, project-name normalisation.
 
 **Done when** the "CLI: deploy static-site" run config makes `http://docs-acme.pages.localhost:8080` serve the example, and a table-driven serving test suite covers every rule in spec 4.5.
@@ -253,23 +253,23 @@ Each milestone is a set of PRs that can be merged on their own. "Done when" is t
 - [x] e2e on local Forgejo: open PR → workflow deploys `pr-n` → comment appears → close PR → preview gone, comment updated.
 - [ ] Action self-test workflow with real GitHub OIDC (§6). _Status: workflow and `ci/self-test.server.yml` written; first run happens on GitHub._
 
-**Done when** the git-pages docs are dogfooded on a real instance, with PR previews from GitHub and a Forgejo (e.g. Codeberg) mirror.
+**Done when** the forge-pages docs are dogfooded on a real instance, with PR previews from GitHub and a Forgejo (e.g. Codeberg) mirror.
 
 ### M4: Custom domains, TLS & production stack
 
-- [x] Domain claim from repo config (production only), DNS verification (CNAME, or TXT `_git-pages.<domain>` + A/AAAA), periodic recheck, detach after 7 days failing, `domain status/recheck`, first verified project wins.
+- [x] Domain claim from repo config (production only), DNS verification (CNAME, or TXT `_forge-pages.<domain>` + A/AAAA), periodic recheck, detach after 7 days failing, `domain status/recheck`, first verified project wins.
 - [x] Internal listener with `/tls/ask` (base domain, existing project and preview hosts, verified domains).
-- [x] `infrastructure/`: `_base.yml`, `prod.yml`, `local.yml`, `versions.env`, `.env.example`, `server.example.yml`, `Caddyfile`, `gp-infra` script, README.
-- [x] `./gp-infra --local start` brings up the full production-shaped stack on `pages.localhost`.
+- [x] `infrastructure/`: `_base.yml`, `prod.yml`, `local.yml`, `versions.env`, `.env.example`, `server.example.yml`, `Caddyfile`, `fp-infra` script, README.
+- [x] `./fp-infra --local start` brings up the full production-shaped stack on `pages.localhost`.
 
-**Done when**, on a fresh VPS, `./gp-infra setup && ./gp-infra start`, then claiming the server, deploying from GitHub, and adding a custom domain produces a valid certificate for production, previews and the custom domain.
+**Done when**, on a fresh VPS, `./fp-infra setup && ./fp-infra start`, then claiming the server, deploying from GitHub, and adding a custom domain produces a valid certificate for production, previews and the custom domain.
 
 ### M5: Operational completeness
 
 - [x] Deploy tokens: create (previews-only default, `--allow-production`, expiry), list, revoke, hashed storage; revoked on project delete and account removal.
 - [x] `deployment list`, `rollback`.
-- [x] `git pages doctor` (including a single-admin warning), `git pages alias install`, install script (`gp` symlink with conflict checks), man page in archives and the install script.
-- [x] `git-pages server backup` (runs in the server container) + `gp-infra backup/backup-verify/backup-restore`.
+- [x] `git pages doctor` (including a single-admin warning), `git pages alias install`, install script (`fp` symlink with conflict checks), man page in archives and the install script.
+- [x] `forge-pages server backup` (runs in the server container) + `fp-infra backup/backup-verify/backup-restore`.
 - [ ] Generic CI (Woodpecker) documented and smoke-tested with a deploy token. _Status: documented; smoke test with a real Woodpecker pending._
 
 **Done when** every v1 checkbox in [spec 9](spec/09-roadmap.md) is ticked.
@@ -296,8 +296,8 @@ Each milestone is a set of PRs that can be merged on their own. "Done when" is t
 
 ## 9. Decisions made during planning
 
-1. **No server-side admin tooling.** Nothing is installed on the server host apart from the containers. All administration goes through `git pages …` on the admin's machine via the API. `gp-infra` only manages the compose stack. Dev and test seeding uses the `devseed` build tag (§4.4), which never ships.
+1. **No server-side admin tooling.** Nothing is installed on the server host apart from the containers. All administration goes through `git pages …` on the admin's machine via the API. `fp-infra` only manages the compose stack. Dev and test seeding uses the `devseed` build tag (§4.4), which never ships.
    - _Consequence_: if every admin loses access to their forge account, there's no recovery path short of editing the SQLite file by hand. Mitigation: encourage at least two admins (`git pages doctor` warns when you're the only admin).
-2. **Separate CI image `git-pages-cli`** (spec 6.1). GitLab needs a shell in the job image.
-3. **`git-pages healthcheck`** for the container `HEALTHCHECK`. `git-pages server backup` runs inside the server container, called by `./gp-infra backup`.
-4. **Helper script name: `./gp-infra`.**
+2. **Separate CI image `forge-pages-cli`** (spec 6.1). GitLab needs a shell in the job image.
+3. **`forge-pages healthcheck`** for the container `HEALTHCHECK`. `forge-pages server backup` runs inside the server container, called by `./fp-infra backup`.
+4. **Helper script name: `./fp-infra`.**

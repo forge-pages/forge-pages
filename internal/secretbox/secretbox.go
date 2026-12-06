@@ -62,7 +62,7 @@ func (b *Box) Open(ciphertext []byte) (string, error) {
 
 var enc = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-// NewToken returns a random token with the given prefix, e.g. "gps_…".
+// NewToken returns a random token with the given prefix, e.g. "fps_…".
 func NewToken(prefix string) string {
 	b := make([]byte, 20)
 	if _, err := rand.Read(b); err != nil {

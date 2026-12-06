@@ -16,7 +16,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/git-pages/git-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/apierr"
 )
 
 // Client is the API client (cli.Client satisfies it).
@@ -580,7 +580,7 @@ var (
 func (m *model) View() string {
 	var b strings.Builder
 	who := fmt.Sprintf("%s (%s)", m.me.Account.Name, m.me.Account.Role)
-	head := sTitle.Render("git-pages") + sDim.Render("  "+m.opts.Server+"  ·  "+who)
+	head := sTitle.Render("forge-pages") + sDim.Render("  "+m.opts.Server+"  ·  "+who)
 	if m.busy > 0 {
 		head += "  " + m.spinner.View()
 	}

@@ -1,11 +1,14 @@
 package config
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 const minimal = `
@@ -73,11 +76,11 @@ func TestLoadEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GH_CLIENT_ID", "Iv1.abc")
-	t.Setenv("GIT_PAGES_ENCRYPTION_KEY_FILE", secret)
-	t.Setenv("GIT_PAGES_DATA_DIR", "/srv/pages")
-	t.Setenv("GIT_PAGES_PREVIEWS_TTL", "7d")
-	t.Setenv("GIT_PAGES_LIMITS_MAX_UPLOAD_SIZE", "1GiB")
-	t.Setenv("GIT_PAGES_DOMAINS_SERVER_ADDRESSES", "203.0.113.1, 2001:db8::1")
+	t.Setenv("FORGE_PAGES_ENCRYPTION_KEY_FILE", secret)
+	t.Setenv("FORGE_PAGES_DATA_DIR", "/srv/pages")
+	t.Setenv("FORGE_PAGES_PREVIEWS_TTL", "7d")
+	t.Setenv("FORGE_PAGES_LIMITS_MAX_UPLOAD_SIZE", "1GiB")
+	t.Setenv("FORGE_PAGES_DOMAINS_SERVER_ADDRESSES", "203.0.113.1, 2001:db8::1")
 	c, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -100,8 +103,8 @@ func TestLoadEnv(t *testing.T) {
 	}
 
 	// Env-only configuration.
-	t.Setenv("GIT_PAGES_PUBLIC_URL", "https://p.example.org")
-	t.Setenv("GIT_PAGES_BASE_DOMAIN", "p.example.org")
+	t.Setenv("FORGE_PAGES_PUBLIC_URL", "https://p.example.org")
+	t.Setenv("FORGE_PAGES_BASE_DOMAIN", "p.example.org")
 	if _, err := Load(""); err != nil {
 		t.Fatalf("env-only config: %v", err)
 	}
@@ -163,6 +166,65 @@ headers:
 	if _, err := LoadRepo(filepath.Join(t.TempDir(), "missing.yml"), true); err == nil {
 		t.Fatal("a missing --config file should fail")
 	}
+}
+
+func TestLegacyConfigNames(t *testing.T) {
+	t.Setenv("GIT_PAGES_PUBLIC_URL", "https://pages.example.com")
+	t.Setenv("GIT_PAGES_BASE_DOMAIN", "pages.example.com")
+	t.Setenv("FORGE_PAGES_BASE_DOMAIN", "sites.example.com")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PublicURL != "https://pages.example.com" || cfg.BaseDomain != "sites.example.com" {
+		t.Fatalf("unexpected config precedence: %s, %s", cfg.PublicURL, cfg.BaseDomain)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, RepoFileName)
+	if err := os.WriteFile(filepath.Join(dir, "git-pages.yml"), []byte("spa: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := LoadRepo(path, false)
+	if err != nil || !legacy.SPA {
+		t.Fatalf("legacy repo config: %+v, %v", legacy, err)
+	}
+	if err := os.WriteFile(path, []byte("spa: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	current, err := LoadRepo(path, false)
+	if err != nil || current.SPA {
+		t.Fatalf("current repo config: %+v, %v", current, err)
+	}
+}
+
+func FuzzParseRepo(f *testing.F) {
+	f.Add("")
+	f.Add("name: docs\ndomain: docs.example.com\nspa: true\nclean_urls: false\n")
+	f.Add("redirects: [{from: /blog/*, to: /posts/:splat}]\nheaders: [{for: /*, set: {X-Frame-Options: DENY}}]")
+	f.Add("headers: [{for: /*, set: {Set-Cookie: a=b}}]")
+	f.Fuzz(func(t *testing.T, input string) {
+		cfg, err := ParseRepo([]byte(input))
+		if err != nil {
+			return
+		}
+		encoded, err := yaml.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roundTrip, err := ParseRepo(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// YAML may omit empty lists. Compare the effective serialized config.
+		encodedAgain, err := yaml.Marshal(roundTrip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(encoded, encodedAgain) {
+			t.Fatal("repo config changed after a parse and serialization round trip")
+		}
+	})
 }
 
 func TestPatterns(t *testing.T) {

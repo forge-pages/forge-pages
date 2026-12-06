@@ -1,4 +1,4 @@
-// Package config loads the server config (server.yml) and parses repo configs (git-pages.yml).
+// Package config loads the server config (server.yml) and parses repo configs (forge-pages.yml).
 package config
 
 import (
@@ -20,7 +20,10 @@ import (
 )
 
 // DefaultPath is where the server looks for its config when --config is not given.
-const DefaultPath = "/etc/git-pages/server.yml"
+const (
+	DefaultPath       = "/etc/forge-pages/server.yml"
+	LegacyDefaultPath = "/etc/git-pages/server.yml"
+)
 
 // Forge types.
 const (
@@ -161,7 +164,7 @@ func Defaults() *Server {
 }
 
 // Load reads the config file at path (if non-empty), applies ${VAR} expansion,
-// GIT_PAGES_* environment overrides and *_file secrets, and validates the result.
+// FORGE_PAGES_* environment overrides and *_file secrets, and validates the result.
 func Load(path string) (*Server, error) {
 	c := Defaults()
 	if path != "" {
@@ -173,7 +176,7 @@ func Load(path string) (*Server, error) {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	if err := applyEnv(reflect.ValueOf(c).Elem(), "GIT_PAGES", os.LookupEnv); err != nil {
+	if err := applyEnv(reflect.ValueOf(c).Elem(), "FORGE_PAGES", lookupEnv); err != nil {
 		return nil, err
 	}
 	if err := c.Validate(); err != nil {
@@ -195,7 +198,7 @@ func Parse(raw []byte) (*Server, error) {
 }
 
 func (c *Server) parse(raw []byte) error {
-	expanded, err := expandEnv(raw, os.LookupEnv)
+	expanded, err := expandEnv(raw, lookupEnv)
 	if err != nil {
 		return err
 	}

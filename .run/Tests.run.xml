@@ -1,10 +1,10 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Tests" type="GoTestRunConfiguration" factoryName="Go Test">
-    <module name="git-pages" />
+    <module name="forge-pages" />
     <working_directory value="$PROJECT_DIR$" />
     <go_parameters value="-race" />
     <kind value="DIRECTORY" />
-    <package value="github.com/git-pages/git-pages" />
+    <package value="github.com/forge-pages/forge-pages" />
     <directory value="$PROJECT_DIR$" />
     <filePath value="$PROJECT_DIR$" />
     <framework value="gotest" />

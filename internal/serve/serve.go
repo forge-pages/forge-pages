@@ -19,9 +19,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 // HostKind classifies a request host.

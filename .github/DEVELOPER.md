@@ -10,7 +10,7 @@
 
 | Path                                             | Contents                                                                                                    |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `cmd/git-pages`                                  | The one binary: server + CLI (works as `git-pages`, `git pages`, `gp`)                                      |
+| `cmd/forge-pages`                                | The one binary: server + CLI (works as `forge-pages`, `git pages`, `fp`)                                    |
 | `cmd/fakeforge`                                  | Fake forge for local dev and tests: OIDC issuer, OAuth, forge API                                           |
 | `internal/…`                                     | Server and CLI packages (see the [implementation plan](../docs/IMPLEMENTATION-PLAN.md#3-repository-layout)) |
 | `e2e/`                                           | End-to-end tests (`-tags e2e`)                                                                              |
@@ -31,8 +31,8 @@ make deploy-preview  # → http://pr-1.docs-acme.pages.localhost:8080
 
 - **Dev data** lives in `./.data` (git-ignored). Delete it to start fresh.
 - **Seeding**: the dev configs contain a `devseed:` section (accounts, fake-forge identities, enabled namespaces). It's only applied by binaries built with `-tags devseed`; release builds reject it. Run configs and `make run` set the tag.
-- **CI without CI**: `dev/deploy.sh <dir> [pr] [repo] [ref]` mints a CI identity token from the fake forge (`SHAPE=github|gitlab|forgejo`) and runs `git-pages deploy`.
-- **Login**: run config "CLI: login (fake forge)", or `go run ./cmd/git-pages login --server http://localhost:8080 --forge fakeforge`. The fake forge's approve page lets you pick a user (`alice`, `bob`, …, see `dev/fakeforge.yml`). Preview comments it receives are listed at http://localhost:9000/comments.
+- **CI without CI**: `dev/deploy.sh <dir> [pr] [repo] [ref]` mints a CI identity token from the fake forge (`SHAPE=github|gitlab|forgejo`) and runs `forge-pages deploy`.
+- **Login**: run config "CLI: login (fake forge)", or `go run ./cmd/forge-pages login --server http://localhost:8080 --forge fakeforge`. The fake forge's approve page lets you pick a user (`alice`, `bob`, …, see `dev/fakeforge.yml`). Preview comments it receives are listed at http://localhost:9000/comments.
 - **Containerised**: `make run-container` (run config "Containerized") runs the server from the `Dockerfile`; use `CONTAINER=1 dev/deploy.sh …` so the CLI also runs in a container.
 
 ### Real forges
@@ -58,6 +58,6 @@ Integration tests use `httptest`, the fake forge as a library and a temp SQLite 
 ## Releases
 
 1. Every user-visible change ships with a changeset (`pnpm changeset`).
-2. To release, run `pnpm version` (writes `CHANGELOG.md`, bumps `package.json`), commit, and tag `x.y.z` (or `x.y.z-beta.n`).
-3. `release.yml` runs GoReleaser: binaries + man page + checksums, images `git-pages` and `git-pages-cli` (multi-arch, GHCR + Docker Hub), and verifies that release builds have `"devseed": false`.
-4. `mirror.yml` pushes `infrastructure/`, `actions/deploy/` (moving `v<major>`) and `ci/gitlab/` to their repositories.
+2. To release, run `pnpm run version` (writes `CHANGELOG.md`, bumps `package.json`), commit, and tag `x.y.z` (or `x.y.z-beta.n`).
+3. `release.yml` runs GoReleaser: binaries + man page + checksums, images `forge-pages` and `forge-pages-cli` (multi-arch, GHCR + Docker Hub), and verifies that release builds have `"devseed": false`.
+4. After the release image passes its startup check, `release.yml` calls `mirror.yml` to tag `infrastructure/`, `actions/deploy/` (moving `v<major>`) and `ci/gitlab/` in their repositories. Set the three `MIRROR_*_TOKEN` repository secrets for publishing.

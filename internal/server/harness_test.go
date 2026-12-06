@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/cli"
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/deploy"
-	"github.com/git-pages/git-pages/internal/fakeforge"
-	"github.com/git-pages/git-pages/internal/server"
+	"github.com/forge-pages/forge-pages/internal/cli"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/deploy"
+	"github.com/forge-pages/forge-pages/internal/fakeforge"
+	"github.com/forge-pages/forge-pages/internal/server"
 )
 
 // clock is a controllable time source: real time plus an offset.
@@ -92,7 +92,7 @@ func (d *fakeDNS) setCNAME(host, target string) {
 func (d *fakeDNS) clear(host string) {
 	d.mu.Lock()
 	delete(d.cname, host)
-	delete(d.txt, "_git-pages."+host)
+	delete(d.txt, "_forge-pages."+host)
 	delete(d.ips, host)
 	d.mu.Unlock()
 }
@@ -101,7 +101,7 @@ type swap struct{ h http.Handler }
 
 func (s *swap) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.h.ServeHTTP(w, r) }
 
-// env is a running git-pages server wired to an in-process fake forge.
+// env is a running forge-pages server wired to an in-process fake forge.
 type env struct {
 	t     *testing.T
 	ff    *fakeforge.Server
@@ -138,7 +138,7 @@ forges:
     type: fake
     url: %s
     oauth:
-      client_id: git-pages-test
+      client_id: forge-pages-test
       client_secret: test-secret
 domains:
   server_addresses: [203.0.113.10]

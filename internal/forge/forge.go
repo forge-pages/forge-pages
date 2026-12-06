@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/git-pages/git-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/config"
 )
 
 // Permission on a repository.

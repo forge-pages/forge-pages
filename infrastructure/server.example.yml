@@ -1,13 +1,13 @@
-# git-pages server config, copied to server.yml by `./gp-infra setup`.
+# forge-pages server config, copied to server.yml by `./fp-infra setup`.
 # ${VAR} references are expanded from the environment (.env). Every key can also be
-# overridden with GIT_PAGES_<PATH>, e.g. GIT_PAGES_PUBLIC_URL. Reference: docs/spec/05-configuration.md
+# overridden with FORGE_PAGES_<PATH>, e.g. FORGE_PAGES_PUBLIC_URL. Reference: docs/spec/05-configuration.md
 
 public_url: ${PUBLIC_URL}
 base_domain: ${BASE_DOMAIN}
 listen: ":8080"
 internal_listen: ":8081" # /tls/ask for Caddy; only on the internal compose network
 data_dir: /data
-# encryption key: GIT_PAGES_ENCRYPTION_KEY in .env (or encryption_key_file: /run/secrets/key)
+# encryption key: FORGE_PAGES_ENCRYPTION_KEY in .env (or encryption_key_file: /run/secrets/key)
 
 log:
   format: json

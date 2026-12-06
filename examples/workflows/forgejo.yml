@@ -22,7 +22,7 @@ jobs:
           server: https://pages.example.com
           dir: dist
           # Private repos on Forgejo 15, or instances without CI identity tokens:
-          # token: ${{ secrets.GIT_PAGES_TOKEN }}
+          # token: ${{ secrets.FORGE_PAGES_TOKEN }}
 
   cleanup:
     if: github.event.action == 'closed'

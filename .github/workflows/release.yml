@@ -6,26 +6,27 @@ on:
       - "[0-9]+.[0-9]+.[0-9]+"
       - "[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
 
-permissions:
-  contents: write
-  packages: write
+permissions: {}
 
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with: { go-version-file: go.mod }
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -34,7 +35,7 @@ jobs:
           version=${GITHUB_REF_NAME}
           awk -v v="## ${version}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > "$RUNNER_TEMP/notes.md" || true
           [ -s "$RUNNER_TEMP/notes.md" ] || echo "Release ${version}" > "$RUNNER_TEMP/notes.md"
-      - uses: goreleaser/goreleaser-action@v6
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           version: "~> v2"
           args: release --clean --release-notes ${{ runner.temp }}/notes.md
@@ -42,6 +43,34 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: release binaries have no devseed
         run: |
-          bin=$(find dist -path '*linux_amd64*' -name git-pages -type f | head -1)
+          bin=$(find dist -path '*linux_amd64*' -name forge-pages -type f | head -1)
           "$bin" version --json | tee /dev/stderr | jq -e '.devseed == false'
-          docker run --rm --platform linux/amd64 "ghcr.io/git-pages/git-pages:${GITHUB_REF_NAME}" version --json | jq -e '.devseed == false'
+          docker run --rm --platform linux/amd64 "ghcr.io/forge-pages/forge-pages:${GITHUB_REF_NAME}" version --json | jq -e '.devseed == false'
+      - name: release image starts on a fresh volume
+        run: |
+          set -euo pipefail
+          container=$(docker run -d --platform linux/amd64 --network none \
+            -e FORGE_PAGES_PUBLIC_URL=http://localhost:8080 \
+            -e FORGE_PAGES_BASE_DOMAIN=pages.localhost \
+            "ghcr.io/forge-pages/forge-pages:${GITHUB_REF_NAME}")
+          trap 'docker rm -fv "$container" >/dev/null' EXIT
+          for _ in $(seq 30); do
+            docker exec "$container" forge-pages healthcheck && exit 0
+            [ "$(docker inspect -f '{{.State.Running}}' "$container")" = true ] || break
+            sleep 1
+          done
+          docker logs "$container"
+          exit 1
+
+  mirror:
+    needs: goreleaser
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mirror.yml
+    with:
+      tag: ${{ github.ref_name }}
+      prerelease: ${{ contains(github.ref_name, '-beta.') }}
+    secrets:
+      MIRROR_GITHUB_TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
+      MIRROR_CODEBERG_TOKEN: ${{ secrets.MIRROR_CODEBERG_TOKEN }}
+      MIRROR_GITLAB_TOKEN: ${{ secrets.MIRROR_GITLAB_TOKEN }}

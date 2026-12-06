@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/deploy"
-	"github.com/git-pages/git-pages/internal/fakeforge"
-	"github.com/git-pages/git-pages/internal/server"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/deploy"
+	"github.com/forge-pages/forge-pages/internal/fakeforge"
+	"github.com/forge-pages/forge-pages/internal/server"
 )
 
 const (
@@ -92,7 +92,7 @@ func TestDeployFlow(t *testing.T) {
 	e.wantErr(err, 401, "invalid_token")
 	_, err = e.deploy(e.mint("acme/docs", main, func(o *fakeforge.MintOptions) { o.Age = time.Hour }), deploy.Request{}, site1)
 	e.wantErr(err, 401, "invalid_token")
-	_, err = e.deploy("gp_nope", deploy.Request{}, site1)
+	_, err = e.deploy("fp_nope", deploy.Request{}, site1)
 	e.wantErr(err, 401, "invalid_token")
 
 	// Changing the production branch (repo admin) moves production.
@@ -194,7 +194,7 @@ func TestLoginsAndInvites(t *testing.T) {
 
 	var inv struct{ Code string }
 	e.must(e.call("POST", "/api/v1/invites", alice, map[string]any{}, &inv))
-	if !strings.HasPrefix(inv.Code, "gpi_") {
+	if !strings.HasPrefix(inv.Code, "fpi_") {
 		t.Fatalf("invite code %q", inv.Code)
 	}
 	bob := e.mustLogin("bob", inv.Code)
@@ -362,7 +362,7 @@ func TestDeployTokens(t *testing.T) {
 		Token string
 	}
 	e.must(e.call("POST", "/api/v1/projects/"+url.PathEscape("fakeforge/acme/spa")+"/tokens", alice, map[string]any{"description": "ci"}, &tok))
-	if !strings.HasPrefix(tok.Token, "gp_") {
+	if !strings.HasPrefix(tok.Token, "fp_") {
 		t.Fatalf("token %q", tok.Token)
 	}
 	_, err := e.deploy(tok.Token, deploy.Request{}, site{"index.html": "x"})
@@ -414,6 +414,51 @@ func TestNameBindingAndConflicts(t *testing.T) {
 	// Reserved and invalid names are rejected.
 	_, err = e.deploy(e.mint("alice/blog", main), deploy.Request{Config: config.Repo{Name: "api"}}, site{"index.html": "x"})
 	e.wantErr(err, 400, "invalid_name")
+}
+
+func TestRejectedDeploymentKeepsProjectState(t *testing.T) {
+	e := newEnv(t, "limits:\n  max_file_size: 10B\n")
+	admin := e.mustLogin("alice", "")
+	e.enable(admin, "fakeforge/acme")
+	req := deploy.Request{Config: config.Repo{Name: "handbook"}}
+
+	_, err := e.deploy(e.mint("acme/docs", "refs/heads/feature"), req, site{"index.html": "original"})
+	e.wantErr(err, http.StatusForbidden, "not_production_branch")
+	e.wantErr(e.call("GET", "/api/v1/projects/handbook", admin, nil, nil), http.StatusNotFound, "project_not_found")
+
+	token := e.mint("acme/docs", main)
+	largeSite := site{"index.html": strings.Repeat("x", 11)}
+	_, err = e.deploy(token, req, largeSite)
+	e.wantErr(err, http.StatusRequestEntityTooLarge, "file_too_large")
+	e.wantErr(e.call("GET", "/api/v1/projects/handbook", admin, nil, nil), http.StatusNotFound, "project_not_found")
+
+	e.mustDeploy(token, deploy.Request{}, site{"index.html": "original"})
+	_, err = e.deploy(token, req, largeSite)
+	e.wantErr(err, http.StatusRequestEntityTooLarge, "file_too_large")
+	if code, got := e.body(docs, "/"); code != http.StatusOK || got != "original" {
+		t.Fatalf("production after rejected rename: %d %q", code, got)
+	}
+	e.wantErr(e.call("GET", "/api/v1/projects/handbook", admin, nil, nil), http.StatusNotFound, "project_not_found")
+}
+
+func TestRecreatedPreviewUsesCurrentConfig(t *testing.T) {
+	e := newEnv(t, "")
+	admin := e.mustLogin("alice", "")
+	e.enable(admin, "fakeforge/acme")
+	token := e.mint("acme/docs", pr(5))
+	first := e.mustDeploy(token, deploy.Request{Config: config.Repo{SPA: true}}, site{"index.html": "old"})
+	host := "pr-5." + docs
+	if code, _ := e.body(host, "/route"); code != http.StatusOK {
+		t.Fatalf("expected SPA fallback, got %d", code)
+	}
+	e.must(e.call("DELETE", "/api/v1/projects/_/previews/5", token, nil, nil))
+	second := e.mustDeploy(token, deploy.Request{}, site{"index.html": "new"})
+	if second.DeploymentID <= first.DeploymentID {
+		t.Fatalf("deployment ID did not advance: %d after %d", second.DeploymentID, first.DeploymentID)
+	}
+	if code, _ := e.body(host, "/route"); code != http.StatusNotFound {
+		t.Fatalf("expected the new preview to return 404, got %d", code)
+	}
 }
 
 func TestCustomDomains(t *testing.T) {
@@ -489,7 +534,7 @@ func TestCustomDomains(t *testing.T) {
 
 	// TXT + A records also verify.
 	e.dns.mu.Lock()
-	e.dns.txt["_git-pages.docs.example.org"] = []string{"docs-acme"}
+	e.dns.txt["_forge-pages.docs.example.org"] = []string{"docs-acme"}
 	e.dns.ips["docs.example.org"] = []string{"203.0.113.10"}
 	e.dns.mu.Unlock()
 	e.mustDeploy(e.mint("acme/docs", main), deploy.Request{Config: cfg}, site{"index.html": "docs"})
@@ -635,7 +680,7 @@ func TestBackup(t *testing.T) {
 	if err := server.Backup(context.Background(), e.cfg, dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "git-pages.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "forge-pages.db")); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, "deployments", fmt.Sprint(res.DeploymentID), "index.html"))
@@ -644,5 +689,30 @@ func TestBackup(t *testing.T) {
 	}
 	if err := server.Backup(context.Background(), e.cfg, dir); err == nil {
 		t.Fatal("backup overwrote an existing snapshot")
+	}
+}
+
+func TestBackupFailsIfPublishedFilesAreMissing(t *testing.T) {
+	e := newEnv(t, "")
+	admin := e.mustLogin("alice", "")
+	e.enable(admin, "fakeforge/acme")
+	res := e.mustDeploy(e.mint("acme/docs", main), deploy.Request{}, site{"index.html": "backed up"})
+	src := filepath.Join(e.cfg.DataDir, "deployments", fmt.Sprint(res.DeploymentID))
+	if err := os.Rename(src, src+".hold"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "snap")
+	if err := server.Backup(context.Background(), e.cfg, dir); err == nil {
+		t.Fatal("backup succeeded with missing files")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("failed backup left files in the destination: %v, %v", entries, err)
+	}
+	if err := os.Rename(src+".hold", src); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Backup(context.Background(), e.cfg, dir); err != nil {
+		t.Fatalf("retry failed: %v", err)
 	}
 }

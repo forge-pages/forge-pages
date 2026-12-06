@@ -9,28 +9,30 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/accounts"
-	"github.com/git-pages/git-pages/internal/api"
-	"github.com/git-pages/git-pages/internal/auth"
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/deploy"
-	"github.com/git-pages/git-pages/internal/devseed"
-	"github.com/git-pages/git-pages/internal/domains"
-	"github.com/git-pages/git-pages/internal/forge"
-	"github.com/git-pages/git-pages/internal/namespaces"
-	"github.com/git-pages/git-pages/internal/oidc"
-	"github.com/git-pages/git-pages/internal/perms"
-	"github.com/git-pages/git-pages/internal/secretbox"
-	"github.com/git-pages/git-pages/internal/serve"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/tlsask"
-	"github.com/git-pages/git-pages/internal/version"
+	"github.com/forge-pages/forge-pages/internal/accounts"
+	"github.com/forge-pages/forge-pages/internal/api"
+	"github.com/forge-pages/forge-pages/internal/auth"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/deploy"
+	"github.com/forge-pages/forge-pages/internal/devseed"
+	"github.com/forge-pages/forge-pages/internal/domains"
+	"github.com/forge-pages/forge-pages/internal/forge"
+	"github.com/forge-pages/forge-pages/internal/namespaces"
+	"github.com/forge-pages/forge-pages/internal/oidc"
+	"github.com/forge-pages/forge-pages/internal/perms"
+	"github.com/forge-pages/forge-pages/internal/secretbox"
+	"github.com/forge-pages/forge-pages/internal/serve"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/tlsask"
+	"github.com/forge-pages/forge-pages/internal/version"
 )
 
 // Options inject dependencies for tests.
@@ -40,7 +42,7 @@ type Options struct {
 	Now        func() time.Time
 }
 
-// Server is a fully wired git-pages server.
+// Server is a fully wired forge-pages server.
 type Server struct {
 	Cfg        *config.Server
 	Log        *slog.Logger
@@ -143,7 +145,24 @@ func (s *Server) Close() error { return s.Store.Close() }
 // Run serves until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) error {
 	cfg := s.Cfg
-	s.Log.Info("starting git-pages", "version", version.Get().Version, "listen", cfg.Listen, "internal", cfg.InternalListen,
+	lc := net.ListenConfig{}
+	publicListener, err := lc.Listen(ctx, "tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("public listener %s: %w", cfg.Listen, err)
+	}
+	defer publicListener.Close()
+	internalListener, err := lc.Listen(ctx, "tcp", cfg.InternalListen)
+	if err != nil {
+		return fmt.Errorf("internal listener %s: %w", cfg.InternalListen, err)
+	}
+	defer internalListener.Close()
+	return s.Serve(ctx, publicListener, internalListener)
+}
+
+// Serve runs the server on already bound public and internal listeners.
+func (s *Server) Serve(ctx context.Context, publicListener, internalListener net.Listener) error {
+	cfg := s.Cfg
+	s.Log.Info("starting forge-pages", "version", version.Get().Version, "listen", cfg.Listen, "internal", cfg.InternalListen,
 		"public_url", cfg.PublicURL, "base_domain", cfg.BaseDomain, "data_dir", cfg.DataDir, "forges", len(cfg.Forges))
 	if !strings.HasPrefix(cfg.InternalListen, "127.") && !strings.HasPrefix(cfg.InternalListen, "localhost:") && !strings.HasPrefix(cfg.InternalListen, "[::1]") {
 		s.Log.Info("internal listener is not bound to loopback; make sure it is not reachable from outside", "internal_listen", cfg.InternalListen)
@@ -152,8 +171,8 @@ func (s *Server) Run(ctx context.Context) error {
 	internal := &http.Server{Addr: cfg.InternalListen, Handler: s.Internal, ReadHeaderTimeout: 5 * time.Second}
 
 	errc := make(chan error, 2)
-	go func() { errc <- listen(public, "public") }()
-	go func() { errc <- listen(internal, "internal") }()
+	go func() { errc <- serveListener(public, publicListener, "public") }()
+	go func() { errc <- serveListener(internal, internalListener, "internal") }()
 
 	jobs, stopJobs := context.WithCancel(ctx)
 	defer stopJobs()
@@ -163,20 +182,21 @@ func (s *Server) Run(ctx context.Context) error {
 	go every(jobs, cfg.Domains.RecheckInterval.D(), false, s.Domains.RecheckAll)
 	go every(jobs, 24*time.Hour, true, s.Namespaces.RefreshGitLab)
 
+	var err error
 	select {
-	case err := <-errc:
-		return err
+	case err = <-errc:
 	case <-ctx.Done():
 	}
+	stopJobs()
 	s.Log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_ = internal.Shutdown(sctx)
-	return public.Shutdown(sctx)
+	return errors.Join(err, public.Shutdown(sctx))
 }
 
-func listen(srv *http.Server, name string) error {
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+func serveListener(srv *http.Server, listener net.Listener, name string) error {
+	if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("%s listener %s: %w", name, srv.Addr, err)
 	}
 	return nil
@@ -245,39 +265,60 @@ func logRequests(log *slog.Logger, h http.Handler) http.Handler {
 	})
 }
 
-// Backup writes a consistent snapshot: <dir>/git-pages.db (VACUUM INTO) and <dir>/deployments/.
+// Backup writes a consistent snapshot: <dir>/forge-pages.db (VACUUM INTO) and <dir>/deployments/.
 func Backup(ctx context.Context, cfg *config.Server, dir string) error {
-	if err := os.MkdirAll(filepath.Join(dir, "deployments"), 0o750); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	dbPath := filepath.Join(dir, store.FileName)
-	if _, err := os.Stat(dbPath); err == nil {
-		return fmt.Errorf("%s already exists", dbPath)
+	staging, err := os.MkdirTemp(dir, ".forge-pages-backup-")
+	if err != nil {
+		return err
 	}
+	defer func() { _ = os.RemoveAll(staging) }()
 	st, err := store.Open(ctx, cfg.DataDir)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
-	if err := st.Backup(ctx, dbPath); err != nil {
-		return fmt.Errorf("snapshotting database: %w", err)
-	}
-	// Deployments are immutable once activated, so copying them after the snapshot is consistent:
-	// every deployment referenced by the snapshot exists (newer ones are simply extra).
-	ids, err := st.ListDeploymentIDs(ctx)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		src := serve.DeploymentDir(cfg.DataDir, id)
-		if _, err := os.Stat(src); err != nil {
-			continue
+	// The immediate transaction blocks deployment and GC writes across processes.
+	// In WAL mode VACUUM INTO can read the same frozen state on another connection.
+	return st.Tx(ctx, func(q *db.Queries) error {
+		dbPath := filepath.Join(dir, store.FileName)
+		deployments := filepath.Join(dir, "deployments")
+		for _, path := range []string{dbPath, deployments} {
+			if _, err := os.Lstat(path); err == nil {
+				return fmt.Errorf("%s already exists", path)
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
-		if err := copyTree(src, filepath.Join(dir, "deployments", filepath.Base(src))); err != nil {
-			return fmt.Errorf("copying deployment %d: %w", id, err)
+
+		snapshot := filepath.Join(staging, store.FileName)
+		if err := st.Backup(ctx, snapshot); err != nil {
+			return fmt.Errorf("snapshotting database: %w", err)
 		}
-	}
-	return nil
+		ids, err := q.ListPublishedDeploymentIDs(ctx)
+		if err != nil {
+			return err
+		}
+		stagedDeployments := filepath.Join(staging, "deployments")
+		if err := os.Mkdir(stagedDeployments, 0o750); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			src := serve.DeploymentDir(cfg.DataDir, id)
+			if err := copyTree(src, filepath.Join(stagedDeployments, filepath.Base(src))); err != nil {
+				return fmt.Errorf("copying deployment %d: %w", id, err)
+			}
+		}
+		if err := os.Rename(stagedDeployments, deployments); err != nil {
+			return err
+		}
+		if err := os.Rename(snapshot, dbPath); err != nil {
+			return errors.Join(err, os.RemoveAll(deployments))
+		}
+		return nil
+	})
 }
 
 func copyTree(src, dst string) error {

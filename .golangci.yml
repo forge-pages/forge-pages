@@ -51,4 +51,4 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/git-pages/git-pages
+        - github.com/forge-pages/forge-pages

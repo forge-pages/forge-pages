@@ -4,15 +4,15 @@
 
 `git pages doctor` checks your local setup and the server:
 
-| Check                                                                 | Fix                                                                   |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `git-pages` on `PATH`                                                 | Reinstall, or add the install dir to `PATH`                           |
-| `gp` shadowed by a shell alias (e.g. oh-my-zsh `alias gp='git push'`) | `unalias gp` in your shell rc, use `git pages`, or pick another alias |
-| `gp` resolves to another program (e.g. PARI/GP)                       | Use `git pages`; `git pages alias install` refuses to overwrite it    |
-| man page installed (`git pages --help`)                               | Reinstall with `install.sh`, or use `git pages help`                  |
-| server reachable, version                                             | Check `--server` / `GIT_PAGES_SERVER`, DNS, proxy                     |
-| logged in, session valid                                              | `git pages login`                                                     |
-| only one admin on the server                                          | `git pages invite create --admin` for a second admin                  |
+| Check                                           | Fix                                                             |
+| ----------------------------------------------- | --------------------------------------------------------------- |
+| `forge-pages` on `PATH`                         | Reinstall, or add the install dir to `PATH`                     |
+| `fp` is shadowed by a shell alias               | Run `unalias fp` after the alias loads, or use `forge-pages`    |
+| `fp` or `git-pages` resolves to another program | Run `forge-pages doctor` to identify the conflicting executable |
+| man page installed (`git pages --help`)         | Reinstall with `install.sh`, or use `git pages help`            |
+| server reachable, version                       | Check `--server` / `FORGE_PAGES_SERVER`, DNS, proxy             |
+| logged in, session valid                        | `git pages login`                                               |
+| only one admin on the server                    | `git pages invite create --admin` for a second admin            |
 
 ## Deploy errors
 
@@ -24,8 +24,8 @@
 | `not_production_branch`                                                                  | Production deploys must come from the production branch                                                                                                                          | Deploy from it, or `git pages project set <name> --production-branch <b>`                                                                                                              |
 | `production_from_pr` / `preview_mismatch`                                                | A PR pipeline asked for production, or for another PR's preview                                                                                                                  | Let the CLI pick the target; don't pass `--production` in PR pipelines                                                                                                                 |
 | `production_not_allowed` / `preview_not_allowed`                                         | The deploy token doesn't allow this target                                                                                                                                       | Create a token with `--allow-production`, or pass `--preview <n>`                                                                                                                      |
-| `name_taken`                                                                             | Another project holds the name                                                                                                                                                   | Set `name: <other>` in `git-pages.yml` (applies on the next production deploy)                                                                                                         |
-| `invalid_name` / `invalid_config`                                                        | `git-pages.yml` is invalid (reserved name, bad redirect, forbidden header, …)                                                                                                    | Fix the file; the message names the field                                                                                                                                              |
+| `name_taken`                                                                             | Another project holds the name                                                                                                                                                   | Set `name: <other>` in `forge-pages.yml` (applies on the next production deploy)                                                                                                       |
+| `invalid_name` / `invalid_config`                                                        | `forge-pages.yml` is invalid (reserved name, bad redirect, forbidden header, …)                                                                                                  | Fix the file; the message names the field                                                                                                                                              |
 | `superseded`                                                                             | A newer deploy for the same project arrived while this one was waiting                                                                                                           | Nothing; the newer deploy wins                                                                                                                                                         |
 | `upload_too_large` / `too_large` / `file_too_large` / `too_many_files` / `path_too_long` | Upload, extracted size, single file, file count or path length over `limits`                                                                                                     | Shrink the site, or raise `limits` in the server config                                                                                                                                |
 | `invalid_archive` / `invalid_entry` / `invalid_path`                                     | Links, `..`, absolute paths or device files in the upload                                                                                                                        | Don't ship symlinks in the build output                                                                                                                                                |
@@ -36,14 +36,14 @@ No CI identity token at all:
 
 - **GitHub**: `permissions: id-token: write` missing, or a fork PR (no token by design).
 - **Forgejo**: `enable-openid-connect: true` missing on the job, a runner older than v12.5 ("Unknown Property enable-openid-connect"), or Forgejo < 15 (use a deploy token).
-- **GitLab**: `id_tokens:` missing, so `GIT_PAGES_ID_TOKEN` is empty.
+- **GitLab**: `id_tokens:` missing, so `FORGE_PAGES_ID_TOKEN` is empty.
 
 ## Preview comment missing
 
 The comment is best effort and only produces a warning:
 
 - GitHub: `permissions: pull-requests: write`.
-- GitLab: `GIT_PAGES_GITLAB_TOKEN` not set, or the token lacks `api` scope / Reporter role.
+- GitLab: `FORGE_PAGES_GITLAB_TOKEN` not set, or the token lacks `api` scope / Reporter role.
 - `--no-comment` / `comment: false` set.
 
 ## Custom domain not working
@@ -51,7 +51,7 @@ The comment is best effort and only produces a warning:
 `git pages domain status <project>` shows the last check. Requirements:
 
 - Subdomain: `CNAME docs.tool.com → docs-acme.pages.example.com`, or
-- Apex: `TXT _git-pages.docs.tool.com "docs-acme"` plus A/AAAA records pointing at the server.
+- Apex: `TXT _forge-pages.docs.tool.com "docs-acme"` plus A/AAAA records pointing at the server.
 
 Then `git pages domain recheck <project>`. Domains failing for 7 days in a row are detached. The domain is only claimed by production deploys.
 

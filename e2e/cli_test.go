@@ -6,10 +6,10 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/git-pages/git-pages/internal/cli"
+	"github.com/forge-pages/forge-pages/internal/cli"
 )
 
-// runCLI runs the git-pages CLI in-process with only the given environment.
+// runCLI runs the forge-pages CLI in-process with only the given environment.
 func runCLI(t *testing.T, vars map[string]string, args ...string) (string, error) {
 	t.Helper()
 	if vars["XDG_CONFIG_HOME"] == "" {

@@ -20,11 +20,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/cienv"
-	"github.com/git-pages/git-pages/internal/comment"
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/deploy"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/cienv"
+	"github.com/forge-pages/forge-pages/internal/comment"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/deploy"
 )
 
 type deployOpts struct {
@@ -47,10 +47,10 @@ func deployCmd(g *Globals) *cobra.Command {
 branch, a preview pr-<n> in a pull/merge request pipeline. The server enforces who may deploy where.
 
 Credentials: the CI identity token of GitHub Actions, Forgejo/Gitea Actions (requested automatically)
-or GitLab CI ($GIT_PAGES_ID_TOKEN), or a deploy token (--token / $GIT_PAGES_TOKEN).`,
-		Example: `  git-pages deploy ./dist
-  git-pages deploy --delete                         # on PR close
-  GIT_PAGES_TOKEN=gp_… git-pages deploy dist --preview 42`,
+or GitLab CI ($FORGE_PAGES_ID_TOKEN), or a deploy token (--token / $FORGE_PAGES_TOKEN).`,
+		Example: `  forge-pages deploy ./dist
+  forge-pages deploy --delete                         # on PR close
+  FORGE_PAGES_TOKEN=fp_… forge-pages deploy dist --preview 42`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
@@ -64,10 +64,10 @@ or GitLab CI ($GIT_PAGES_ID_TOKEN), or a deploy token (--token / $GIT_PAGES_TOKE
 	f.BoolVar(&o.delete, "delete", false, "delete this PR's preview instead of deploying")
 	f.BoolVar(&o.production, "production", false, "force a production deploy")
 	f.IntVar(&o.preview, "preview", 0, "force a preview deploy for PR/MR `n`")
-	f.StringVar(&o.config, "config", "", "repo config path (default ./git-pages.yml)")
+	f.StringVar(&o.config, "config", "", "repo config path (default ./forge-pages.yml)")
 	f.BoolVar(&o.comment, "comment", false, "upsert the preview comment (default: on for previews when a forge token is available)")
 	f.BoolVar(&o.noComment, "no-comment", false, "don't post a preview comment")
-	f.StringVar(&o.token, "token", "", "deploy token (env GIT_PAGES_TOKEN)")
+	f.StringVar(&o.token, "token", "", "deploy token (env FORGE_PAGES_TOKEN)")
 	f.StringVar(&o.audience, "audience", "", "OIDC audience to request (default: the server's configured audience)")
 	cmd.MarkFlagsMutuallyExclusive("production", "preview")
 	cmd.MarkFlagsMutuallyExclusive("comment", "no-comment")
@@ -77,7 +77,7 @@ or GitLab CI ($GIT_PAGES_ID_TOKEN), or a deploy token (--token / $GIT_PAGES_TOKE
 // credential returns the bearer token for a CI command.
 func ciCredential(ctx context.Context, g *Globals, c *Client, env cienv.Env, token, audience string) (string, error) {
 	if token == "" {
-		token = g.env("GIT_PAGES_TOKEN")
+		token = g.env("FORGE_PAGES_TOKEN")
 	}
 	if token != "" {
 		return strings.TrimSpace(token), nil
@@ -133,7 +133,7 @@ func runDeploy(ctx context.Context, g *Globals, o *deployOpts, dir string) error
 		meta.Target, meta.Preview = deploy.TargetPreview, env.PRNumber
 	}
 	if meta.CommitSHA == "" {
-		meta.CommitSHA = g.env("GIT_PAGES_COMMIT_SHA")
+		meta.CommitSHA = g.env("FORGE_PAGES_COMMIT_SHA")
 	}
 
 	res, err := upload(ctx, c, meta, dir)
@@ -156,7 +156,7 @@ func runDeploy(ctx context.Context, g *Globals, o *deployOpts, dir string) error
 		env.PRNumber = pr
 		var notes []string
 		if repoCfg.Name != "" || repoCfg.Domain != "" {
-			notes = append(notes, "`name`/`domain` in git-pages.yml only take effect on production deploys, after merging.")
+			notes = append(notes, "`name`/`domain` in forge-pages.yml only take effect on production deploys, after merging.")
 		}
 		postComment(ctx, g, env, comment.Info{
 			URL: res.URL, Project: res.Project, Environment: res.Environment, SHA: meta.CommitSHA, Time: time.Now(), Notes: notes,
@@ -175,7 +175,7 @@ func postComment(ctx context.Context, g *Globals, env cienv.Env, info comment.In
 		if env.Name == cienv.GitLab {
 			return // the MR widget shows environment:url anyway
 		}
-		g.warnf("no forge token available, so no preview comment was posted (set GIT_PAGES_FORGE_TOKEN or GITHUB_TOKEN)")
+		g.warnf("no forge token available, so no preview comment was posted (set FORGE_PAGES_FORGE_TOKEN or GITHUB_TOKEN)")
 	default:
 		g.warnf("preview comment not updated: %v", err)
 	}

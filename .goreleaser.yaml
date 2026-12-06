@@ -1,30 +1,38 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 # Triggered by tags x.y.z / x.y.z-beta.n (release.yml). Never builds with the devseed tag.
 version: 2
-project_name: git-pages
+project_name: forge-pages
 
 before:
   hooks:
     - go mod download
-    - go run ./cmd/git-pages __man man/
+    - go run ./cmd/forge-pages __man man/
 
 builds:
-  - id: git-pages
-    main: ./cmd/git-pages
-    binary: git-pages
+  - &cli-build
+    id: forge-pages
+    main: ./cmd/forge-pages
+    binary: forge-pages
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
     ldflags:
       - -s -w
-      - -X github.com/git-pages/git-pages/internal/version.Version={{ .Version }}
-      - -X github.com/git-pages/git-pages/internal/version.Commit={{ .ShortCommit }}
-      - -X github.com/git-pages/git-pages/internal/version.Date={{ .Date }}
+      - -X github.com/forge-pages/forge-pages/internal/version.Version={{ .Version }}
+      - -X github.com/forge-pages/forge-pages/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/forge-pages/forge-pages/internal/version.Date={{ .Date }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
+  # Git dispatches "git pages" to git-pages on PATH.
+  - <<: *cli-build
+    id: git-pages
+    binary: git-pages
+  - <<: *cli-build
+    id: fp
+    binary: fp
 
 archives:
-  - id: git-pages
-    ids: [git-pages]
+  - id: forge-pages
+    ids: [forge-pages, git-pages, fp]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides:
@@ -50,39 +58,39 @@ release:
 
 dockers_v2:
   - id: server
-    ids: [git-pages]
+    ids: [forge-pages]
     dockerfile: Dockerfile.goreleaser
     images:
-      - ghcr.io/git-pages/git-pages
-      - docker.io/gitpages/git-pages
+      - ghcr.io/forge-pages/forge-pages
+      - docker.io/gitpages/forge-pages
     # stable: x.y.z, latest, x   ·   beta: x.y.z-beta.n, x.y.z-beta, latest-beta
     tags:
       - "{{ .Version }}"
       - "{{ if .Prerelease }}{{ .Major }}.{{ .Minor }}.{{ .Patch }}-beta{{ else }}latest{{ end }}"
       - "{{ if .Prerelease }}latest-beta{{ else }}{{ .Major }}{{ end }}"
     labels:
-      org.opencontainers.image.title: git-pages
+      org.opencontainers.image.title: forge-pages
       org.opencontainers.image.description: Self-hosted, forge-agnostic static pages with PR previews
-      org.opencontainers.image.source: https://github.com/git-pages/git-pages
+      org.opencontainers.image.source: https://github.com/forge-pages/forge-pages
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.licenses: MIT
     platforms: [linux/amd64, linux/arm64]
 
   - id: cli
-    ids: [git-pages]
+    ids: [forge-pages]
     dockerfile: Dockerfile.cli.goreleaser
     images:
-      - ghcr.io/git-pages/git-pages-cli
-      - docker.io/gitpages/git-pages-cli
+      - ghcr.io/forge-pages/forge-pages-cli
+      - docker.io/gitpages/forge-pages-cli
     tags:
       - "{{ .Version }}"
       - "{{ if .Prerelease }}{{ .Major }}.{{ .Minor }}.{{ .Patch }}-beta{{ else }}latest{{ end }}"
       - "{{ if .Prerelease }}latest-beta{{ else }}{{ .Major }}{{ end }}"
     labels:
-      org.opencontainers.image.title: git-pages-cli
-      org.opencontainers.image.description: git-pages CLI for CI jobs (sh, git, CA certs)
-      org.opencontainers.image.source: https://github.com/git-pages/git-pages
+      org.opencontainers.image.title: forge-pages-cli
+      org.opencontainers.image.description: forge-pages CLI for CI jobs (sh, git, CA certs)
+      org.opencontainers.image.source: https://github.com/forge-pages/forge-pages
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.licenses: MIT

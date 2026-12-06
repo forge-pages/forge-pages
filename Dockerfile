@@ -15,17 +15,19 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags "$TAGS" \
       -ldflags "-s -w \
-        -X github.com/git-pages/git-pages/internal/version.Version=$VERSION \
-        -X github.com/git-pages/git-pages/internal/version.Commit=$COMMIT \
-        -X github.com/git-pages/git-pages/internal/version.Date=$DATE" \
-      -o /out/git-pages ./cmd/git-pages \
+        -X github.com/forge-pages/forge-pages/internal/version.Version=$VERSION \
+        -X github.com/forge-pages/forge-pages/internal/version.Commit=$COMMIT \
+        -X github.com/forge-pages/forge-pages/internal/version.Date=$DATE" \
+      -o /out/bin/forge-pages ./cmd/forge-pages \
+ && ln -s forge-pages /out/bin/git-pages \
+ && ln -s forge-pages /out/bin/fp \
  && mkdir -p /out/data
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/git-pages /usr/local/bin/git-pages
+COPY --from=build /out/bin/ /usr/local/bin/
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 VOLUME /data
 EXPOSE 8080 8081
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["git-pages", "healthcheck"]
-ENTRYPOINT ["git-pages"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["forge-pages", "healthcheck"]
+ENTRYPOINT ["forge-pages"]
 CMD ["server"]

@@ -61,7 +61,11 @@ jobs:
       - run: sqlc diff
       - run: sqlc vet
       - name: man page generates
-        run: go run ./cmd/git-pages __man "$RUNNER_TEMP/man" && test -s "$RUNNER_TEMP/man/git-pages.1"
+        run: |
+          go run ./cmd/forge-pages __man "$RUNNER_TEMP/man"
+          test -s "$RUNNER_TEMP/man/forge-pages.1"
+          test -s "$RUNNER_TEMP/man/git-pages.1"
+          test -s "$RUNNER_TEMP/man/fp.1"
 
   release-build:
     name: release build has no devseed
@@ -70,13 +74,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
-      - run: CGO_ENABLED=0 go build -trimpath -o git-pages ./cmd/git-pages
-      - run: ./git-pages version --json | jq -e '.devseed == false'
+      - run: CGO_ENABLED=0 go build -trimpath -o forge-pages ./cmd/forge-pages
+      - run: ./forge-pages version --json | jq -e '.devseed == false'
       - name: a devseed section is rejected by release builds
         run: |
           printf 'public_url: http://localhost:8080\nbase_domain: pages.localhost\ndata_dir: %s\nencryption_key: %s\ndevseed: {}\n' \
             "$RUNNER_TEMP/data" "$(openssl rand -base64 32)" > "$RUNNER_TEMP/server.yml"
-          if timeout 10 ./git-pages server --config "$RUNNER_TEMP/server.yml"; then
+          if timeout 10 ./forge-pages server --config "$RUNNER_TEMP/server.yml"; then
             echo "::error::release build accepted a devseed section"; exit 1
           fi
       - uses: goreleaser/goreleaser-action@v6
@@ -90,7 +94,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - name: start dependency containers + Forgejo
-        run: docker compose -f compose-dev.yml --profile forgejo up -d --build --wait git-pages-fakeforge forgejo
+        run: docker compose -f compose-dev.yml --profile forgejo up -d --build --wait forge-pages-fakeforge forgejo
       - run: docker compose -f compose-dev.yml --profile forgejo up -d
       - run: dev/forgejo/setup.sh
       - name: e2e tests
@@ -113,24 +117,24 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - name: build server image (devseed)
-        run: docker build --build-arg TAGS=devseed -t git-pages:self-test .
+        run: docker build --build-arg TAGS=devseed -t forge-pages:self-test .
       - name: start server
         env:
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
           GITHUB_REPOSITORY_OWNER_ID: ${{ github.repository_owner_id }}
         run: |
-          docker run -d --name git-pages -p 8080:8080 \
+          docker run -d --name forge-pages -p 8080:8080 \
             -e GITHUB_REPOSITORY_OWNER -e GITHUB_REPOSITORY_OWNER_ID \
-            -v "$PWD/ci/self-test.server.yml:/etc/git-pages/server.yml:ro" \
-            git-pages:self-test
+            -v "$PWD/ci/self-test.server.yml:/etc/forge-pages/server.yml:ro" \
+            forge-pages:self-test
           for _ in $(seq 30); do curl -fsS http://localhost:8080/healthz && exit 0; sleep 1; done
-          docker logs git-pages; exit 1
+          docker logs forge-pages; exit 1
       - id: deploy
         uses: ./actions/deploy
         with:
           server: http://localhost:8080
           dir: examples/static-site
-          config: examples/static-site/git-pages.yml
+          config: examples/static-site/forge-pages.yml
           comment: "false"
           version: local
       - name: assert content
@@ -139,10 +143,10 @@ jobs:
           PROJECT: ${{ steps.deploy.outputs.project }}
         run: |
           owner='${{ github.repository_owner }}'
-          test "$PROJECT" = "git-pages-${owner,,}"
+          test "$PROJECT" = "forge-pages-${owner,,}"
           host=$(sed -E 's#^https?://([^/:]+).*#\1#' <<<"$URL")
           echo "deployed to $URL (host $host)"
-          curl -fsS -H "Host: $host" http://localhost:8080/ | grep -q 'git-pages example site'
+          curl -fsS -H "Host: $host" http://localhost:8080/ | grep -q 'forge-pages example site'
           curl -fsS -H "Host: $host" http://localhost:8080/about | grep -q 'About this example'
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" http://localhost:8080/nope)" = 404
       - name: preview cleanup
@@ -155,4 +159,4 @@ jobs:
           version: local
       - name: server logs
         if: always()
-        run: docker logs git-pages
+        run: docker logs forge-pages

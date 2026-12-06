@@ -141,24 +141,25 @@ func (q *Queries) ListNamespaces(ctx context.Context) ([]Namespace, error) {
 }
 
 const setNamespaceChecked = `-- name: SetNamespaceChecked :exec
-UPDATE namespaces SET path = ?, checked_at = ? WHERE id = ?
+UPDATE namespaces SET checked_at = ? WHERE id = ? AND path = ?
 `
 
 type SetNamespaceCheckedParams struct {
-	Path      string
 	CheckedAt *int64
 	ID        int64
+	Path      string
 }
 
 func (q *Queries) SetNamespaceChecked(ctx context.Context, arg SetNamespaceCheckedParams) error {
-	_, err := q.db.ExecContext(ctx, setNamespaceChecked, arg.Path, arg.CheckedAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, setNamespaceChecked, arg.CheckedAt, arg.ID, arg.Path)
 	return err
 }
 
 const upsertNamespace = `-- name: UpsertNamespace :one
-INSERT INTO namespaces (forge, forge_namespace_id, path, kind, enabled_by, enabled_at)
-VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT (forge, forge_namespace_id) DO UPDATE SET path = excluded.path
+INSERT INTO namespaces (forge, forge_namespace_id, path, kind, enabled_by, enabled_at, checked_at)
+VALUES (?, ?, ?, ?, ?, ?6, ?6)
+ON CONFLICT (forge, forge_namespace_id) DO UPDATE
+SET path = excluded.path, enabled_by = COALESCE(excluded.enabled_by, namespaces.enabled_by), checked_at = excluded.checked_at
 RETURNING id, forge, forge_namespace_id, path, kind, enabled_by, enabled_at, checked_at
 `
 

@@ -5,7 +5,7 @@ SHELL := /bin/bash
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
-PKG     := github.com/git-pages/git-pages
+PKG     := github.com/forge-pages/forge-pages
 LDFLAGS := -s -w -X $(PKG)/internal/version.Version=$(VERSION) \
            -X $(PKG)/internal/version.Commit=$(COMMIT) -X $(PKG)/internal/version.Date=$(DATE)
 DEV_TAGS := devseed
@@ -30,7 +30,7 @@ dev-down: ## Stop all dev containers
 	$(COMPOSE_ALL) --profile forgejo --profile gitlab --profile cli down
 
 run: ## Run the server on the host (dev config, devseed)
-	go run -tags $(DEV_TAGS) ./cmd/git-pages server --config dev/server.dev.yml
+	go run -tags $(DEV_TAGS) ./cmd/forge-pages server --config dev/server.dev.yml
 
 run-container: ## Run dependencies + containerised server
 	$(COMPOSE_ALL) up --build
@@ -71,15 +71,17 @@ sqlc: ## Generate type-safe queries
 	sqlc generate
 
 build: ## Build release-mode binaries into ./dist
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/git-pages ./cmd/git-pages
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/forge-pages ./cmd/forge-pages
+	ln -sf forge-pages dist/git-pages
+	ln -sf forge-pages dist/fp
 	CGO_ENABLED=0 go build -trimpath -o dist/fakeforge ./cmd/fakeforge
 
 image: ## Build the server and CLI images locally
-	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) -t git-pages:dev .
-	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) -f Dockerfile.cli -t git-pages-cli:dev .
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) -t forge-pages:dev .
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) -f Dockerfile.cli -t forge-pages-cli:dev .
 
-man: ## Generate the git-pages(1) man pages into ./man
-	go run ./cmd/git-pages __man man/
+man: ## Generate the forge-pages(1) man pages into ./man
+	go run ./cmd/forge-pages __man man/
 
 clean: ## Remove build output and local data
 	$(RM) -r dist man .data

@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-)
 
-func projectPath(name string) string { return "/api/v1/projects/" + url.PathEscape(name) }
+	"github.com/forge-pages/forge-pages/internal/apitypes"
+)
 
 func date(t time.Time) string {
 	if t.IsZero() {
@@ -60,27 +60,10 @@ func (m *model) rootGroup() *group {
 	if m.isAdmin() {
 		screens = append(screens, m.invitesScreen(), m.usersScreen())
 	}
-	return newGroup("git-pages", screens...)
+	return newGroup("forge-pages", screens...)
 }
 
 // ---- projects ----
-
-type projectInfo struct {
-	Name             string `json:"name"`
-	Forge            string `json:"forge"`
-	Repo             string `json:"repo"`
-	ProductionBranch string `json:"production_branch"`
-	URL              string `json:"url"`
-	ActiveDeployment *int64 `json:"active_deployment"`
-	Previews         int    `json:"previews"`
-	Permission       string `json:"permission"`
-	Domain           *struct {
-		Domain    string `json:"domain"`
-		Verified  bool   `json:"verified"`
-		LastError string `json:"last_error"`
-	} `json:"domain"`
-	CreatedAt time.Time `json:"created_at"`
-}
 
 func (m *model) projectsScreen() *screen {
 	return &screen{
@@ -95,8 +78,8 @@ func (m *model) projectsScreen() *screen {
 		},
 		empty: "No projects you can read. Projects appear after a repository's first deploy.",
 		load: func(ctx context.Context) ([]row, error) {
-			var ps []projectInfo
-			if err := m.do(ctx, http.MethodGet, "/api/v1/projects", nil, &ps); err != nil {
+			var ps []apitypes.Project
+			if err := m.do(ctx, http.MethodGet, apitypes.ProjectsPath, nil, &ps); err != nil {
 				return nil, err
 			}
 			rows := make([]row, 0, len(ps))
@@ -122,8 +105,8 @@ func (m *model) overviewScreen(name string) *screen {
 		title:   "Overview",
 		columns: []col{{title: "FIELD", width: 18}, {title: "VALUE", width: 30, flex: true}},
 		load: func(ctx context.Context) ([]row, error) {
-			var p projectInfo
-			if err := m.do(ctx, http.MethodGet, projectPath(name), nil, &p); err != nil {
+			var p apitypes.Project
+			if err := m.do(ctx, http.MethodGet, apitypes.ProjectPath(name), nil, &p); err != nil {
 				return nil, err
 			}
 			branch = p.ProductionBranch
@@ -165,8 +148,8 @@ func (m *model) overviewScreen(name string) *screen {
 					if input == "" || input == branch {
 						return result{status: "Unchanged."}, nil
 					}
-					var p projectInfo
-					if err := m.do(ctx, http.MethodPatch, projectPath(name), map[string]string{"production_branch": input}, &p); err != nil {
+					var p apitypes.Project
+					if err := m.do(ctx, http.MethodPatch, apitypes.ProjectPath(name), apitypes.ProjectPatch{ProductionBranch: &input}, &p); err != nil {
 						return result{}, err
 					}
 					return result{status: fmt.Sprintf("Production branch of %s is now %q.", p.Name, p.ProductionBranch)}, nil
@@ -178,7 +161,7 @@ func (m *model) overviewScreen(name string) *screen {
 					return fmt.Sprintf("Delete project %s with all its deployments, previews and deploy tokens?\nThe site stops serving immediately.", name)
 				},
 				run: func(ctx context.Context, _ row, _ string) (result, error) {
-					if err := m.do(ctx, http.MethodDelete, projectPath(name), nil, nil); err != nil {
+					if err := m.do(ctx, http.MethodDelete, apitypes.ProjectPath(name), nil, nil); err != nil {
 						return result{}, err
 					}
 					return result{status: "Deleted " + name + ".", pop: true}, nil
@@ -211,7 +194,7 @@ func (m *model) deploymentsScreen(name string) *screen {
 				Bytes       int64     `json:"bytes"`
 				CreatedAt   time.Time `json:"created_at"`
 			}
-			if err := m.do(ctx, http.MethodGet, projectPath(name)+"/deployments", nil, &ds); err != nil {
+			if err := m.do(ctx, http.MethodGet, apitypes.ProjectPath(name)+"/deployments", nil, &ds); err != nil {
 				return nil, err
 			}
 			rows := make([]row, 0, len(ds))
@@ -236,7 +219,7 @@ func (m *model) deploymentsScreen(name string) *screen {
 					return result{}, fmt.Errorf("only production deployments can be made live")
 				}
 				id, _ := strconv.ParseInt(r.key, 10, 64)
-				if err := m.do(ctx, http.MethodPost, projectPath(name)+"/rollback", map[string]int64{"deployment_id": id}, nil); err != nil {
+				if err := m.do(ctx, http.MethodPost, apitypes.ProjectPath(name)+"/rollback", map[string]int64{"deployment_id": id}, nil); err != nil {
 					return result{}, err
 				}
 				return result{status: fmt.Sprintf("Production of %s now serves deployment %d.", name, id)}, nil
@@ -257,7 +240,7 @@ func (m *model) previewsScreen(name string) *screen {
 				UpdatedAt time.Time `json:"updated_at"`
 				ExpiresAt time.Time `json:"expires_at"`
 			}
-			if err := m.do(ctx, http.MethodGet, projectPath(name)+"/previews", nil, &ps); err != nil {
+			if err := m.do(ctx, http.MethodGet, apitypes.ProjectPath(name)+"/previews", nil, &ps); err != nil {
 				return nil, err
 			}
 			rows := make([]row, 0, len(ps))
@@ -272,7 +255,7 @@ func (m *model) previewsScreen(name string) *screen {
 			key: "d", help: "delete preview", needRow: true,
 			confirm: func(r row, _ string) string { return fmt.Sprintf("Delete preview pr-%s of %s?", r.key, name) },
 			run: func(ctx context.Context, r row, _ string) (result, error) {
-				if err := m.do(ctx, http.MethodDelete, projectPath(name)+"/previews/"+r.key, nil, nil); err != nil {
+				if err := m.do(ctx, http.MethodDelete, apitypes.ProjectPath(name)+"/previews/"+r.key, nil, nil); err != nil {
 					return result{}, err
 				}
 				return result{status: fmt.Sprintf("Deleted preview pr-%s.", r.key)}, nil
@@ -290,7 +273,7 @@ func (m *model) tokensScreen(name string) *screen {
 				Token string `json:"token"`
 			}
 			body := map[string]any{"allow_production": prod, "expires": "365d", "description": desc}
-			if err := m.do(ctx, http.MethodPost, projectPath(name)+"/tokens", body, &out); err != nil {
+			if err := m.do(ctx, http.MethodPost, apitypes.ProjectPath(name)+"/tokens", body, &out); err != nil {
 				return result{}, err
 			}
 			scope := "previews only"
@@ -300,7 +283,7 @@ func (m *model) tokensScreen(name string) *screen {
 			return result{
 				status:      fmt.Sprintf("Created deploy token %d.", out.ID),
 				revealTitle: fmt.Sprintf("Deploy token %d for %s (%s, 365 days)", out.ID, out.Repo, scope),
-				reveal:      out.Token + "\n\nUse it as GIT_PAGES_TOKEN in CI.",
+				reveal:      out.Token + "\n\nUse it as FORGE_PAGES_TOKEN in CI.",
 			}, nil
 		}
 	}
@@ -325,7 +308,7 @@ func (m *model) tokensScreen(name string) *screen {
 				ExpiresAt       *time.Time `json:"expires_at"`
 				LastUsedAt      *time.Time `json:"last_used_at"`
 			}
-			if err := m.do(ctx, http.MethodGet, projectPath(name)+"/tokens", nil, &ts); err != nil {
+			if err := m.do(ctx, http.MethodGet, apitypes.ProjectPath(name)+"/tokens", nil, &ts); err != nil {
 				return nil, err
 			}
 			rows := make([]row, 0, len(ts))
@@ -402,14 +385,14 @@ func (m *model) domainScreen(name string) *screen {
 	return &screen{
 		title:   "Domain",
 		columns: []col{{title: "FIELD", width: 16}, {title: "VALUE", width: 30, flex: true}},
-		empty:   "No custom domain. Set `domain:` in git-pages.yml and deploy production.",
+		empty:   "No custom domain. Set `domain:` in forge-pages.yml and deploy production.",
 		load: func(ctx context.Context) ([]row, error) {
-			return load(ctx, http.MethodGet, projectPath(name)+"/domain")
+			return load(ctx, http.MethodGet, apitypes.ProjectPath(name)+"/domain")
 		},
 		actions: []action{{
 			key: "c", help: "check DNS now",
 			run: func(ctx context.Context, _ row, _ string) (result, error) {
-				rows, err := load(ctx, http.MethodPost, projectPath(name)+"/domain/recheck")
+				rows, err := load(ctx, http.MethodPost, apitypes.ProjectPath(name)+"/domain/recheck")
 				if err != nil {
 					return result{}, err
 				}

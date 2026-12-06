@@ -1,11 +1,11 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Server" type="GoApplicationRunConfiguration" factoryName="Go Application">
-    <module name="git-pages" />
+    <module name="forge-pages" />
     <working_directory value="$PROJECT_DIR$" />
     <go_parameters value="-tags devseed" />
     <parameters value="server --config dev/server.dev.yml" />
     <kind value="PACKAGE" />
-    <package value="github.com/git-pages/git-pages/cmd/git-pages" />
+    <package value="github.com/forge-pages/forge-pages/cmd/forge-pages" />
     <directory value="$PROJECT_DIR$" />
     <filePath value="$PROJECT_DIR$" />
     <method v="2">

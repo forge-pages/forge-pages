@@ -71,7 +71,7 @@ func TestIDToken(t *testing.T) {
 	if tok, err := e.IDToken(context.Background(), "https://pages.example.com", nil); err != nil || tok != "jwt" {
 		t.Fatalf("IDToken = %q, %v", tok, err)
 	}
-	e = Detect(vars(map[string]string{"GITLAB_CI": "true", "GIT_PAGES_ID_TOKEN": "gl-jwt"}))
+	e = Detect(vars(map[string]string{"GITLAB_CI": "true", "FORGE_PAGES_ID_TOKEN": "gl-jwt"}))
 	if tok, err := e.IDToken(context.Background(), "x", nil); err != nil || tok != "gl-jwt" {
 		t.Fatalf("GitLab IDToken = %q, %v", tok, err)
 	}

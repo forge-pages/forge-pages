@@ -1,15 +1,15 @@
-# git-pages
+# forge-pages
 
-git-pages hosts static sites built by a forge's CI. It serves a production site and per-pull-request previews for each repository.
+forge-pages hosts static sites built by a forge's CI. It serves a production site and per-pull-request previews for each repository.
 
 ## People and access
 
 **Operator**:
-The person who runs a git-pages server and owns its server config.
+The person who runs a forge-pages server and owns its server config.
 _Avoid_: Host, owner
 
 **Account**:
-A person known to a git-pages server. It is created by redeeming an invite, or by the very first login.
+A person known to a forge-pages server. It is created by redeeming an invite, or by the very first login.
 _Avoid_: User (ambiguous with forge users), member, login
 
 **Admin**:
@@ -77,11 +77,11 @@ _Avoid_: Root domain, pages domain
 ## Configuration and credentials
 
 **Server config**:
-The operator's single configuration file for a git-pages server.
+The operator's single configuration file for a forge-pages server.
 _Avoid_: Settings, global config
 
 **Repo config**:
-The optional `git-pages.yml` in a repository, describing how its site is served.
+The optional `forge-pages.yml` in a repository, describing how its site is served.
 _Avoid_: Project config, site config, pages config
 
 **CI identity token**:

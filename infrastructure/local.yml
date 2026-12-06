@@ -1,12 +1,12 @@
-# Try the production stack locally on https://pages.localhost (./gp-infra --local start).
+# Try the production stack locally on https://pages.localhost (./fp-infra --local start).
 # Caddy uses its local CA; run `docker compose exec caddy caddy trust` or accept the warning.
-name: git-pages-local
+name: forge-pages-local
 
 services:
-  git-pages:
+  forge-pages:
     environment:
-      GIT_PAGES_PUBLIC_URL: https://pages.localhost
-      GIT_PAGES_BASE_DOMAIN: pages.localhost
+      FORGE_PAGES_PUBLIC_URL: https://pages.localhost
+      FORGE_PAGES_BASE_DOMAIN: pages.localhost
 
   caddy:
     environment:

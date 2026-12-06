@@ -11,17 +11,17 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/accounts"
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/auth"
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/deploy"
-	"github.com/git-pages/git-pages/internal/domains"
-	"github.com/git-pages/git-pages/internal/forge"
-	"github.com/git-pages/git-pages/internal/namespaces"
-	"github.com/git-pages/git-pages/internal/perms"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/version"
+	"github.com/forge-pages/forge-pages/internal/accounts"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/auth"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/deploy"
+	"github.com/forge-pages/forge-pages/internal/domains"
+	"github.com/forge-pages/forge-pages/internal/forge"
+	"github.com/forge-pages/forge-pages/internal/namespaces"
+	"github.com/forge-pages/forge-pages/internal/perms"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/version"
 )
 
 // API holds the services behind the HTTP handlers.
@@ -231,7 +231,7 @@ func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) landing(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = io.WriteString(w, "git-pages "+version.Get().Version+"\n\nThis server hosts static sites built by CI.\nUse the CLI: git pages login --server "+a.Cfg.PublicURL+"\n")
+	_, _ = io.WriteString(w, "forge-pages "+version.Get().Version+"\n\nThis server hosts static sites built by CI.\nUse the CLI: git pages login --server "+a.Cfg.PublicURL+"\n")
 }
 
 type forgeView struct {

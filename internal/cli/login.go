@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/git-pages/git-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/apierr"
 )
 
 func loginCmd(g *Globals) *cobra.Command {
@@ -19,12 +19,12 @@ func loginCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Log in with a forge account (the first login on a new server becomes admin)",
-		Long: `Log in to a git-pages server with your forge account.
+		Long: `Log in to a forge-pages server with your forge account.
 
 Uses the OAuth device flow where the forge supports it (GitHub, GitLab ≥ 17.1), and a browser login
 otherwise. While logged in, "login --forge <host>" links another forge identity to your account.`,
 		Example: `  git pages login --server https://pages.example.com
-  git pages login --server https://pages.example.com --invite gpi_…
+  git pages login --server https://pages.example.com --invite fpi_…
   git pages login --forge codeberg.org`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

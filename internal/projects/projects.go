@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/projects/naming"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/projects/naming"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 // RepoRef is a repository identified by immutable forge IDs.
@@ -41,7 +41,7 @@ func Resolve(ctx context.Context, q *db.Queries, ref string) (db.Project, error)
 // NameTakenError builds the error from spec 4.2.
 func NameTakenError(name string, other db.Project) *apierr.Error {
 	return apierr.Conflict("name_taken", "project name %q is already used by %s/%s.", name, other.Forge, other.RepoPath).
-		WithHint("Set `name: <other-name>` in git-pages.yml (applies on the next production deploy).")
+		WithHint("Set `name: <other-name>` in forge-pages.yml (applies on the next production deploy).")
 }
 
 // Ensure returns the project for a repo, creating it on first deploy. initialName is used for new
@@ -69,7 +69,7 @@ func Ensure(ctx context.Context, q *db.Queries, r RepoRef, initialName string, n
 	}
 	if err := naming.Validate(name); err != nil {
 		return p, false, apierr.BadRequest("invalid_name", "%v", err).
-			WithHint("Set `name: <other-name>` in git-pages.yml (applies on the next production deploy).")
+			WithHint("Set `name: <other-name>` in forge-pages.yml (applies on the next production deploy).")
 	}
 	if other, err := q.GetProjectByName(ctx, name); err == nil {
 		return p, false, NameTakenError(name, other)

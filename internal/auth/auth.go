@@ -9,17 +9,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/accounts"
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/forge"
-	"github.com/git-pages/git-pages/internal/oidc"
-	"github.com/git-pages/git-pages/internal/secretbox"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/accounts"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/forge"
+	"github.com/forge-pages/forge-pages/internal/oidc"
+	"github.com/forge-pages/forge-pages/internal/secretbox"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 // DeployTokenPrefix marks deploy tokens.
-const DeployTokenPrefix = "gp_"
+const DeployTokenPrefix = "fp_"
 
 // Principal is an authenticated caller.
 type Principal struct {
@@ -63,13 +63,13 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 	switch {
 	case tok == "":
 		return nil, nil
-	case strings.HasPrefix(tok, accounts.SessionPrefix):
+	case strings.HasPrefix(tok, accounts.SessionPrefix), strings.HasPrefix(tok, "gps_"):
 		acc, sess, err := a.Accounts.Authenticate(ctx, tok)
 		if err != nil {
 			return nil, err
 		}
 		return &Principal{Account: &acc, Session: &sess}, nil
-	case strings.HasPrefix(tok, DeployTokenPrefix):
+	case strings.HasPrefix(tok, DeployTokenPrefix), strings.HasPrefix(tok, "gp_"):
 		t, err := a.Store.GetDeployTokenByHash(ctx, secretbox.Hash(tok))
 		if store.IsNotFound(err) || (err == nil && t.ExpiresAt != nil && *t.ExpiresAt < a.now().Unix()) {
 			return nil, apierr.Unauthorized("invalid_token", "deploy token is invalid, revoked or expired")

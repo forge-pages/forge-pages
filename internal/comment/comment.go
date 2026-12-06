@@ -14,11 +14,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/cienv"
+	"github.com/forge-pages/forge-pages/internal/cienv"
 )
 
-// Marker identifies git-pages' own comment.
-const Marker = "<!-- git-pages:preview -->"
+// Marker identifies forge-pages' own comment.
+const (
+	Marker       = "<!-- forge-pages:preview -->"
+	legacyMarker = "<!-- git-pages:preview -->"
+)
+
+func isPreviewComment(body string) bool {
+	return strings.Contains(body, Marker) || strings.Contains(body, legacyMarker)
+}
 
 // Info is what the comment shows.
 type Info struct {
@@ -36,10 +43,10 @@ func Body(i Info) string {
 	var b strings.Builder
 	b.WriteString(Marker + "\n")
 	if i.Deleted {
-		fmt.Fprintf(&b, "**git-pages:** the preview `%s` of `%s` was removed.\n", i.Environment, i.Project)
+		fmt.Fprintf(&b, "**forge-pages:** the preview `%s` of `%s` was removed.\n", i.Environment, i.Project)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "**git-pages preview:** %s\n\n", i.URL)
+	fmt.Fprintf(&b, "**forge-pages preview:** %s\n\n", i.URL)
 	b.WriteString("| | |\n|---|---|\n")
 	fmt.Fprintf(&b, "| Project | `%s` |\n", i.Project)
 	if i.SHA != "" {
@@ -69,7 +76,7 @@ func Upsert(ctx context.Context, env cienv.Env, client *http.Client, body string
 	}
 	switch {
 	case env.IsActions():
-		tok := firstNonEmpty(env.Getenv("GIT_PAGES_FORGE_TOKEN"), env.Getenv("GITHUB_TOKEN"), env.Getenv("GITEA_TOKEN"))
+		tok := firstNonEmpty(env.Getenv("FORGE_PAGES_FORGE_TOKEN"), env.Getenv("GITHUB_TOKEN"), env.Getenv("GITEA_TOKEN"))
 		if tok == "" {
 			return ErrNoToken
 		}
@@ -77,7 +84,7 @@ func Upsert(ctx context.Context, env cienv.Env, client *http.Client, body string
 		c := &issueComments{client: client, token: tok, base: fmt.Sprintf("%s/repos/%s/issues", api, env.Repo), number: env.PRNumber}
 		return c.upsert(ctx, body)
 	case env.Name == cienv.GitLab:
-		tok := firstNonEmpty(env.Getenv("GIT_PAGES_GITLAB_TOKEN"), env.Getenv("GIT_PAGES_FORGE_TOKEN"))
+		tok := firstNonEmpty(env.Getenv("FORGE_PAGES_GITLAB_TOKEN"), env.Getenv("FORGE_PAGES_FORGE_TOKEN"))
 		if tok == "" {
 			return ErrNoToken
 		}
@@ -151,7 +158,7 @@ func (c *issueComments) upsert(ctx context.Context, body string) error {
 			return err
 		}
 		for _, cm := range list {
-			if strings.Contains(cm.Body, Marker) {
+			if isPreviewComment(cm.Body) {
 				return h.do(ctx, http.MethodPatch, fmt.Sprintf("%s/comments/%d", c.base, cm.ID), map[string]string{"body": body}, nil)
 			}
 		}
@@ -180,7 +187,7 @@ func (c *gitlabNotes) upsert(ctx context.Context, body string) error {
 			return err
 		}
 		for _, n := range list {
-			if strings.Contains(n.Body, Marker) {
+			if isPreviewComment(n.Body) {
 				return h.do(ctx, http.MethodPut, fmt.Sprintf("%s/%d", c.base, n.ID), map[string]string{"body": body}, nil)
 			}
 		}

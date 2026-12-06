@@ -5,7 +5,9 @@ dev/*.local.*
 # build output
 /dist/
 /man/
+/forge-pages
 /git-pages
+/fp
 /fakeforge
 *.exe
 *.test

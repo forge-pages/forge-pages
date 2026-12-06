@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy a directory to the local dev server as if from CI, without CI:
-# mints a CI identity token from the fake forge, then runs `git-pages deploy`.
+# mints a CI identity token from the fake forge, then runs `forge-pages deploy`.
 #
 #   dev/deploy.sh <dir> [pr-number] [repo] [ref]
 #     dir        site directory, e.g. examples/static-site
@@ -31,7 +31,7 @@ else
 fi
 
 aud=$server
-[[ -n ${CONTAINER:-} ]] && aud=http://git-pages:8080
+[[ -n ${CONTAINER:-} ]] && aud=http://forge-pages:8080
 
 cd "$(dirname "$0")/.."
 token=$(curl -fsS --get "$fakeforge/mint" \
@@ -39,13 +39,13 @@ token=$(curl -fsS --get "$fakeforge/mint" \
   --data-urlencode "aud=$aud" --data-urlencode "shape=$shape")
 
 args=(deploy "$dir")
-# The examples keep their git-pages.yml next to the site; real repos keep it at the repo root.
-[[ -f $dir/git-pages.yml ]] && args+=(--config "$dir/git-pages.yml")
+# The examples keep their forge-pages.yml next to the site; real repos keep it at the repo root.
+[[ -f $dir/forge-pages.yml ]] && args+=(--config "$dir/forge-pages.yml")
 [[ -n $pr ]] && args+=(--preview "$pr") || args+=(--production)
 
 if [[ -n ${CONTAINER:-} ]]; then
-  GIT_PAGES_ID_TOKEN=$token exec docker compose -f compose-dev.yml -f compose-server.yml \
+  FORGE_PAGES_ID_TOKEN=$token exec docker compose -f compose-dev.yml -f compose-server.yml \
     run --rm cli "${args[@]}" --no-comment
 fi
 
-GIT_PAGES_ID_TOKEN=$token exec go run -tags devseed ./cmd/git-pages "${args[@]}" --server "$server" --no-comment
+FORGE_PAGES_ID_TOKEN=$token exec go run -tags devseed ./cmd/forge-pages "${args[@]}" --server "$server" --no-comment

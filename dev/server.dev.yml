@@ -23,7 +23,7 @@ forges:
     type: fake
     url: http://localhost:9000
     oauth:
-      client_id: git-pages-dev
+      client_id: forge-pages
       client_secret: dev-secret
   # Local Forgejo (profile forgejo). dev/forgejo/setup.sh writes the OAuth app to dev/forgejo.local.env;
   # export it before starting the server to log in with Forgejo.
@@ -46,4 +46,4 @@ devseed:
     - { forge: fakeforge, id: "100", path: acme, kind: org } # acme/docs, acme/spa
     - { forge: fakeforge, id: "1", path: alice, kind: user } # alice/blog
   invites:
-    - { code: gpi_dev_invite_bob, role: member }
+    - { code: fpi_dev_invite_bob, role: member }

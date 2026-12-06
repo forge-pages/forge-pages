@@ -1,4 +1,4 @@
-module github.com/git-pages/git-pages
+module github.com/forge-pages/forge-pages
 
 go 1.27.4
 

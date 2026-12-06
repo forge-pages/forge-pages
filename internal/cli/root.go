@@ -1,6 +1,6 @@
-// Package cli implements the git-pages command line: CI commands (deploy), human commands
+// Package cli implements the forge-pages command line: CI commands (deploy), human commands
 // (login, project, …) and the server entry points. The binary ignores argv[0], so it behaves the
-// same as `git pages`, `gp` and `git-pages`.
+// same as `git pages`, `fp` and `forge-pages`.
 package cli
 
 import (
@@ -14,7 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/git-pages/git-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/config"
 )
 
 // Globals are the global flags.
@@ -33,10 +34,7 @@ type Globals struct {
 }
 
 func (g *Globals) env(k string) string {
-	if g.Getenv != nil {
-		return g.Getenv(k)
-	}
-	return os.Getenv(k)
+	return config.Getenv(g.Getenv, k)
 }
 
 // printf prints human output unless --quiet or --json.
@@ -79,16 +77,16 @@ func NewRoot(g *Globals) *cobra.Command {
 		g.Stderr = os.Stderr
 	}
 	root := &cobra.Command{
-		Use:   "git-pages",
+		Use:   "forge-pages",
 		Short: "Static site hosting with previews for every pull request",
-		Long: `git-pages hosts static sites built by your forge's CI, with a preview for every pull request.
+		Long: `forge-pages hosts static sites built by your forge's CI, with a preview for every pull request.
 
-Invoke it as "git pages <command>" (git subcommand), "gp <command>" (optional short name)
-or "git-pages <command>". "git pages --help" opens the man page; "git pages help" prints this help.`,
+Invoke it as "git pages <command>" (git subcommand), "fp <command>" (optional short name)
+or "forge-pages <command>". "git pages --help" opens the man page; "git pages help" prints this help.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.PersistentFlags().StringVar(&g.Server, "server", "", "server URL (env GIT_PAGES_SERVER; default: the server of the most recent login)")
+	root.PersistentFlags().StringVar(&g.Server, "server", "", "server URL (env FORGE_PAGES_SERVER; default: the server of the most recent login)")
 	root.PersistentFlags().BoolVar(&g.JSON, "json", false, "machine-readable JSON output")
 	root.PersistentFlags().BoolVarP(&g.Quiet, "quiet", "q", false, "only print errors (and the URL for deploy)")
 	root.CompletionOptions.HiddenDefaultCmd = true

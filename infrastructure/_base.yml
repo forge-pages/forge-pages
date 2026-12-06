@@ -1,22 +1,22 @@
-# Shared services. Combined with prod.yml or local.yml by ./gp-infra.
-name: git-pages
+# Shared services. Combined with prod.yml or local.yml by ./fp-infra.
+name: forge-pages
 
 services:
-  git-pages:
-    image: ghcr.io/git-pages/git-pages:${GIT_PAGES_VERSION:?set in versions.env}
+  forge-pages:
+    image: ghcr.io/forge-pages/forge-pages:${FORGE_PAGES_VERSION:?set in versions.env}
     restart: unless-stopped
     env_file: .env
     environment:
-      GIT_PAGES_CONFIG: /etc/git-pages/server.yml
-      GIT_PAGES_LISTEN: ":8080"
-      GIT_PAGES_INTERNAL_LISTEN: ":8081" # only reachable on the internal network, never published
-      GIT_PAGES_DATA_DIR: /data
+      FORGE_PAGES_CONFIG: /etc/forge-pages/server.yml
+      FORGE_PAGES_LISTEN: ":8080"
+      FORGE_PAGES_INTERNAL_LISTEN: ":8081" # only reachable on the internal network, never published
+      FORGE_PAGES_DATA_DIR: /data
     volumes:
-      - git-pages-data:/data
-      - ./server.yml:/etc/git-pages/server.yml:ro
+      - forge-pages-data:/data
+      - ./server.yml:/etc/forge-pages/server.yml:ro
     networks: [internal]
     healthcheck:
-      test: ["CMD", "git-pages", "healthcheck"]
+      test: ["CMD", "forge-pages", "healthcheck"]
       interval: 30s
       timeout: 5s
       start_period: 10s
@@ -31,12 +31,14 @@ services:
       - caddy-config:/config
     networks: [internal]
     depends_on:
-      git-pages: { condition: service_healthy }
+      forge-pages: { condition: service_healthy }
 
 networks:
   internal:
 
 volumes:
-  git-pages-data:
+  forge-pages-data:
+    name: ${FORGE_PAGES_DATA_VOLUME:-${COMPOSE_PROJECT_NAME}_forge-pages-data}
+    external: ${FORGE_PAGES_DATA_VOLUME_EXTERNAL:-false}
   caddy-data:
   caddy-config:

@@ -42,6 +42,10 @@ type Deployment struct {
 	CreatedAt     int64
 }
 
+type DeploymentSequence struct {
+	LastID int64
+}
+
 type Domain struct {
 	ID            int64
 	ProjectID     int64

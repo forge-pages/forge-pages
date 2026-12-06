@@ -4,14 +4,14 @@
 
 With base domain `pages.example.com` and repo `github.com/acme/docs`:
 
-| Host                                                       | Serves                                                                                                              |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `pages.example.com`                                        | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response                                  |
-| `docs-acme.pages.example.com`                              | Production of the project                                                                                           |
-| `pr-42.docs-acme.pages.example.com`                        | Preview for PR/MR #42                                                                                               |
-| `docs.tool.com`                                            | Production, via a verified custom domain                                                                            |
-| `localhost`, an IP, a single-label name (`git-pages:8080`) | The server itself, when it isn't a site (direct access: health checks, a CLI on the same host or container network) |
-| anything else                                              | `404` (built-in page)                                                                                               |
+| Host                                                         | Serves                                                                                                              |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `pages.example.com`                                          | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response                                  |
+| `docs-acme.pages.example.com`                                | Production of the project                                                                                           |
+| `pr-42.docs-acme.pages.example.com`                          | Preview for PR/MR #42                                                                                               |
+| `docs.tool.com`                                              | Production, via a verified custom domain                                                                            |
+| `localhost`, an IP, a single-label name (`forge-pages:8080`) | The server itself, when it isn't a site (direct access: health checks, a CLI on the same host or container network) |
+| anything else                                                | `404` (built-in page)                                                                                               |
 
 The preview prefix is always `pr-<n>`, including for GitLab merge requests. Rationale and trade-offs: [ADR-0003](../adr/0003-hostname-scheme.md).
 
@@ -28,7 +28,7 @@ The default is `<repo>-<owner-path>`:
 
 ```
 error: project name "docs-acme" is already used by gitlab.com/acme/docs.
-       Set `name: <other-name>` in git-pages.yml (applies on the next production deploy).
+       Set `name: <other-name>` in forge-pages.yml (applies on the next production deploy).
 ```
 
 **Override.** `name:` in the repo config overrides the default. It is applied on production deploys only, and subject to the same binding rules. A renamed project releases its old name immediately; old hostnames are not redirected in v1.
@@ -38,7 +38,7 @@ error: project name "docs-acme" is already used by gitlab.com/acme/docs.
 - Declared in the repo config: `domain: docs.tool.com` (one per project in v1). Applied on **production deploys only**, so a PR can never claim a domain.
 - **Verification** (checked on deploy, then every 6 hours, and on `git pages domain recheck <project>`):
   - Subdomain: `CNAME docs.tool.com → docs-acme.pages.example.com`, **or**
-  - Apex/other: `TXT _git-pages.docs.tool.com = "docs-acme"`, plus A/AAAA records pointing at the server.
+  - Apex/other: `TXT _forge-pages.docs.tool.com = "docs-acme"`, plus A/AAAA records pointing at the server.
 - The first project to verify a domain owns it. A domain already verified by another project is rejected.
 - A domain that fails verification for 7 days in a row is detached (and its cert is no longer approved).
 - Custom domains serve **production only**. Previews always use the base domain.

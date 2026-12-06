@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/git-pages/git-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/config"
 )
 
 var prRefRe = regexp.MustCompile(`^refs/pull/(\d+)/(merge|head)$`)

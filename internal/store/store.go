@@ -9,12 +9,13 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver
 )
@@ -23,7 +24,7 @@ import (
 var migrations embed.FS
 
 // FileName is the database file name inside the data dir.
-const FileName = "git-pages.db"
+const FileName = "forge-pages.db"
 
 // Store wraps the database handle and the generated queries.
 type Store struct {
@@ -39,7 +40,14 @@ func IsNotFound(err error) bool { return errors.Is(err, sql.ErrNoRows) }
 
 // Open opens (creating if needed) the database in dataDir and applies migrations.
 func Open(ctx context.Context, dataDir string) (*Store, error) {
-	return OpenFile(ctx, filepath.Join(dataDir, FileName))
+	path := filepath.Join(dataDir, FileName)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		legacy := filepath.Join(dataDir, "git-pages.db")
+		if _, legacyErr := os.Stat(legacy); !errors.Is(legacyErr, os.ErrNotExist) {
+			path = legacy
+		}
+	}
+	return OpenFile(ctx, path)
 }
 
 // OpenFile opens the database at path and applies migrations.

@@ -1,5 +1,5 @@
-# Dogfooding: deploy the rendered docs/ to a real git-pages instance, with PR previews.
-# Configure the repository variable GIT_PAGES_SERVER to enable it.
+# Dogfooding: deploy the rendered docs/ to a real forge-pages instance, with PR previews.
+# Set the FORGE_PAGES_SERVER variable to deploy and the FORGE_PAGES_PREVIEW_TOKEN secret for cleanup.
 name: docs
 
 on:
@@ -8,10 +8,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
 
-permissions:
-  contents: read
-  id-token: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: docs-${{ github.event.pull_request.number || github.ref }}
@@ -19,8 +16,12 @@ concurrency:
 
 jobs:
   deploy:
-    if: vars.GIT_PAGES_SERVER != '' && github.event.action != 'closed'
+    if: vars.FORGE_PAGES_SERVER != '' && github.event.action != 'closed'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,24 +37,36 @@ jobs:
             title=$(grep -m1 '^# ' "$f" | sed 's/^# //')
             {
               printf '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-              printf '<title>%s · git-pages</title>' "$title"
+              printf '<title>%s · forge-pages</title>' "$title"
               printf '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2.1.1/out/water.min.css">'
               sed -E 's/\.md(#[^)]*)?\)/.html\1)/g' "$f" | npx --yes marked@15.0.12 --gfm
             } > "$dest"
           done
           cp site/README.html site/index.html
-          printf 'headers:\n  - for: /*\n    set:\n      X-Frame-Options: DENY\n' > git-pages.yml
+          printf 'headers:\n  - for: /*\n    set:\n      X-Frame-Options: DENY\n' > forge-pages.yml
       - uses: ./actions/deploy
         with:
-          server: ${{ vars.GIT_PAGES_SERVER }}
+          server: ${{ vars.FORGE_PAGES_SERVER }}
           dir: site
 
   cleanup:
-    if: vars.GIT_PAGES_SERVER != '' && github.event.action == 'closed'
+    if: >-
+      vars.FORGE_PAGES_SERVER != '' && github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./actions/deploy
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          server: ${{ vars.GIT_PAGES_SERVER }}
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: ./actions/deploy
+        if: env.FORGE_PAGES_TOKEN != ''
+        env:
+          FORGE_PAGES_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
+        with:
+          server: ${{ vars.FORGE_PAGES_SERVER }}
           delete: "true"
+          token: ${{ env.FORGE_PAGES_TOKEN }}
+          comment: "false"

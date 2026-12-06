@@ -4,14 +4,20 @@ import (
 	"context"
 	"sync"
 
-	"github.com/git-pages/git-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/apierr"
 )
 
 // locks serialises deploys per project: one runs, at most one waits, and a newer waiter
 // supersedes an older one (spec 3.7).
 type locks struct {
 	mu sync.Mutex
-	m  map[int64]*lockState
+	m  map[repoKey]*lockState
+}
+
+// repoKey also identifies repositories that do not have a project yet.
+type repoKey struct {
+	forge string
+	id    string
 }
 
 type lockState struct {
@@ -21,10 +27,10 @@ type lockState struct {
 var errSuperseded = apierr.Conflict("superseded", "a newer deploy for this project arrived while this one was waiting")
 
 // acquire blocks until the caller may deploy the project, and returns a release func.
-func (l *locks) acquire(ctx context.Context, id int64) (func(), error) {
+func (l *locks) acquire(ctx context.Context, id repoKey) (func(), error) {
 	l.mu.Lock()
 	if l.m == nil {
-		l.m = map[int64]*lockState{}
+		l.m = map[repoKey]*lockState{}
 	}
 	st, running := l.m[id]
 	if !running {
@@ -61,7 +67,7 @@ func (l *locks) acquire(ctx context.Context, id int64) (func(), error) {
 	}
 }
 
-func (l *locks) release(id int64) {
+func (l *locks) release(id repoKey) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	st := l.m[id]

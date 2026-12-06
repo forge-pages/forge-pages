@@ -14,7 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/git-pages/git-pages/internal/cienv"
+	"github.com/forge-pages/forge-pages/internal/apitypes"
+	"github.com/forge-pages/forge-pages/internal/cienv"
 )
 
 // call runs an authenticated request and prints JSON when --json is set. It returns raw JSON for formatting.
@@ -157,33 +158,13 @@ func escapeSegments(p string) string {
 
 // ---- projects ----
 
-type projectView struct {
-	Name             string `json:"name"`
-	Forge            string `json:"forge"`
-	Repo             string `json:"repo"`
-	ProductionBranch string `json:"production_branch"`
-	URL              string `json:"url"`
-	ActiveDeployment *int64 `json:"active_deployment"`
-	Previews         int    `json:"previews"`
-	Permission       string `json:"permission"`
-	Domain           *struct {
-		Domain      string `json:"domain"`
-		Verified    bool   `json:"verified"`
-		LastError   string `json:"last_error"`
-		CNAMETarget string `json:"cname_target"`
-		TXTRecord   string `json:"txt_record"`
-		TXTValue    string `json:"txt_value"`
-	} `json:"domain"`
-	CreatedAt time.Time `json:"created_at"`
-}
-
 func projectCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "project", Short: "List, inspect, configure and delete projects"}
 	cmd.AddCommand(&cobra.Command{
 		Use: "list", Short: "List projects you can read", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var out []projectView
-			if err := call(cmd.Context(), g, http.MethodGet, "/api/v1/projects", nil, &out); err != nil || g.JSON {
+			var out []apitypes.Project
+			if err := call(cmd.Context(), g, http.MethodGet, apitypes.ProjectsPath, nil, &out); err != nil || g.JSON {
 				return err
 			}
 			var rows [][]string
@@ -201,8 +182,8 @@ func projectCmd(g *Globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var p projectView
-			if err := call(cmd.Context(), g, http.MethodGet, projectPath(args[0]), nil, &p); err != nil || g.JSON {
+			var p apitypes.Project
+			if err := call(cmd.Context(), g, http.MethodGet, apitypes.ProjectPath(args[0]), nil, &p); err != nil || g.JSON {
 				return err
 			}
 			printProject(g, p)
@@ -220,8 +201,8 @@ func projectCmd(g *Globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var p projectView
-			if err := call(cmd.Context(), g, http.MethodPatch, projectPath(args[0]), map[string]string{"production_branch": branch}, &p); err != nil {
+			var p apitypes.Project
+			if err := call(cmd.Context(), g, http.MethodPatch, apitypes.ProjectPath(args[0]), apitypes.ProjectPatch{ProductionBranch: &branch}, &p); err != nil {
 				return err
 			}
 			g.printf("%s: production branch is now %q\n", p.Name, p.ProductionBranch)
@@ -241,7 +222,7 @@ func projectCmd(g *Globals) *cobra.Command {
 			if !confirm(g, yes, fmt.Sprintf("Delete project %s and all its deployments?", args[0])) {
 				return fmt.Errorf("aborted")
 			}
-			if err := call(cmd.Context(), g, http.MethodDelete, projectPath(args[0]), nil, nil); err != nil {
+			if err := call(cmd.Context(), g, http.MethodDelete, apitypes.ProjectPath(args[0]), nil, nil); err != nil {
 				return err
 			}
 			g.printf("Deleted %s.\n", args[0])
@@ -253,7 +234,7 @@ func projectCmd(g *Globals) *cobra.Command {
 	return cmd
 }
 
-func printProject(g *Globals, p projectView) {
+func printProject(g *Globals, p apitypes.Project) {
 	w := g.Stdout
 	fmt.Fprintf(w, "Name:               %s\n", p.Name)
 	fmt.Fprintf(w, "Repository:         %s/%s\n", p.Forge, p.Repo)
@@ -293,7 +274,7 @@ func previewCmd(g *Globals) *cobra.Command {
 				UpdatedAt time.Time `json:"updated_at"`
 				ExpiresAt time.Time `json:"expires_at"`
 			}
-			if err := call(cmd.Context(), g, http.MethodGet, projectPath(args[0])+"/previews", nil, &out); err != nil || g.JSON {
+			if err := call(cmd.Context(), g, http.MethodGet, apitypes.ProjectPath(args[0])+"/previews", nil, &out); err != nil || g.JSON {
 				return err
 			}
 			var rows [][]string
@@ -325,7 +306,7 @@ func previewCmd(g *Globals) *cobra.Command {
 			var out struct {
 				Deleted bool `json:"deleted"`
 			}
-			if err := call(cmd.Context(), g, http.MethodDelete, fmt.Sprintf("%s/previews/%d", projectPath(args[0]), n), nil, &out); err != nil {
+			if err := call(cmd.Context(), g, http.MethodDelete, fmt.Sprintf("%s/previews/%d", apitypes.ProjectPath(args[0]), n), nil, &out); err != nil {
 				return err
 			}
 			if out.Deleted {
@@ -373,7 +354,7 @@ func deploymentCmd(g *Globals) *cobra.Command {
 				return err
 			}
 			var out []deploymentView
-			if err := call(cmd.Context(), g, http.MethodGet, projectPath(args[0])+"/deployments", nil, &out); err != nil || g.JSON {
+			if err := call(cmd.Context(), g, http.MethodGet, apitypes.ProjectPath(args[0])+"/deployments", nil, &out); err != nil || g.JSON {
 				return err
 			}
 			var rows [][]string
@@ -424,7 +405,7 @@ func rollbackCmd(g *Globals) *cobra.Command {
 				URL        string         `json:"url"`
 				Deployment deploymentView `json:"deployment"`
 			}
-			if err := call(cmd.Context(), g, http.MethodPost, projectPath(args[0])+"/rollback", body, &out); err != nil {
+			if err := call(cmd.Context(), g, http.MethodPost, apitypes.ProjectPath(args[0])+"/rollback", body, &out); err != nil {
 				return err
 			}
 			g.printf("Production of %s now serves deployment %d (commit %s): %s\n", args[0], out.Deployment.ID, short(out.Deployment.CommitSHA), out.URL)
@@ -454,14 +435,14 @@ func tokenCmd(g *Globals) *cobra.Command {
 				ExpiresAt *time.Time `json:"expires_at"`
 			}
 			body := map[string]any{"allow_production": allowProd, "expires": expires, "description": desc}
-			if err := call(cmd.Context(), g, http.MethodPost, projectPath(args[0])+"/tokens", body, &out); err != nil || g.JSON {
+			if err := call(cmd.Context(), g, http.MethodPost, apitypes.ProjectPath(args[0])+"/tokens", body, &out); err != nil || g.JSON {
 				return err
 			}
 			scope := "previews only"
 			if allowProd {
 				scope = "previews and production"
 			}
-			fmt.Fprintf(g.Stdout, "Deploy token %d for %s (%s, expires %s). It is shown only once:\n\n    %s\n\nUse it as GIT_PAGES_TOKEN in CI.\n",
+			fmt.Fprintf(g.Stdout, "Deploy token %d for %s (%s, expires %s). It is shown only once:\n\n    %s\n\nUse it as FORGE_PAGES_TOKEN in CI.\n",
 				out.ID, out.Repo, scope, datep(out.ExpiresAt), out.Token)
 			return nil
 		},
@@ -486,7 +467,7 @@ func tokenCmd(g *Globals) *cobra.Command {
 				ExpiresAt       *time.Time `json:"expires_at"`
 				LastUsedAt      *time.Time `json:"last_used_at"`
 			}
-			if err := call(cmd.Context(), g, http.MethodGet, projectPath(args[0])+"/tokens", nil, &out); err != nil || g.JSON {
+			if err := call(cmd.Context(), g, http.MethodGet, apitypes.ProjectPath(args[0])+"/tokens", nil, &out); err != nil || g.JSON {
 				return err
 			}
 			var rows [][]string
@@ -546,7 +527,7 @@ func domainCmd(g *Globals) *cobra.Command {
 		}
 		d := out.Domain
 		if d == nil {
-			fmt.Fprintf(g.Stdout, "%s has no custom domain. Set `domain:` in git-pages.yml and deploy production.\n", out.Project)
+			fmt.Fprintf(g.Stdout, "%s has no custom domain. Set `domain:` in forge-pages.yml and deploy production.\n", out.Project)
 			return nil
 		}
 		if d.Verified {
@@ -564,7 +545,7 @@ func domainCmd(g *Globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return show(cmd, http.MethodGet, projectPath(args[0])+"/domain")
+			return show(cmd, http.MethodGet, apitypes.ProjectPath(args[0])+"/domain")
 		},
 	})
 	cmd.AddCommand(&cobra.Command{
@@ -574,7 +555,7 @@ func domainCmd(g *Globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return show(cmd, http.MethodPost, projectPath(args[0])+"/domain/recheck")
+			return show(cmd, http.MethodPost, apitypes.ProjectPath(args[0])+"/domain/recheck")
 		},
 	})
 	return cmd

@@ -5,41 +5,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/auth"
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/forge"
-	"github.com/git-pages/git-pages/internal/perms"
-	"github.com/git-pages/git-pages/internal/projects"
-	"github.com/git-pages/git-pages/internal/secretbox"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/apitypes"
+	"github.com/forge-pages/forge-pages/internal/auth"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/forge"
+	"github.com/forge-pages/forge-pages/internal/perms"
+	"github.com/forge-pages/forge-pages/internal/projects"
+	"github.com/forge-pages/forge-pages/internal/secretbox"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
-
-type projectView struct {
-	Name             string      `json:"name"`
-	Forge            string      `json:"forge"`
-	Repo             string      `json:"repo"`
-	RepoID           string      `json:"repo_id"`
-	ProductionBranch string      `json:"production_branch"`
-	URL              string      `json:"url"`
-	ActiveDeployment *int64      `json:"active_deployment,omitempty"`
-	Previews         int         `json:"previews"`
-	Domain           *domainView `json:"domain,omitempty"`
-	Permission       string      `json:"permission,omitempty"`
-	CreatedAt        time.Time   `json:"created_at"`
-	UpdatedAt        time.Time   `json:"updated_at"`
-}
-
-type domainView struct {
-	Domain       string     `json:"domain"`
-	Verified     bool       `json:"verified"`
-	LastError    string     `json:"last_error,omitempty"`
-	FailingSince *time.Time `json:"failing_since,omitempty"`
-	CNAMETarget  string     `json:"cname_target"`
-	TXTRecord    string     `json:"txt_record"`
-	TXTValue     string     `json:"txt_value"`
-}
 
 func ts(v int64) time.Time { return time.Unix(v, 0).UTC() }
 
@@ -51,8 +27,8 @@ func tsp(v *int64) *time.Time {
 	return &t
 }
 
-func (a *API) projectView(r *request, p db.Project, perm string) projectView {
-	v := projectView{
+func (a *API) projectView(r *request, p db.Project, perm string) apitypes.Project {
+	v := apitypes.Project{
 		Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, RepoID: p.ForgeRepoID, ProductionBranch: p.ProductionBranch,
 		URL: a.Deploy.EnvironmentURL(p.Name, 0), ActiveDeployment: p.ActiveDeploymentID, Permission: perm,
 		CreatedAt: ts(p.CreatedAt), UpdatedAt: ts(p.UpdatedAt),
@@ -62,7 +38,7 @@ func (a *API) projectView(r *request, p db.Project, perm string) projectView {
 	}
 	if d, err := a.Store.GetProjectDomain(r.ctx(), p.ID); err == nil {
 		st := a.Domains.StatusOf(p, d)
-		v.Domain = &domainView{
+		v.Domain = &apitypes.Domain{
 			Domain: st.Domain, Verified: st.Verified, LastError: st.LastError, FailingSince: tsp(st.FailingSince),
 			CNAMETarget: st.CNAMETarget, TXTRecord: st.TXTRecord, TXTValue: st.TXTValue,
 		}
@@ -80,7 +56,7 @@ func (a *API) listProjects(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []projectView{}
+	out := []apitypes.Project{}
 	var lastErr error
 	for _, p := range ps {
 		perm, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
@@ -114,9 +90,7 @@ func (a *API) patchProject(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		ProductionBranch *string `json:"production_branch"`
-	}
+	var body apitypes.ProjectPatch
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
@@ -404,7 +378,7 @@ func (a *API) domainRecheck(r *request) (any, error) {
 	}
 	if st == nil {
 		return nil, apierr.NotFound("no_domain", "%s has no custom domain", p.Name).
-			WithHint("Set `domain:` in git-pages.yml and deploy production.")
+			WithHint("Set `domain:` in forge-pages.yml and deploy production.")
 	}
 	return map[string]any{"project": p.Name, "domain": a.projectView(r, p, "").Domain}, nil
 }

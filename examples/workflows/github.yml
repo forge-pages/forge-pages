@@ -1,4 +1,5 @@
 # .github/workflows/pages.yml
+# For cleanup, set FORGE_PAGES_PREVIEW_TOKEN to a preview-only deploy token for this repository.
 name: pages
 
 on:
@@ -25,16 +26,22 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npm run build
-      - uses: git-pages/action@v1
+      - uses: forge-pages/action@v1
         with:
           server: https://pages.example.com
           dir: dist
 
   cleanup:
-    if: github.event.action == 'closed'
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - uses: git-pages/action@v1
+      - uses: forge-pages/action@v1
+        if: env.FORGE_PAGES_TOKEN != ''
+        env:
+          FORGE_PAGES_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
         with:
           server: https://pages.example.com
-          delete: true
+          delete: "true"
+          token: ${{ env.FORGE_PAGES_TOKEN }}
+          comment: "false"

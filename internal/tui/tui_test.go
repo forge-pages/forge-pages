@@ -10,7 +10,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/git-pages/git-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/apitypes"
 )
 
 // fakeClient answers API calls from a table of canned responses and records every call.
@@ -74,7 +75,7 @@ func newHarness(t *testing.T, role string) *harness {
 		},
 		"DELETE /api/v1/projects/docs-acme/previews/4": nil,
 		"GET /api/v1/projects/docs-acme/tokens":        []map[string]any{},
-		"POST /api/v1/projects/docs-acme/tokens":       map[string]any{"id": 3, "repo": "fakeforge/acme/docs", "token": "gp_secret_value"},
+		"POST /api/v1/projects/docs-acme/tokens":       map[string]any{"id": 3, "repo": "fakeforge/acme/docs", "token": "fp_secret_value"},
 		"PATCH /api/v1/projects/docs-acme":             map[string]any{"name": "docs-acme", "production_branch": "release"},
 		"GET /api/v1/namespaces":                       []map[string]any{{"namespace": "fakeforge/acme", "kind": "org", "id": "100", "enabled_at": now}},
 	}}
@@ -178,7 +179,7 @@ func TestAdminTabs(t *testing.T) {
 func TestProjectActions(t *testing.T) {
 	h := newHarness(t, "member")
 	h.press("enter")
-	h.wantView("git-pages › docs-acme", "Overview", "Production branch", "main", "Active deployment", "7")
+	h.wantView("forge-pages › docs-acme", "Overview", "Production branch", "main", "Active deployment", "7")
 
 	// Change the production branch: the input starts with the current value.
 	h.press("b")
@@ -187,7 +188,7 @@ func TestProjectActions(t *testing.T) {
 	}
 	h.m.input.SetValue("release")
 	h.press("enter")
-	if b, _ := h.c.bodies["PATCH /api/v1/projects/docs-acme"].(map[string]string); b["production_branch"] != "release" {
+	if b, _ := h.c.bodies["PATCH /api/v1/projects/docs-acme"].(apitypes.ProjectPatch); b.ProductionBranch == nil || *b.ProductionBranch != "release" {
 		t.Fatalf("patch body %+v", h.c.bodies)
 	}
 
@@ -206,7 +207,7 @@ func TestProjectActions(t *testing.T) {
 	h.press("4n")
 	h.m.input.SetValue("ci")
 	h.press("enter")
-	h.wantView("gp_secret_value", "shown only once")
+	h.wantView("fp_secret_value", "shown only once")
 	if b, _ := h.c.bodies["POST /api/v1/projects/docs-acme/tokens"].(map[string]any); b["description"] != "ci" || b["allow_production"] != false {
 		t.Fatalf("token body %+v", b)
 	}

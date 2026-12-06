@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/fakeforge"
-	"github.com/git-pages/git-pages/internal/oidc"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/fakeforge"
+	"github.com/forge-pages/forge-pages/internal/oidc"
 )
 
 const aud = "https://pages.example.com"

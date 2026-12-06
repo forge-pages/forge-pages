@@ -1,6 +1,6 @@
 # 2. Accounts & permissions
 
-Core principle: **git-pages accounts decide which namespaces may use this server. The forge decides who may do what with each repository.** See [ADR-0002](../adr/0002-forge-derived-permissions.md).
+Core principle: **forge-pages accounts decide which namespaces may use this server. The forge decides who may do what with each repository.** See [ADR-0002](../adr/0002-forge-derived-permissions.md).
 
 ## 2.1 Accounts
 
@@ -35,7 +35,7 @@ If the server has no accounts, the first successful `git pages login` creates an
 
 - If the forge supports it, the server uses the **OAuth 2.0 device authorization grant**: the CLI prints a code and URL, and the user approves on the forge. Supported by GitHub (device flow must be enabled in the OAuth app) and GitLab ≥ 17.1.
 - Otherwise (Forgejo, Gitea, older GitLab) it falls back to **browser login**. The CLI opens `https://pages.example.com/auth/<forge>/start?req=<id>`, the server runs authorization code + PKCE with the forge, shows a minimal "you can close this tab" page, and the CLI polls the server until the request completes.
-- The server then issues its own **session token** (opaque, revocable, default lifetime 90 days). The CLI stores it in `~/.config/git-pages/credentials.json` (mode 0600), keyed by server URL.
+- The server then issues its own **session token** (opaque, revocable, default lifetime 90 days). The CLI stores it in `~/.config/forge-pages/credentials.json` (mode 0600), keyed by server URL.
 - The server stores the user's **forge OAuth token** (and refresh token), encrypted at rest. It uses it only for live permission checks and namespace verification, never to write to the forge.
 - OAuth scopes are minimal and read-only where the forge allows: user identity, org/group membership, repository permission lookup.
 
@@ -50,11 +50,11 @@ A namespace is a forge user or organization/group, stored as `(forge host, immut
 
 - An enabled namespace stays enabled even if the enabling account is removed. It belongs to the server, not to an account.
 - **Disabling**: an admin, or any account that is _currently_ an owner/admin of the namespace on the forge, can run `git pages namespace disable <ns>`. Disabling blocks new deploys; existing sites keep serving until deleted (`--delete-projects` removes them).
-- **GitLab subgroups**: enabling a group covers all of its subgroups. CI tokens are matched by `namespace_path` (equal, or prefix `<path>/`). This is path-based, so see the rename caveat in [Security](08-security.md).
+- **GitLab subgroups**: enabling a group covers its subgroups by matching the `namespace_path` prefix. If the forge can no longer verify the parent group's path, deployments from that exact namespace still match by immutable ID. A group owner can re-enable the namespace to restore verification for subgroups. See the rename caveat in [Security](08-security.md).
 
 ## 2.4 Projects and permissions
 
-Projects have **no owner inside git-pages**. Each human action is authorized by asking the forge, live, what the caller's permission on the project's repository is. Results are cached for 60 seconds.
+Projects have **no owner inside forge-pages**. Each human action is authorized by asking the forge, live, what the caller's permission on the project's repository is. Results are cached for 60 seconds.
 
 | Action                                                                     | Required forge permission on the repo                   |
 | -------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -64,6 +64,6 @@ Projects have **no owner inside git-pages**. Each human action is authorized by 
 | `project delete`                                                           | admin                                                   |
 | any action                                                                 | server **admin** (override)                             |
 
-Sharing between git-pages accounts therefore needs no extra feature. If two people both have accounts and both have push access to `acme/docs` on the forge, both can manage it.
+Sharing between forge-pages accounts therefore needs no extra feature. If two people both have accounts and both have push access to `acme/docs` on the forge, both can manage it.
 
 CI deploys are authorized separately, by the CI identity token or deploy token (see [Deployments](03-deployments.md)).

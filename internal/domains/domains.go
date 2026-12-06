@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/store"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/store"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 // Resolver is the subset of net.Resolver used for verification (tests inject a fake).
@@ -67,7 +67,7 @@ func (s *Service) StatusOf(p db.Project, d db.Domain) Status {
 	return Status{
 		Domain: d.Domain, Verified: d.Verified == 1, VerifiedAt: d.VerifiedAt, LastCheckedAt: d.LastCheckedAt,
 		FailingSince: d.FailingSince, LastError: d.LastError,
-		CNAMETarget: s.ProjectHost(p), TXTRecord: "_git-pages." + d.Domain, TXTValue: p.Name,
+		CNAMETarget: s.ProjectHost(p), TXTRecord: "_forge-pages." + d.Domain, TXTValue: p.Name,
 	}
 }
 
@@ -117,9 +117,13 @@ func (s *Service) Verify(ctx context.Context, p db.Project, domain string) error
 	if cname, err := r.LookupCNAME(ctx, domain); err == nil && strings.EqualFold(strings.TrimSuffix(cname, "."), want) {
 		return nil
 	}
-	txts, err := r.LookupTXT(ctx, "_git-pages."+domain)
+	txts, err := r.LookupTXT(ctx, "_forge-pages."+domain)
+	var dnsErr *net.DNSError
+	if err == nil && len(txts) == 0 || errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+		txts, err = r.LookupTXT(ctx, "_git-pages."+domain)
+	}
 	if err != nil || !slices.Contains(txts, p.Name) {
-		return fmt.Errorf("no CNAME to %s and no TXT _git-pages.%s = %q", want, domain, p.Name)
+		return fmt.Errorf("no CNAME to %s and no TXT _forge-pages.%s = %q", want, domain, p.Name)
 	}
 	addrs, err := r.LookupIPAddr(ctx, domain)
 	if err != nil || len(addrs) == 0 {

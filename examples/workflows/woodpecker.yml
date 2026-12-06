@@ -16,32 +16,32 @@ steps:
       - event: [push, pull_request]
 
   deploy-production:
-    image: ghcr.io/git-pages/git-pages-cli:1
+    image: ghcr.io/forge-pages/forge-pages-cli:1
     environment:
-      GIT_PAGES_SERVER: https://pages.example.com
-      GIT_PAGES_TOKEN: { from_secret: git_pages_token }
+      FORGE_PAGES_SERVER: https://pages.example.com
+      FORGE_PAGES_TOKEN: { from_secret: git_pages_token }
     commands:
-      - git-pages deploy dist --production
+      - forge-pages deploy dist --production
     when:
       - event: push
         branch: main
 
   deploy-preview:
-    image: ghcr.io/git-pages/git-pages-cli:1
+    image: ghcr.io/forge-pages/forge-pages-cli:1
     environment:
-      GIT_PAGES_SERVER: https://pages.example.com
-      GIT_PAGES_TOKEN: { from_secret: git_pages_token }
+      FORGE_PAGES_SERVER: https://pages.example.com
+      FORGE_PAGES_TOKEN: { from_secret: git_pages_token }
     commands:
-      - git-pages deploy dist --preview "$CI_COMMIT_PULL_REQUEST"
+      - forge-pages deploy dist --preview "$CI_COMMIT_PULL_REQUEST"
     when:
       - event: pull_request
 
   delete-preview:
-    image: ghcr.io/git-pages/git-pages-cli:1
+    image: ghcr.io/forge-pages/forge-pages-cli:1
     environment:
-      GIT_PAGES_SERVER: https://pages.example.com
-      GIT_PAGES_TOKEN: { from_secret: git_pages_token }
+      FORGE_PAGES_SERVER: https://pages.example.com
+      FORGE_PAGES_TOKEN: { from_secret: git_pages_token }
     commands:
-      - git-pages deploy --delete --preview "$CI_COMMIT_PULL_REQUEST"
+      - forge-pages deploy --delete --preview "$CI_COMMIT_PULL_REQUEST"
     when:
       - event: pull_request_closed

@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/git-pages/git-pages/internal/cli"
-	"github.com/git-pages/git-pages/internal/comment"
-	"github.com/git-pages/git-pages/internal/deploy"
+	"github.com/forge-pages/forge-pages/internal/cli"
+	"github.com/forge-pages/forge-pages/internal/comment"
+	"github.com/forge-pages/forge-pages/internal/deploy"
 )
 
-// runCLI runs the git-pages CLI in-process with the given environment.
+// runCLI runs the forge-pages CLI in-process with the given environment.
 func (e *env) runCLI(envVars map[string]string, args ...string) (stdout, stderr string, err error) {
 	e.t.Helper()
 	var out, errOut bytes.Buffer
@@ -62,7 +62,7 @@ func TestCLIDeployFromGitHubActions(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(siteDir, ".git", "config"), []byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfgFile := filepath.Join(t.TempDir(), "git-pages.yml")
+	cfgFile := filepath.Join(t.TempDir(), "forge-pages.yml")
 	if err := os.WriteFile(cfgFile, []byte("spa: true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +127,28 @@ func TestCLIDeployFromGitHubActions(t *testing.T) {
 	}
 }
 
+func TestCLICleansUpMergedGitHubPreview(t *testing.T) {
+	e := newEnv(t, "")
+	admin := e.mustLogin("alice", "")
+	e.enable(admin, "fakeforge/acme")
+	e.mustDeploy(e.mint("acme/docs", pr(9)), deploy.Request{}, site{"index.html": "preview"})
+
+	var token struct{ Token string }
+	e.must(e.call("POST", "/api/v1/projects/docs-acme/tokens", admin, map[string]string{"description": "preview cleanup"}, &token))
+	vars := e.githubActions("acme/docs", main, "pull_request")
+	vars["GITHUB_EVENT_PATH"] = filepath.Join(t.TempDir(), "event.json")
+	if err := os.WriteFile(vars["GITHUB_EVENT_PATH"], []byte(`{"action":"closed","number":9,"pull_request":{"merged":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vars["FORGE_PAGES_TOKEN"] = token.Token
+	if _, stderr, err := e.runCLI(vars, "deploy", "--delete", "--server", e.url, "--no-comment"); err != nil {
+		t.Fatalf("cleanup: %v\n%s", err, stderr)
+	}
+	if code, _ := e.body("pr-9."+docs, "/"); code != 404 {
+		t.Fatalf("preview still serves: %d", code)
+	}
+}
+
 func TestCLIManagement(t *testing.T) {
 	e := newEnv(t, "")
 	alice := e.mustLogin("alice", "")
@@ -135,11 +157,11 @@ func TestCLIManagement(t *testing.T) {
 
 	dir := t.TempDir()
 	vars := map[string]string{"XDG_CONFIG_HOME": dir}
-	if err := os.MkdirAll(filepath.Join(dir, "git-pages"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "forge-pages"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	creds := `{"default":"` + e.url + `","servers":{"` + e.url + `":{"token":"` + alice + `","account":"alice"}}}`
-	if err := os.WriteFile(filepath.Join(dir, "git-pages", "credentials.json"), []byte(creds), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "forge-pages", "credentials.json"), []byte(creds), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
@@ -170,11 +192,11 @@ func TestCLIManagement(t *testing.T) {
 func (e *env) loggedInVars(session string) map[string]string {
 	e.t.Helper()
 	dir := e.t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "git-pages"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "forge-pages"), 0o700); err != nil {
 		e.t.Fatal(err)
 	}
 	creds := `{"default":"` + e.url + `","servers":{"` + e.url + `":{"token":"` + session + `"}}}`
-	if err := os.WriteFile(filepath.Join(dir, "git-pages", "credentials.json"), []byte(creds), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "forge-pages", "credentials.json"), []byte(creds), 0o600); err != nil {
 		e.t.Fatal(err)
 	}
 	return map[string]string{"XDG_CONFIG_HOME": dir}

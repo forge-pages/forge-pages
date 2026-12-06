@@ -2,12 +2,16 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -15,9 +19,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/cobra/doc"
 
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/server"
-	"github.com/git-pages/git-pages/internal/version"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/server"
+	"github.com/forge-pages/forge-pages/internal/version"
 )
 
 func versionCmd(g *Globals) *cobra.Command {
@@ -29,7 +33,7 @@ func versionCmd(g *Globals) *cobra.Command {
 				g.emitJSON(v)
 				return nil
 			}
-			fmt.Fprintf(g.Stdout, "git-pages %s", v.Version)
+			fmt.Fprintf(g.Stdout, "forge-pages %s", v.Version)
 			if v.Commit != "" {
 				fmt.Fprintf(g.Stdout, " (%s)", short(v.Commit))
 			}
@@ -48,7 +52,7 @@ func healthcheckCmd(g *Globals) *cobra.Command {
 		Use: "healthcheck", Short: "Probe the local server's /healthz (for container HEALTHCHECKs)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if u == "" {
-				u = g.env("GIT_PAGES_HEALTHCHECK_URL")
+				u = g.env("FORGE_PAGES_HEALTHCHECK_URL")
 			}
 			if u == "" {
 				u = "http://127.0.0.1:8080/healthz"
@@ -70,7 +74,7 @@ func healthcheckCmd(g *Globals) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&u, "url", "", "health URL (env GIT_PAGES_HEALTHCHECK_URL, default http://127.0.0.1:8080/healthz)")
+	cmd.Flags().StringVar(&u, "url", "", "health URL (env FORGE_PAGES_HEALTHCHECK_URL, default http://127.0.0.1:8080/healthz)")
 	return cmd
 }
 
@@ -78,11 +82,14 @@ func configPath(g *Globals, flag string) string {
 	if flag != "" {
 		return flag
 	}
-	if p := g.env("GIT_PAGES_CONFIG"); p != "" {
+	if p := g.env("FORGE_PAGES_CONFIG"); p != "" {
 		return p
 	}
 	if _, err := os.Stat(config.DefaultPath); err == nil {
 		return config.DefaultPath
+	}
+	if _, err := os.Stat(config.LegacyDefaultPath); err == nil {
+		return config.LegacyDefaultPath
 	}
 	return "" // env-only configuration
 }
@@ -91,7 +98,7 @@ func serverCmd(g *Globals) *cobra.Command {
 	var cfgPath string
 	cmd := &cobra.Command{
 		Use:   "server",
-		Short: "Run the git-pages server",
+		Short: "Run the forge-pages server",
 		Long:  "Run the server: the API, static site serving by Host header, and the internal /tls/ask listener.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -110,11 +117,11 @@ func serverCmd(g *Globals) *cobra.Command {
 			return srv.Run(ctx)
 		},
 	}
-	cmd.PersistentFlags().StringVar(&cfgPath, "config", "", "server config file (env GIT_PAGES_CONFIG, default "+config.DefaultPath+")")
+	cmd.PersistentFlags().StringVar(&cfgPath, "config", "", "server config file (env FORGE_PAGES_CONFIG, default "+config.DefaultPath+")")
 	cmd.AddCommand(&cobra.Command{
 		Use:   "backup <dir>",
 		Short: "Write a consistent snapshot (database + deployments) into <dir>",
-		Long:  "Write a consistent snapshot into <dir>: git-pages.db (SQLite VACUUM INTO) and deployments/. Safe to run while the server is running.",
+		Long:  "Write a consistent snapshot into <dir>: forge-pages.db (SQLite VACUUM INTO) and deployments/. Safe to run while the server is running.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(configPath(g, cfgPath))
@@ -134,13 +141,21 @@ func serverCmd(g *Globals) *cobra.Command {
 func manCmd(root *cobra.Command) *cobra.Command {
 	return &cobra.Command{
 		Use: "__man <dir>", Hidden: true, Args: cobra.ExactArgs(1),
-		Short: "Generate man pages (git-pages.1 and one page per command)",
+		Short: "Generate man pages (forge-pages.1 and one page per command)",
 		RunE: func(_ *cobra.Command, args []string) error {
 			if err := os.MkdirAll(args[0], 0o750); err != nil {
 				return err
 			}
 			root.DisableAutoGenTag = true
-			return doc.GenManTree(root, &doc.GenManHeader{Title: "GIT-PAGES", Section: "1", Source: "git-pages " + version.Get().Version, Manual: "git-pages manual"}, args[0])
+			if err := doc.GenManTree(root, &doc.GenManHeader{Title: "FORGE-PAGES", Section: "1", Source: "forge-pages " + version.Get().Version, Manual: "forge-pages manual"}, args[0]); err != nil {
+				return err
+			}
+			for _, name := range []string{"git-pages", "fp"} {
+				if err := os.WriteFile(filepath.Join(args[0], name+".1"), []byte(".so man1/forge-pages.1\n"), 0o644); err != nil { //nolint:gosec // Installed man pages must be world-readable.
+					return err
+				}
+			}
+			return nil
 		},
 	}
 }
@@ -150,7 +165,7 @@ func manCmd(root *cobra.Command) *cobra.Command {
 func doctorCmd(g *Globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
-		Short: "Check the local installation, gp shadowing, the man page, the server and your login",
+		Short: "Check the local installation, fp shadowing, the man page, the server and your login",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			d := &doctor{g: g}
@@ -181,21 +196,18 @@ func (d *doctor) run(ctx context.Context) {
 	self, _ := os.Executable()
 	self, _ = filepath.EvalSymlinks(self)
 	fmt.Fprintln(d.g.Stdout, "Installation")
-	if p, err := exec.LookPath("git-pages"); err != nil {
-		d.fail("git-pages is not on PATH, so `git pages` won't work")
-	} else {
-		d.ok("git-pages on PATH: %s", p)
-	}
+	d.checkExecutable("forge-pages", self, true)
 	if _, err := exec.LookPath("git"); err != nil {
-		d.warn("git is not installed; use `git-pages <cmd>` directly")
+		d.warn("git is not installed; use `forge-pages <cmd>` directly")
 	} else {
-		d.ok("git found: `git pages <cmd>` works")
+		d.checkExecutable("git-pages", self, true)
 	}
-	d.checkGP(self)
+	d.checkExecutable("fp", self, false)
+	d.checkShellAlias(ctx)
 	if out, err := exec.CommandContext(ctx, "man", "-w", "git-pages").Output(); err == nil {
 		d.ok("man page: %s", strings.TrimSpace(string(out)))
 	} else {
-		d.warn("man page git-pages(1) not installed: `git pages --help` won't work (use `git pages help`)")
+		d.warn("man page git-pages(1) not installed; use `git pages help` or `forge-pages --help`")
 	}
 
 	fmt.Fprintln(d.g.Stdout, "Server")
@@ -213,7 +225,7 @@ func (d *doctor) run(ctx context.Context) {
 		d.fail("%s is not reachable: %v", srv, err)
 		return
 	}
-	d.ok("%s is reachable (git-pages %s)", srv, info.Version)
+	d.ok("%s is reachable (forge-pages %s)", srv, info.Version)
 	if info.Unclaimed {
 		d.warn("the server is unclaimed: the next login becomes admin. Run `git pages login --server %s` now", srv)
 	}
@@ -239,76 +251,129 @@ func (d *doctor) run(ctx context.Context) {
 	}
 }
 
-// checkGP reports whether `gp` resolves to this binary, and whether a shell alias shadows it.
-func (d *doctor) checkGP(self string) {
-	p, err := exec.LookPath("gp")
-	switch {
-	case err != nil:
-		d.ok("gp is not installed (optional; `git pages alias install` creates it)")
-	default:
-		target, _ := filepath.EvalSymlinks(p)
-		if target == self {
-			d.ok("gp → %s", p)
-		} else {
-			d.warn("gp on PATH is %s, which is not git-pages", p)
-		}
+func (d *doctor) checkExecutable(name, self string, required bool) {
+	p, err := exec.LookPath(name)
+	if err == nil && sameExecutable(self, p) {
+		d.ok("%s on PATH: %s", name, p)
+		return
 	}
+	message := fmt.Sprintf("%s resolves to %s, a different executable", name, p)
+	if err != nil {
+		message = name + " is not on PATH"
+	}
+	if required {
+		d.fail("%s", message)
+	} else {
+		d.warn("%s. Run `forge-pages alias install` to install the short command", message)
+	}
+}
+
+func (d *doctor) checkShellAlias(ctx context.Context) {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, shell, "-ic", "alias gp 2>/dev/null").Output() //nolint:gosec // the user's own $SHELL
+	out, err := exec.CommandContext(ctx, shell, "-ic", "alias fp 2>/dev/null").Output() //nolint:gosec // the user's own $SHELL
 	if alias := strings.TrimSpace(string(out)); err == nil && alias != "" {
-		d.warn("your shell defines an alias that shadows gp: %s (e.g. oh-my-zsh's git plugin). Run `unalias gp` in your shell rc after the plugin loads, or use another alias", alias)
+		d.warn("your shell defines an alias that shadows fp: %s. Run `unalias fp` after the alias is loaded", alias)
 	}
 }
 
 // ---- alias install ----
 
 func aliasCmd(g *Globals) *cobra.Command {
-	cmd := &cobra.Command{Use: "alias", Short: "Manage the optional gp short name"}
+	cmd := &cobra.Command{Use: "alias", Short: "Manage the fp and git-pages executable aliases"}
 	var dir string
 	var force bool
 	install := &cobra.Command{
-		Use: "install", Short: "Create the gp symlink next to git-pages (with conflict checks)", Args: cobra.NoArgs,
+		Use: "install", Short: "Install fp and the git-pages subcommand next to forge-pages", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			self, err := os.Executable()
 			if err != nil {
 				return err
 			}
-			self, _ = filepath.EvalSymlinks(self)
+			self, err = filepath.EvalSymlinks(self)
+			if err != nil {
+				return err
+			}
 			if dir == "" {
 				dir = filepath.Dir(self)
 			}
-			link := filepath.Join(dir, "gp")
-			if existing, err := exec.LookPath("gp"); err == nil && !force {
-				if t, _ := filepath.EvalSymlinks(existing); t != self {
-					return fmt.Errorf("`gp` already resolves to %s (not git-pages); not creating the symlink. Use --force to override, or alias it yourself", existing)
-				}
+			var errs []error
+			for _, name := range []string{"git-pages", "fp"} {
+				errs = append(errs, installAlias(g, name, dir, self, force))
 			}
-			if _, err := os.Lstat(link); err == nil {
-				if t, _ := filepath.EvalSymlinks(link); t == self {
-					g.printf("%s already points at git-pages.\n", link)
-					return nil
-				}
-				if !force {
-					return fmt.Errorf("%s already exists; use --force to replace it", link)
-				}
-				if err := os.Remove(link); err != nil {
-					return err
-				}
-			}
-			if err := os.Symlink(self, link); err != nil {
-				return fmt.Errorf("creating %s: %w (try --dir with a writable directory on PATH)", link, err)
-			}
-			g.printf("Created %s → %s\n", link, self)
-			return nil
+			return errors.Join(errs...)
 		},
 	}
-	install.Flags().StringVar(&dir, "dir", "", "directory for the symlink (default: next to git-pages)")
-	install.Flags().BoolVar(&force, "force", false, "replace an existing gp")
+	install.Flags().StringVar(&dir, "dir", "", "directory for the symlink (default: next to forge-pages)")
+	install.Flags().BoolVar(&force, "force", false, "replace conflicting aliases in the destination directory")
 	cmd.AddCommand(install)
 	return cmd
+}
+
+func installAlias(g *Globals, name, dir, self string, force bool) error {
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	link := filepath.Join(dir, name)
+	if sameExecutable(self, link) {
+		g.printf("%s already runs forge-pages.\n", link)
+		return nil
+	}
+	if existing, err := exec.LookPath(name); err == nil && !sameExecutable(self, existing) && !force {
+		return fmt.Errorf("%s already resolves to %s; use --force to install beside forge-pages", name, existing)
+	}
+	if info, err := os.Lstat(link); err == nil {
+		if !force || info.IsDir() {
+			return fmt.Errorf("%s already exists", link)
+		}
+		if err := os.Remove(link); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	linkFile := os.Symlink
+	if runtime.GOOS == "windows" {
+		linkFile = os.Link
+	}
+	if err := linkFile(self, link); err != nil {
+		return fmt.Errorf("creating %s: %w", link, err)
+	}
+	g.printf("Created %s → %s\n", link, self)
+	return nil
+}
+
+func sameExecutable(a, b string) bool {
+	info, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	other, err := os.Stat(b)
+	if err != nil || !other.Mode().IsRegular() || info.Size() != other.Size() {
+		return false
+	}
+	if os.SameFile(info, other) {
+		return true
+	}
+	// Standalone release archives contain equivalent binaries with distinct filenames.
+	hashA, errA := executableHash(a)
+	hashB, errB := executableHash(b)
+	return errA == nil && errB == nil && hashA == hashB
+}
+
+func executableHash(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, f); err != nil {
+		return "", err
+	}
+	return string(hash.Sum(nil)), nil
 }

@@ -4,10 +4,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-pages/git-pages/internal/accounts"
-	"github.com/git-pages/git-pages/internal/apierr"
-	"github.com/git-pages/git-pages/internal/config"
-	"github.com/git-pages/git-pages/internal/store/db"
+	"github.com/forge-pages/forge-pages/internal/accounts"
+	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
 type accountView struct {
