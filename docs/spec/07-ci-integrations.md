@@ -9,11 +9,11 @@ All logic lives in `git pages deploy`. The wrappers only install the CLI and pas
 - On preview deletion, the comment is edited to say the preview was removed.
 - The CLI uses the CI's own forge token. A missing token or insufficient permission produces a **warning, not a failure**.
 
-| Forge | Token used | Notes |
-|---|---|---|
-| GitHub | `GITHUB_TOKEN` (`pull-requests: write`) | Fork PRs: no OIDC, so no preview (see [Security](08-security.md)). |
-| Forgejo/Gitea | automatic job token | Same workflow syntax as GitHub. |
-| GitLab | `GIT_PAGES_GITLAB_TOKEN` (project access token, `api` scope, Reporter+) | Optional. Without it, the MR widget still shows the link via `environment:url`. |
+| Forge         | Token used                                                              | Notes                                                                           |
+| ------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| GitHub        | `GITHUB_TOKEN` (`pull-requests: write`)                                 | Fork PRs: no OIDC, so no preview (see [Security](08-security.md)).              |
+| Forgejo/Gitea | automatic job token                                                     | Same workflow syntax as GitHub.                                                 |
+| GitLab        | `GIT_PAGES_GITLAB_TOKEN` (project access token, `api` scope, Reporter+) | Optional. Without it, the MR widget still shows the link via `environment:url`. |
 
 ## 7.2 GitHub Actions
 
@@ -27,8 +27,8 @@ on:
 
 permissions:
   contents: read
-  id-token: write        # CI identity token
-  pull-requests: write   # preview comment
+  id-token: write # CI identity token
+  pull-requests: write # preview comment
 
 concurrency:
   group: pages-${{ github.event.pull_request.number || github.ref }}
@@ -60,17 +60,17 @@ Action inputs: `server` (required), `dir`, `delete`, `config`, `comment` (defaul
 
 ## 7.3 Forgejo / Gitea Actions
 
-Same as GitHub, with `runs-on` adjusted to the instance's runner labels, with one difference: **Forgejo (≥ 15) enables CI identity tokens with a workflow key instead of `permissions: id-token: write`**:
+Same as GitHub, with `runs-on` adjusted to the instance's runner labels, with one difference: **Forgejo (≥ 15) enables CI identity tokens with a key instead of `permissions: id-token: write`**:
 
 ```yaml
-enable-openid-connect: true   # workflow- or job-level; Forgejo ≥ 15
 on:
   push: { branches: [main] }
   pull_request: { types: [opened, synchronize, reopened, closed] }
 jobs:
   deploy:
-    if: github.event.action != 'closed'   # Forgejo supports the github.* context
+    if: github.event.action != 'closed' # Forgejo supports the github.* context
     runs-on: docker
+    enable-openid-connect: true # Forgejo ≥ 15 with forgejo-runner ≥ 12.5
     steps:
       - uses: actions/checkout@v4
       - run: npm ci && npm run build
@@ -78,6 +78,8 @@ jobs:
         with: { server: https://pages.example.com, dir: dist }
 ```
 
+- Set `enable-openid-connect` per job. Runners before v12.5 reject the key ("Unknown Property"); the workflow-level form needs runner ≥ v12.10.
+- **Forgejo 15 tokens carry no IDs** (verified against a real token): only `repository`, `repository_owner`, `ref`, `sha`, `event_name`, … and `sub: repo:<owner>/<repo>:ref:<ref>`. The server then looks the repository up **anonymously** on the forge by path to get its repository and owner IDs, and binds by those. Consequences: it works for **public** repositories; private repositories need a deploy token on such versions. IDs are never derived from names. If a future Forgejo adds `repository_id`/`repository_owner_id` claims, they are used directly.
 - Gitea versions that support OIDC use GitHub's `permissions: id-token: write` syntax.
 - The composite action is mirrored to Codeberg so instances without github.com access can use it.
 - If the instance can't issue CI identity tokens, set `token: ${{ secrets.GIT_PAGES_TOKEN }}` instead.
@@ -93,7 +95,7 @@ include:
     inputs:
       server: https://pages.example.com
       dir: public
-      build_job: build     # job producing `public/` as an artifact
+      build_job: build # job producing `public/` as an artifact
 ```
 
 What the component expands to (roughly):
@@ -109,7 +111,7 @@ pages:deploy:
     - git-pages deploy public
   artifacts:
     reports:
-      dotenv: git-pages.env           # provides GIT_PAGES_URL
+      dotenv: git-pages.env # provides GIT_PAGES_URL
   environment:
     name: pages/$CI_COMMIT_REF_SLUG
     url: $GIT_PAGES_URL

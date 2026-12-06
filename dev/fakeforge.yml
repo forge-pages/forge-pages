@@ -1,0 +1,28 @@
+# Seed data for the fake forge (cmd/fakeforge). Permissions: read | write | admin.
+# Repo owners and org owners are admins of their repos; public repos are readable by everyone.
+users:
+  - { id: 1, login: alice }
+  - { id: 2, login: bob }
+  - { id: 3, login: carol }
+  - { id: 4, login: dave }
+orgs:
+  - id: 100
+    login: acme
+    owners: [alice]
+    members: [bob, carol]
+repos:
+  - id: 1000
+    owner: acme
+    name: docs # → docs-acme
+    permissions: { bob: write, carol: read }
+  - id: 1001
+    owner: alice
+    name: blog # → blog-alice
+  - id: 1002
+    owner: acme
+    name: spa # → spa-acme
+    permissions: { bob: admin }
+  - id: 1003
+    owner: bob
+    name: notes
+    private: true

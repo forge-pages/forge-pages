@@ -1,0 +1,12 @@
+# Repo config for the example site (see docs/spec/05-configuration.md).
+clean_urls: true
+not_found: 404.html
+
+headers:
+  - for: /assets/*
+    set:
+      Cache-Control: public, max-age=31536000, immutable
+  - for: /*
+    set:
+      X-Frame-Options: DENY
+      X-Content-Type-Options: nosniff

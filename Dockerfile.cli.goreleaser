@@ -1,0 +1,7 @@
+# Used by GoReleaser: CI image with the prebuilt release binary.
+FROM alpine:3.22
+ARG TARGETPLATFORM
+RUN apk add --no-cache ca-certificates git
+COPY --chmod=0755 ${TARGETPLATFORM}/git-pages /usr/local/bin/git-pages
+ENTRYPOINT []
+CMD ["git-pages", "--help"]

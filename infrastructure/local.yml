@@ -1,0 +1,18 @@
+# Try the production stack locally on https://pages.localhost (./gp-infra --local start).
+# Caddy uses its local CA; run `docker compose exec caddy caddy trust` or accept the warning.
+name: git-pages-local
+
+services:
+  git-pages:
+    environment:
+      GIT_PAGES_PUBLIC_URL: https://pages.localhost
+      GIT_PAGES_BASE_DOMAIN: pages.localhost
+
+  caddy:
+    environment:
+      BASE_DOMAIN: pages.localhost
+    ports:
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+    volumes:
+      - ./Caddyfile.local:/etc/caddy/Caddyfile:ro

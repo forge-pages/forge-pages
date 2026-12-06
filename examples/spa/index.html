@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>git-pages SPA example</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 40rem;
+        margin: 4rem auto;
+        padding: 0 1rem;
+      }
+      nav a {
+        margin-right: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>git-pages SPA example</h1>
+    <nav>
+      <a href="/" data-link>Home</a>
+      <a href="/users/alice" data-link>Alice</a>
+      <a href="/settings/profile" data-link>Settings</a>
+    </nav>
+    <section id="view"></section>
+    <script>
+      // Any extension-less path falls back to this index.html (spa: true), so deep links work.
+      const routes = [
+        [/^\/$/, () => '<p>Home. Try reloading on a deep link.</p>'],
+        [/^\/users\/([^/]+)$/, (m) => `<p>User profile: <strong>${m[1]}</strong></p>`],
+        [/^\/settings\/(.+)$/, (m) => `<p>Settings page: ${m[1]}</p>`],
+      ];
+      function render() {
+        const path = location.pathname;
+        for (const [re, view] of routes) {
+          const m = path.match(re);
+          if (m) return (document.getElementById('view').innerHTML = view(m));
+        }
+        document.getElementById('view').innerHTML = '<p>Client-side 404 for <code>' + path + '</code></p>';
+      }
+      document.addEventListener('click', (e) => {
+        const a = e.target.closest('a[data-link]');
+        if (!a) return;
+        e.preventDefault();
+        history.pushState(null, '', a.getAttribute('href'));
+        render();
+      });
+      addEventListener('popstate', render);
+      render();
+    </script>
+  </body>
+</html>

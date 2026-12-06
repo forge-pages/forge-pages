@@ -1,0 +1,18 @@
+{
+  "name": "git-pages",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Tooling only (changesets, prettier). The product is the Go module.",
+  "license": "MIT",
+  "packageManager": "pnpm@10.12.1",
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "changeset": "changeset",
+    "version": "changeset version"
+  },
+  "devDependencies": {
+    "@changesets/cli": "2.29.4",
+    "prettier": "3.10.2"
+  }
+}

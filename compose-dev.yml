@@ -1,0 +1,96 @@
+# Dependency containers for local development. The git-pages server itself runs
+# on the host (run config "Server") or via the compose-server.yml overlay.
+name: git-pages-local-dev
+
+services:
+  git-pages-caddy:
+    # TLS for *.pages.localhost; on-demand certs gated by the server's /tls/ask on the host.
+    image: caddy:2.10.0 # renovate
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./dev/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  git-pages-fakeforge:
+    # OIDC issuer + OAuth (device & code) + forge API, seeded from dev/fakeforge.yml.
+    build: { context: ., dockerfile: dev/fakeforge.Dockerfile }
+    environment:
+      FAKEFORGE_ADDR: ":9000"
+      FAKEFORGE_ISSUER: ${FAKEFORGE_ISSUER:-http://localhost:9000}
+      FAKEFORGE_CONFIG: /etc/fakeforge.yml
+    volumes: ["./dev/fakeforge.yml:/etc/fakeforge.yml:ro"]
+    ports: ["9000:9000"]
+
+  # ── profile: forgejo — real Forgejo ≥ 15 with Actions + OIDC (seed with dev/forgejo/setup.sh) ──
+  forgejo:
+    profiles: [forgejo]
+    image: codeberg.org/forgejo/forgejo:15
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__server__ROOT_URL: http://localhost:3000/
+      FORGEJO__server__SSH_PORT: "2222"
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__actions__ENABLED: "true"
+      FORGEJO__actions__DEFAULT_ACTIONS_URL: https://code.forgejo.org
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__webhook__ALLOWED_HOST_LIST: "*"
+    volumes: ["forgejo-data:/data"]
+    ports: ["3000:3000", "2222:22"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/healthz"]
+      interval: 5s
+      retries: 30
+
+  forgejo-runner:
+    profiles: [forgejo]
+    image: code.forgejo.org/forgejo/runner:12.13.2
+    user: "0:0"
+    working_dir: /data
+    depends_on:
+      forgejo: { condition: service_healthy }
+    # Registered by dev/forgejo/setup.sh (writes /data/.runner); waits until then.
+    command: >-
+      sh -c 'while [ ! -f /data/.runner ]; do echo "waiting for dev/forgejo/setup.sh"; sleep 5; done;
+             forgejo-runner daemon --config /data/config.yml'
+    volumes:
+      - forgejo-runner-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  # ── profile: gitlab — heavy (~4 GB RAM), for manual GitLab OAuth/CI testing only ──
+  gitlab:
+    profiles: [gitlab]
+    image: gitlab/gitlab-ce:18.1.1-ce.0
+    hostname: localhost
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://localhost:8929'
+        gitlab_rails['gitlab_shell_ssh_port'] = 2224
+    ports: ["8929:8929", "2224:22"]
+    shm_size: 256m
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
+
+  gitlab-runner:
+    profiles: [gitlab]
+    image: gitlab/gitlab-runner:v18.1.1
+    volumes:
+      - gitlab-runner-config:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  caddy-data:
+  caddy-config:
+  forgejo-data:
+  forgejo-runner-data:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:
+  gitlab-runner-config:

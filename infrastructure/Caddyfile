@@ -1,0 +1,17 @@
+# Production Caddyfile. Certificates are issued per host on first request, but only for
+# hosts git-pages approves via its internal /tls/ask endpoint (base domain, existing
+# projects and previews, verified custom domains).
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://git-pages:8081/tls/ask
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy git-pages:8080
+}

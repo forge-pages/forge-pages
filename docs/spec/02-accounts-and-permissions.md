@@ -43,26 +43,26 @@ If the server has no accounts, the first successful `git pages login` creates an
 
 A namespace is a forge user or organization/group, stored as `(forge host, immutable namespace ID)` plus its current path for display.
 
-| How a namespace becomes enabled | Verification |
-|---|---|
-| **Personal**: automatically when a forge identity is linked | The login itself proves it |
+| How a namespace becomes enabled                             | Verification                                                                                                                               |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Personal**: automatically when a forge identity is linked | The login itself proves it                                                                                                                 |
 | **Org/group**: `git pages namespace enable github.com/acme` | Live forge API check that the caller is **owner/admin** of the org (GitHub org owner, GitLab group Owner or Maintainer, Forgejo org owner) |
 
 - An enabled namespace stays enabled even if the enabling account is removed. It belongs to the server, not to an account.
-- **Disabling**: an admin, or any account that is *currently* an owner/admin of the namespace on the forge, can run `git pages namespace disable <ns>`. Disabling blocks new deploys; existing sites keep serving until deleted (`--delete-projects` removes them).
+- **Disabling**: an admin, or any account that is _currently_ an owner/admin of the namespace on the forge, can run `git pages namespace disable <ns>`. Disabling blocks new deploys; existing sites keep serving until deleted (`--delete-projects` removes them).
 - **GitLab subgroups**: enabling a group covers all of its subgroups. CI tokens are matched by `namespace_path` (equal, or prefix `<path>/`). This is path-based, so see the rename caveat in [Security](08-security.md).
 
 ## 2.4 Projects and permissions
 
 Projects have **no owner inside git-pages**. Each human action is authorized by asking the forge, live, what the caller's permission on the project's repository is. Results are cached for 60 seconds.
 
-| Action | Required forge permission on the repo |
-|---|---|
-| `project list` / `project show`, `preview list` | read |
-| `preview delete`, `rollback` | write (push) |
+| Action                                                                     | Required forge permission on the repo                   |
+| -------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `project list` / `project show`, `preview list`                            | read                                                    |
+| `preview delete`, `rollback`                                               | write (push)                                            |
 | `project set --production-branch`, `token create/revoke`, `domain recheck` | admin (GitHub admin, GitLab Maintainer+, Forgejo admin) |
-| `project delete` | admin |
-| any action | server **admin** (override) |
+| `project delete`                                                           | admin                                                   |
+| any action                                                                 | server **admin** (override)                             |
 
 Sharing between git-pages accounts therefore needs no extra feature. If two people both have accounts and both have push access to `acme/docs` on the forge, both can manage it.
 

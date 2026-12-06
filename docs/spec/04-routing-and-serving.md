@@ -4,13 +4,14 @@
 
 With base domain `pages.example.com` and repo `github.com/acme/docs`:
 
-| Host | Serves |
-|---|---|
-| `pages.example.com` | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response |
-| `docs-acme.pages.example.com` | Production of the project |
-| `pr-42.docs-acme.pages.example.com` | Preview for PR/MR #42 |
-| `docs.tool.com` | Production, via a verified custom domain |
-| anything else | `404` (built-in page) |
+| Host                                                       | Serves                                                                                                              |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `pages.example.com`                                        | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response                                  |
+| `docs-acme.pages.example.com`                              | Production of the project                                                                                           |
+| `pr-42.docs-acme.pages.example.com`                        | Preview for PR/MR #42                                                                                               |
+| `docs.tool.com`                                            | Production, via a verified custom domain                                                                            |
+| `localhost`, an IP, a single-label name (`git-pages:8080`) | The server itself, when it isn't a site (direct access: health checks, a CLI on the same host or container network) |
+| anything else                                              | `404` (built-in page)                                                                                               |
 
 The preview prefix is always `pr-<n>`, including for GitLab merge requests. Rationale and trade-offs: [ADR-0003](../adr/0003-hostname-scheme.md).
 

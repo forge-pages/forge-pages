@@ -1,0 +1,65 @@
+# Mirrors sub-trees into their own repositories:
+#   infrastructure/  → github.com/git-pages/docker-compose
+#   actions/deploy/  → github.com/git-pages/action (+ codeberg.org/git-pages/action); moves v<major> on release
+#   ci/gitlab/       → gitlab.com/git-pages/ci (CI/CD catalog component; tagged on release)
+name: mirror
+
+on:
+  push:
+    branches: [main]
+    paths: ["infrastructure/**", "actions/deploy/**", "ci/gitlab/**", ".github/workflows/mirror.yml"]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - prefix: infrastructure
+            remotes: https://x-access-token:${MIRROR_GITHUB_TOKEN}@github.com/git-pages/docker-compose.git
+          - prefix: actions/deploy
+            remotes: >-
+              https://x-access-token:${MIRROR_GITHUB_TOKEN}@github.com/git-pages/action.git
+              https://git-pages-bot:${MIRROR_CODEBERG_TOKEN}@codeberg.org/git-pages/action.git
+            major_tag: true
+          - prefix: ci/gitlab
+            remotes: https://oauth2:${MIRROR_GITLAB_TOKEN}@gitlab.com/git-pages/ci.git
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: split and push
+        env:
+          MIRROR_GITHUB_TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
+          MIRROR_CODEBERG_TOKEN: ${{ secrets.MIRROR_CODEBERG_TOKEN }}
+          MIRROR_GITLAB_TOKEN: ${{ secrets.MIRROR_GITLAB_TOKEN }}
+          PREFIX: ${{ matrix.prefix }}
+          REMOTES: ${{ matrix.remotes }}
+          MAJOR_TAG: ${{ matrix.major_tag && 'true' || 'false' }}
+          IS_RELEASE: ${{ github.event_name == 'release' }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "git-pages mirror"
+          git config user.email "mirror@git-pages.invalid"
+          sha=$(git subtree split --prefix="$PREFIX")
+          for remote in $REMOTES; do
+            remote=$(eval echo "$remote")
+            git push --force "$remote" "$sha:refs/heads/main"
+            if [ "$IS_RELEASE" = true ]; then
+              git push --force "$remote" "$sha:refs/tags/$TAG"
+              if [ "$MAJOR_TAG" = true ] && [ "$PRERELEASE" != true ]; then
+                git push --force "$remote" "$sha:refs/tags/v${TAG%%.*}"
+              fi
+            fi
+          done

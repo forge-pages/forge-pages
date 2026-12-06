@@ -36,14 +36,14 @@ browser ── docs.tool.com (custom) ──────┘
 
 ### Components
 
-| Component | Description |
-|-----------|-------------|
-| `git-pages` binary | A single Go binary. `git pages server` runs the server. All other subcommands are the CLI (for CI and humans). |
-| Server | HTTP API (`/api/v1`), static file serving by `Host` header, OIDC verification, forge OAuth login, TLS `ask` endpoint, preview garbage collector. |
-| SQLite DB | Accounts, forge identities, invites, enabled namespaces, projects, name bindings, custom domains, deployments metadata, deploy tokens, sessions. |
-| Data dir | Extracted deployment files, one directory per deployment. |
-| Caddy | Reference reverse proxy. It terminates TLS and uses on-demand certificates gated by the server's `ask` endpoint ([ADR-0004](../adr/0004-tls-via-reverse-proxy-caddy.md)). |
-| CI wrappers | GitHub/Forgejo composite action and GitLab CI/CD component. These are thin shells around `git pages deploy`. |
+| Component          | Description                                                                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git-pages` binary | A single Go binary. `git pages server` runs the server. All other subcommands are the CLI (for CI and humans).                                                            |
+| Server             | HTTP API (`/api/v1`), static file serving by `Host` header, OIDC verification, forge OAuth login, TLS `ask` endpoint, preview garbage collector.                          |
+| SQLite DB          | Accounts, forge identities, invites, enabled namespaces, projects, name bindings, custom domains, deployments metadata, deploy tokens, sessions.                          |
+| Data dir           | Extracted deployment files, one directory per deployment.                                                                                                                 |
+| Caddy              | Reference reverse proxy. It terminates TLS and uses on-demand certificates gated by the server's `ask` endpoint ([ADR-0004](../adr/0004-tls-via-reverse-proxy-caddy.md)). |
+| CI wrappers        | GitHub/Forgejo composite action and GitLab CI/CD component. These are thin shells around `git pages deploy`.                                                              |
 
 ### Lifecycle at a glance
 

@@ -1,0 +1,11 @@
+# First matching rule wins. `*` is captured as :splat, `:name` matches one path segment.
+redirects:
+  - from: /blog/*
+    to: /posts/:splat
+    status: 301
+  - from: /docs/:page
+    to: /guides/:page
+    status: 302
+  - from: /old-page
+    to: https://example.org/new
+    status: 302

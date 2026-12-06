@@ -1,0 +1,132 @@
+package api
+
+import (
+	"html/template"
+	"net/http"
+	"strings"
+
+	"github.com/git-pages/git-pages/internal/apierr"
+	"github.com/git-pages/git-pages/internal/store/db"
+)
+
+type loginStartReq struct {
+	Forge  string `json:"forge"`
+	Invite string `json:"invite"`
+	Mode   string `json:"mode"` // "" (auto) | device | browser
+}
+
+// POST /api/v1/auth/device: start a login (device flow, or browser fallback).
+// With a session bearer token, the new identity is linked to that account.
+func (a *API) loginStart(r *request) (any, error) {
+	var body loginStartReq
+	if err := r.decode(&body); err != nil {
+		return nil, err
+	}
+	if body.Forge == "" {
+		hosts := loginForges(a)
+		switch len(hosts) {
+		case 0:
+			return nil, apierr.BadRequest("login_disabled", "no forge on this server has login configured").
+				WithHint("An operator adds an OAuth app under forges[].oauth in the server config.")
+		case 1:
+			body.Forge = hosts[0]
+		default:
+			return nil, apierr.BadRequest("forge_required", "choose a forge with --forge").WithHint("Forges with login: %s", strings.Join(hosts, ", "))
+		}
+	}
+	var link *db.Account
+	if r.principal != nil && r.principal.IsHuman() {
+		link = r.principal.Account
+	}
+	return a.Accounts.StartLogin(r.ctx(), body.Forge, body.Invite, link, body.Mode)
+}
+
+// loginForges lists the forges that have an OAuth app configured.
+func loginForges(a *API) []string {
+	var hosts []string
+	for _, f := range a.Cfg.Forges {
+		if f.LoginEnabled() {
+			hosts = append(hosts, f.Host)
+		}
+	}
+	return hosts
+}
+
+// POST /api/v1/auth/poll {request_id}
+func (a *API) loginPoll(r *request) (any, error) {
+	var body struct {
+		RequestID string `json:"request_id"`
+	}
+	if err := r.decode(&body); err != nil {
+		return nil, err
+	}
+	res, err := a.Accounts.Poll(r.ctx(), body.RequestID)
+	if err != nil {
+		return nil, err
+	}
+	if res.Status != "done" {
+		return map[string]string{"status": res.Status}, nil
+	}
+	acc, _, err := a.Accounts.Authenticate(r.ctx(), res.SessionToken)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"status": "done", "session_token": res.SessionToken, "account": accountViewOf(acc)}, nil
+}
+
+// POST /api/v1/auth/logout
+func (a *API) logout(r *request) (any, error) {
+	p, err := r.human()
+	if err != nil {
+		return nil, err
+	}
+	a.Perms.Invalidate(p.Account.ID)
+	return nil, a.Accounts.Logout(r.ctx(), *p.Session)
+}
+
+var resultPage = template.Must(template.New("r").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>git-pages login</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#222}main{max-width:32rem;text-align:center;padding:1rem}</style>
+</head><body><main>{{if .OK}}<h1>Logged in</h1><p>You can close this tab and return to your terminal.</p>{{else}}<h1>Login failed</h1><p>{{.Msg}}</p>{{end}}</main></body></html>`))
+
+func renderResult(w http.ResponseWriter, status int, ok bool, msg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.WriteHeader(status)
+	_ = resultPage.Execute(w, map[string]any{"OK": ok, "Msg": msg})
+}
+
+// GET /auth/{forge}/start?req=<id>
+func (a *API) browserStart(w http.ResponseWriter, r *http.Request) {
+	u, err := a.Accounts.BrowserStart(r.Context(), r.PathValue("forge"), r.URL.Query().Get("req"))
+	if err != nil {
+		status := http.StatusBadRequest
+		if e, ok := apierr.As(err); ok {
+			status = e.Status
+		}
+		renderResult(w, status, false, err.Error())
+		return
+	}
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(w, r, u, http.StatusFound) //nolint:gosec // G710: u is the configured forge's OAuth authorize URL
+}
+
+// GET /auth/{forge}/callback?code=…&state=…
+func (a *API) browserCallback(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	err := a.Accounts.BrowserCallback(r.Context(), r.PathValue("forge"), q.Get("state"), q.Get("code"), q.Get("error"))
+	if err != nil {
+		status := http.StatusInternalServerError
+		msg := "internal error"
+		if e, ok := apierr.As(err); ok {
+			status, msg = e.Status, e.Error()
+		} else {
+			a.Log.Error("browser login callback", "err", err)
+		}
+		renderResult(w, status, false, msg)
+		return
+	}
+	renderResult(w, http.StatusOK, true, "")
+}

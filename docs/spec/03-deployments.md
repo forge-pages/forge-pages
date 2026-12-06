@@ -28,14 +28,14 @@ The server accepts a JWT only if all of these hold:
 
 The server normalizes the claims to:
 
-| Field | GitHub Actions | GitLab CI | Forgejo Actions (≥ 15) |
-|---|---|---|---|
-| issuer | `https://token.actions.githubusercontent.com` (GHES: `https://<host>/_services/token`) | instance URL | `<instance>/api/actions` |
-| repo ID | `repository_id` | `project_id` | `repository_id` |
-| repo path | `repository` | `project_path` | `repository` |
-| namespace match | `repository_owner_id` | `namespace_path` (equal or prefix `<path>/`, covers subgroups) | owner ID from `repository_owner_id` if present, else from `sub` (`<owner>-<id>/<repo>-<id>`); verified in M1 |
-| ref | `ref` | `ref` + `ref_type` | `ref` |
-| PR number | parsed from `ref` = `refs/pull/<n>/merge` | not in token: CLI-supplied, only when `pipeline_source` = `merge_request_event` | parsed from `ref`, as on GitHub |
+| Field           | GitHub Actions                                                                         | GitLab CI                                                                       | Forgejo Actions (≥ 15)                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| issuer          | `https://token.actions.githubusercontent.com` (GHES: `https://<host>/_services/token`) | instance URL                                                                    | `<instance>/api/actions`                                                                                     |
+| repo ID         | `repository_id`                                                                        | `project_id`                                                                    | `repository_id`                                                                                              |
+| repo path       | `repository`                                                                           | `project_path`                                                                  | `repository`                                                                                                 |
+| namespace match | `repository_owner_id`                                                                  | `namespace_path` (equal or prefix `<path>/`, covers subgroups)                  | owner ID from `repository_owner_id` if present, else from `sub` (`<owner>-<id>/<repo>-<id>`); verified in M1 |
+| ref             | `ref`                                                                                  | `ref` + `ref_type`                                                              | `ref`                                                                                                        |
+| PR number       | parsed from `ref` = `refs/pull/<n>/merge`                                              | not in token: CLI-supplied, only when `pipeline_source` = `merge_request_event` | parsed from `ref`, as on GitHub                                                                              |
 
 Gitea is treated like Forgejo, but only on versions that issue GitHub-format tokens. Otherwise, use deploy tokens.
 
@@ -75,11 +75,11 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 
 ## 3.7 Limits (defaults, configurable)
 
-| Limit | Default |
-|---|---|
-| Upload size (compressed) | 500 MiB |
-| Extracted size | 2 GiB |
-| File count | 50 000 |
-| Single file | 100 MiB |
-| Path length | 1 024 bytes |
+| Limit                          | Default                                                 |
+| ------------------------------ | ------------------------------------------------------- |
+| Upload size (compressed)       | 500 MiB                                                 |
+| Extracted size                 | 2 GiB                                                   |
+| File count                     | 50 000                                                  |
+| Single file                    | 100 MiB                                                 |
+| Path length                    | 1 024 bytes                                             |
 | Concurrent deploys per project | 1 (later deploys queue, max 1 waiting; the newest wins) |

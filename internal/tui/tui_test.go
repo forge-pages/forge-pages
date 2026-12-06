@@ -1,0 +1,222 @@
+package tui
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/git-pages/git-pages/internal/apierr"
+)
+
+// fakeClient answers API calls from a table of canned responses and records every call.
+type fakeClient struct {
+	responses map[string]any // "METHOD /path" → response body (or error)
+	calls     []string
+	bodies    map[string]any
+}
+
+func (f *fakeClient) Do(_ context.Context, method, path string, in, out any) error {
+	k := method + " " + path
+	f.calls = append(f.calls, k)
+	if in != nil {
+		f.bodies[k] = in
+	}
+	resp, ok := f.responses[k]
+	if !ok {
+		return apierr.NotFound("not_found", "no fake response for %s", k)
+	}
+	if err, ok := resp.(error); ok {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	b, err := json.Marshal(resp)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
+}
+
+func (f *fakeClient) called(k string) bool {
+	for _, c := range f.calls {
+		if c == k {
+			return true
+		}
+	}
+	return false
+}
+
+type harness struct {
+	t *testing.T
+	m *model
+	c *fakeClient
+}
+
+func newHarness(t *testing.T, role string) *harness {
+	t.Helper()
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	c := &fakeClient{bodies: map[string]any{}, responses: map[string]any{
+		"GET /api/v1/projects": []map[string]any{
+			{"name": "docs-acme", "forge": "fakeforge", "repo": "acme/docs", "production_branch": "main", "url": "https://docs-acme.pages.test", "previews": 1, "permission": "admin"},
+			{"name": "spa-acme", "forge": "fakeforge", "repo": "acme/spa", "production_branch": "main", "url": "https://spa-acme.pages.test", "permission": "write"},
+		},
+		"GET /api/v1/projects/docs-acme": map[string]any{
+			"name": "docs-acme", "forge": "fakeforge", "repo": "acme/docs", "production_branch": "main", "url": "https://docs-acme.pages.test", "active_deployment": 7, "previews": 1, "permission": "admin", "created_at": now,
+		},
+		"GET /api/v1/projects/docs-acme/previews": []map[string]any{
+			{"number": 4, "url": "https://pr-4.docs-acme.pages.test", "updated_at": now, "expires_at": now},
+		},
+		"DELETE /api/v1/projects/docs-acme/previews/4": nil,
+		"GET /api/v1/projects/docs-acme/tokens":        []map[string]any{},
+		"POST /api/v1/projects/docs-acme/tokens":       map[string]any{"id": 3, "repo": "fakeforge/acme/docs", "token": "gp_secret_value"},
+		"PATCH /api/v1/projects/docs-acme":             map[string]any{"name": "docs-acme", "production_branch": "release"},
+		"GET /api/v1/namespaces":                       []map[string]any{{"namespace": "fakeforge/acme", "kind": "org", "id": "100", "enabled_at": now}},
+	}}
+	opts := Options{Client: c, Server: "https://pages.test"}
+	var me meInfo
+	me.Account.Name, me.Account.Role = "alice", role
+	h := &harness{t: t, m: newModel(context.Background(), opts, me), c: c}
+	h.m.width, h.m.height = 120, 30
+	h.exec(h.m.load(h.m.current()))
+	return h
+}
+
+// exec runs a command like the Bubble Tea runtime would, feeding loads and action results back
+// into the model. Timer-based commands (cursor blink, spinner) are dropped.
+func (h *harness) exec(cmd tea.Cmd) tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	ch := make(chan tea.Msg, 1)
+	go func() { ch <- cmd() }()
+	var msg tea.Msg
+	select {
+	case msg = <-ch:
+	case <-time.After(100 * time.Millisecond):
+		return nil
+	}
+	switch msg := msg.(type) {
+	case tea.BatchMsg:
+		for _, c := range msg {
+			h.exec(c)
+		}
+	case loadedMsg, doneMsg:
+		_, next := h.m.Update(msg)
+		h.exec(next)
+	}
+	return msg
+}
+
+func (h *harness) press(keys ...string) tea.Msg {
+	var last tea.Msg
+	for _, k := range keys {
+		var msg tea.KeyMsg
+		switch k {
+		case "enter":
+			msg = tea.KeyMsg{Type: tea.KeyEnter}
+		case "esc":
+			msg = tea.KeyMsg{Type: tea.KeyEsc}
+		case "tab":
+			msg = tea.KeyMsg{Type: tea.KeyTab}
+		default:
+			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+		}
+		_, cmd := h.m.Update(msg)
+		last = h.exec(cmd)
+	}
+	return last
+}
+
+func (h *harness) wantView(parts ...string) {
+	h.t.Helper()
+	v := h.m.View()
+	for _, l := range strings.Split(v, "\n") {
+		if w := lipgloss.Width(l); w > h.m.width {
+			h.t.Fatalf("line is %d wide on a %d-column terminal: %q", w, h.m.width, l)
+		}
+	}
+	for _, p := range parts {
+		if !strings.Contains(v, p) {
+			h.t.Fatalf("view lacks %q:\n%s", p, v)
+		}
+	}
+}
+
+func TestBrowseAndFilter(t *testing.T) {
+	h := newHarness(t, "member")
+	h.wantView("docs-acme", "spa-acme", "1 Projects", "2 Namespaces", "alice (member)")
+	if strings.Contains(h.m.View(), "Invites") {
+		t.Fatal("members don't get the admin tabs")
+	}
+	h.press("/", "s", "p", "a", "enter")
+	if st := h.m.current(); len(st.shown) != 1 || st.shown[0].key != "spa-acme" {
+		t.Fatalf("filter: %+v", st.shown)
+	}
+	h.press("esc")
+	if len(h.m.current().shown) != 2 {
+		t.Fatal("esc clears the filter")
+	}
+	h.press("2")
+	h.wantView("fakeforge/acme", "org")
+
+	if _, ok := h.press("q").(tea.QuitMsg); !ok {
+		t.Fatal("q at the top quits")
+	}
+}
+
+func TestAdminTabs(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.wantView("3 Invites", "4 Users")
+}
+
+func TestProjectActions(t *testing.T) {
+	h := newHarness(t, "member")
+	h.press("enter")
+	h.wantView("git-pages › docs-acme", "Overview", "Production branch", "main", "Active deployment", "7")
+
+	// Change the production branch: the input starts with the current value.
+	h.press("b")
+	if h.m.modal != modalInput || h.m.input.Value() != "main" {
+		t.Fatalf("modal %v, input %q", h.m.modal, h.m.input.Value())
+	}
+	h.m.input.SetValue("release")
+	h.press("enter")
+	if b, _ := h.c.bodies["PATCH /api/v1/projects/docs-acme"].(map[string]string); b["production_branch"] != "release" {
+		t.Fatalf("patch body %+v", h.c.bodies)
+	}
+
+	// Delete a preview after confirming.
+	h.press("3")
+	h.wantView("pr-4", "https://pr-4.docs-acme.pages.test")
+	h.press("d")
+	h.wantView("Delete preview pr-4 of docs-acme?")
+	h.press("y")
+	if !h.c.called("DELETE /api/v1/projects/docs-acme/previews/4") {
+		t.Fatalf("calls %v", h.c.calls)
+	}
+	h.wantView("Deleted preview pr-4.")
+
+	// A new token is revealed once. "4n" typed quickly arrives as one message.
+	h.press("4n")
+	h.m.input.SetValue("ci")
+	h.press("enter")
+	h.wantView("gp_secret_value", "shown only once")
+	if b, _ := h.c.bodies["POST /api/v1/projects/docs-acme/tokens"].(map[string]any); b["description"] != "ci" || b["allow_production"] != false {
+		t.Fatalf("token body %+v", b)
+	}
+	h.press("enter")
+
+	// Errors land in the status line; the domain tab has no fake response.
+	h.press("5")
+	h.wantView("no fake response")
+
+	// esc goes back to the project list.
+	h.press("esc")
+	h.wantView("1 Projects", "spa-acme")
+}

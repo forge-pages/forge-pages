@@ -1,0 +1,262 @@
+// Package api implements the HTTP API (/api/v1), the browser login endpoints (/auth/…) and /healthz.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/git-pages/git-pages/internal/accounts"
+	"github.com/git-pages/git-pages/internal/apierr"
+	"github.com/git-pages/git-pages/internal/auth"
+	"github.com/git-pages/git-pages/internal/config"
+	"github.com/git-pages/git-pages/internal/deploy"
+	"github.com/git-pages/git-pages/internal/domains"
+	"github.com/git-pages/git-pages/internal/forge"
+	"github.com/git-pages/git-pages/internal/namespaces"
+	"github.com/git-pages/git-pages/internal/perms"
+	"github.com/git-pages/git-pages/internal/store"
+	"github.com/git-pages/git-pages/internal/version"
+)
+
+// API holds the services behind the HTTP handlers.
+type API struct {
+	Cfg        *config.Server
+	Store      *store.Store
+	Auth       *auth.Authenticator
+	Accounts   *accounts.Service
+	Perms      *perms.Service
+	Namespaces *namespaces.Service
+	Deploy     *deploy.Service
+	Domains    *domains.Service
+	Forges     forge.Registry
+	Log        *slog.Logger
+	Now        func() time.Time
+}
+
+func (a *API) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
+}
+
+// Handler returns the router for the API host.
+func (a *API) Handler() http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /healthz", a.healthz)
+	m.HandleFunc("GET /{$}", a.landing)
+
+	// Login.
+	m.HandleFunc("POST /api/v1/auth/device", a.wrap(a.loginStart))
+	m.HandleFunc("POST /api/v1/auth/poll", a.wrap(a.loginPoll))
+	m.HandleFunc("POST /api/v1/auth/logout", a.wrap(a.logout))
+	m.HandleFunc("GET /auth/{forge}/start", a.browserStart)
+	m.HandleFunc("GET /auth/{forge}/callback", a.browserCallback)
+	m.HandleFunc("GET /api/v1/forges", a.wrap(a.listForges))
+	m.HandleFunc("GET /api/v1/server", a.wrap(a.serverInfo))
+
+	// CI.
+	m.HandleFunc("POST /api/v1/deployments", a.wrap(a.createDeployment))
+	m.HandleFunc("DELETE /api/v1/projects/{p}/previews/{n}", a.wrap(a.deletePreview))
+
+	// Humans.
+	m.HandleFunc("GET /api/v1/me", a.wrap(a.me))
+	m.HandleFunc("GET /api/v1/projects", a.wrap(a.listProjects))
+	m.HandleFunc("GET /api/v1/projects/{p}", a.wrap(a.getProject))
+	m.HandleFunc("PATCH /api/v1/projects/{p}", a.wrap(a.patchProject))
+	m.HandleFunc("DELETE /api/v1/projects/{p}", a.wrap(a.deleteProject))
+	m.HandleFunc("GET /api/v1/projects/{p}/deployments", a.wrap(a.listDeployments))
+	m.HandleFunc("POST /api/v1/projects/{p}/rollback", a.wrap(a.rollback))
+	m.HandleFunc("GET /api/v1/projects/{p}/previews", a.wrap(a.listPreviews))
+	m.HandleFunc("GET /api/v1/projects/{p}/tokens", a.wrap(a.listTokens))
+	m.HandleFunc("POST /api/v1/projects/{p}/tokens", a.wrap(a.createToken))
+	m.HandleFunc("DELETE /api/v1/tokens/{id}", a.wrap(a.revokeToken))
+	m.HandleFunc("GET /api/v1/projects/{p}/domain", a.wrap(a.domainStatus))
+	m.HandleFunc("POST /api/v1/projects/{p}/domain/recheck", a.wrap(a.domainRecheck))
+	m.HandleFunc("GET /api/v1/namespaces", a.wrap(a.listNamespaces))
+	m.HandleFunc("POST /api/v1/namespaces", a.wrap(a.enableNamespace))
+	m.HandleFunc("DELETE /api/v1/namespaces/{ns...}", a.wrap(a.disableNamespace))
+	m.HandleFunc("GET /api/v1/invites", a.wrap(a.listInvites))
+	m.HandleFunc("POST /api/v1/invites", a.wrap(a.createInvite))
+	m.HandleFunc("DELETE /api/v1/invites/{id}", a.wrap(a.revokeInvite))
+	m.HandleFunc("GET /api/v1/users", a.wrap(a.listUsers))
+	m.HandleFunc("PATCH /api/v1/users/{id}", a.wrap(a.patchUser))
+	m.HandleFunc("DELETE /api/v1/users/{id}", a.wrap(a.removeUser))
+
+	m.HandleFunc("/api/", a.wrap(func(*request) (any, error) {
+		return nil, apierr.NotFound("not_found", "no such API endpoint")
+	}))
+	return noCookies(m)
+}
+
+// noCookies guarantees the API host never sets cookies (spec 8.2).
+func noCookies(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		h.ServeHTTP(cookieGuard{w}, r)
+	})
+}
+
+type cookieGuard struct{ http.ResponseWriter }
+
+func (c cookieGuard) WriteHeader(code int) {
+	c.Header().Del("Set-Cookie")
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c cookieGuard) Write(b []byte) (int, error) {
+	c.Header().Del("Set-Cookie")
+	return c.ResponseWriter.Write(b)
+}
+
+func (c cookieGuard) Unwrap() http.ResponseWriter { return c.ResponseWriter }
+
+type request struct {
+	*http.Request
+	w         http.ResponseWriter
+	principal *auth.Principal
+	status    int
+}
+
+func (r *request) ctx() context.Context { return r.Context() }
+
+// human requires a session.
+func (r *request) human() (*auth.Principal, error) {
+	if r.principal == nil {
+		return nil, apierr.Unauthorized("unauthenticated", "you are not logged in").WithHint("Run: git pages login")
+	}
+	if !r.principal.IsHuman() {
+		return nil, apierr.Forbidden("session_required", "this endpoint needs a login session, not a CI or deploy token")
+	}
+	return r.principal, nil
+}
+
+// admin requires a session of a server admin.
+func (r *request) admin() (*auth.Principal, error) {
+	p, err := r.human()
+	if err != nil {
+		return nil, err
+	}
+	if p.Account.Role != accounts.RoleAdmin {
+		return nil, apierr.Forbidden("admin_required", "only server admins can do this")
+	}
+	return p, nil
+}
+
+func (r *request) decode(v any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		return apierr.BadRequest("invalid_request", "invalid JSON body: %v", err)
+	}
+	return nil
+}
+
+func (r *request) intPath(name string) (int64, error) {
+	n, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	if err != nil || n <= 0 {
+		return 0, apierr.BadRequest("invalid_request", "%s must be a positive number", name)
+	}
+	return n, nil
+}
+
+type handlerFunc func(r *request) (any, error)
+
+// wrap authenticates, runs the handler and writes JSON or an error.
+func (a *API) wrap(h handlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, hr *http.Request) {
+		req := &request{Request: hr, w: w}
+		p, err := a.Auth.Authenticate(hr.Context(), hr)
+		if err != nil {
+			a.writeError(w, hr, err)
+			return
+		}
+		req.principal = p
+		out, err := h(req)
+		if err != nil {
+			a.writeError(w, hr, err)
+			return
+		}
+		status := req.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		if out == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, status, out)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
+}
+
+func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	if e, ok := apierr.As(err); ok {
+		writeJSON(w, e.Status, map[string]any{"error": e})
+		return
+	}
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	var mbe *http.MaxBytesError
+	if errors.As(err, &mbe) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)})
+		return
+	}
+	a.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	writeJSON(w, http.StatusInternalServerError, map[string]any{"error": &apierr.Error{Code: "internal", Message: "internal server error"}})
+}
+
+func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
+	if err := a.Store.DB.PingContext(r.Context()); err != nil {
+		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	_, _ = io.WriteString(w, "ok\n")
+}
+
+func (a *API) landing(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, "git-pages "+version.Get().Version+"\n\nThis server hosts static sites built by CI.\nUse the CLI: git pages login --server "+a.Cfg.PublicURL+"\n")
+}
+
+type forgeView struct {
+	Host       string `json:"host"`
+	Type       string `json:"type"`
+	Login      bool   `json:"login"`
+	DeviceFlow bool   `json:"device_flow"`
+	OIDC       bool   `json:"oidc"`
+}
+
+func (a *API) listForges(*request) (any, error) {
+	out := []forgeView{}
+	for _, f := range a.Cfg.Forges {
+		out = append(out, forgeView{f.Host, f.Type, f.LoginEnabled(), f.DeviceFlowEnabled(), f.OIDCEnabled()})
+	}
+	return out, nil
+}
+
+func (a *API) serverInfo(r *request) (any, error) {
+	unclaimed, err := a.Accounts.IsUnclaimed(r.ctx())
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"public_url": a.Cfg.PublicURL, "base_domain": a.Cfg.BaseDomain, "audience": a.Cfg.OIDC.Audience,
+		"version": version.Get().Version, "unclaimed": unclaimed,
+	}, nil
+}

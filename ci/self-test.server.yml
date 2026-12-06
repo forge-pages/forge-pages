@@ -1,0 +1,19 @@
+# Throwaway server for the action self-test in .github/workflows/ci.yml: real GitHub OIDC,
+# no OAuth login. The image is built with -tags devseed so the repo owner's namespace can be
+# pre-enabled from the workflow's environment.
+public_url: http://localhost:8080
+base_domain: pages.localhost
+listen: ":8080"
+internal_listen: "127.0.0.1:8081"
+data_dir: /data
+
+forges:
+  - host: github.com
+    type: github
+
+devseed:
+  namespaces:
+    - forge: github.com
+      id: "${GITHUB_REPOSITORY_OWNER_ID}"
+      path: "${GITHUB_REPOSITORY_OWNER}"
+      kind: org

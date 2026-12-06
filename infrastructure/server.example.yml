@@ -1,0 +1,58 @@
+# git-pages server config, copied to server.yml by `./gp-infra setup`.
+# ${VAR} references are expanded from the environment (.env). Every key can also be
+# overridden with GIT_PAGES_<PATH>, e.g. GIT_PAGES_PUBLIC_URL. Reference: docs/spec/05-configuration.md
+
+public_url: ${PUBLIC_URL}
+base_domain: ${BASE_DOMAIN}
+listen: ":8080"
+internal_listen: ":8081" # /tls/ask for Caddy; only on the internal compose network
+data_dir: /data
+# encryption key: GIT_PAGES_ENCRYPTION_KEY in .env (or encryption_key_file: /run/secrets/key)
+
+log:
+  format: json
+  level: info
+
+forges:
+  - host: github.com
+    type: github
+    oauth:
+      client_id: ${GITHUB_CLIENT_ID}
+      client_secret: ${GITHUB_CLIENT_SECRET}
+
+  - host: gitlab.com
+    type: gitlab
+    oauth:
+      client_id: ${GITLAB_CLIENT_ID}
+      client_secret: ${GITLAB_CLIENT_SECRET}
+
+  - host: codeberg.org
+    type: forgejo # CI identity tokens need Forgejo ≥ 15 (issuer https://codeberg.org/api/actions)
+    oauth:
+      client_id: ${CODEBERG_CLIENT_ID}
+      client_secret: ${CODEBERG_CLIENT_SECRET}
+
+  # GitHub Enterprise Server: issuer defaults to https://<host>/_services/token
+  # - host: github.company.com
+  #   type: github
+  #   oauth: { client_id: ..., client_secret: ... }
+
+  # Gitea without CI identity tokens → deploy tokens only
+  # - host: git.company.com
+  #   type: gitea
+  #   oidc: false
+  #   oauth: { client_id: ..., client_secret: ... }
+
+limits:
+  max_upload_size: 500MiB
+  max_extracted_size: 2GiB
+  max_files: 50000
+
+production:
+  keep_deployments: 3
+
+previews:
+  ttl: 720h # 30 days without update → deleted
+
+sessions:
+  ttl: 2160h # 90 days

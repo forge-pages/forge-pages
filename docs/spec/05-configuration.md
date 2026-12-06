@@ -2,18 +2,25 @@
 
 ## 5.1 Server config
 
-Location: `/etc/git-pages/server.yml`, or `--config`. Every key can be overridden by an env var `GIT_PAGES_<PATH>` (e.g. `GIT_PAGES_PUBLIC_URL`). Secrets can be given as `*_file` to read from a file.
+Location: `/etc/git-pages/server.yml`, `--config`, or `$GIT_PAGES_CONFIG`. Without a file, the server is configured from env vars alone.
+
+- `${VAR}` and `${VAR:-default}` in the file are replaced from the environment before parsing. An unset variable without a default is an error.
+- Every scalar key can be overridden by an env var `GIT_PAGES_<PATH>`, with the YAML path upper-cased and joined by `_` (e.g. `GIT_PAGES_PUBLIC_URL`, `GIT_PAGES_PREVIEWS_TTL`, `GIT_PAGES_LIMITS_MAX_UPLOAD_SIZE`). `GIT_PAGES_<PATH>_FILE` reads the value from a file. Lists of strings take comma-separated values. The `forges` list can only be set in the file.
+- Secrets can be given as `*_file` keys (`encryption_key_file`, `client_secret_file`).
+- Durations accept Go syntax plus days (`90s`, `12h`, `7d`, `1d12h`); sizes accept `KiB`/`MiB`/`GiB` (and `KB`/`MB`/`GB`).
+- Unknown keys are an error.
 
 ```yaml
-public_url: https://pages.example.com   # API + login + default OIDC audience
-base_domain: pages.example.com          # sites live under *.base_domain
-listen: ":8080"                         # public HTTP (behind the proxy)
-internal_listen: "127.0.0.1:8081"       # /tls/ask for Caddy; never expose
-data_dir: /data                         # SQLite DB + deployments
-encryption_key_file: /run/secrets/key   # encrypts stored forge OAuth tokens
+public_url: https://pages.example.com # API + login + default OIDC audience
+base_domain: pages.example.com # sites live under *.base_domain
+listen: ':8080' # public HTTP (behind the proxy)
+internal_listen: '127.0.0.1:8081' # /tls/ask for Caddy; never expose
+data_dir: /data # SQLite DB + deployments
+encryption_key_file: /run/secrets/key # 32 bytes, base64 (`openssl rand -base64 32`); or encryption_key
+# Required only when a forge has an OAuth app. Encrypts stored forge OAuth tokens.
 
 oidc:
-  audience: https://pages.example.com   # default: public_url
+  audience: https://pages.example.com # default: public_url
 
 forges:
   - host: github.com
@@ -21,35 +28,54 @@ forges:
     oauth:
       client_id: Iv1.abc
       client_secret_file: /run/secrets/github
+    # url defaults to https://<host>; api_url defaults per type (api.github.com, <url>/api/v3 for GHES,
+    # <url>/api/v4 for GitLab, <url>/api/v1 for Forgejo/Gitea).
     # oidc_issuer defaults per type:
     #   github.com → https://token.actions.githubusercontent.com
     #   GHES       → https://<host>/_services/token
+    # oauth.device_flow: false forces the browser login (default: on for GitHub and GitLab)
   - host: gitlab.company.com
     type: gitlab
-    oauth: { client_id: "...", client_secret_file: /run/secrets/gitlab }
+    oauth: { client_id: '...', client_secret_file: /run/secrets/gitlab }
     # oidc_issuer defaults to https://gitlab.company.com
   - host: codeberg.org
-    type: forgejo                       # oidc_issuer defaults to https://codeberg.org/api/actions (Forgejo ≥ 15)
-    oauth: { client_id: "...", client_secret_file: /run/secrets/codeberg }
+    type: forgejo # oidc_issuer defaults to https://codeberg.org/api/actions (Forgejo ≥ 15)
+    oauth: { client_id: '...', client_secret_file: /run/secrets/codeberg }
   - host: git.old-company.com
     type: gitea
-    oauth: { client_id: "...", client_secret_file: /run/secrets/gitea }
-    oidc: false                         # instance can't issue CI identity tokens → deploy tokens only
+    oauth: { client_id: '...', client_secret_file: /run/secrets/gitea }
+    oidc: false # instance can't issue CI identity tokens → deploy tokens only
 
 limits:
   max_upload_size: 500MiB
   max_extracted_size: 2GiB
   max_files: 50000
+  max_file_size: 100MiB
+  max_path_length: 1024
 
 production:
   keep_deployments: 3
 
 previews:
-  ttl: 720h                             # 30 days without update → deleted
+  ttl: 720h # 30 days without update → deleted
 
 sessions:
-  ttl: 2160h                            # 90 days
+  ttl: 2160h # 90 days
+
+domains:
+  recheck_interval: 6h # DNS re-verification of custom domains
+  detach_after: 7d # a verified domain whose DNS keeps failing this long is detached
+  server_addresses: [203.0.113.10] # for TXT+A verification; default: resolve base_domain
+
+gc:
+  interval: 10m # preview TTL, retention, orphaned files
+
+log:
+  format: text # text | json
+  level: info # debug | info | warn | error
 ```
+
+A forge of `type: fake` exists for development and tests only (the in-repo fake forge).
 
 There's **no repo allowlist in the server config**. Which repos may deploy is decided by enabled namespaces, which accounts manage through the CLI ([Accounts & permissions](02-accounts-and-permissions.md)).
 
@@ -59,23 +85,23 @@ This file is optional. It's read from the repository root by the CLI (override w
 
 ```yaml
 # ── project-level: applied on production deploys only ───────────
-name: docs                 # override default <repo>-<owner> project name
-domain: docs.tool.com      # custom domain (verified via DNS)
+name: docs # override default <repo>-<owner> project name
+domain: docs.tool.com # custom domain (verified via DNS)
 
 # ── deployment-level: stored per deployment (previews use their own) ──
-spa: false                 # unknown extension-less paths → /index.html (200)
-clean_urls: true           # /about → /about.html
-not_found: 404.html        # custom 404 page, relative to site root
+spa: false # unknown extension-less paths → /index.html (200)
+clean_urls: true # /about → /about.html
+not_found: 404.html # custom 404 page, relative to site root
 
-redirects:                 # first match wins
+redirects: # first match wins
   - from: /blog/*
     to: /posts/:splat
-    status: 301            # 301 | 302 | 307 | 308
+    status: 301 # 301 | 302 | 307 | 308
   - from: /old-page
     to: https://example.org/new
     status: 302
 
-headers:                   # all matching rules apply, later rules win per header
+headers: # all matching rules apply, later rules win per header
   - for: /assets/*
     set:
       Cache-Control: public, max-age=31536000, immutable

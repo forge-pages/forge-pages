@@ -1,0 +1,13 @@
+# Used by GoReleaser: copies the prebuilt release binary (never built with devseed).
+FROM busybox:1.37 AS data
+RUN mkdir /data && chown 65532:65532 /data
+
+FROM gcr.io/distroless/static-debian12:nonroot
+ARG TARGETPLATFORM
+COPY --chmod=0755 ${TARGETPLATFORM}/git-pages /usr/local/bin/git-pages
+COPY --from=data /data /data
+VOLUME /data
+EXPOSE 8080 8081
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["git-pages", "healthcheck"]
+ENTRYPOINT ["git-pages"]
+CMD ["server"]

@@ -1,0 +1,42 @@
+# Shared services. Combined with prod.yml or local.yml by ./gp-infra.
+name: git-pages
+
+services:
+  git-pages:
+    image: ghcr.io/git-pages/git-pages:${GIT_PAGES_VERSION:?set in versions.env}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GIT_PAGES_CONFIG: /etc/git-pages/server.yml
+      GIT_PAGES_LISTEN: ":8080"
+      GIT_PAGES_INTERNAL_LISTEN: ":8081" # only reachable on the internal network, never published
+      GIT_PAGES_DATA_DIR: /data
+    volumes:
+      - git-pages-data:/data
+      - ./server.yml:/etc/git-pages/server.yml:ro
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "git-pages", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  caddy:
+    image: ${CADDY_IMAGE:?set in versions.env}
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [internal]
+    depends_on:
+      git-pages: { condition: service_healthy }
+
+networks:
+  internal:
+
+volumes:
+  git-pages-data:
+  caddy-data:
+  caddy-config:

@@ -9,7 +9,7 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 - **Simple to run.** One Go binary, one SQLite file and one data directory, behind Caddy.
 - **No web UI (for now).** A CLI for pipelines, the same CLI for humans, and one server config file.
 
-> **Status: design phase.** There is no code yet. The spec lives in [`docs/spec/`](docs/spec/README.md).
+> **Status: pre-1.0, implementation in progress.** Expect breaking changes until `1.0.0`. The spec lives in [`docs/spec/`](docs/spec/README.md).
 
 ## How it works
 
@@ -38,7 +38,9 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 
 Who may manage a project is decided **live by the forge**. If you can push to the repo, you can manage its previews. git-pages keeps no ACLs of its own.
 
-## Quick look (planned)
+## Quick look
+
+**Install** (Linux/macOS): `curl -fsSL https://github.com/git-pages/git-pages/releases/latest/download/install.sh | sh`
 
 **CLI**: installed as `git-pages`, so it works as a git subcommand, with `gp` as an optional short name:
 
@@ -46,6 +48,7 @@ Who may manage a project is decided **live by the forge**. If you can push to th
 git pages login                         # or: gp login
 git pages namespace enable github.com/acme
 git pages preview list docs-acme
+git pages tui                           # browse and manage everything in a terminal UI
 ```
 
 **GitHub Actions**
@@ -79,10 +82,13 @@ spa: true
 
 ## Documentation
 
+- Guides: [operator](docs/guides/operator.md) · [forge setup](docs/guides/forges.md) · [CI](docs/guides/ci.md) · [troubleshooting](docs/guides/troubleshooting.md)
+- [Self-hosting with docker compose](infrastructure/README.md)
 - [Specification](docs/spec/README.md)
 - [Implementation plan](docs/IMPLEMENTATION-PLAN.md)
 - [Glossary](GLOSSARY.md)
 - [Architecture decision records](docs/adr/)
+- [Developer guide](.github/DEVELOPER.md) · [Contributing](.github/CONTRIBUTING.md)
 
 ## License
 

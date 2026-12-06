@@ -1,0 +1,9 @@
+.data/
+dist/
+man/
+node_modules/
+pnpm-lock.yaml
+CHANGELOG.md
+.changeset/*.md
+internal/store/db/
+**/testdata/

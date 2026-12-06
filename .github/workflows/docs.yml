@@ -1,0 +1,59 @@
+# Dogfooding: deploy the rendered docs/ to a real git-pages instance, with PR previews.
+# Configure the repository variable GIT_PAGES_SERVER to enable it.
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: docs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: vars.GIT_PAGES_SERVER != '' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: render docs
+        # Keeps the repository layout so relative links between Markdown files keep working.
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          find README.md GLOSSARY.md docs -name '*.md' | while read -r f; do
+            dest="site/${f%.md}.html"
+            mkdir -p "$(dirname "$dest")"
+            title=$(grep -m1 '^# ' "$f" | sed 's/^# //')
+            {
+              printf '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+              printf '<title>%s · git-pages</title>' "$title"
+              printf '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2.1.1/out/water.min.css">'
+              sed -E 's/\.md(#[^)]*)?\)/.html\1)/g' "$f" | npx --yes marked@15.0.12 --gfm
+            } > "$dest"
+          done
+          cp site/README.html site/index.html
+          printf 'headers:\n  - for: /*\n    set:\n      X-Frame-Options: DENY\n' > git-pages.yml
+      - uses: ./actions/deploy
+        with:
+          server: ${{ vars.GIT_PAGES_SERVER }}
+          dir: site
+
+  cleanup:
+    if: vars.GIT_PAGES_SERVER != '' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./actions/deploy
+        with:
+          server: ${{ vars.GIT_PAGES_SERVER }}
+          delete: "true"

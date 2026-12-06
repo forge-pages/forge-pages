@@ -1,0 +1,44 @@
+# Overlay: run the git-pages server (and, on demand, the CLI) in containers.
+#   docker compose -f compose-dev.yml -f compose-server.yml up --build
+#   docker compose -f compose-dev.yml -f compose-server.yml run --rm cli deploy /work/examples/static-site
+services:
+  git-pages:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args: { TAGS: devseed, VERSION: dev }
+    environment:
+      GIT_PAGES_CONFIG: /etc/git-pages/server.yml
+    volumes:
+      - ./dev/server.container.yml:/etc/git-pages/server.yml:ro
+      - git-pages-data:/data
+    ports: ["8080:8080"]
+    depends_on: [git-pages-fakeforge]
+
+  git-pages-fakeforge:
+    # The server reaches the issuer by service name, so tokens must carry that issuer.
+    environment:
+      FAKEFORGE_ISSUER: http://git-pages-fakeforge:9000
+
+  git-pages-caddy:
+    # In containerised mode Caddy talks to the server over the compose network.
+    volumes:
+      - ./dev/Caddyfile.container:/etc/caddy/Caddyfile:ro
+
+  cli:
+    profiles: [cli]
+    build:
+      context: .
+      dockerfile: Dockerfile.cli
+      args: { VERSION: dev }
+    entrypoint: ["git-pages"]
+    working_dir: /work
+    environment:
+      GIT_PAGES_SERVER: http://git-pages:8080
+      GIT_PAGES_ID_TOKEN: ${GIT_PAGES_ID_TOKEN:-}
+      GIT_PAGES_TOKEN: ${GIT_PAGES_TOKEN:-}
+    volumes: [".:/work:ro"]
+    depends_on: [git-pages]
+
+volumes:
+  git-pages-data:

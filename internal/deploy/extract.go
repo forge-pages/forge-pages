@@ -1,0 +1,173 @@
+// Package deploy receives uploads, extracts them safely, and activates, retains and rolls back deployments.
+package deploy
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+// Limits applied while extracting.
+type Limits struct {
+	MaxExtractedSize int64
+	MaxFiles         int
+	MaxFileSize      int64
+	MaxPathLength    int
+}
+
+// ExtractError is a client-caused extraction failure.
+type ExtractError struct {
+	Code string
+	Msg  string
+}
+
+func (e *ExtractError) Error() string { return e.Msg }
+
+func extractErr(code, format string, args ...any) error {
+	return &ExtractError{Code: code, Msg: fmt.Sprintf(format, args...)}
+}
+
+// Stats describes an extracted archive.
+type Stats struct {
+	Files int
+	Bytes int64
+}
+
+// CleanEntryName validates a tar entry name and returns it as a clean relative slash path.
+// It rejects absolute paths, ".." components, backslashes, NUL bytes and empty names.
+func CleanEntryName(name string, maxLen int) (string, error) {
+	if maxLen > 0 && len(name) > maxLen {
+		return "", extractErr("path_too_long", "archive entry name is longer than %d bytes", maxLen)
+	}
+	if strings.ContainsAny(name, "\x00\\") {
+		return "", extractErr("invalid_path", "archive entry %q contains a NUL byte or backslash", name)
+	}
+	if strings.HasPrefix(name, "/") || (len(name) >= 2 && name[1] == ':') {
+		return "", extractErr("invalid_path", "archive entry %q is an absolute path", name)
+	}
+	for _, seg := range strings.Split(name, "/") {
+		if seg == ".." {
+			return "", extractErr("invalid_path", "archive entry %q contains '..'", name)
+		}
+	}
+	clean := path.Clean(name)
+	if clean == "." || clean == "" {
+		return "", nil // the root itself
+	}
+	return clean, nil
+}
+
+// Extract reads a gzip-compressed tar stream into dir (which must exist and be empty),
+// enforcing limits while streaming. Only regular files and directories are allowed.
+func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
+	var st Stats
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return st, readErr(err)
+		}
+		return st, extractErr("invalid_archive", "archive is not gzip-compressed: %v", err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return st, readErr(err)
+		}
+		name, err := CleanEntryName(hdr.Name, lim.MaxPathLength)
+		if err != nil {
+			return st, err
+		}
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if name == "" {
+				continue
+			}
+			if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(name)), 0o750); err != nil {
+				return st, extractErr("invalid_archive", "creating directory %q: %v", name, err)
+			}
+		case tar.TypeReg:
+			if name == "" {
+				return st, extractErr("invalid_path", "archive contains a file with an empty name")
+			}
+			st.Files++
+			if lim.MaxFiles > 0 && st.Files > lim.MaxFiles {
+				return st, extractErr("too_many_files", "archive has more than %d files", lim.MaxFiles)
+			}
+			if lim.MaxFileSize > 0 && hdr.Size > lim.MaxFileSize {
+				return st, extractErr("file_too_large", "file %q is larger than %d bytes", name, lim.MaxFileSize)
+			}
+			if lim.MaxExtractedSize > 0 && st.Bytes+hdr.Size > lim.MaxExtractedSize {
+				return st, extractErr("too_large", "extracted site is larger than %d bytes", lim.MaxExtractedSize)
+			}
+			n, err := writeFile(filepath.Join(dir, filepath.FromSlash(name)), tr, hdr.Size)
+			st.Bytes += n
+			if err != nil {
+				return st, err
+			}
+		case tar.TypeXGlobalHeader:
+			continue
+		case tar.TypeSymlink, tar.TypeLink:
+			return st, extractErr("invalid_entry", "archive entry %q is a link; links are not allowed", hdr.Name)
+		default:
+			return st, extractErr("invalid_entry", "archive entry %q has unsupported type %q", hdr.Name, string(hdr.Typeflag))
+		}
+	}
+	// Drain trailing gzip data so a truncated stream is detected, but only a little: everything after
+	// the end-of-archive marker is padding, and decompressing an unbounded tail would cost CPU.
+	n, err := io.Copy(io.Discard, io.LimitReader(gz, maxTrailing+1))
+	if err != nil {
+		return st, readErr(err)
+	}
+	if n > maxTrailing {
+		return st, extractErr("invalid_archive", "unexpected data after the end of the archive")
+	}
+	return st, nil
+}
+
+// maxTrailing is how much data may follow the tar end-of-archive marker (tar pads to 10 KiB records).
+const maxTrailing = 1 << 20
+
+func writeFile(dst string, r io.Reader, size int64) (int64, error) {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+		return 0, extractErr("invalid_archive", "creating directory for %q: %v", filepath.Base(dst), err)
+	}
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return 0, extractErr("invalid_archive", "creating file: %v", err)
+	}
+	// Never trust the header size beyond what was checked: copy at most size bytes.
+	n, err := io.Copy(f, io.LimitReader(r, size))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return n, readErr(err)
+		}
+		return n, extractErr("invalid_archive", "writing file: %v", err)
+	}
+	return n, nil
+}
+
+// readErr maps stream errors; an exceeded request body limit becomes upload_too_large.
+func readErr(err error) error {
+	var mbe *http.MaxBytesError
+	if errors.As(err, &mbe) {
+		return extractErr("upload_too_large", "upload is larger than %d bytes", mbe.Limit)
+	}
+	return extractErr("invalid_archive", "reading archive: %v", err)
+}

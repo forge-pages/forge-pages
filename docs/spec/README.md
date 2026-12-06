@@ -2,14 +2,14 @@
 
 Status: **draft v0.1** (design phase, no implementation yet). Vocabulary follows [GLOSSARY.md](../../GLOSSARY.md). Key decisions are recorded as [ADRs](../adr/). How it gets built: [implementation plan](../IMPLEMENTATION-PLAN.md).
 
-| # | Document | Covers |
-|---|----------|--------|
-| 1 | [Overview](01-overview.md) | Goals, non-goals, architecture, components |
-| 2 | [Accounts & permissions](02-accounts-and-permissions.md) | Bootstrap, invites, login, namespaces, forge-derived permissions |
-| 3 | [Deployments](03-deployments.md) | Deploy flow, CI identity tokens, production vs preview, retention, cleanup |
-| 4 | [Routing, domains & serving](04-routing-and-serving.md) | Hostnames, project names, custom domains, TLS/Caddy, serving rules |
-| 5 | [Configuration](05-configuration.md) | Server config, repo config (`git-pages.yml`) |
-| 6 | [CLI & API](06-cli-and-api.md) | Commands for CI and humans, HTTP API |
-| 7 | [CI integrations](07-ci-integrations.md) | GitHub Actions, GitLab CI, Forgejo Actions, generic CI, preview comments |
-| 8 | [Security](08-security.md) | Threat model and mitigations |
-| 9 | [Roadmap & open questions](09-roadmap.md) | v1 scope, later work, unresolved items |
+| #   | Document                                                 | Covers                                                                     |
+| --- | -------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 1   | [Overview](01-overview.md)                               | Goals, non-goals, architecture, components                                 |
+| 2   | [Accounts & permissions](02-accounts-and-permissions.md) | Bootstrap, invites, login, namespaces, forge-derived permissions           |
+| 3   | [Deployments](03-deployments.md)                         | Deploy flow, CI identity tokens, production vs preview, retention, cleanup |
+| 4   | [Routing, domains & serving](04-routing-and-serving.md)  | Hostnames, project names, custom domains, TLS/Caddy, serving rules         |
+| 5   | [Configuration](05-configuration.md)                     | Server config, repo config (`git-pages.yml`)                               |
+| 6   | [CLI & API](06-cli-and-api.md)                           | Commands for CI and humans, HTTP API                                       |
+| 7   | [CI integrations](07-ci-integrations.md)                 | GitHub Actions, GitLab CI, Forgejo Actions, generic CI, preview comments   |
+| 8   | [Security](08-security.md)                               | Threat model and mitigations                                               |
+| 9   | [Roadmap & open questions](09-roadmap.md)                | v1 scope, later work, unresolved items                                     |

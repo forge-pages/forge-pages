@@ -1,0 +1,14 @@
+.git
+.data
+.idea
+.run
+node_modules
+dist
+man
+docs
+e2e
+examples
+infrastructure
+*.test
+*.out
+coverage.*

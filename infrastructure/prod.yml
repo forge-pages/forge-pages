@@ -1,0 +1,9 @@
+# Production: Caddy publishes 80/443 and issues certificates on demand (Let's Encrypt, ZeroSSL fallback).
+services:
+  caddy:
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro

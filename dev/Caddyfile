@@ -1,0 +1,19 @@
+# Local Caddy for the server running on the host (run config "Server").
+# Run `caddy trust` once (or accept the browser warning) for https://*.pages.localhost.
+{
+	local_certs
+	on_demand_tls {
+		ask http://host.docker.internal:8081/tls/ask
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy host.docker.internal:8080
+}
+
+http:// {
+	reverse_proxy host.docker.internal:8080
+}

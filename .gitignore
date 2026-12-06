@@ -1,0 +1,22 @@
+# local data & dev overrides
+.data/
+dev/*.local.*
+
+# build output
+/dist/
+/man/
+/git-pages
+/fakeforge
+*.exe
+*.test
+*.out
+coverage.*
+
+# tooling
+node_modules/
+.idea/*
+!.idea/.gitkeep
+.DS_Store
+
+# go fuzz corpora generated locally (committed seeds live in testdata/fuzz)
+**/testdata/fuzz/*/cache/

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommits", ":semanticCommitTypeAll(chore)"],
+  "schedule": ["before 6am on monday"],
+  "timezone": "Europe/Vienna",
+  "labels": ["dependencies"],
+  "postUpdateOptions": ["gomodTidy"],
+  "enabledManagers": ["gomod", "github-actions", "dockerfile", "docker-compose", "npm", "custom.regex"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Images pinned in infrastructure/versions.env (lines marked `# renovate`)",
+      "managerFilePatterns": ["/^infrastructure/versions\\.env$/"],
+      "matchStrings": ["(?<varName>[A-Z_]+_IMAGE)=\"(?<depName>[^:\"]+):(?<currentValue>[^\"]+)\"\\s*#\\s*renovate"],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Images pinned with a `# renovate` comment in compose files",
+      "managerFilePatterns": ["/(^|/)compose[^/]*\\.ya?ml$/"],
+      "matchStrings": ["image:\\s*(?<depName>[^:\\s]+):(?<currentValue>[^\\s#]+)\\s*#\\s*renovate"],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    { "matchManagers": ["gomod"], "matchUpdateTypes": ["minor", "patch"], "groupName": "go dependencies" },
+    { "matchManagers": ["github-actions"], "groupName": "github actions" },
+    { "matchManagers": ["npm"], "groupName": "tooling" },
+    {
+      "matchManagers": ["dockerfile", "docker-compose", "custom.regex"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "container images"
+    },
+    { "matchPackageNames": ["golang"], "groupName": "go toolchain" },
+    {
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["infrastructure/versions.env"],
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "infra"
+    }
+  ]
+}

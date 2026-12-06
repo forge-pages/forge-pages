@@ -1,0 +1,158 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commitlint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: dafnik/commitlint@v1
+
+  prettier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - uses: golangci/golangci-lint-action@v8
+        with: { version: v2.15 } # ≥ 2.15 understands Go 1.27 export data
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go test -race ./...
+      - run: go test -race -tags devseed ./...
+
+  generate:
+    name: sqlc / generated code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - uses: sqlc-dev/setup-sqlc@v4
+        with: { sqlc-version: "1.31.1" }
+      - run: sqlc diff
+      - run: sqlc vet
+      - name: man page generates
+        run: go run ./cmd/git-pages __man "$RUNNER_TEMP/man" && test -s "$RUNNER_TEMP/man/git-pages.1"
+
+  release-build:
+    name: release build has no devseed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: CGO_ENABLED=0 go build -trimpath -o git-pages ./cmd/git-pages
+      - run: ./git-pages version --json | jq -e '.devseed == false'
+      - name: a devseed section is rejected by release builds
+        run: |
+          printf 'public_url: http://localhost:8080\nbase_domain: pages.localhost\ndata_dir: %s\nencryption_key: %s\ndevseed: {}\n' \
+            "$RUNNER_TEMP/data" "$(openssl rand -base64 32)" > "$RUNNER_TEMP/server.yml"
+          if timeout 10 ./git-pages server --config "$RUNNER_TEMP/server.yml"; then
+            echo "::error::release build accepted a devseed section"; exit 1
+          fi
+      - uses: goreleaser/goreleaser-action@v6
+        with: { version: "~> v2", args: check }
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: start dependency containers + Forgejo
+        run: docker compose -f compose-dev.yml --profile forgejo up -d --build --wait git-pages-fakeforge forgejo
+      - run: docker compose -f compose-dev.yml --profile forgejo up -d
+      - run: dev/forgejo/setup.sh
+      - name: e2e tests
+        run: |
+          set -a; . dev/forgejo.local.env; set +a
+          go test -tags e2e -count=1 -v ./e2e/...
+      - name: container logs
+        if: failure()
+        run: docker compose -f compose-dev.yml --profile forgejo logs --no-color --tail 500
+
+  action-self-test:
+    # Real GitHub OIDC against a throwaway server; fork PRs get no id-token, so skip them.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: build server image (devseed)
+        run: docker build --build-arg TAGS=devseed -t git-pages:self-test .
+      - name: start server
+        env:
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPOSITORY_OWNER_ID: ${{ github.repository_owner_id }}
+        run: |
+          docker run -d --name git-pages -p 8080:8080 \
+            -e GITHUB_REPOSITORY_OWNER -e GITHUB_REPOSITORY_OWNER_ID \
+            -v "$PWD/ci/self-test.server.yml:/etc/git-pages/server.yml:ro" \
+            git-pages:self-test
+          for _ in $(seq 30); do curl -fsS http://localhost:8080/healthz && exit 0; sleep 1; done
+          docker logs git-pages; exit 1
+      - id: deploy
+        uses: ./actions/deploy
+        with:
+          server: http://localhost:8080
+          dir: examples/static-site
+          config: examples/static-site/git-pages.yml
+          comment: "false"
+          version: local
+      - name: assert content
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          PROJECT: ${{ steps.deploy.outputs.project }}
+        run: |
+          owner='${{ github.repository_owner }}'
+          test "$PROJECT" = "git-pages-${owner,,}"
+          host=$(sed -E 's#^https?://([^/:]+).*#\1#' <<<"$URL")
+          echo "deployed to $URL (host $host)"
+          curl -fsS -H "Host: $host" http://localhost:8080/ | grep -q 'git-pages example site'
+          curl -fsS -H "Host: $host" http://localhost:8080/about | grep -q 'About this example'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" http://localhost:8080/nope)" = 404
+      - name: preview cleanup
+        if: github.event_name == 'pull_request'
+        uses: ./actions/deploy
+        with:
+          server: http://localhost:8080
+          delete: "true"
+          comment: "false"
+          version: local
+      - name: server logs
+        if: always()
+        run: docker logs git-pages
