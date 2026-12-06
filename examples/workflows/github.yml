@@ -26,8 +26,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npm run build
-      - uses: forge-pages/action@v1
+      - uses: forge-pages/action@v0
         with:
+          download-token: ${{ secrets.FORGE_PAGES_DOWNLOAD_TOKEN }}
           server: https://pages.example.com
           dir: dist
 
@@ -36,11 +37,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
-      - uses: forge-pages/action@v1
+      - uses: forge-pages/action@v0
         if: env.FORGE_PAGES_TOKEN != ''
         env:
           FORGE_PAGES_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
         with:
+          download-token: ${{ secrets.FORGE_PAGES_DOWNLOAD_TOKEN }}
           server: https://pages.example.com
           delete: "true"
           token: ${{ env.FORGE_PAGES_TOKEN }}

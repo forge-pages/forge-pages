@@ -45,6 +45,10 @@ inputs:
     description: CLI version to install (`latest`, `x.y.z`), or `local` to build ./cmd/forge-pages from the checked-out workspace.
     required: false
     default: latest
+  download-token:
+    description: GitHub token with Contents read access to forge-pages/forge-pages for private release downloads.
+    required: false
+    default: ""
   forge-token:
     description: Forge token used for the preview comment.
     required: false
@@ -68,10 +72,12 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-        REPO_URL: https://github.com/forge-pages/forge-pages
+        RELEASE_REPO: github.com/forge-pages/forge-pages
+        GH_TOKEN: ${{ inputs.download-token }}
       run: |
         set -euo pipefail
         bin="$RUNNER_TEMP/forge-pages-bin"
+        repo_url="https://$RELEASE_REPO"
         mkdir -p "$bin"
         if [ "$VERSION" = local ]; then
           (cd "$GITHUB_WORKSPACE" && CGO_ENABLED=0 go build -trimpath -o "$bin/forge-pages" ./cmd/forge-pages)
@@ -79,15 +85,37 @@ runs:
           case "$RUNNER_OS" in Linux) os=linux ;; macOS) os=darwin ;; *) echo "::error::unsupported runner OS $RUNNER_OS"; exit 1 ;; esac
           case "$RUNNER_ARCH" in X64) arch=amd64 ;; ARM64) arch=arm64 ;; *) echo "::error::unsupported runner arch $RUNNER_ARCH"; exit 1 ;; esac
           if [ "$VERSION" = latest ]; then
-            VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO_URL/releases/latest")
-            VERSION=${VERSION##*/}
+            if [ -n "$GH_TOKEN" ]; then
+              VERSION=$(gh release view --repo "$RELEASE_REPO" --json tagName --jq .tagName)
+            else
+              VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest")
+              VERSION=${VERSION##*/}
+            fi
           fi
           VERSION=${VERSION#v}
+          if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::invalid Forge Pages release version"
+            exit 1
+          fi
           archive="forge-pages_${VERSION}_${os}_${arch}.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/$archive" "$REPO_URL/releases/download/$VERSION/$archive"
-          curl -fsSL -o "$RUNNER_TEMP/checksums.txt" "$REPO_URL/releases/download/$VERSION/checksums.txt"
-          (cd "$RUNNER_TEMP" && grep " $archive\$" checksums.txt | sha256sum -c - 2>/dev/null || grep " $archive\$" checksums.txt | shasum -a 256 -c -)
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$bin" forge-pages
+          downloads=$(mktemp -d "$RUNNER_TEMP/forge-pages-download.XXXXXX")
+          trap 'rm -rf "$downloads"' EXIT
+          if [ -n "$GH_TOKEN" ]; then
+            gh release download "$VERSION" --repo "$RELEASE_REPO" --dir "$downloads" \
+              --pattern "$archive" --pattern checksums.txt
+          else
+            curl -fsSL -o "$downloads/$archive" "$repo_url/releases/download/$VERSION/$archive"
+            curl -fsSL -o "$downloads/checksums.txt" "$repo_url/releases/download/$VERSION/checksums.txt"
+          fi
+          (
+            cd "$downloads"
+            if command -v sha256sum >/dev/null 2>&1; then
+              awk -v file="$archive" '$2 == file' checksums.txt | sha256sum -c -
+            else
+              awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c -
+            fi
+          )
+          tar -xzf "$downloads/$archive" -C "$bin" forge-pages
         fi
         ln -sf forge-pages "$bin/git-pages"
         ln -sf forge-pages "$bin/fp"

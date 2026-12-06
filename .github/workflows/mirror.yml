@@ -1,7 +1,7 @@
 # Mirrors sub-trees into their own repositories:
 #   infrastructure/  → github.com/forge-pages/docker-compose
-#   actions/deploy/  → github.com/forge-pages/action (+ codeberg.org/git-pages/action); moves v<major> on release
-#   ci/gitlab/       → gitlab.com/git-pages/ci (CI/CD catalog component; tagged on release)
+#   actions/deploy/  → github.com/forge-pages/action (moves v<major> on release)
+#   Codeberg and GitLab mirrors run only when their repositories are configured.
 name: mirror
 
 on:
@@ -10,6 +10,7 @@ on:
     paths: ["infrastructure/**", "actions/deploy/**", "ci/gitlab/**", ".github/workflows/mirror.yml"]
   release:
     types: [published]
+  workflow_dispatch:
   workflow_call:
     inputs:
       tag:
@@ -20,11 +21,11 @@ on:
         required: true
     secrets:
       MIRROR_GITHUB_TOKEN:
-        required: true
+        required: false
       MIRROR_CODEBERG_TOKEN:
-        required: true
+        required: false
       MIRROR_GITLAB_TOKEN:
-        required: true
+        required: false
 
 permissions:
   contents: read
@@ -41,14 +42,27 @@ jobs:
       matrix:
         include:
           - prefix: infrastructure
-            remotes: https://x-access-token:${MIRROR_GITHUB_TOKEN}@github.com/forge-pages/docker-compose.git
+            host: github.com
+            repository: forge-pages/docker-compose
+            username: x-access-token
+            credential: MIRROR_GITHUB_TOKEN
           - prefix: actions/deploy
-            remotes: >-
-              https://x-access-token:${MIRROR_GITHUB_TOKEN}@github.com/forge-pages/action.git
-              https://git-pages-bot:${MIRROR_CODEBERG_TOKEN}@codeberg.org/git-pages/action.git
+            host: github.com
+            repository: forge-pages/action
+            username: x-access-token
+            credential: MIRROR_GITHUB_TOKEN
+            major_tag: true
+          - prefix: actions/deploy
+            host: codeberg.org
+            repository: ${{ vars.MIRROR_CODEBERG_REPOSITORY }}
+            username: ${{ vars.MIRROR_CODEBERG_USERNAME }}
+            credential: MIRROR_CODEBERG_TOKEN
             major_tag: true
           - prefix: ci/gitlab
-            remotes: https://oauth2:${MIRROR_GITLAB_TOKEN}@gitlab.com/git-pages/ci.git
+            host: gitlab.com
+            repository: ${{ vars.MIRROR_GITLAB_PROJECT }}
+            username: oauth2
+            credential: MIRROR_GITLAB_TOKEN
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -57,27 +71,41 @@ jobs:
           ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - name: split and push
         env:
-          MIRROR_GITHUB_TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
-          MIRROR_CODEBERG_TOKEN: ${{ secrets.MIRROR_CODEBERG_TOKEN }}
-          MIRROR_GITLAB_TOKEN: ${{ secrets.MIRROR_GITLAB_TOKEN }}
           PREFIX: ${{ matrix.prefix }}
-          REMOTES: ${{ matrix.remotes }}
+          MIRROR_HOST: ${{ matrix.host }}
+          MIRROR_REPOSITORY: ${{ matrix.repository }}
+          MIRROR_USERNAME: ${{ matrix.username }}
+          MIRROR_TOKEN: ${{ secrets[matrix.credential] }}
           MAJOR_TAG: ${{ matrix.major_tag && 'true' || 'false' }}
           PRERELEASE: ${{ inputs.prerelease || github.event.release.prerelease || false }}
           TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
+          if [[ -z $MIRROR_REPOSITORY || -z $MIRROR_USERNAME || -z $MIRROR_TOKEN ]]; then
+            echo "::notice::Mirror for $MIRROR_HOST/$MIRROR_REPOSITORY is unconfigured"
+            exit 0
+          fi
+          if [[ ! $MIRROR_REPOSITORY =~ ^[[:alnum:]][[:alnum:]._-]*(/[[:alnum:]][[:alnum:]._-]*)+$ ]]; then
+            echo "::error::Invalid mirror repository path"
+            exit 1
+          fi
+          if [[ -z $TAG && $GITHUB_REF != refs/heads/main ]]; then
+            echo "::error::Branch mirrors must run from main"
+            exit 1
+          fi
           git config user.name "forge-pages mirror"
           git config user.email "mirror@forge-pages.invalid"
           sha=$(git subtree split --prefix="$PREFIX")
-          for remote in $REMOTES; do
-            remote=$(eval echo "$remote")
-            if [ -n "$TAG" ]; then
-              git push --force "$remote" "$sha:refs/tags/$TAG"
-              if [ "$MAJOR_TAG" = true ] && [ "$PRERELEASE" != true ]; then
-                git push --force "$remote" "$sha:refs/tags/v${TAG%%.*}"
-              fi
-            else
-              git push --force "$remote" "$sha:refs/heads/main"
+          remote="https://$MIRROR_HOST/$MIRROR_REPOSITORY.git"
+          if [[ -n $TAG ]]; then
+            refs=("$sha:refs/tags/$TAG")
+            if [[ $MAJOR_TAG = true && $PRERELEASE != true ]]; then
+              refs+=("$sha:refs/tags/v${TAG%%.*}")
             fi
-          done
+          else
+            refs=("$sha:refs/heads/main")
+          fi
+          git -c credential.helper= \
+            -c 'credential.helper=!f() { if [ "$1" = get ]; then printf "username=%s\npassword=%s\n" "$MIRROR_USERNAME" "$MIRROR_TOKEN"; fi; }; f' \
+            -c http.followRedirects=false push --force "$remote" "${refs[@]}"

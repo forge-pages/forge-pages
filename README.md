@@ -40,7 +40,12 @@ Who may manage a project is decided **live by the forge**. If you can push to th
 
 ## Quick look
 
-**Install** (Linux/macOS): `curl -fsSL https://github.com/forge-pages/forge-pages/releases/latest/download/install.sh | sh`
+**Install** on Linux or macOS with an authenticated GitHub CLI:
+
+```sh
+gh release download --repo forge-pages/forge-pages --pattern install.sh
+sh install.sh --github-cli
+```
 
 **CLI** works as `forge-pages`, `fp`, or `git pages`. The installer and release archives include the executable Git uses for the subcommand.
 
@@ -57,17 +62,20 @@ git pages tui                           # browse and manage everything in a term
 permissions: { contents: read, id-token: write, pull-requests: write }
 steps:
   - run: npm ci && npm run build
-  - uses: forge-pages/action@v1
+  - uses: forge-pages/action@v0
     with:
+      download-token: ${{ secrets.FORGE_PAGES_DOWNLOAD_TOKEN }}
       server: https://pages.example.com
       dir: dist
 ```
 
 **GitLab CI**
 
+If you publish `ci/gitlab` as a GitLab component, substitute your component's repository in the example below.
+
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/git-pages/ci/deploy@1
+  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.1.0
     inputs:
       server: https://pages.example.com
       dir: public

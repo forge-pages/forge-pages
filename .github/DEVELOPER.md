@@ -59,5 +59,6 @@ Integration tests use `httptest`, the fake forge as a library and a temp SQLite 
 
 1. Every user-visible change ships with a changeset (`pnpm changeset`).
 2. To release, run `pnpm run version` (writes `CHANGELOG.md`, bumps `package.json`), commit, and tag `x.y.z` (or `x.y.z-beta.n`).
-3. `release.yml` runs GoReleaser: binaries + man page + checksums, images `forge-pages` and `forge-pages-cli` (multi-arch, GHCR + Docker Hub), and verifies that release builds have `"devseed": false`.
-4. After the release image passes its startup check, `release.yml` calls `mirror.yml` to tag `infrastructure/`, `actions/deploy/` (moving `v<major>`) and `ci/gitlab/` in their repositories. Set the three `MIRROR_*_TOKEN` repository secrets for publishing.
+3. `release.yml` builds the archives and multi-architecture GHCR images, then checks that the server image starts. Docker Hub publishing requires both Docker Hub repository secrets.
+4. Configure `MIRROR_GITHUB_TOKEN` with Contents write access to `forge-pages/action` and `forge-pages/docker-compose`. `mirror.yml` updates their branches on pushes to `main` and tags them after a release. You can also run it manually from `main`.
+5. To enable external mirrors later, set `MIRROR_CODEBERG_REPOSITORY` and `MIRROR_CODEBERG_USERNAME` with the `MIRROR_CODEBERG_TOKEN` secret, or `MIRROR_GITLAB_PROJECT` with the `MIRROR_GITLAB_TOKEN` secret. Configure destinations you administer with the intended visibility.

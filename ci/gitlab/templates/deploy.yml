@@ -13,7 +13,7 @@ spec:
       default: deploy
     image:
       description: CI image with the forge-pages CLI
-      default: ghcr.io/forge-pages/forge-pages-cli:1
+      default: ghcr.io/forge-pages/forge-pages-cli:0
     job_prefix:
       description: Prefix for the generated job names
       default: pages

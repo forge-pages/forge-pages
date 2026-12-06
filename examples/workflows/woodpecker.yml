@@ -16,7 +16,7 @@ steps:
       - event: [push, pull_request]
 
   deploy-production:
-    image: ghcr.io/forge-pages/forge-pages-cli:1
+    image: ghcr.io/forge-pages/forge-pages-cli:0
     environment:
       FORGE_PAGES_SERVER: https://pages.example.com
       FORGE_PAGES_TOKEN: { from_secret: git_pages_token }
@@ -27,7 +27,7 @@ steps:
         branch: main
 
   deploy-preview:
-    image: ghcr.io/forge-pages/forge-pages-cli:1
+    image: ghcr.io/forge-pages/forge-pages-cli:0
     environment:
       FORGE_PAGES_SERVER: https://pages.example.com
       FORGE_PAGES_TOKEN: { from_secret: git_pages_token }
@@ -37,7 +37,7 @@ steps:
       - event: pull_request
 
   delete-preview:
-    image: ghcr.io/forge-pages/forge-pages-cli:1
+    image: ghcr.io/forge-pages/forge-pages-cli:0
     environment:
       FORGE_PAGES_SERVER: https://pages.example.com
       FORGE_PAGES_TOKEN: { from_secret: git_pages_token }
