@@ -71,20 +71,36 @@ func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (db.Na
 	if !ok {
 		return db.Namespace{}, apierr.BadRequest("unknown_forge", "forge %q is not configured on this server", host)
 	}
-	tok, user, err := s.Accounts.ForgeToken(ctx, acc.ID, host)
-	if err != nil {
-		return db.Namespace{}, err
+	creds, credErr := s.Accounts.ForgeTokens(ctx, acc.ID, host)
+	if len(creds) == 0 {
+		return db.Namespace{}, credErr
 	}
-	ns, err := f.Namespace(ctx, tok, path)
-	if errors.Is(err, forge.ErrNotFound) {
+	// Any of the account's identities on the forge may prove it's an owner/admin.
+	var ns forge.Namespace
+	found, isAdmin := false, false
+	for _, c := range creds {
+		cur, err := f.Namespace(ctx, c.Token, path)
+		if errors.Is(err, forge.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return db.Namespace{}, apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, path, err)
+		}
+		ns, found = cur, true
+		ok, err := f.IsNamespaceAdmin(ctx, c.Token, c.User, cur)
+		if err != nil {
+			return db.Namespace{}, apierr.BadGateway("forge_error", "checking your role in %s/%s failed: %v", host, path, err)
+		}
+		if ok {
+			isAdmin = true
+			break
+		}
+	}
+	if !isAdmin && credErr != nil {
+		return db.Namespace{}, credErr // an identity we couldn't use might be the admin
+	}
+	if !found {
 		return db.Namespace{}, apierr.NotFound("namespace_not_found", "%s/%s doesn't exist (or you can't see it)", host, path)
-	}
-	if err != nil {
-		return db.Namespace{}, apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, path, err)
-	}
-	isAdmin, err := f.IsNamespaceAdmin(ctx, tok, user, ns)
-	if err != nil {
-		return db.Namespace{}, apierr.BadGateway("forge_error", "checking your role in %s/%s failed: %v", host, path, err)
 	}
 	if !isAdmin {
 		return db.Namespace{}, apierr.Forbidden("not_namespace_admin", "you must be an owner/admin of %s/%s on %s to enable it", host, ns.Path, host).
@@ -124,15 +140,25 @@ func (s *Service) Disable(ctx context.Context, acc db.Account, ref string, delet
 		if !ok {
 			return 0, apierr.Forbidden("forbidden", "only server admins can disable namespaces of unconfigured forges")
 		}
-		tok, user, err := s.Accounts.ForgeToken(ctx, acc.ID, host)
-		if err != nil {
-			return 0, err
+		creds, credErr := s.Accounts.ForgeTokens(ctx, acc.ID, host)
+		if len(creds) == 0 {
+			return 0, credErr
 		}
-		isAdmin, err := f.IsNamespaceAdmin(ctx, tok, user, forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
-		if err != nil {
-			return 0, apierr.BadGateway("forge_error", "checking your role in %s failed: %v", ref, err)
+		isAdmin := false
+		for _, c := range creds {
+			ok, err := f.IsNamespaceAdmin(ctx, c.Token, c.User, forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
+			if err != nil {
+				return 0, apierr.BadGateway("forge_error", "checking your role in %s failed: %v", ref, err)
+			}
+			if ok {
+				isAdmin = true
+				break
+			}
 		}
 		if !isAdmin {
+			if credErr != nil {
+				return 0, credErr
+			}
 			return 0, apierr.Forbidden("not_namespace_admin", "only server admins and current owners/admins of %s can disable it", ref)
 		}
 	}
@@ -201,6 +227,27 @@ func (s *Service) Allowed(ctx context.Context, forgeHost, nsID, nsPath string) (
 	return err == nil, err
 }
 
+// namespaceByID reads a namespace by ID with the tokens of the account that enabled it (any of its
+// identities on the forge that can see it), or anonymously.
+func (s *Service) namespaceByID(ctx context.Context, f forge.Forge, ns db.Namespace) (forge.Namespace, error) {
+	var creds []accounts.Cred
+	if ns.EnabledBy != nil {
+		creds, _ = s.Accounts.ForgeTokens(ctx, *ns.EnabledBy, ns.Forge)
+	}
+	if len(creds) == 0 {
+		creds = []accounts.Cred{{}}
+	}
+	var cur forge.Namespace
+	var err error
+	for _, c := range creds {
+		cur, err = f.NamespaceByID(ctx, c.Token, ns.ForgeNamespaceID)
+		if !errors.Is(err, forge.ErrNotFound) && !errors.Is(err, forge.ErrUnauthorized) {
+			break
+		}
+	}
+	return cur, err
+}
+
 // RefreshGitLab re-reads enabled GitLab namespaces by ID to verify their paths (spec 8.2).
 func (s *Service) RefreshGitLab(ctx context.Context) {
 	nss, err := s.Store.ListNamespaces(ctx)
@@ -213,11 +260,7 @@ func (s *Service) RefreshGitLab(ctx context.Context) {
 			continue
 		}
 		f := s.Forges[ns.Forge]
-		tok := ""
-		if ns.EnabledBy != nil {
-			tok, _, _ = s.Accounts.ForgeToken(ctx, *ns.EnabledBy, ns.Forge)
-		}
-		cur, err := f.NamespaceByID(ctx, tok, ns.ForgeNamespaceID)
+		cur, err := s.namespaceByID(ctx, f, ns)
 		switch {
 		case errors.Is(err, forge.ErrNotFound), errors.Is(err, forge.ErrUnauthorized):
 			s.Log.Warn("GitLab namespace path could not be verified; keeping its ID enabled", "forge", ns.Forge, "path", ns.Path, "id", ns.ForgeNamespaceID)

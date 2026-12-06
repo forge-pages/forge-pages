@@ -35,11 +35,14 @@ type LoginStart struct {
 
 // PollResult is the state of a login request.
 type PollResult struct {
-	Status       string        `json:"status"` // pending | done
-	SessionToken string        `json:"session_token,omitempty"`
-	Account      *db.Account   `json:"-"`
-	Identity     *forge.User   `json:"-"`
-	Error        *apierr.Error `json:"-"`
+	Status       string `json:"status"` // pending | done
+	SessionToken string `json:"session_token,omitempty"`
+	// LinkedTo is set instead of SessionToken when the login linked an identity to an account
+	// that was already logged in: the caller keeps its session.
+	LinkedTo *int64        `json:"-"`
+	Account  *db.Account   `json:"-"`
+	Identity *forge.User   `json:"-"`
+	Error    *apierr.Error `json:"-"`
 }
 
 // StartLogin begins a login on a forge. linkTo is set when a logged-in account links another identity.
@@ -114,7 +117,7 @@ func (s *Service) Poll(ctx context.Context, id string) (*PollResult, error) {
 			return nil, err
 		}
 		_ = s.Store.DeleteLoginRequest(ctx, id)
-		return &PollResult{Status: "done", SessionToken: tok}, nil
+		return &PollResult{Status: "done", SessionToken: tok, LinkedTo: req.LinkAccountID}, nil
 	case "failed":
 		_ = s.Store.DeleteLoginRequest(ctx, id)
 		e := &apierr.Error{Status: http.StatusForbidden, Code: deref(req.ErrorCode), Message: deref(req.ErrorMessage)}
@@ -153,7 +156,7 @@ func (s *Service) Poll(ctx context.Context, id string) (*PollResult, error) {
 		return nil, err
 	}
 	_ = s.Store.DeleteLoginRequest(ctx, id)
-	return &PollResult{Status: "done", SessionToken: session}, nil
+	return &PollResult{Status: "done", SessionToken: session, LinkedTo: req.LinkAccountID}, nil
 }
 
 // pollDevice performs one device-code token request (RFC 8628 §3.4). It returns the OAuth error code
@@ -259,7 +262,7 @@ func (s *Service) BrowserCallback(ctx context.Context, forgeHost, state, code, o
 }
 
 // completeLogin maps the forge user to an account (existing identity, link, first-login admin, or invite)
-// and creates a session.
+// and creates a session, except when linking: the account is logged in already.
 func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forge.Forge, tok *oauth2.Token) (string, error) {
 	user, err := f.CurrentUser(ctx, tok.AccessToken)
 	if err != nil {
@@ -331,6 +334,9 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 			}); err != nil {
 				return err
 			}
+		}
+		if req.LinkAccountID != nil {
+			return nil
 		}
 		session, err = s.createSession(ctx, q, accountID)
 		return err

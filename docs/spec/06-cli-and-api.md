@@ -53,21 +53,21 @@ CI detection and outputs:
 
 ## 6.3 Human commands
 
-| Command                                                                                                                                       | Who                                                     |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `git pages login [--forge <host>] [--invite <code>]`, `logout`, `whoami`                                                                      | anyone                                                  |
-| `git pages tui` (full-screen terminal UI over the commands below; see below the table)                                                        | anyone (logged in)                                      |
-| `git pages doctor` (checks PATH, `fp` shadowing, man page, server reachability, login) · `git pages alias install` (creates the `fp` symlink) | anyone (local only)                                     |
-| `git pages invite create [--expires 7d] [--admin]` · `invite list` · `invite revoke <id>`                                                     | admin                                                   |
-| `git pages user list` · `user promote/demote/remove <id>`                                                                                     | admin                                                   |
-| `git pages namespace list` · `namespace enable <host>/<path>` · `namespace disable <host>/<path> [--delete-projects]`                         | see [2.3](02-accounts-and-permissions.md#23-namespaces) |
-| `git pages project list` · `project show <name>`                                                                                              | repo read                                               |
-| `git pages project set <name> --production-branch <b>`                                                                                        | repo admin                                              |
-| `git pages project delete <name>`                                                                                                             | repo admin                                              |
-| `git pages preview list <project>` · `preview delete <project> <n>`                                                                           | repo read / write                                       |
-| `git pages deployment list <project>` · `rollback <project> [<deployment-id>]`                                                                | repo read / write                                       |
-| `git pages token create <host>/<repo-path> [--allow-production] [--expires 365d]` · `token list <project>` · `token revoke <id>`              | repo admin                                              |
-| `git pages domain status <project>` · `domain recheck <project>`                                                                              | repo read / admin                                       |
+| Command                                                                                                                                                                                                                                                | Who                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `git pages login [--forge <host>] [--invite <code>]`, `logout`, `whoami` · `link [--forge <host>]` · `unlink <host>/<username>`                                                                                                                        | anyone                                                  |
+| `git pages tui` (full-screen terminal UI over the commands below; see below the table)                                                                                                                                                                 | anyone (logged in)                                      |
+| `git pages doctor` (checks PATH, `fp` shadowing, man page, server reachability, login) · `git pages alias install` (creates the `fp` symlink)                                                                                                          | anyone (local only)                                     |
+| `git pages invite create [--expires 7d] [--admin]` · `invite list` · `invite revoke <id>`                                                                                                                                                              | admin                                                   |
+| `git pages user list` · `user promote/demote/remove <id>` · `user rename <id> <name>`                                                                                                                                                                  | admin                                                   |
+| `git pages namespace list` · `namespace enable <host>/<path>` (joins if already enabled) · `namespace leave <host>/<path>` · `namespace disable <host>/<path> [--delete-projects]` · `namespace member remove <host>/<path> <host>/<username>` (admin) | see [2.3](02-accounts-and-permissions.md#23-namespaces) |
+| `git pages project list` · `project show <name>`                                                                                                                                                                                                       | repo read                                               |
+| `git pages project set <name> --production-branch <b>`                                                                                                                                                                                                 | repo admin                                              |
+| `git pages project delete <name>`                                                                                                                                                                                                                      | repo admin                                              |
+| `git pages preview list <project>` · `preview delete <project> <n>`                                                                                                                                                                                    | repo read / write                                       |
+| `git pages deployment list <project>` · `rollback <project> [<deployment-id>]`                                                                                                                                                                         | repo read / write                                       |
+| `git pages token create <host>/<repo-path> [--allow-production] [--expires 365d]` · `token list <project>` · `token revoke <id>`                                                                                                                       | repo admin                                              |
+| `git pages domain status <project>` · `domain recheck <project>`                                                                                                                                                                                       | repo read / admin                                       |
 
 `<project>` accepts either the project name (`docs-acme`) or the repo path (`github.com/acme/docs`).
 
@@ -84,7 +84,7 @@ this way.
 **Terminal UI.** `git pages tui` (alias `ui`) is a full-screen view over the same API, for a logged-in
 user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 
-- Top level tabs: Projects, Namespaces, and for admins Invites and Users.
+- Top level tabs: Projects, Namespaces, for admins Invites and Users, and Account (your forge identities).
 - `enter` on a project opens its tabs: Overview, Deployments, Previews, Tokens, Domain.
 - Actions are the commands above, keyed per screen and shown in the footer:
   - Overview: `b` production branch, `D` delete project.
@@ -92,9 +92,10 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
   - Previews: `d` delete.
   - Tokens: `n` new previews-only token, `N` new token that can also deploy production, `d` revoke.
   - Domain: `c` check DNS now.
-  - Namespaces: `n` enable, `d` disable.
+  - Namespaces: `n` enable or join (prefilled with the forge host when there's one), `l` leave, `d` disable, `D` disable and delete its projects. The list has a members column with warnings (`⚠ no members`, `⚠ no longer owner`, `⚠ unverified`). For admins, the Users tab shows each account's personal namespaces.
   - Invites: `n` member invite, `A` admin invite, `d` revoke.
-  - Users: `p` promote, `m` demote, `D` remove.
+  - Users: `p` promote, `m` demote, `e` rename, `D` remove.
+  - Account: `n` link an identity (shows the device code or opens the browser, then waits; `esc` cancels), `d` unlink.
 - Destructive actions ask for confirmation. New tokens and invite commands are shown once, in a
   dialog.
 - Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` filters the rows, `o` opens the selected URL in
@@ -106,27 +107,27 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 
 Auth: `Authorization: Bearer <session token | CI identity token | deploy token>`. Errors look like `{ "error": { "code": "name_taken", "message": "…", "hint": "…" } }`.
 
-| Method & path                                                                                      | Auth                                        | Purpose                                                                                                 |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `POST /deployments`                                                                                | CI token / deploy token                     | Multipart: `meta` (JSON) + `archive` (tar.gz). Returns `{ url, project, environment, deployment_id }`.  |
-| `DELETE /projects/{p}/previews/{n}`                                                                | CI token (same PR) / deploy token / session | Delete a preview. With a CI or deploy token, `{p}` may be `_` (the token's repository).                 |
-| `GET /projects` · `GET /projects/{p}` · `PATCH /projects/{p}` · `DELETE /projects/{p}`             | session                                     | Project management.                                                                                     |
-| `GET /projects/{p}/deployments` · `POST /projects/{p}/rollback`                                    | session                                     | History, rollback.                                                                                      |
-| `GET /projects/{p}/previews`                                                                       | session                                     | List previews.                                                                                          |
-| `GET/POST /projects/{p}/tokens` · `DELETE /tokens/{id}`                                            | session                                     | Deploy tokens.                                                                                          |
-| `GET /projects/{p}/domain` · `POST /projects/{p}/domain/recheck`                                   | session                                     | Domain status (DNS records to create), recheck DNS.                                                     |
-| `GET/POST /namespaces` · `DELETE /namespaces/{host}/{path}`                                        | session                                     | Namespaces.                                                                                             |
-| `GET/POST /invites` · `DELETE /invites/{id}`                                                       | session (admin)                             | Invites.                                                                                                |
-| `GET /users` · `PATCH/DELETE /users/{id}`                                                          | session (admin)                             | Accounts.                                                                                               |
-| `GET /me`                                                                                          | session                                     | Current account and forge identities.                                                                   |
-| `POST /auth/device` · `POST /auth/poll` · `GET /auth/{forge}/start` · `GET /auth/{forge}/callback` | — (session: link an identity)               | Login flows (below).                                                                                    |
-| `POST /auth/logout`                                                                                | session                                     | Revoke the session.                                                                                     |
-| `GET /forges` · `GET /server`                                                                      | —                                           | Configured forges (login/OIDC support); `public_url`, `base_domain`, OIDC audience, version, unclaimed. |
-| `GET /healthz`                                                                                     | —                                           | Liveness.                                                                                               |
+| Method & path                                                                                                         | Auth                                        | Purpose                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `POST /deployments`                                                                                                   | CI token / deploy token                     | Multipart: `meta` (JSON) + `archive` (tar.gz). Returns `{ url, project, environment, deployment_id }`.          |
+| `DELETE /projects/{p}/previews/{n}`                                                                                   | CI token (same PR) / deploy token / session | Delete a preview. With a CI or deploy token, `{p}` may be `_` (the token's repository).                         |
+| `GET /projects` · `GET /projects/{p}` · `PATCH /projects/{p}` · `DELETE /projects/{p}`                                | session                                     | Project management.                                                                                             |
+| `GET /projects/{p}/deployments` · `POST /projects/{p}/rollback`                                                       | session                                     | History, rollback.                                                                                              |
+| `GET /projects/{p}/previews`                                                                                          | session                                     | List previews.                                                                                                  |
+| `GET/POST /projects/{p}/tokens` · `DELETE /tokens/{id}`                                                               | session                                     | Deploy tokens.                                                                                                  |
+| `GET /projects/{p}/domain` · `POST /projects/{p}/domain/recheck`                                                      | session                                     | Domain status (DNS records to create), recheck DNS.                                                             |
+| `GET/POST /namespaces` · `DELETE /namespaces/{host}/{path}` · `DELETE /namespaces/{host}/{path}/members[/{identity}]` | session                                     | Namespaces. `POST` enables or joins. Deleting `members` leaves; with an identity, an admin removes that member. |
+| `GET/POST /invites` · `DELETE /invites/{id}`                                                                          | session (admin)                             | Invites, with the creator's and redeemer's names.                                                               |
+| `GET /users` · `PATCH/DELETE /users/{id}`                                                                             | session (admin)                             | Accounts; `PATCH` sets `role`, `name` or both.                                                                  |
+| `GET /me` · `DELETE /me/identities/{id}`                                                                              | session                                     | Current account and forge identities; unlink one of your own.                                                   |
+| `POST /auth/device` · `POST /auth/poll` · `GET /auth/{forge}/start` · `GET /auth/{forge}/callback`                    | — (session: link an identity)               | Login flows (below).                                                                                            |
+| `POST /auth/logout`                                                                                                   | session                                     | Revoke the session.                                                                                             |
+| `GET /forges` · `GET /server`                                                                                         | —                                           | Configured forges (login/OIDC support); `public_url`, `base_domain`, OIDC audience, version, unclaimed.         |
+| `GET /healthz`                                                                                                        | —                                           | Liveness.                                                                                                       |
 
 `{p}` is a project name or `<host>/<owner>/<repo>`, path-escaped as one segment (`github.com%2Facme%2Fdocs`). Token management also accepts a repository that has no project yet.
 
-**Login.** `POST /auth/device {forge, invite, mode}` starts a login and returns either a device code (`mode: device`: `verification_uri`, `user_code`) or a `browser_url` (`/auth/{forge}/start?req=…`, a PKCE authorization-code flow ending at `/auth/{forge}/callback`). `forge` may be omitted when exactly one forge has login configured. The CLI then polls `POST /auth/poll {request_id}`; for device logins, the server polls the forge at most once per interval. Sent with a session token, the login links the new forge identity to that account. Sessions are never read from cookies.
+**Login.** `POST /auth/device {forge, invite, mode}` starts a login and returns either a device code (`mode: device`: `verification_uri`, `user_code`) or a `browser_url` (`/auth/{forge}/start?req=…`, a PKCE authorization-code flow ending at `/auth/{forge}/callback`). `forge` may be omitted when exactly one forge has login configured. The CLI then polls `POST /auth/poll {request_id}`; for device logins, the server polls the forge at most once per interval. Sent with a session token, the login links the new forge identity to that account, and the finished poll returns `linked: true` and the account instead of a new session token. Sessions are never read from cookies.
 
 Internal listener only: `GET /tls/ask?domain=…`, `GET /metrics` (Prometheus, later).
 

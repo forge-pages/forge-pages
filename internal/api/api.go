@@ -67,6 +67,7 @@ func (a *API) Handler() http.Handler {
 
 	// Humans.
 	m.HandleFunc("GET /api/v1/me", a.wrap(a.me))
+	m.HandleFunc("DELETE /api/v1/me/identities/{id}", a.wrap(a.unlinkIdentity))
 	m.HandleFunc("GET /api/v1/projects", a.wrap(a.listProjects))
 	m.HandleFunc("GET /api/v1/projects/{p}", a.wrap(a.getProject))
 	m.HandleFunc("PATCH /api/v1/projects/{p}", a.wrap(a.patchProject))

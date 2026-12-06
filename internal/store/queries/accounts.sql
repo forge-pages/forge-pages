@@ -16,6 +16,9 @@ SELECT * FROM accounts ORDER BY id;
 -- name: SetAccountRole :exec
 UPDATE accounts SET role = ? WHERE id = ?;
 
+-- name: SetAccountName :exec
+UPDATE accounts SET name = ? WHERE id = ?;
+
 -- name: DeleteAccount :exec
 DELETE FROM accounts WHERE id = ?;
 
@@ -25,8 +28,14 @@ SELECT * FROM forge_identities WHERE forge = ? AND forge_user_id = ?;
 -- name: GetIdentityByID :one
 SELECT * FROM forge_identities WHERE id = ?;
 
--- name: GetAccountIdentityForForge :one
-SELECT * FROM forge_identities WHERE account_id = ? AND forge = ? ORDER BY updated_at DESC LIMIT 1;
+-- name: ListAccountForgeIdentities :many
+SELECT * FROM forge_identities WHERE account_id = ? AND forge = ? ORDER BY updated_at DESC, id;
+
+-- name: CountAccountIdentities :one
+SELECT COUNT(*) FROM forge_identities WHERE account_id = ?;
+
+-- name: DeleteAccountIdentity :execrows
+DELETE FROM forge_identities WHERE id = ? AND account_id = ?;
 
 -- name: ListAccountIdentities :many
 SELECT * FROM forge_identities WHERE account_id = ? ORDER BY id;

@@ -221,6 +221,33 @@ func TestLoginsAndInvites(t *testing.T) {
 		t.Fatal("second login created a new account")
 	}
 
+	// Invites show their creator and redeemer by name.
+	var invs []struct {
+		CreatedByName  string `json:"created_by_name"`
+		RedeemedByName string `json:"redeemed_by_name"`
+	}
+	e.must(e.call("GET", "/api/v1/invites", alice, nil, &invs))
+	if len(invs) != 1 || invs[0].CreatedByName != "alice" || invs[0].RedeemedByName != "bob" {
+		t.Fatalf("invites %+v", invs)
+	}
+
+	// Admins rename accounts; logging in again keeps the name.
+	var acc struct{ Name, Role string }
+	e.must(e.call("PATCH", fmt.Sprintf("/api/v1/users/%d", bobID), alice, map[string]string{"name": "  Bob Builder "}, &acc))
+	if acc.Name != "Bob Builder" || acc.Role != "member" {
+		t.Fatalf("renamed %+v", acc)
+	}
+	e.wantErr(e.call("PATCH", fmt.Sprintf("/api/v1/users/%d", bobID), alice, map[string]string{"name": " "}, nil), 400, "invalid_name")
+	e.wantErr(e.call("PATCH", fmt.Sprintf("/api/v1/users/%d", bobID), alice, map[string]string{"name": strings.Repeat("x", 65)}, nil), 400, "invalid_name")
+	e.wantErr(e.call("PATCH", fmt.Sprintf("/api/v1/users/%d", bobID), alice, map[string]any{}, nil), 400, "nothing_to_change")
+	e.wantErr(e.call("PATCH", fmt.Sprintf("/api/v1/users/%d", bobID), bob, map[string]string{"name": "Me"}, nil), 403, "admin_required")
+	e.wantErr(e.call("PATCH", "/api/v1/users/999", alice, map[string]string{"name": "Ghost"}, nil), 404, "user_not_found")
+	e.mustLogin("bob", "")
+	e.must(e.call("GET", "/api/v1/invites", alice, nil, &invs))
+	if invs[0].RedeemedByName != "Bob Builder" {
+		t.Fatalf("redeemed by %q after re-login", invs[0].RedeemedByName)
+	}
+
 	// Members can't do admin things.
 	e.wantErr(e.call("POST", "/api/v1/invites", bob, map[string]any{}, nil), 403, "admin_required")
 	e.wantErr(e.call("GET", "/api/v1/users", bob, nil, nil), 403, "admin_required")
@@ -298,6 +325,118 @@ func TestIdentityLinkingNeedsSession(t *testing.T) {
 	e.mustLogin("dave", inv.Code)
 	_, err := e.loginAs("dave", "", alice)
 	e.wantErr(err, 409, "identity_linked")
+}
+
+// An account may link several users of the same forge, and may do what any of them may do.
+func TestSeveralIdentitiesOnOneForge(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	e.enable(alice, "fakeforge/acme")
+	e.mustDeploy(e.mint("acme/spa", main), deploy.Request{}, site{"index.html": "x"})
+	e.ff.UpdateState(func(st *fakeforge.State) {
+		st.Orgs = append(st.Orgs, fakeforge.Org{ID: 101, Login: "beta", Owners: []string{"bob"}})
+	})
+	var inv struct{ Code string }
+	e.must(e.call("POST", "/api/v1/invites", alice, map[string]any{}, &inv))
+	carol := e.mustLogin("carol", inv.Code)
+
+	// On her own, carol (a member) can only read acme/spa, and isn't an owner of beta.
+	spaPatch := map[string]string{"production_branch": "release"}
+	e.wantErr(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil), 403, "forbidden")
+	e.wantErr(e.call("POST", "/api/v1/namespaces", carol, map[string]string{"namespace": "fakeforge/beta"}, nil), 403, "not_namespace_admin")
+
+	// Linking keeps the session: no new one is issued.
+	var start struct {
+		RequestID string `json:"request_id"`
+		UserCode  string `json:"user_code"`
+	}
+	e.must(e.call("POST", "/api/v1/auth/device", carol, map[string]string{"forge": "fakeforge"}, &start))
+	if err := e.ff.ApproveDevice(start.UserCode, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.Advance(3 * time.Second)
+	var res struct {
+		Status       string `json:"status"`
+		SessionToken string `json:"session_token"`
+		Linked       bool   `json:"linked"`
+		Account      struct{ Name string }
+	}
+	e.must(e.call("POST", "/api/v1/auth/poll", "", map[string]string{"request_id": start.RequestID}, &res))
+	if res.Status != "done" || !res.Linked || res.SessionToken != "" || res.Account.Name != "carol" {
+		t.Fatalf("link poll %+v", res)
+	}
+	var me struct {
+		Identities []struct {
+			ID       int64
+			Username string
+		}
+	}
+	e.must(e.call("GET", "/api/v1/me", carol, nil, &me))
+	if len(me.Identities) != 2 || me.Identities[0].Username != "carol" || me.Identities[1].Username != "bob" {
+		t.Fatalf("identities %+v", me.Identities)
+	}
+
+	// Now she has bob's access as well as her own.
+	e.must(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil))
+	e.enable(carol, "fakeforge/beta")
+	var nss []struct {
+		Namespace     string
+		EnabledByName string `json:"enabled_by_name"`
+	}
+	e.must(e.call("GET", "/api/v1/namespaces", carol, nil, &nss))
+	for _, n := range nss {
+		if n.Namespace == "fakeforge/beta" && n.EnabledByName != "carol" {
+			t.Fatalf("beta enabled by %q", n.EnabledByName)
+		}
+	}
+	e.must(e.call("POST", "/api/v1/projects/"+url.PathEscape("fakeforge/bob/notes")+"/tokens", carol, map[string]any{}, nil))
+	e.mustDeploy(e.mint("bob/notes", main), deploy.Request{}, site{"index.html": "n"}) // bob's namespace was enabled by the link
+	var ps []struct{ Name string }
+	e.must(e.call("GET", "/api/v1/projects", carol, nil, &ps))
+	if len(ps) != 2 {
+		t.Fatalf("projects %+v", ps)
+	}
+
+	// Logging in as either user reaches the same account.
+	bob := e.mustLogin("bob", "")
+	var who struct{ Account struct{ Name string } }
+	e.must(e.call("GET", "/api/v1/me", bob, nil, &who))
+	if who.Account.Name != "carol" {
+		t.Fatalf("bob logged in to %q", who.Account.Name)
+	}
+
+	// Logging out of every session drops the stored forge tokens. Logging back in as carol alone
+	// leaves bob's identity without a token: rather than "forbidden", she's told to log in as bob.
+	e.must(e.call("POST", "/api/v1/auth/logout", carol, nil, nil))
+	e.must(e.call("POST", "/api/v1/auth/logout", bob, nil, nil))
+	carol = e.mustLogin("carol", "")
+	e.wantErr(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil), 401, "forge_token_missing")
+	e.wantErr(e.call("GET", "/api/v1/projects/notes-bob", carol, nil, nil), 401, "forge_token_missing")
+	_, err := e.loginAs("bob", "", carol) // logging in as bob again restores his token
+	e.must(err)
+	e.must(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil))
+
+	// Only your own identities can be unlinked, and never the last one.
+	e.must(e.call("GET", "/api/v1/me", alice, nil, &me))
+	e.wantErr(e.call("DELETE", fmt.Sprintf("/api/v1/me/identities/%d", me.Identities[0].ID), carol, nil, nil), 404, "identity_not_found")
+	e.must(e.call("GET", "/api/v1/me", carol, nil, &me))
+	vars := e.loggedInVars(carol)
+	if _, _, err := e.runCLI(vars, "unlink", "fakeforge/nobody"); err == nil || !strings.Contains(err.Error(), "fakeforge/carol, fakeforge/bob") {
+		t.Fatalf("unlink of an unknown identity: %v", err)
+	}
+	if out, errOut, err := e.runCLI(vars, "unlink", "FakeForge/Bob"); err != nil || !strings.Contains(out, "Unlinked fakeforge/bob from carol") {
+		t.Fatalf("unlink: %v\n%s%s", err, out, errOut)
+	}
+	e.wantErr(e.call("DELETE", fmt.Sprintf("/api/v1/me/identities/%d", me.Identities[0].ID), carol, nil, nil), 409, "last_identity")
+
+	// Unlinked, bob's access is gone at once, and logging in as bob needs an invite again.
+	e.wantErr(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil), 403, "forbidden")
+	e.must(e.call("GET", "/api/v1/projects", carol, nil, &ps))
+	if len(ps) != 1 {
+		t.Fatalf("projects after unlink %+v", ps)
+	}
+	_, err = e.login("bob", "")
+	e.wantErr(err, 403, "not_invited")
 }
 
 // Permissions are checked live on the forge (spec 2.4).

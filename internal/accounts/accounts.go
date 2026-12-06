@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/oauth2"
 
@@ -140,24 +142,54 @@ func (s *Service) Logout(ctx context.Context, sess db.Session) error {
 
 // ---- forge tokens ----
 
-// ForgeToken returns a valid OAuth token and the forge user for an account on a forge,
-// refreshing (and persisting) it if needed.
-func (s *Service) ForgeToken(ctx context.Context, accountID int64, forgeHost string) (string, forge.User, error) {
-	ident, err := s.Store.GetAccountIdentityForForge(ctx, db.GetAccountIdentityForForgeParams{AccountID: accountID, Forge: forgeHost})
-	if store.IsNotFound(err) {
-		return "", forge.User{}, apierr.Forbidden("no_forge_identity", "your account has no linked identity on %s", forgeHost).
-			WithHint("Link one with: git pages login --forge %s", forgeHost)
-	}
+// Cred is a usable forge token of one linked identity.
+type Cred struct {
+	Token string
+	User  forge.User
+}
+
+// ForgeTokens returns a valid OAuth token for every identity the account has linked on a forge,
+// most recently used first, refreshing (and persisting) them as needed. An account may link several
+// users of the same forge; callers combine what each of them may do.
+//
+// Identities whose token is missing or can't be refreshed are skipped, and err reports the first
+// such problem, so err may be set alongside usable creds: callers use it as the explanation when
+// the remaining identities aren't enough. With no creds, err is always set (no_forge_identity when
+// nothing is linked on the forge).
+func (s *Service) ForgeTokens(ctx context.Context, accountID int64, forgeHost string) (creds []Cred, err error) {
+	idents, err := s.Store.ListAccountForgeIdentities(ctx, db.ListAccountForgeIdentitiesParams{AccountID: accountID, Forge: forgeHost})
 	if err != nil {
-		return "", forge.User{}, err
+		return nil, err
 	}
+	if len(idents) == 0 {
+		return nil, apierr.Forbidden("no_forge_identity", "your account has no linked identity on %s", forgeHost).
+			WithHint("Link one with: git pages link --forge %s", forgeHost)
+	}
+	var first error
+	for _, ident := range idents {
+		c, err := s.identityToken(ctx, ident)
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		creds = append(creds, c)
+	}
+	return creds, first
+}
+
+// identityToken returns a valid token for one identity, refreshing it if needed.
+func (s *Service) identityToken(ctx context.Context, ident db.ForgeIdentity) (Cred, error) {
+	forgeHost := ident.Forge
 	user := forge.User{ID: ident.ForgeUserID, Username: ident.Username}
+	who := forgeHost + "/" + ident.Username
 	access, err := s.Box.Open(ident.AccessToken)
 	if err != nil {
-		return "", user, err
+		return Cred{}, err
 	}
 	if access == "" {
-		return "", user, apierr.Unauthorized("forge_token_missing", "no stored %s token for your account", forgeHost).
+		return Cred{}, apierr.Unauthorized("forge_token_missing", "no stored token for %s", who).
 			WithHint("Log in again with: git pages login --forge %s", forgeHost)
 	}
 	tok := &oauth2.Token{AccessToken: access}
@@ -165,28 +197,28 @@ func (s *Service) ForgeToken(ctx context.Context, accountID int64, forgeHost str
 		tok.Expiry = time.Unix(*ident.TokenExpiry, 0)
 	}
 	if tok.Expiry.IsZero() || tok.Expiry.After(s.now().Add(time.Minute)) {
-		return access, user, nil
+		return Cred{Token: access, User: user}, nil
 	}
 	refresh, err := s.Box.Open(ident.RefreshToken)
 	if err != nil || refresh == "" {
-		return "", user, apierr.Unauthorized("forge_token_expired", "your %s token expired", forgeHost).
+		return Cred{}, apierr.Unauthorized("forge_token_expired", "the token for %s expired", who).
 			WithHint("Log in again with: git pages login --forge %s", forgeHost)
 	}
 	f, ok := s.Forges[forgeHost]
 	if !ok {
-		return "", user, apierr.BadRequest("unknown_forge", "forge %q is no longer configured", forgeHost)
+		return Cred{}, apierr.BadRequest("unknown_forge", "forge %q is no longer configured", forgeHost)
 	}
 	tok.RefreshToken = refresh
 	tok.Expiry = s.now().Add(-time.Second) // force refresh
 	newTok, err := f.OAuthConfig(s.CallbackURL(forgeHost)).TokenSource(s.oauthCtx(ctx), tok).Token()
 	if err != nil {
-		return "", user, apierr.Unauthorized("forge_token_expired", "refreshing your %s token failed: %v", forgeHost, err).
+		return Cred{}, apierr.Unauthorized("forge_token_expired", "refreshing the token for %s failed: %v", who, err).
 			WithHint("Log in again with: git pages login --forge %s", forgeHost)
 	}
 	if err := s.Store.UpdateIdentityTokens(ctx, s.tokenParams(ident.ID, newTok)); err != nil {
-		return "", user, err
+		return Cred{}, err
 	}
-	return newTok.AccessToken, user, nil
+	return Cred{Token: newTok.AccessToken, User: user}, nil
 }
 
 func (s *Service) tokenParams(identID int64, t *oauth2.Token) db.UpdateIdentityTokensParams {
@@ -257,6 +289,45 @@ func (s *Service) SetRole(ctx context.Context, id int64, role string) (db.Accoun
 	return acc, err
 }
 
+// MaxNameLength is the longest account name, in characters.
+const MaxNameLength = 64
+
+// CleanName trims an account name and checks it.
+func CleanName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return "", apierr.BadRequest("invalid_name", "the name can't be empty")
+	case utf8.RuneCountInString(name) > MaxNameLength:
+		return "", apierr.BadRequest("invalid_name", "the name is longer than %d characters", MaxNameLength)
+	case strings.IndexFunc(name, unicode.IsControl) >= 0:
+		return "", apierr.BadRequest("invalid_name", "the name contains control characters")
+	}
+	return name, nil
+}
+
+// SetName renames an account. Names are display names: they needn't be unique, and logins never
+// overwrite them (a new account starts with its forge username).
+func (s *Service) SetName(ctx context.Context, id int64, name string) (db.Account, error) {
+	name, err := CleanName(name)
+	if err != nil {
+		return db.Account{}, err
+	}
+	var acc db.Account
+	err = s.Store.Tx(ctx, func(q *db.Queries) error {
+		var err error
+		if acc, err = q.GetAccount(ctx, id); err != nil {
+			if store.IsNotFound(err) {
+				return apierr.NotFound("user_not_found", "account %d not found", id)
+			}
+			return err
+		}
+		acc.Name = name
+		return q.SetAccountName(ctx, db.SetAccountNameParams{Name: name, ID: id})
+	})
+	return acc, err
+}
+
 // Remove deletes an account: identities, sessions and the deploy tokens it created go with it
 // (foreign-key cascades). Namespaces it enabled stay enabled.
 func (s *Service) Remove(ctx context.Context, id int64) error {
@@ -277,6 +348,37 @@ func (s *Service) Remove(ctx context.Context, id int64) error {
 		}
 		return q.DeleteAccount(ctx, id)
 	})
+}
+
+// Unlink removes one of the account's own forge identities. The last one can't go: without it,
+// nobody could log in to the account.
+func (s *Service) Unlink(ctx context.Context, accountID, identityID int64) (db.ForgeIdentity, error) {
+	var ident db.ForgeIdentity
+	err := s.Store.Tx(ctx, func(q *db.Queries) error {
+		var err error
+		ident, err = q.GetIdentityByID(ctx, identityID)
+		if store.IsNotFound(err) || (err == nil && ident.AccountID != accountID) {
+			return apierr.NotFound("identity_not_found", "you have no linked identity %d", identityID).
+				WithHint("List yours with: git pages whoami")
+		}
+		if err != nil {
+			return err
+		}
+		n, err := q.CountAccountIdentities(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		if n <= 1 {
+			return apierr.Conflict("last_identity", "%s/%s is your only linked identity; without it you couldn't log in", ident.Forge, ident.Username).
+				WithHint("Link another one first with: git pages link")
+		}
+		_, err = q.DeleteAccountIdentity(ctx, db.DeleteAccountIdentityParams{ID: identityID, AccountID: accountID})
+		return err
+	})
+	if err == nil {
+		s.Log.Info("identity unlinked", "account", accountID, "forge", ident.Forge, "user", ident.Username)
+	}
+	return ident, err
 }
 
 // IsUnclaimed reports whether the server has no accounts yet.

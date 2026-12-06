@@ -60,12 +60,10 @@ func (a *API) listProjects(r *request) (any, error) {
 	var lastErr error
 	for _, p := range ps {
 		perm, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
-		if err != nil {
-			lastErr = err
-			continue
-		}
 		if perm >= forge.Read {
 			out = append(out, a.projectView(r, p, perm.String()))
+		} else if err != nil {
+			lastErr = err
 		}
 	}
 	if len(out) == 0 && lastErr != nil {
@@ -246,16 +244,31 @@ func (a *API) tokenRepo(r *request) (forge.Repo, string, error) {
 	if !ok {
 		return forge.Repo{}, "", apierr.BadRequest("unknown_forge", "forge %q is not configured on this server", host)
 	}
-	tok, _, err := a.Accounts.ForgeToken(r.ctx(), pr.Account.ID, host)
-	if err != nil {
-		return forge.Repo{}, "", err
+	creds, credErr := a.Accounts.ForgeTokens(r.ctx(), pr.Account.ID, host)
+	if len(creds) == 0 {
+		return forge.Repo{}, "", credErr
 	}
-	repo, err := f.RepoByPath(r.ctx(), tok, path)
-	if errors.Is(err, forge.ErrNotFound) {
+	// Use whichever of the account's identities on the forge has the most access.
+	var repo forge.Repo
+	found := false
+	for _, c := range creds {
+		cur, err := f.RepoByPath(r.ctx(), c.Token, path)
+		if errors.Is(err, forge.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return forge.Repo{}, "", apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, path, err)
+		}
+		if !found || cur.Permission > repo.Permission {
+			repo, found = cur, true
+		}
+	}
+	enough := found && (repo.Permission >= forge.Admin || pr.Account.Role == "admin")
+	if !enough && credErr != nil {
+		return forge.Repo{}, "", credErr // an identity we couldn't use might have access
+	}
+	if !found {
 		return forge.Repo{}, "", apierr.NotFound("repo_not_found", "%s/%s doesn't exist (or you can't see it)", host, path)
-	}
-	if err != nil {
-		return forge.Repo{}, "", apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, path, err)
 	}
 	if pr.Account.Role != "admin" && repo.Permission < forge.Admin {
 		return forge.Repo{}, "", apierr.Forbidden("forbidden", "creating deploy tokens needs admin permission on %s/%s", host, repo.Path)

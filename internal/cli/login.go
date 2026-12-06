@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os/exec"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -22,13 +23,13 @@ func loginCmd(g *Globals) *cobra.Command {
 		Long: `Log in to a forge-pages server with your forge account.
 
 Uses the OAuth device flow where the forge supports it (GitHub, GitLab ≥ 17.1), and a browser login
-otherwise. While logged in, "login --forge <host>" links another forge identity to your account.`,
+otherwise. While logged in, logging in again links the forge identity to your account (see "link").`,
 		Example: `  git pages login --server https://pages.example.com
   git pages login --server https://pages.example.com --invite fpi_…
   git pages login --forge codeberg.org`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runLogin(cmd.Context(), g, forge, invite, mode, noBrowser)
+			return runLogin(cmd.Context(), g, forge, invite, mode, noBrowser, false)
 		},
 	}
 	cmd.Flags().StringVar(&forge, "forge", "", "forge host to log in with (default: the only configured forge)")
@@ -36,6 +37,74 @@ otherwise. While logged in, "login --forge <host>" links another forge identity 
 	cmd.Flags().StringVar(&mode, "mode", "", "force the login method: device or browser")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "don't try to open a browser")
 	return cmd
+}
+
+func linkCmd(g *Globals) *cobra.Command {
+	var forge, mode string
+	var noBrowser bool
+	cmd := &cobra.Command{
+		Use:   "link",
+		Short: "Link another forge identity to your account",
+		Long: `Link another forge identity to the account you're logged in with. You can then log in with
+either, and your account may do what any of its identities may do on the forge.
+
+You can link several users of the same forge (e.g. a personal and a work GitHub user): sign in to
+the forge as the other user when the browser opens, or use a private window.`,
+		Example: `  git pages link --forge codeberg.org
+  git pages link --forge github.com --no-browser`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runLogin(cmd.Context(), g, forge, "", mode, noBrowser, true)
+		},
+	}
+	cmd.Flags().StringVar(&forge, "forge", "", "forge host of the identity (default: the only configured forge)")
+	cmd.Flags().StringVar(&mode, "mode", "", "force the login method: device or browser")
+	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "don't try to open a browser")
+	return cmd
+}
+
+func unlinkCmd(g *Globals) *cobra.Command {
+	return &cobra.Command{
+		Use:   "unlink <forge>/<username>",
+		Short: "Unlink one of your forge identities",
+		Long: `Unlink one of your account's forge identities: you can no longer log in with it, and it no
+longer counts for your permissions. Your last identity can't be unlinked.`,
+		Example: `  git pages unlink github.com/alice-work`,
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := g.client(true)
+			if err != nil {
+				return err
+			}
+			var me meView
+			if err := c.Do(cmd.Context(), http.MethodGet, "/api/v1/me", nil, &me); err != nil {
+				return err
+			}
+			args, err = g.resolveArgs(cmd, args, argPick{
+				Name: "identity",
+				Hint: "List yours with: git pages whoami",
+				Choices: func(*cobra.Command, []string) ([]Choice, error) {
+					var out []Choice
+					for _, i := range me.Identities {
+						out = append(out, Choice{Value: i.Forge + "/" + i.Username, Label: "id " + i.UserID})
+					}
+					return out, nil
+				},
+			})
+			if err != nil {
+				return err
+			}
+			ident, err := me.identity(args[0])
+			if err != nil {
+				return err
+			}
+			if err := call(cmd.Context(), g, http.MethodDelete, fmt.Sprintf("/api/v1/me/identities/%d", ident.ID), nil, nil); err != nil {
+				return err
+			}
+			g.printf("Unlinked %s/%s from %s.\n", ident.Forge, ident.Username, me.Account.Name)
+			return nil
+		},
+	}
 }
 
 type loginStart struct {
@@ -52,6 +121,7 @@ type loginStart struct {
 type loginDone struct {
 	Status       string `json:"status"`
 	SessionToken string `json:"session_token"`
+	Linked       bool   `json:"linked"`
 	Account      struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`
@@ -59,8 +129,9 @@ type loginDone struct {
 	} `json:"account"`
 }
 
-func runLogin(ctx context.Context, g *Globals, forge, invite, mode string, noBrowser bool) error {
-	c, err := g.client(false)
+// runLogin logs in, or with link, links an identity to the account that's logged in.
+func runLogin(ctx context.Context, g *Globals, forge, invite, mode string, noBrowser, link bool) error {
+	c, err := g.client(link)
 	if err != nil {
 		return err
 	}
@@ -75,7 +146,7 @@ func runLogin(ctx context.Context, g *Globals, forge, invite, mode string, noBro
 	body := map[string]string{"forge": forge, "invite": invite, "mode": mode}
 	var start loginStart
 	err = c.Do(ctx, http.MethodPost, "/api/v1/auth/device", body, &start)
-	if e, ok := apierr.As(err); ok && e.Status == http.StatusUnauthorized && c.Token != "" {
+	if e, ok := apierr.As(err); ok && e.Status == http.StatusUnauthorized && c.Token != "" && !link {
 		c.Token = "" // stale session: start a fresh login
 		err = c.Do(ctx, http.MethodPost, "/api/v1/auth/device", body, &start)
 	}
@@ -114,6 +185,17 @@ func runLogin(ctx context.Context, g *Globals, forge, invite, mode string, noBro
 		}
 		if res.Status != "done" {
 			continue
+		}
+		if res.Linked { // the session we sent stays in use
+			if g.JSON {
+				g.emitJSON(map[string]any{"server": c.Server, "account": res.Account, "linked": true})
+				return nil
+			}
+			fmt.Fprintf(g.Stdout, "Linked the identity to %s on %s. See all of them with: git pages whoami\n", res.Account.Name, c.Server)
+			return nil
+		}
+		if link {
+			return fmt.Errorf("the server didn't link the identity; it may be too old for git pages link")
 		}
 		creds, _ := loadCredentials(g)
 		creds.Servers[c.Server] = &ServerLogin{Token: res.SessionToken, Account: res.Account.Name}
@@ -182,13 +264,29 @@ type meView struct {
 		Name string `json:"name"`
 		Role string `json:"role"`
 	} `json:"account"`
-	Identities []struct {
-		Forge    string `json:"forge"`
-		Username string `json:"username"`
-		UserID   string `json:"user_id"`
-		LoggedIn bool   `json:"logged_in"`
-	} `json:"identities"`
-	Admins *int `json:"admins,omitempty"`
+	Identities []identityInfo `json:"identities"`
+	Admins     *int           `json:"admins,omitempty"`
+}
+
+type identityInfo struct {
+	ID       int64  `json:"id"`
+	Forge    string `json:"forge"`
+	Username string `json:"username"`
+	UserID   string `json:"user_id"`
+	LoggedIn bool   `json:"logged_in"`
+}
+
+// identity finds one of the account's identities by <forge>/<username> (case-insensitive).
+func (me meView) identity(ref string) (identityInfo, error) {
+	var names []string
+	for _, i := range me.Identities {
+		if strings.EqualFold(i.Forge+"/"+i.Username, ref) {
+			return i, nil
+		}
+		names = append(names, i.Forge+"/"+i.Username)
+	}
+	return identityInfo{}, apierr.NotFound("identity_not_found", "you have no linked identity %q", ref).
+		WithHint("Yours: %s", strings.Join(names, ", "))
 }
 
 func whoamiCmd(g *Globals) *cobra.Command {
@@ -211,7 +309,11 @@ func whoamiCmd(g *Globals) *cobra.Command {
 			}
 			fmt.Fprintf(g.Stdout, "%s (account %d, %s) on %s\n", me.Account.Name, me.Account.ID, me.Account.Role, c.Server)
 			for _, i := range me.Identities {
-				fmt.Fprintf(g.Stdout, "  %s/%s (id %s)\n", i.Forge, i.Username, i.UserID)
+				note := ""
+				if !i.LoggedIn {
+					note = "  — no stored token; log in with it again to use it"
+				}
+				fmt.Fprintf(g.Stdout, "  %s/%s (id %s)%s\n", i.Forge, i.Username, i.UserID, note)
 			}
 			return nil
 		},

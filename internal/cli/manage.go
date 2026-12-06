@@ -74,10 +74,12 @@ func intArg(s, what string) (int64, error) {
 // ---- namespaces ----
 
 type nsView struct {
-	Namespace string    `json:"namespace"`
-	Kind      string    `json:"kind"`
-	ID        string    `json:"id"`
-	EnabledAt time.Time `json:"enabled_at"`
+	Namespace     string    `json:"namespace"`
+	Kind          string    `json:"kind"`
+	ID            string    `json:"id"`
+	EnabledBy     *int64    `json:"enabled_by"`
+	EnabledByName string    `json:"enabled_by_name"`
+	EnabledAt     time.Time `json:"enabled_at"`
 }
 
 func namespaceCmd(g *Globals) *cobra.Command {
@@ -91,9 +93,9 @@ func namespaceCmd(g *Globals) *cobra.Command {
 			}
 			var rows [][]string
 			for _, n := range out {
-				rows = append(rows, []string{n.Namespace, n.Kind, n.ID, date(n.EnabledAt)})
+				rows = append(rows, []string{n.Namespace, n.Kind, n.ID, accountLabel(n.EnabledBy, n.EnabledByName), date(n.EnabledAt)})
 			}
-			g.table("NAMESPACE\tKIND\tID\tENABLED", rows)
+			g.table("NAMESPACE\tKIND\tID\tENABLED BY\tENABLED", rows)
 			return nil
 		},
 	})
@@ -591,25 +593,15 @@ func inviteCmd(g *Globals) *cobra.Command {
 	cmd.AddCommand(&cobra.Command{
 		Use: "list", Short: "List invites", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var out []struct {
-				ID         int64     `json:"id"`
-				Role       string    `json:"role"`
-				Status     string    `json:"status"`
-				ExpiresAt  time.Time `json:"expires_at"`
-				RedeemedBy *int64    `json:"redeemed_by"`
-			}
+			var out []inviteRow
 			if err := call(cmd.Context(), g, http.MethodGet, "/api/v1/invites", nil, &out); err != nil || g.JSON {
 				return err
 			}
 			var rows [][]string
 			for _, i := range out {
-				by := "-"
-				if i.RedeemedBy != nil {
-					by = strconv.FormatInt(*i.RedeemedBy, 10)
-				}
-				rows = append(rows, []string{strconv.FormatInt(i.ID, 10), i.Role, i.Status, date(i.ExpiresAt), by})
+				rows = append(rows, []string{strconv.FormatInt(i.ID, 10), i.Role, i.Status, date(i.ExpiresAt), i.creator(), i.redeemer()})
 			}
-			g.table("ID\tROLE\tSTATUS\tEXPIRES\tREDEEMED BY", rows)
+			g.table("ID\tROLE\tSTATUS\tEXPIRES\tCREATED BY\tREDEEMED BY", rows)
 			return nil
 		},
 	})
@@ -632,6 +624,48 @@ func inviteCmd(g *Globals) *cobra.Command {
 		},
 	})
 	return cmd
+}
+
+// inviteRow is an invite as GET /api/v1/invites returns it.
+type inviteRow struct {
+	ID             int64     `json:"id"`
+	Role           string    `json:"role"`
+	Status         string    `json:"status"`
+	ExpiresAt      time.Time `json:"expires_at"`
+	CreatedBy      *int64    `json:"created_by"`
+	CreatedByName  string    `json:"created_by_name"`
+	RedeemedBy     *int64    `json:"redeemed_by"`
+	RedeemedByName string    `json:"redeemed_by_name"`
+}
+
+func (i inviteRow) creator() string  { return accountLabel(i.CreatedBy, i.CreatedByName) }
+func (i inviteRow) redeemer() string { return accountLabel(i.RedeemedBy, i.RedeemedByName) }
+
+// accountLabel shows an account by name; "(removed)" when it no longer exists, "-" when there's none.
+func accountLabel(id *int64, name string) string {
+	switch {
+	case name != "":
+		return name
+	case id != nil:
+		return "(removed)"
+	}
+	return "-"
+}
+
+// accountName looks up an account's name for messages, falling back to "account <id>".
+func (g *Globals) accountName(cmd *cobra.Command, id int64) string {
+	var us []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := g.fetch(cmd, "/api/v1/users", &us); err == nil {
+		for _, u := range us {
+			if u.ID == id {
+				return u.Name
+			}
+		}
+	}
+	return fmt.Sprintf("account %d", id)
 }
 
 func userCmd(g *Globals) *cobra.Command {
@@ -675,15 +709,47 @@ func userCmd(g *Globals) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := call(cmd.Context(), g, http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", id), map[string]string{"role": role}, nil); err != nil {
+				var acc struct {
+					Name string `json:"name"`
+				}
+				if err := call(cmd.Context(), g, http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", id), map[string]string{"role": role}, &acc); err != nil || g.JSON {
 					return err
 				}
-				g.printf("Account %d is now %s.\n", id, role)
+				g.printf("%s is now %s.\n", acc.Name, role)
 				return nil
 			},
 		}
 	}
 	cmd.AddCommand(setRole("promote", "admin", "member", "Make an account an admin"), setRole("demote", "member", "admin", "Make an admin a regular member"))
+	cmd.AddCommand(&cobra.Command{
+		Use: "rename <id> <name>", Short: "Change an account's display name", Args: cobra.MaximumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 && !g.interactive() {
+				return missingArg(cmd, argPick{Name: "name"})
+			}
+			args, err := g.resolveArgs(cmd, args, g.userArg(""))
+			if err != nil {
+				return err
+			}
+			id, err := intArg(args[0], "account id")
+			if err != nil {
+				return err
+			}
+			if len(args) < 2 {
+				fmt.Fprintf(g.Stderr, "New name for %s: ", g.accountName(cmd, id))
+				line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+				args = append(args, strings.TrimSpace(line))
+			}
+			var acc struct {
+				Name string `json:"name"`
+			}
+			if err := call(cmd.Context(), g, http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", id), map[string]string{"name": args[1]}, &acc); err != nil || g.JSON {
+				return err
+			}
+			g.printf("Account %d is now named %q.\n", id, acc.Name)
+			return nil
+		},
+	})
 	var yes bool
 	rm := &cobra.Command{
 		Use: "remove <id>", Short: "Remove an account (revokes its sessions and the deploy tokens it created)", Args: cobra.MaximumNArgs(1),
@@ -696,13 +762,14 @@ func userCmd(g *Globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !confirm(g, yes, fmt.Sprintf("Remove account %d?", id)) {
+			name := g.accountName(cmd, id)
+			if !confirm(g, yes, fmt.Sprintf("Remove %s?", name)) {
 				return fmt.Errorf("aborted")
 			}
 			if err := call(cmd.Context(), g, http.MethodDelete, fmt.Sprintf("/api/v1/users/%d", id), nil, nil); err != nil {
 				return err
 			}
-			g.printf("Removed account %d.\n", id)
+			g.printf("Removed %s.\n", name)
 			return nil
 		},
 	}

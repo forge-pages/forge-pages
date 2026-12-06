@@ -64,12 +64,20 @@ type result struct {
 	reveal      string // shown once in a dialog (new tokens, invite commands)
 	revealTitle string
 	pop         bool // leave the current view afterwards (e.g. the project was deleted)
+	wait        *wait
+}
+
+// wait is a second, long-running step of an action (e.g. a login in the browser): its text is
+// shown in a dialog until run returns; esc cancels it.
+type wait struct {
+	title, text string
+	run         func(ctx context.Context) (result, error)
 }
 
 type action struct {
 	key, help string
 	needRow   bool
-	input     func(r row) (prompt, initial string) // asks for a value first
+	input     func(r row) (prompt, initial string) // asks for a value first (an empty prompt uses initial as is)
 	confirm   func(r row, input string) string     // asks y/N first
 	run       func(ctx context.Context, r row, input string) (result, error)
 }
@@ -229,6 +237,7 @@ const (
 	modalInput
 	modalReveal
 	modalHelp
+	modalWait
 )
 
 type pending struct {
@@ -258,9 +267,14 @@ type model struct {
 	inputPrompt string
 	revealTitle string
 	reveal      string
+	waitTitle   string
+	waitText    string
+	waitCancel  context.CancelFunc
 
 	filtering   bool
 	filterInput textinput.Model
+
+	forges forgeList
 }
 
 type loadedMsg struct {
@@ -270,9 +284,10 @@ type loadedMsg struct {
 }
 
 type doneMsg struct {
-	st  *screenState
-	res result
-	err error
+	st     *screenState
+	res    result
+	err    error
+	waited bool // the result of a wait step
 }
 
 func newModel(ctx context.Context, opts Options, me meInfo) *model {
@@ -361,9 +376,23 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case doneMsg:
 		m.busy--
+		if msg.waited {
+			if m.modal == modalWait {
+				m.modal = modalNone
+			}
+			m.waitCancel()
+			m.waitCancel = nil
+			if errors.Is(msg.err, context.Canceled) {
+				m.setStatus("Cancelled.", false)
+				return m, nil
+			}
+		}
 		if msg.err != nil {
 			m.setStatus(errText(msg.err), true)
 			return m, nil
+		}
+		if w := msg.res.wait; w != nil {
+			return m, m.startWait(msg.st, w)
 		}
 		m.setStatus(msg.res.status, false)
 		if msg.res.reveal != "" {
@@ -420,6 +449,11 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.input, cmd = m.input.Update(k)
 		return m, cmd
+	case modalWait:
+		if k.String() == "esc" {
+			m.waitCancel()
+		}
+		return m, nil
 	case modalReveal, modalHelp:
 		switch k.String() {
 		case "enter", "esc", "q", "?":
@@ -529,6 +563,10 @@ func (m *model) trigger(st *screenState, a action) tea.Cmd {
 	p := &pending{act: a, row: r, st: st}
 	if a.input != nil {
 		prompt, initial := a.input(r)
+		if prompt == "" {
+			p.input = initial
+			return m.proceed(p)
+		}
 		m.inputPrompt = prompt
 		m.input.SetValue(initial)
 		m.input.CursorEnd()
@@ -556,6 +594,19 @@ func (m *model) run(p *pending) tea.Cmd {
 	return func() tea.Msg {
 		res, err := p.act.run(ctx, p.row, p.input)
 		return doneMsg{st: p.st, res: res, err: err}
+	}
+}
+
+// startWait shows a wait step's dialog and runs it until it returns or is cancelled.
+func (m *model) startWait(st *screenState, w *wait) tea.Cmd {
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.waitCancel = cancel
+	m.modal, m.waitTitle, m.waitText = modalWait, w.title, w.text
+	m.busy++
+	m.setStatus("Waiting…", false)
+	return func() tea.Msg {
+		res, err := w.run(ctx)
+		return doneMsg{st: st, res: res, err: err, waited: true}
 	}
 }
 
@@ -598,6 +649,8 @@ func (m *model) View() string {
 		body = m.dialog(sTitle.Render(m.revealTitle) + "\n\n" + m.reveal + "\n\n" + sDim.Render("This is shown only once. enter to close"))
 	case modalHelp:
 		body = m.dialog(m.helpText())
+	case modalWait:
+		body = m.dialog(sTitle.Render(m.waitTitle) + "\n\n" + m.waitText + "\n\n" + m.spinner.View() + sDim.Render(" waiting… esc to cancel"))
 	}
 	b.WriteString(lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).Render(body) + "\n")
 	if m.filtering || st.filter != "" {

@@ -186,6 +186,19 @@ func TestCLIManagement(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"name": "docs-acme"`) {
 		t.Fatalf("project show --json: %v\n%s", err, out)
 	}
+
+	// Users show up by name, and admins can rename them.
+	out, errOut, err := e.runCLI(vars, "user", "rename", "1", "Alice Admin")
+	if err != nil || !strings.Contains(out, `"Alice Admin"`) {
+		t.Fatalf("user rename: %v\n%s%s", err, out, errOut)
+	}
+	out, _, err = e.runCLI(vars, "invite", "list")
+	if err != nil || !strings.Contains(out, "CREATED BY") || !strings.Contains(out, "Alice Admin") {
+		t.Fatalf("invite list: %v\n%s", err, out)
+	}
+	if _, _, err := e.runCLI(vars, "user", "rename", "1"); err == nil || !strings.Contains(err.Error(), "missing <name>") {
+		t.Fatalf("user rename without a name: %v", err)
+	}
 }
 
 // loggedInVars writes a credentials file for session and returns the CLI environment using it.

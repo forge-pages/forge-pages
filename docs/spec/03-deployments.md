@@ -56,7 +56,7 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 ## 3.4 Projects
 
 - A project is **created implicitly** by the first authorized deploy (production or preview) from a repository.
-- Identity is `(forge host, immutable repo ID)`. The repo path is stored for display and refreshed on every deploy, so renames and transfers keep working.
+- Identity is `(forge host, immutable repo ID)`. The repo path and namespace are stored for display and refreshed on every deploy and every management call's permission lookup, so renames and transfers keep working (see [2.4](02-accounts-and-permissions.md#24-projects-and-permissions)).
 - The project name is assigned on creation (see [Routing](04-routing-and-serving.md#42-project-names)). If the name is already bound to another project, the deploy **fails** with an error that explains how to set `name:` in the repo config.
 - **Project-level settings** in the repo config (`name`, `domain`) are applied **only on production deploys**. Serving settings (`spa`, `redirects`, …) are stored per deployment, so previews test config changes too.
 

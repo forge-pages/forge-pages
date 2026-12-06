@@ -31,6 +31,9 @@ func (f *fakeClient) Do(_ context.Context, method, path string, in, out any) err
 	if !ok {
 		return apierr.NotFound("not_found", "no fake response for %s", k)
 	}
+	if fn, ok := resp.(func() any); ok {
+		resp = fn()
+	}
 	if err, ok := resp.(error); ok {
 		return err
 	}
@@ -77,7 +80,30 @@ func newHarness(t *testing.T, role string) *harness {
 		"GET /api/v1/projects/docs-acme/tokens":        []map[string]any{},
 		"POST /api/v1/projects/docs-acme/tokens":       map[string]any{"id": 3, "repo": "fakeforge/acme/docs", "token": "fp_secret_value"},
 		"PATCH /api/v1/projects/docs-acme":             map[string]any{"name": "docs-acme", "production_branch": "release"},
-		"GET /api/v1/namespaces":                       []map[string]any{{"namespace": "fakeforge/acme", "kind": "org", "id": "100", "enabled_at": now}},
+		"GET /api/v1/namespaces": []map[string]any{
+			{"namespace": "fakeforge/acme", "kind": "org", "id": "100", "enabled_by": 1, "enabled_by_name": "alice", "enabled_at": now},
+		},
+		"POST /api/v1/namespaces":                                       map[string]any{"namespace": "fakeforge/beta", "kind": "org"},
+		"DELETE /api/v1/namespaces/fakeforge/acme":                      map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 0},
+		"DELETE /api/v1/namespaces/fakeforge/acme?delete_projects=true": map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 2},
+		"GET /api/v1/invites": []map[string]any{
+			{"id": 1, "role": "member", "status": "redeemed", "expires_at": now, "created_by": 1, "created_by_name": "alice", "redeemed_by": 2, "redeemed_by_name": "bob"},
+			{"id": 2, "role": "member", "status": "redeemed", "expires_at": now, "created_by": 1, "created_by_name": "alice", "redeemed_by": 9},
+		},
+		"GET /api/v1/users": []map[string]any{
+			{"id": 1, "name": "alice", "role": "admin", "identities": []map[string]any{{"forge": "fakeforge", "username": "alice"}}},
+			{"id": 2, "name": "bob", "role": "member", "identities": []map[string]any{}},
+		},
+		"PATCH /api/v1/users/1": map[string]any{"id": 1, "name": "Alice A", "role": "admin"},
+		"GET /api/v1/me": map[string]any{"account": map[string]any{"id": 1, "name": "alice", "role": role}, "identities": []map[string]any{
+			{"id": 1, "forge": "fakeforge", "username": "alice", "user_id": "1", "logged_in": true},
+			{"id": 2, "forge": "fakeforge", "username": "alice-work", "user_id": "7", "logged_in": false},
+		}},
+		"GET /api/v1/forges":             []map[string]any{{"host": "fakeforge", "type": "github", "login": true}},
+		"DELETE /api/v1/me/identities/2": nil,
+		"POST /api/v1/auth/device": map[string]any{
+			"request_id": "req1", "mode": "device", "verification_uri": "https://fakeforge/device", "user_code": "ABCD-1234", "interval": 1, "expires_in": 60,
+		},
 	}}
 	opts := Options{Client: c, Server: "https://pages.test"}
 	var me meInfo
@@ -173,7 +199,101 @@ func TestBrowseAndFilter(t *testing.T) {
 
 func TestAdminTabs(t *testing.T) {
 	h := newHarness(t, "admin")
-	h.wantView("3 Invites", "4 Users")
+	h.wantView("3 Invites", "4 Users", "5 Account")
+
+	// Invites name their creator and redeemer.
+	h.press("3")
+	h.wantView("CREATED BY", "REDEEMED BY", "alice", "bob", "(removed)")
+
+	// Rename a user: the input starts with the current name.
+	h.press("4")
+	h.wantView("alice", "bob")
+	h.press("e")
+	if h.m.modal != modalInput || h.m.input.Value() != "alice" {
+		t.Fatalf("modal %v, input %q", h.m.modal, h.m.input.Value())
+	}
+	h.m.input.SetValue("Alice A")
+	h.press("enter")
+	if b, _ := h.c.bodies["PATCH /api/v1/users/1"].(map[string]string); b["name"] != "Alice A" {
+		t.Fatalf("patch body %+v", h.c.bodies)
+	}
+}
+
+func TestNamespaceActions(t *testing.T) {
+	h := newHarness(t, "member")
+	h.press("2")
+	h.wantView("fakeforge/acme", "ENABLED BY", "alice")
+
+	// Enable: with one login forge, the input starts with its host.
+	h.press("n")
+	if h.m.modal != modalInput || h.m.input.Value() != "fakeforge/" {
+		t.Fatalf("modal %v, input %q", h.m.modal, h.m.input.Value())
+	}
+	h.m.input.SetValue("fakeforge/beta")
+	h.press("enter")
+	if b, _ := h.c.bodies["POST /api/v1/namespaces"].(map[string]string); b["namespace"] != "fakeforge/beta" {
+		t.Fatalf("enable body %+v", h.c.bodies)
+	}
+	h.wantView("Enabled fakeforge/beta (org).")
+
+	// Disable keeps the sites; D also deletes the projects, after a stronger warning.
+	h.press("d")
+	h.wantView("Disable fakeforge/acme?")
+	h.press("y")
+	h.wantView("Disabled fakeforge/acme. Its sites keep serving.")
+	h.press("D")
+	h.wantView("DELETE all its projects?")
+	h.press("y")
+	if !h.c.called("DELETE /api/v1/namespaces/fakeforge/acme?delete_projects=true") {
+		t.Fatalf("calls %v", h.c.calls)
+	}
+	h.wantView("Disabled fakeforge/acme and deleted 2 project(s).")
+}
+
+func TestAccountTab(t *testing.T) {
+	defer func(f func(int) time.Duration) { pollEvery = f }(pollEvery)
+	pollEvery = func(int) time.Duration { return 0 }
+
+	h := newHarness(t, "member")
+	var opened []string
+	h.m.opts.Open = func(u string) { opened = append(opened, u) }
+	h.press("3")
+	h.wantView("3 Account", "alice-work", "none (log in with it again)")
+
+	// Linking: with one login forge there's nothing to ask; the dialog shows the device code while
+	// the login is pending.
+	var during string
+	polls := 0
+	h.c.responses["POST /api/v1/auth/poll"] = func() any {
+		polls++
+		if polls == 1 {
+			during = h.m.View()
+			return map[string]any{"status": "pending"}
+		}
+		return map[string]any{"status": "done", "linked": true, "account": map[string]any{"name": "alice"}}
+	}
+	h.press("n")
+	if b, _ := h.c.bodies["POST /api/v1/auth/device"].(map[string]string); b["forge"] != "fakeforge" {
+		t.Fatalf("link body %+v", h.c.bodies)
+	}
+	if !strings.Contains(during, "Link a fakeforge identity") || !strings.Contains(during, "ABCD-1234") {
+		t.Fatalf("wait dialog:\n%s", during)
+	}
+	if len(opened) != 1 || opened[0] != "https://fakeforge/device" {
+		t.Fatalf("opened %v", opened)
+	}
+	h.wantView("Linked the identity to alice.")
+	if h.m.modal != modalNone {
+		t.Fatalf("modal %v after linking", h.m.modal)
+	}
+
+	// Unlinking asks first.
+	h.press("j", "d")
+	h.wantView("Unlink fakeforge/alice-work from your account?")
+	h.press("y")
+	if !h.c.called("DELETE /api/v1/me/identities/2") {
+		t.Fatalf("calls %v", h.c.calls)
+	}
 }
 
 func TestProjectActions(t *testing.T) {

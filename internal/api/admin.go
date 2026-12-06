@@ -22,6 +22,7 @@ func accountViewOf(a db.Account) accountView {
 }
 
 type identityView struct {
+	ID       int64  `json:"id"`
 	Forge    string `json:"forge"`
 	Username string `json:"username"`
 	UserID   string `json:"user_id"`
@@ -34,7 +35,7 @@ type userView struct {
 }
 
 func identityViewOf(i db.ForgeIdentity) identityView {
-	return identityView{Forge: i.Forge, Username: i.Username, UserID: i.ForgeUserID, LoggedIn: len(i.AccessToken) > 0}
+	return identityView{ID: i.ID, Forge: i.Forge, Username: i.Username, UserID: i.ForgeUserID, LoggedIn: len(i.AccessToken) > 0}
 }
 
 // GET /api/v1/me
@@ -65,23 +66,61 @@ func (a *API) me(r *request) (any, error) {
 	return out, nil
 }
 
+// DELETE /api/v1/me/identities/{id}: unlink one of your own forge identities.
+func (a *API) unlinkIdentity(r *request) (any, error) {
+	p, err := r.human()
+	if err != nil {
+		return nil, err
+	}
+	id, err := r.intPath("id")
+	if err != nil {
+		return nil, err
+	}
+	ident, err := a.Accounts.Unlink(r.ctx(), p.Account.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	a.Perms.Invalidate(p.Account.ID)
+	return identityViewOf(ident), nil
+}
+
 // ---- namespaces ----
 
 type namespaceView struct {
-	Namespace string    `json:"namespace"`
-	Forge     string    `json:"forge"`
-	Path      string    `json:"path"`
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	EnabledBy *int64    `json:"enabled_by,omitempty"`
-	EnabledAt time.Time `json:"enabled_at"`
+	Namespace string `json:"namespace"`
+	Forge     string `json:"forge"`
+	Path      string `json:"path"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	EnabledBy *int64 `json:"enabled_by,omitempty"`
+	// EnabledByName is empty when that account was removed since.
+	EnabledByName string    `json:"enabled_by_name,omitempty"`
+	EnabledAt     time.Time `json:"enabled_at"`
 }
 
-func namespaceViewOf(n db.Namespace) namespaceView {
-	return namespaceView{
+// namespaceViewOf renders a namespace; names maps account IDs to names.
+func namespaceViewOf(n db.Namespace, names map[int64]string) namespaceView {
+	v := namespaceView{
 		Namespace: n.Forge + "/" + n.Path, Forge: n.Forge, Path: n.Path, ID: n.ForgeNamespaceID, Kind: n.Kind,
 		EnabledBy: n.EnabledBy, EnabledAt: ts(n.EnabledAt),
 	}
+	if n.EnabledBy != nil {
+		v.EnabledByName = names[*n.EnabledBy]
+	}
+	return v
+}
+
+// accountNames maps every account's ID to its name.
+func (a *API) accountNames(r *request) (map[int64]string, error) {
+	accs, err := a.Store.ListAccounts(r.ctx())
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[int64]string, len(accs))
+	for _, acc := range accs {
+		names[acc.ID] = acc.Name
+	}
+	return names, nil
 }
 
 // GET /api/v1/namespaces
@@ -93,9 +132,13 @@ func (a *API) listNamespaces(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	names, err := a.accountNames(r)
+	if err != nil {
+		return nil, err
+	}
 	out := []namespaceView{}
 	for _, n := range nss {
-		out = append(out, namespaceViewOf(n))
+		out = append(out, namespaceViewOf(n, names))
 	}
 	return out, nil
 }
@@ -117,7 +160,7 @@ func (a *API) enableNamespace(r *request) (any, error) {
 		return nil, err
 	}
 	r.status = 201
-	return namespaceViewOf(ns), nil
+	return namespaceViewOf(ns, map[int64]string{p.Account.ID: p.Account.Name}), nil
 }
 
 // DELETE /api/v1/namespaces/{host}/{path...}?delete_projects=true
@@ -137,18 +180,21 @@ func (a *API) disableNamespace(r *request) (any, error) {
 // ---- invites ----
 
 type inviteView struct {
-	ID         int64      `json:"id"`
-	Role       string     `json:"role"`
-	Status     string     `json:"status"`
-	CreatedBy  *int64     `json:"created_by,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
-	ExpiresAt  time.Time  `json:"expires_at"`
-	RedeemedAt *time.Time `json:"redeemed_at,omitempty"`
-	RedeemedBy *int64     `json:"redeemed_by,omitempty"`
-	Code       string     `json:"code,omitempty"`
+	ID             int64      `json:"id"`
+	Role           string     `json:"role"`
+	Status         string     `json:"status"`
+	CreatedBy      *int64     `json:"created_by,omitempty"`
+	CreatedByName  string     `json:"created_by_name,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	ExpiresAt      time.Time  `json:"expires_at"`
+	RedeemedAt     *time.Time `json:"redeemed_at,omitempty"`
+	RedeemedBy     *int64     `json:"redeemed_by,omitempty"`
+	RedeemedByName string     `json:"redeemed_by_name,omitempty"`
+	Code           string     `json:"code,omitempty"`
 }
 
-func (a *API) inviteViewOf(i db.Invite) inviteView {
+// inviteViewOf renders an invite; names maps account IDs to names (accounts removed since are left out).
+func (a *API) inviteViewOf(i db.Invite, names map[int64]string) inviteView {
 	status := "open"
 	switch {
 	case i.RedeemedAt != nil:
@@ -156,9 +202,15 @@ func (a *API) inviteViewOf(i db.Invite) inviteView {
 	case i.ExpiresAt < a.now().Unix():
 		status = "expired"
 	}
+	name := func(id *int64) string {
+		if id == nil {
+			return ""
+		}
+		return names[*id]
+	}
 	return inviteView{
-		ID: i.ID, Role: i.Role, Status: status, CreatedBy: i.CreatedBy, CreatedAt: ts(i.CreatedAt),
-		ExpiresAt: ts(i.ExpiresAt), RedeemedAt: tsp(i.RedeemedAt), RedeemedBy: i.RedeemedBy,
+		ID: i.ID, Role: i.Role, Status: status, CreatedBy: i.CreatedBy, CreatedByName: name(i.CreatedBy), CreatedAt: ts(i.CreatedAt),
+		ExpiresAt: ts(i.ExpiresAt), RedeemedAt: tsp(i.RedeemedAt), RedeemedBy: i.RedeemedBy, RedeemedByName: name(i.RedeemedBy),
 	}
 }
 
@@ -171,9 +223,13 @@ func (a *API) listInvites(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	names, err := a.accountNames(r)
+	if err != nil {
+		return nil, err
+	}
 	out := []inviteView{}
 	for _, i := range is {
-		out = append(out, a.inviteViewOf(i))
+		out = append(out, a.inviteViewOf(i, names))
 	}
 	return out, nil
 }
@@ -205,7 +261,7 @@ func (a *API) createInvite(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := a.inviteViewOf(inv)
+	v := a.inviteViewOf(inv, map[int64]string{p.Account.ID: p.Account.Name})
 	v.Code = code
 	r.status = 201
 	return v, nil
@@ -253,7 +309,7 @@ func (a *API) listUsers(r *request) (any, error) {
 	return out, nil
 }
 
-// PATCH /api/v1/users/{id} {"role": "admin"|"member"}
+// PATCH /api/v1/users/{id} {"role": "admin"|"member", "name": "..."}: either or both fields.
 func (a *API) patchUser(r *request) (any, error) {
 	if _, err := r.admin(); err != nil {
 		return nil, err
@@ -263,14 +319,30 @@ func (a *API) patchUser(r *request) (any, error) {
 		return nil, err
 	}
 	var body struct {
-		Role string `json:"role"`
+		Role *string `json:"role"`
+		Name *string `json:"name"`
 	}
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	acc, err := a.Accounts.SetRole(r.ctx(), id, strings.ToLower(body.Role))
-	if err != nil {
-		return nil, err
+	if body.Role == nil && body.Name == nil {
+		return nil, apierr.BadRequest("nothing_to_change", "set role, name or both")
+	}
+	if body.Name != nil { // check before changing anything
+		if _, err := accounts.CleanName(*body.Name); err != nil {
+			return nil, err
+		}
+	}
+	var acc db.Account
+	if body.Role != nil {
+		if acc, err = a.Accounts.SetRole(r.ctx(), id, strings.ToLower(*body.Role)); err != nil {
+			return nil, err
+		}
+	}
+	if body.Name != nil {
+		if acc, err = a.Accounts.SetName(r.ctx(), id, *body.Name); err != nil {
+			return nil, err
+		}
 	}
 	return accountViewOf(acc), nil
 }

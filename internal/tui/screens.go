@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/forge-pages/forge-pages/internal/apitypes"
@@ -60,6 +62,7 @@ func (m *model) rootGroup() *group {
 	if m.isAdmin() {
 		screens = append(screens, m.invitesScreen(), m.usersScreen())
 	}
+	screens = append(screens, m.accountScreen())
 	return newGroup("forge-pages", screens...)
 }
 
@@ -408,23 +411,49 @@ func (m *model) domainScreen(name string) *screen {
 // ---- namespaces ----
 
 func (m *model) namespacesScreen() *screen {
+	disable := func(deleteProjects bool) func(context.Context, row, string) (result, error) {
+		return func(ctx context.Context, r row, _ string) (result, error) {
+			path := "/api/v1/namespaces/" + escapeSegments(r.key)
+			if deleteProjects {
+				path += "?delete_projects=true"
+			}
+			var out struct {
+				Deleted int `json:"deleted_projects"`
+			}
+			if err := m.do(ctx, http.MethodDelete, path, nil, &out); err != nil {
+				return result{}, err
+			}
+			if deleteProjects {
+				return result{status: fmt.Sprintf("Disabled %s and deleted %d project(s).", r.key, out.Deleted)}, nil
+			}
+			return result{status: "Disabled " + r.key + ". Its sites keep serving."}, nil
+		}
+	}
 	return &screen{
-		title:   "Namespaces",
-		columns: []col{{title: "NAMESPACE", width: 24, flex: true}, {title: "KIND", width: 6}, {title: "ID", width: 10}, {title: "ENABLED", width: 16}},
-		empty:   "No enabled namespaces. Personal namespaces are enabled at login; press n to enable an org.",
+		title: "Namespaces",
+		columns: []col{
+			{title: "NAMESPACE", width: 24, flex: true}, {title: "KIND", width: 6}, {title: "ID", width: 10},
+			{title: "ENABLED BY", width: 16, flex: true}, {title: "ENABLED", width: 16},
+		},
+		empty: "No enabled namespaces. Personal namespaces are enabled at login; press n to enable an org.",
 		load: func(ctx context.Context) ([]row, error) {
+			m.forges.load(ctx, m)
 			var ns []struct {
-				Namespace string    `json:"namespace"`
-				Kind      string    `json:"kind"`
-				ID        string    `json:"id"`
-				EnabledAt time.Time `json:"enabled_at"`
+				Namespace     string    `json:"namespace"`
+				Kind          string    `json:"kind"`
+				ID            string    `json:"id"`
+				EnabledBy     *int64    `json:"enabled_by"`
+				EnabledByName string    `json:"enabled_by_name"`
+				EnabledAt     time.Time `json:"enabled_at"`
 			}
 			if err := m.do(ctx, http.MethodGet, "/api/v1/namespaces", nil, &ns); err != nil {
 				return nil, err
 			}
 			rows := make([]row, 0, len(ns))
 			for _, n := range ns {
-				rows = append(rows, row{key: n.Namespace, cells: []string{n.Namespace, n.Kind, n.ID, date(n.EnabledAt)}})
+				rows = append(rows, row{key: n.Namespace, cells: []string{
+					n.Namespace, n.Kind, n.ID, accountLabel(n.EnabledBy, n.EnabledByName), date(n.EnabledAt),
+				}})
 			}
 			return rows, nil
 		},
@@ -432,10 +461,14 @@ func (m *model) namespacesScreen() *screen {
 			{
 				key: "n", help: "enable",
 				input: func(row) (string, string) {
-					return "Org/group to enable, as <forge host>/<path> (you must own or administer it):", ""
+					initial := ""
+					if hosts := m.forges.get(); len(hosts) == 1 {
+						initial = hosts[0] + "/"
+					}
+					return "Org/group to enable, as <forge host>/<path> (you must own or administer it):", initial
 				},
 				run: func(ctx context.Context, _ row, ns string) (result, error) {
-					if ns == "" {
+					if ns == "" || strings.HasSuffix(ns, "/") {
 						return result{status: "Nothing enabled."}, nil
 					}
 					var out struct {
@@ -449,19 +482,51 @@ func (m *model) namespacesScreen() *screen {
 				},
 			},
 			{
-				key: "d", help: "disable", needRow: true,
+				key: "d", help: "disable", needRow: true, run: disable(false),
 				confirm: func(r row, _ string) string {
 					return fmt.Sprintf("Disable %s?\nNew deploys are blocked; existing sites keep serving.", r.key)
 				},
-				run: func(ctx context.Context, r row, _ string) (result, error) {
-					if err := m.do(ctx, http.MethodDelete, "/api/v1/namespaces/"+escapeSegments(r.key), nil, nil); err != nil {
-						return result{}, err
-					}
-					return result{status: "Disabled " + r.key + "."}, nil
+			},
+			{
+				key: "D", help: "disable + delete projects", needRow: true, run: disable(true),
+				confirm: func(r row, _ string) string {
+					return fmt.Sprintf("Disable %s and DELETE all its projects?\nTheir sites, previews and deployments are removed. This can't be undone.", r.key)
 				},
 			},
 		},
 	}
+}
+
+// forgeList holds the forges with login configured, as last loaded. Screens load it off the UI
+// goroutine and read it from input dialogs.
+type forgeList struct {
+	mu    sync.Mutex
+	hosts []string
+}
+
+func (f *forgeList) load(ctx context.Context, m *model) {
+	var forges []struct {
+		Host  string `json:"host"`
+		Login bool   `json:"login"`
+	}
+	if err := m.do(ctx, http.MethodGet, "/api/v1/forges", nil, &forges); err != nil {
+		return // optional: dialogs just don't prefill
+	}
+	var hosts []string
+	for _, fg := range forges {
+		if fg.Login {
+			hosts = append(hosts, fg.Host)
+		}
+	}
+	f.mu.Lock()
+	f.hosts = hosts
+	f.mu.Unlock()
+}
+
+func (f *forgeList) get() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hosts
 }
 
 func escapeSegments(p string) string {
@@ -494,28 +559,31 @@ func (m *model) invitesScreen() *screen {
 		}
 	}
 	return &screen{
-		title:   "Invites",
-		columns: []col{{title: "ID", width: 5}, {title: "ROLE", width: 7}, {title: "STATUS", width: 9}, {title: "EXPIRES", width: 16}, {title: "REDEEMED BY", width: 11, flex: true}},
-		empty:   "No invites. Press n to invite someone.",
+		title: "Invites",
+		columns: []col{
+			{title: "ID", width: 5}, {title: "ROLE", width: 7}, {title: "STATUS", width: 9}, {title: "EXPIRES", width: 16},
+			{title: "CREATED BY", width: 16}, {title: "REDEEMED BY", width: 16, flex: true},
+		},
+		empty: "No invites. Press n to invite someone.",
 		load: func(ctx context.Context) ([]row, error) {
 			var is []struct {
-				ID         int64     `json:"id"`
-				Role       string    `json:"role"`
-				Status     string    `json:"status"`
-				ExpiresAt  time.Time `json:"expires_at"`
-				RedeemedBy *int64    `json:"redeemed_by"`
+				ID             int64     `json:"id"`
+				Role           string    `json:"role"`
+				Status         string    `json:"status"`
+				ExpiresAt      time.Time `json:"expires_at"`
+				CreatedBy      *int64    `json:"created_by"`
+				CreatedByName  string    `json:"created_by_name"`
+				RedeemedBy     *int64    `json:"redeemed_by"`
+				RedeemedByName string    `json:"redeemed_by_name"`
 			}
 			if err := m.do(ctx, http.MethodGet, "/api/v1/invites", nil, &is); err != nil {
 				return nil, err
 			}
 			rows := make([]row, 0, len(is))
 			for _, i := range is {
-				by := "-"
-				if i.RedeemedBy != nil {
-					by = strconv.FormatInt(*i.RedeemedBy, 10)
-				}
 				rows = append(rows, row{key: strconv.FormatInt(i.ID, 10), cells: []string{
-					strconv.FormatInt(i.ID, 10), i.Role, i.Status, date(i.ExpiresAt), by,
+					strconv.FormatInt(i.ID, 10), i.Role, i.Status, date(i.ExpiresAt),
+					accountLabel(i.CreatedBy, i.CreatedByName), accountLabel(i.RedeemedBy, i.RedeemedByName),
 				}})
 			}
 			return rows, nil
@@ -538,6 +606,17 @@ func (m *model) invitesScreen() *screen {
 			},
 		},
 	}
+}
+
+// accountLabel shows an account by name; "(removed)" when it no longer exists, "-" when there's none.
+func accountLabel(id *int64, name string) string {
+	switch {
+	case name != "":
+		return name
+	case id != nil:
+		return "(removed)"
+	}
+	return "-"
 }
 
 func (m *model) usersScreen() *screen {
@@ -587,6 +666,19 @@ func (m *model) usersScreen() *screen {
 				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a regular member?", r.cells[1]) },
 			},
 			{
+				key: "e", help: "rename", needRow: true,
+				input: func(r row) (string, string) { return "New name for " + r.cells[1], r.cells[1] },
+				run: func(ctx context.Context, r row, name string) (result, error) {
+					var acc struct {
+						Name string `json:"name"`
+					}
+					if err := m.do(ctx, http.MethodPatch, "/api/v1/users/"+r.key, map[string]string{"name": name}, &acc); err != nil {
+						return result{}, err
+					}
+					return result{status: fmt.Sprintf("%s is now named %s.", r.cells[1], acc.Name)}, nil
+				},
+			},
+			{
 				key: "D", help: "remove account", needRow: true,
 				confirm: func(r row, _ string) string {
 					return fmt.Sprintf("Remove %s?\nTheir sessions and the deploy tokens they created are revoked.", r.cells[1])
@@ -600,4 +692,125 @@ func (m *model) usersScreen() *screen {
 			},
 		},
 	}
+}
+
+// ---- account ----
+
+// pollEvery is how long the link dialog waits between polls (shortened in tests).
+var pollEvery = func(seconds int) time.Duration { return time.Duration(max(seconds, 1)) * time.Second }
+
+func (m *model) accountScreen() *screen {
+	return &screen{
+		title:   "Account",
+		columns: []col{{title: "FORGE", width: 16, flex: true}, {title: "USERNAME", width: 16, flex: true}, {title: "USER ID", width: 10}, {title: "TOKEN", width: 24, flex: true}},
+		empty:   "No linked forge identities. Press n to link one.",
+		load: func(ctx context.Context) ([]row, error) {
+			var me struct {
+				Identities []struct {
+					ID       int64  `json:"id"`
+					Forge    string `json:"forge"`
+					Username string `json:"username"`
+					UserID   string `json:"user_id"`
+					LoggedIn bool   `json:"logged_in"`
+				} `json:"identities"`
+			}
+			if err := m.do(ctx, http.MethodGet, "/api/v1/me", nil, &me); err != nil {
+				return nil, err
+			}
+			m.forges.load(ctx, m)
+			rows := make([]row, 0, len(me.Identities))
+			for _, i := range me.Identities {
+				tok := "stored"
+				if !i.LoggedIn {
+					tok = "none (log in with it again)"
+				}
+				rows = append(rows, row{key: strconv.FormatInt(i.ID, 10), cells: []string{i.Forge, i.Username, i.UserID, tok}})
+			}
+			return rows, nil
+		},
+		actions: []action{
+			{
+				key: "n", help: "link identity",
+				input: func(row) (string, string) {
+					loginForges := m.forges.get()
+					switch len(loginForges) {
+					case 0:
+						return "", "" // the server picks its only login forge, or explains
+					case 1:
+						return "", loginForges[0]
+					}
+					return "Forge to link (" + strings.Join(loginForges, ", ") + ")", loginForges[0]
+				},
+				run: m.link,
+			},
+			{
+				key: "d", help: "unlink", needRow: true,
+				confirm: func(r row, _ string) string {
+					return fmt.Sprintf("Unlink %s/%s from your account?\nYou can no longer log in with it, and it no longer counts for your permissions.", r.cells[0], r.cells[1])
+				},
+				run: func(ctx context.Context, r row, _ string) (result, error) {
+					if err := m.do(ctx, http.MethodDelete, "/api/v1/me/identities/"+r.key, nil, nil); err != nil {
+						return result{}, err
+					}
+					return result{status: fmt.Sprintf("Unlinked %s/%s.", r.cells[0], r.cells[1])}, nil
+				},
+			},
+		},
+	}
+}
+
+// link starts linking a forge identity to the logged-in account, then waits for the login.
+func (m *model) link(ctx context.Context, _ row, forgeHost string) (result, error) {
+	var start struct {
+		RequestID               string `json:"request_id"`
+		Mode                    string `json:"mode"`
+		VerificationURI         string `json:"verification_uri"`
+		VerificationURIComplete string `json:"verification_uri_complete"`
+		UserCode                string `json:"user_code"`
+		BrowserURL              string `json:"browser_url"`
+		Interval                int    `json:"interval"`
+		ExpiresIn               int    `json:"expires_in"`
+	}
+	if err := m.do(ctx, http.MethodPost, "/api/v1/auth/device", map[string]string{"forge": forgeHost}, &start); err != nil {
+		return result{}, err
+	}
+	var text, open string
+	if start.Mode == "device" {
+		open = cmp.Or(start.VerificationURIComplete, start.VerificationURI)
+		text = "Open " + start.VerificationURI + " and enter the code:\n\n  " + sKey.Render(start.UserCode)
+	} else {
+		open = start.BrowserURL
+		text = "Log in in your browser. If it didn't open, visit:\n\n  " + start.BrowserURL
+	}
+	text += "\n\nSign in as the forge user you want to link: to link another user of the same forge, sign out there first or use a private window."
+	if m.opts.Open != nil && open != "" {
+		m.opts.Open(open)
+	}
+	title := "Link a forge identity"
+	if forgeHost != "" {
+		title = "Link a " + forgeHost + " identity"
+	}
+	return result{wait: &wait{title: title, text: text, run: func(ctx context.Context) (result, error) {
+		deadline := time.Now().Add(time.Duration(max(start.ExpiresIn, 60)) * time.Second)
+		for time.Now().Before(deadline) {
+			select {
+			case <-ctx.Done():
+				return result{}, ctx.Err()
+			case <-time.After(pollEvery(start.Interval)):
+			}
+			var res struct {
+				Status  string `json:"status"`
+				Account struct {
+					Name string `json:"name"`
+				} `json:"account"`
+			}
+			if err := m.do(ctx, http.MethodPost, "/api/v1/auth/poll", map[string]string{"request_id": start.RequestID}, &res); err != nil {
+				return result{}, err
+			}
+			if res.Status == "done" {
+				return result{status: "Linked the identity to " + res.Account.Name + "."}, nil
+			}
+		}
+		return result{}, fmt.Errorf("the login timed out; press n to try again")
+	}}}, nil
 }

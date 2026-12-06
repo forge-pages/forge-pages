@@ -67,6 +67,14 @@ func (a *API) loginPoll(r *request) (any, error) {
 	if res.Status != "done" {
 		return map[string]string{"status": res.Status}, nil
 	}
+	if res.LinkedTo != nil {
+		acc, err := a.Store.GetAccount(r.ctx(), *res.LinkedTo)
+		if err != nil {
+			return nil, err
+		}
+		a.Perms.Invalidate(acc.ID) // the new identity may grant more
+		return map[string]any{"status": "done", "linked": true, "account": accountViewOf(acc)}, nil
+	}
 	acc, _, err := a.Accounts.Authenticate(r.ctx(), res.SessionToken)
 	if err != nil {
 		return nil, err

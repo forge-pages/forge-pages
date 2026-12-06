@@ -52,7 +52,9 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
-// Of returns the account's permission on a repo (Admin for server admins).
+// Of returns the account's permission on a repo (Admin for server admins): the most that any of
+// its identities on the forge may do. When some identities couldn't be asked (e.g. no stored
+// token), err says why, alongside the best permission the others gave.
 func (s *Service) Of(ctx context.Context, acc db.Account, r Repo) (forge.Permission, error) {
 	if acc.Role == accounts.RoleAdmin {
 		return forge.Admin, nil
@@ -73,23 +75,38 @@ func (s *Service) forgePermission(ctx context.Context, acc db.Account, r Repo) (
 	if !ok {
 		return forge.None, apierr.BadRequest("unknown_forge", "forge %q is no longer configured", r.Forge)
 	}
-	tok, _, err := s.Accounts.ForgeToken(ctx, acc.ID, r.Forge)
-	if err != nil {
-		if e, ok := apierr.As(err); ok && e.Code == "no_forge_identity" {
+	creds, credErr := s.Accounts.ForgeTokens(ctx, acc.ID, r.Forge)
+	if len(creds) == 0 {
+		if e, ok := apierr.As(credErr); ok && e.Code == "no_forge_identity" {
 			return forge.None, nil
 		}
-		return forge.None, err
+		return forge.None, credErr
 	}
-	repo, err := f.RepoByID(ctx, tok, r.RepoID)
-	perm := repo.Permission
-	switch {
-	case errors.Is(err, forge.ErrNotFound):
-		perm = forge.None
-	case errors.Is(err, forge.ErrUnauthorized):
-		return forge.None, apierr.Unauthorized("forge_token_invalid", "%s rejected your stored token", r.Forge).
-			WithHint("Log in again with: git pages login --forge %s", r.Forge)
-	case err != nil:
-		return forge.None, apierr.BadGateway("forge_error", "checking your permission on %s/%s failed: %v", r.Forge, r.Path, err)
+	// With several identities on the forge, the account may do what any of them may do.
+	perm := forge.None
+	var firstErr error
+	for _, c := range creds {
+		repo, err := f.RepoByID(ctx, c.Token, r.RepoID)
+		switch {
+		case errors.Is(err, forge.ErrNotFound):
+		case errors.Is(err, forge.ErrUnauthorized):
+			if firstErr == nil {
+				firstErr = apierr.Unauthorized("forge_token_invalid", "%s rejected the stored token for %s", r.Forge, c.User.Username).
+					WithHint("Log in again with: git pages login --forge %s", r.Forge)
+			}
+		case err != nil:
+			if firstErr == nil {
+				firstErr = apierr.BadGateway("forge_error", "checking your permission on %s/%s failed: %v", r.Forge, r.Path, err)
+			}
+		default:
+			perm = max(perm, repo.Permission)
+		}
+	}
+	if firstErr == nil {
+		firstErr = credErr
+	}
+	if firstErr != nil {
+		return perm, firstErr // incomplete: not cached
 	}
 	s.mu.Lock()
 	if s.cache == nil {
@@ -103,11 +120,11 @@ func (s *Service) forgePermission(ctx context.Context, acc db.Account, r Repo) (
 // Require returns a 403/404 error unless the account has at least `need` on the repo.
 func (s *Service) Require(ctx context.Context, acc db.Account, r Repo, need forge.Permission) error {
 	p, err := s.Of(ctx, acc, r)
-	if err != nil {
-		return err
-	}
 	if p >= need {
 		return nil
+	}
+	if err != nil {
+		return err // an identity we couldn't ask might have had enough
 	}
 	if p == forge.None {
 		return apierr.NotFound("project_not_found", "project not found (or you can't read %s/%s)", r.Forge, r.Path)

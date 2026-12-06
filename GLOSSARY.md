@@ -25,7 +25,7 @@ A git hosting service (one GitHub, GitLab or Forgejo/Gitea instance), identified
 _Avoid_: Provider, git host, SCM
 
 **Forge identity**:
-A forge user linked to an account. One account can link identities on several forges.
+A forge user linked to an account. One account can link several identities, on different forges or on the same one.
 _Avoid_: Connection, linked account
 
 **Namespace**:
@@ -33,8 +33,16 @@ A forge user or organization/group that contains repositories.
 _Avoid_: Owner, org, group (when the distinction doesn't matter)
 
 **Enabled namespace**:
-A namespace whose repositories are allowed to deploy to this server.
+A namespace whose repositories are allowed to deploy to this server. It exists once per server and is shared by its members.
 _Avoid_: Allowed org, whitelisted owner
+
+**Member** (of a namespace):
+A forge identity that proved on the forge that it owns or administers an enabled namespace. It grants no power over projects.
+_Avoid_: Owner, steward, enabler
+
+**Orphaned namespace**:
+An enabled org/group namespace with no members. It keeps deploying but is shown with a warning.
+_Avoid_: Abandoned, unowned
 
 ## Sites
 

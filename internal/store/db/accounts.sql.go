@@ -18,6 +18,17 @@ func (q *Queries) ClearAccountForgeTokens(ctx context.Context, accountID int64) 
 	return err
 }
 
+const countAccountIdentities = `-- name: CountAccountIdentities :one
+SELECT COUNT(*) FROM forge_identities WHERE account_id = ?
+`
+
+func (q *Queries) CountAccountIdentities(ctx context.Context, accountID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAccountIdentities, accountID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countAccounts = `-- name: CountAccounts :one
 SELECT COUNT(*) FROM accounts
 `
@@ -116,6 +127,23 @@ func (q *Queries) DeleteAccount(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteAccountIdentity = `-- name: DeleteAccountIdentity :execrows
+DELETE FROM forge_identities WHERE id = ? AND account_id = ?
+`
+
+type DeleteAccountIdentityParams struct {
+	ID        int64
+	AccountID int64
+}
+
+func (q *Queries) DeleteAccountIdentity(ctx context.Context, arg DeleteAccountIdentityParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAccountIdentity, arg.ID, arg.AccountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAccount = `-- name: GetAccount :one
 SELECT id, name, role, created_at FROM accounts WHERE id = ?
 `
@@ -128,33 +156,6 @@ func (q *Queries) GetAccount(ctx context.Context, id int64) (Account, error) {
 		&i.Name,
 		&i.Role,
 		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const getAccountIdentityForForge = `-- name: GetAccountIdentityForForge :one
-SELECT id, account_id, forge, forge_user_id, username, access_token, refresh_token, token_expiry, created_at, updated_at FROM forge_identities WHERE account_id = ? AND forge = ? ORDER BY updated_at DESC LIMIT 1
-`
-
-type GetAccountIdentityForForgeParams struct {
-	AccountID int64
-	Forge     string
-}
-
-func (q *Queries) GetAccountIdentityForForge(ctx context.Context, arg GetAccountIdentityForForgeParams) (ForgeIdentity, error) {
-	row := q.db.QueryRowContext(ctx, getAccountIdentityForForge, arg.AccountID, arg.Forge)
-	var i ForgeIdentity
-	err := row.Scan(
-		&i.ID,
-		&i.AccountID,
-		&i.Forge,
-		&i.ForgeUserID,
-		&i.Username,
-		&i.AccessToken,
-		&i.RefreshToken,
-		&i.TokenExpiry,
-		&i.CreatedAt,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -206,6 +207,49 @@ func (q *Queries) GetIdentityByID(ctx context.Context, id int64) (ForgeIdentity,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listAccountForgeIdentities = `-- name: ListAccountForgeIdentities :many
+SELECT id, account_id, forge, forge_user_id, username, access_token, refresh_token, token_expiry, created_at, updated_at FROM forge_identities WHERE account_id = ? AND forge = ? ORDER BY updated_at DESC, id
+`
+
+type ListAccountForgeIdentitiesParams struct {
+	AccountID int64
+	Forge     string
+}
+
+func (q *Queries) ListAccountForgeIdentities(ctx context.Context, arg ListAccountForgeIdentitiesParams) ([]ForgeIdentity, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountForgeIdentities, arg.AccountID, arg.Forge)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ForgeIdentity{}
+	for rows.Next() {
+		var i ForgeIdentity
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Forge,
+			&i.ForgeUserID,
+			&i.Username,
+			&i.AccessToken,
+			&i.RefreshToken,
+			&i.TokenExpiry,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAccountIdentities = `-- name: ListAccountIdentities :many
@@ -314,6 +358,20 @@ func (q *Queries) ListAllIdentities(ctx context.Context) ([]ForgeIdentity, error
 		return nil, err
 	}
 	return items, nil
+}
+
+const setAccountName = `-- name: SetAccountName :exec
+UPDATE accounts SET name = ? WHERE id = ?
+`
+
+type SetAccountNameParams struct {
+	Name string
+	ID   int64
+}
+
+func (q *Queries) SetAccountName(ctx context.Context, arg SetAccountNameParams) error {
+	_, err := q.db.ExecContext(ctx, setAccountName, arg.Name, arg.ID)
+	return err
 }
 
 const setAccountRole = `-- name: SetAccountRole :exec
