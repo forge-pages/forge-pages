@@ -1,0 +1,85 @@
+# 3. Deployments
+
+## 3.1 Deploy flow
+
+```
+git pages deploy ./dist
+  1. detect CI (GitHub / GitLab / Forgejo / Woodpecker / generic) from env vars
+  2. obtain credentials: CI identity token (aud = server public URL) or GIT_PAGES_TOKEN
+  3. read repo config (git-pages.yml at repo root, if present)
+  4. decide target: production or preview pr-<n> (from CI context; server re-checks)
+  5. tar + gzip the directory, stream POST /api/v1/deployments
+  6. server: authenticate → authorize → resolve/create project → extract to staging
+     → validate → atomically activate → respond with URL
+  7. CLI: print URL, write CI outputs (GITHUB_OUTPUT / dotenv), upsert preview comment
+```
+
+The request carries the archive plus metadata: target (`production` | `preview`), PR number, commit SHA, repo config (parsed by the CLI and validated again by the server).
+
+## 3.2 Authentication
+
+### CI identity token (preferred)
+
+The server accepts a JWT only if all of these hold:
+
+- `iss` matches a forge configured in the server config, and the signature verifies against that issuer's JWKS (cached, refreshed on unknown `kid`).
+- `aud` equals the server's configured audience (default: `public_url`).
+- `exp`/`nbf`/`iat` are valid, with a max token age of 10 minutes.
+
+The server normalizes the claims to:
+
+| Field | GitHub Actions | GitLab CI | Forgejo Actions (≥ 15) |
+|---|---|---|---|
+| issuer | `https://token.actions.githubusercontent.com` (GHES: `https://<host>/_services/token`) | instance URL | `<instance>/api/actions` |
+| repo ID | `repository_id` | `project_id` | `repository_id` |
+| repo path | `repository` | `project_path` | `repository` |
+| namespace match | `repository_owner_id` | `namespace_path` (equal or prefix `<path>/`, covers subgroups) | owner ID from `repository_owner_id` if present, else from `sub` (`<owner>-<id>/<repo>-<id>`); verified in M1 |
+| ref | `ref` | `ref` + `ref_type` | `ref` |
+| PR number | parsed from `ref` = `refs/pull/<n>/merge` | not in token: CLI-supplied, only when `pipeline_source` = `merge_request_event` | parsed from `ref`, as on GitHub |
+
+Gitea is treated like Forgejo, but only on versions that issue GitHub-format tokens. Otherwise, use deploy tokens.
+
+### Deploy token (fallback)
+
+- Created by a repo admin: `git pages token create github.com/acme/docs [--allow-production] [--expires 365d]`. The token is shown once and stored hashed.
+- Scoped to **one repository**. **Previews only, unless `--allow-production`** is given.
+- Sent as `Authorization: Bearer gp_…` (env `GIT_PAGES_TOKEN`). The token can't prove a ref or PR, so the CLI-supplied target and PR number are trusted within the token's scope.
+- Repo admins can list and revoke tokens. Tokens are also revoked when their project is deleted, or when the account that created them is removed.
+
+## 3.3 Authorization
+
+1. The repository's namespace must be an **enabled namespace**. For GitLab, an enabled ancestor group also counts, matched by `namespace_path` prefix.
+2. **Production** deploys require the token's `ref` to equal `refs/heads/<production branch>`. The production branch is stored server-side per project and defaults to `main` ([ADR-0007](../adr/0007-production-rules-enforced-server-side.md)). With deploy tokens, production requires `allow_production`.
+3. **Preview** deploys may only write `pr-<n>`, where `n` comes from the token when the forge provides it.
+4. No repo-config field can widen these rules.
+
+## 3.4 Projects
+
+- A project is **created implicitly** by the first authorized deploy (production or preview) from a repository.
+- Identity is `(forge host, immutable repo ID)`. The repo path is stored for display and refreshed on every deploy, so renames and transfers keep working.
+- The project name is assigned on creation (see [Routing](04-routing-and-serving.md#42-project-names)). If the name is already bound to another project, the deploy **fails** with an error that explains how to set `name:` in the repo config.
+- **Project-level settings** in the repo config (`name`, `domain`) are applied **only on production deploys**. Serving settings (`spa`, `redirects`, …) are stored per deployment, so previews test config changes too.
+
+## 3.5 Activation, retention, rollback
+
+- Upload → extract into `data/staging/<id>` → validate → move to `data/deployments/<id>` → in one SQLite transaction, set the environment's active deployment. Requests in flight keep serving the old files, and nothing is ever half-deployed.
+- **Production retention**: keep the last **3** deployments (configurable). Older ones are deleted by the GC.
+- **Rollback**: `git pages rollback <project> [<deployment-id>]` reactivates a retained production deployment. The next production deploy supersedes it as usual.
+- **Preview retention**: only the latest deployment per preview.
+
+## 3.6 Preview cleanup
+
+1. **Explicit**: CI runs `git pages deploy --delete` (alias `git pages preview delete`) on PR close. Templates handle this: GitHub/Forgejo `pull_request: closed`, GitLab environment `on_stop`.
+2. **TTL garbage collector**: previews not updated for **30 days** (configurable) are deleted. This catches failed jobs, missing workflows and fork edge cases.
+3. Humans can delete previews: `git pages preview delete <project> <n>`.
+
+## 3.7 Limits (defaults, configurable)
+
+| Limit | Default |
+|---|---|
+| Upload size (compressed) | 500 MiB |
+| Extracted size | 2 GiB |
+| File count | 50 000 |
+| Single file | 100 MiB |
+| Path length | 1 024 bytes |
+| Concurrent deploys per project | 1 (later deploys queue, max 1 waiting; the newest wins) |

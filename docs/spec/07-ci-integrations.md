@@ -1,0 +1,147 @@
+# 7. CI integrations
+
+All logic lives in `git pages deploy`. The wrappers only install the CLI and pass inputs through ([ADR-0006](../adr/0006-cli-posts-preview-comments.md) covers comments).
+
+## 7.1 Preview comment
+
+- The CLI posts **one sticky comment per PR**. It finds its earlier comment by a hidden marker `<!-- git-pages:preview -->` and edits it in place.
+- Content: preview URL, commit SHA, deploy time, and for production-relevant changes (`name`, `domain` in the repo config) a note that they only take effect after merging.
+- On preview deletion, the comment is edited to say the preview was removed.
+- The CLI uses the CI's own forge token. A missing token or insufficient permission produces a **warning, not a failure**.
+
+| Forge | Token used | Notes |
+|---|---|---|
+| GitHub | `GITHUB_TOKEN` (`pull-requests: write`) | Fork PRs: no OIDC, so no preview (see [Security](08-security.md)). |
+| Forgejo/Gitea | automatic job token | Same workflow syntax as GitHub. |
+| GitLab | `GIT_PAGES_GITLAB_TOKEN` (project access token, `api` scope, Reporter+) | Optional. Without it, the MR widget still shows the link via `environment:url`. |
+
+## 7.2 GitHub Actions
+
+```yaml
+name: pages
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  id-token: write        # CI identity token
+  pull-requests: write   # preview comment
+
+concurrency:
+  group: pages-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm run build
+      - uses: git-pages/action@v1
+        with:
+          server: https://pages.example.com
+          dir: dist
+
+  cleanup:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: git-pages/action@v1
+        with:
+          server: https://pages.example.com
+          delete: true
+```
+
+Action inputs: `server` (required), `dir`, `delete`, `config`, `comment` (default `true`), `token` (deploy token fallback), `version` (CLI version). Outputs: `url`, `project`, `environment`.
+
+## 7.3 Forgejo / Gitea Actions
+
+Same as GitHub, with `runs-on` adjusted to the instance's runner labels, with one difference: **Forgejo (≥ 15) enables CI identity tokens with a workflow key instead of `permissions: id-token: write`**:
+
+```yaml
+enable-openid-connect: true   # workflow- or job-level; Forgejo ≥ 15
+on:
+  push: { branches: [main] }
+  pull_request: { types: [opened, synchronize, reopened, closed] }
+jobs:
+  deploy:
+    if: github.event.action != 'closed'   # Forgejo supports the github.* context
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm run build
+      - uses: https://codeberg.org/git-pages/action@v1
+        with: { server: https://pages.example.com, dir: dist }
+```
+
+- Gitea versions that support OIDC use GitHub's `permissions: id-token: write` syntax.
+- The composite action is mirrored to Codeberg so instances without github.com access can use it.
+- If the instance can't issue CI identity tokens, set `token: ${{ secrets.GIT_PAGES_TOKEN }}` instead.
+- Never enable OIDC in `pull_request_target` workflows. The Forgejo docs warn that untrusted PR code can request tokens there.
+
+## 7.4 GitLab CI
+
+Via a CI/CD component:
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/git-pages/ci/deploy@1
+    inputs:
+      server: https://pages.example.com
+      dir: public
+      build_job: build     # job producing `public/` as an artifact
+```
+
+What the component expands to (roughly):
+
+```yaml
+pages:deploy:
+  image: ghcr.io/<org>/git-pages-cli:1
+  needs: [build]
+  id_tokens:
+    GIT_PAGES_ID_TOKEN:
+      aud: https://pages.example.com
+  script:
+    - git-pages deploy public
+  artifacts:
+    reports:
+      dotenv: git-pages.env           # provides GIT_PAGES_URL
+  environment:
+    name: pages/$CI_COMMIT_REF_SLUG
+    url: $GIT_PAGES_URL
+    on_stop: pages:stop
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+pages:stop:
+  image: ghcr.io/<org>/git-pages-cli:1
+  id_tokens:
+    GIT_PAGES_ID_TOKEN:
+      aud: https://pages.example.com
+  script:
+    - git-pages deploy --delete
+  environment:
+    name: pages/$CI_COMMIT_REF_SLUG
+    action: stop
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+  allow_failure: true
+```
+
+GitLab stops the environment automatically when the MR is merged or closed, which runs `pages:stop`.
+
+## 7.5 Generic CI (Woodpecker, Drone, Jenkins, …)
+
+```sh
+export GIT_PAGES_SERVER=https://pages.example.com
+export GIT_PAGES_TOKEN=gp_…              # from `git pages token create …`
+git-pages deploy ./dist --production     # or: --preview "$PR_NUMBER"
+```
+
+There's no preview comment. The URL is printed to stdout (and as JSON with `--json`).

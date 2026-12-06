@@ -1,0 +1,97 @@
+# git-pages
+
+git-pages hosts static sites built by a forge's CI. It serves a production site and per-pull-request previews for each repository.
+
+## People and access
+
+**Operator**:
+The person who runs a git-pages server and owns its server config.
+_Avoid_: Host, owner
+
+**Account**:
+A person known to a git-pages server. It is created by redeeming an invite, or by the very first login.
+_Avoid_: User (ambiguous with forge users), member, login
+
+**Admin**:
+An account allowed to create invites and manage other accounts.
+_Avoid_: Superuser, root
+
+**Invite**:
+A single-use, expiring code that lets one new account join the server.
+_Avoid_: Invitation link, signup code
+
+**Forge**:
+A git hosting service (one GitHub, GitLab or Forgejo/Gitea instance), identified by its host name.
+_Avoid_: Provider, git host, SCM
+
+**Forge identity**:
+A forge user linked to an account. One account can link identities on several forges.
+_Avoid_: Connection, linked account
+
+**Namespace**:
+A forge user or organization/group that contains repositories.
+_Avoid_: Owner, org, group (when the distinction doesn't matter)
+
+**Enabled namespace**:
+A namespace whose repositories are allowed to deploy to this server.
+_Avoid_: Allowed org, whitelisted owner
+
+## Sites
+
+**Project**:
+The site belonging to exactly one forge repository. The repository is its identity.
+_Avoid_: Site, app, page
+
+**Project name**:
+The DNS label a project is served under. It defaults to `<repo>-<owner>` and stays bound to its project once taken.
+_Avoid_: Slug, subdomain
+
+**Deployment**:
+One immutable upload of built site files for a project, together with the repo config it was deployed with.
+_Avoid_: Build, release, upload
+
+**Production**:
+A project's main environment. Only the production branch can deploy to it, and it is reachable at the project name and its custom domain.
+_Avoid_: Live, main site, prod environment
+
+**Production branch**:
+The single branch allowed to deploy production for a project.
+_Avoid_: Default branch (that's a forge concept and may differ), main
+
+**Preview**:
+A temporary environment for one open pull/merge request, reachable at `pr-<number>.<project name>`.
+_Avoid_: Review app, staging, branch deploy
+
+**Rollback**:
+Making an earlier production deployment active again.
+_Avoid_: Revert, undo
+
+**Custom domain**:
+A domain the project's owners control that serves the project's production, once DNS proves the link.
+_Avoid_: Vanity domain, CNAME
+
+**Base domain**:
+The domain under which the server serves every project name, e.g. `pages.example.com`.
+_Avoid_: Root domain, pages domain
+
+## Configuration and credentials
+
+**Server config**:
+The operator's single configuration file for a git-pages server.
+_Avoid_: Settings, global config
+
+**Repo config**:
+The optional `git-pages.yml` in a repository, describing how its site is served.
+_Avoid_: Project config, site config, pages config
+
+**CI identity token**:
+The short-lived OIDC token a forge's CI issues to a job, which proves which repository and ref the job runs for.
+_Avoid_: JWT, OIDC token (without context), job token
+
+**Deploy token**:
+A long-lived secret scoped to one repository, used by CI systems that cannot provide a CI identity token.
+_Avoid_: API key, static token, PAT
+
+**Preview comment**:
+The single, continually updated pull request comment that links to a preview.
+_Avoid_: Bot comment, PR message

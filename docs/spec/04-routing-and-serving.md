@@ -1,0 +1,79 @@
+# 4. Routing, domains & serving
+
+## 4.1 Hostnames
+
+With base domain `pages.example.com` and repo `github.com/acme/docs`:
+
+| Host | Serves |
+|---|---|
+| `pages.example.com` | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response |
+| `docs-acme.pages.example.com` | Production of the project |
+| `pr-42.docs-acme.pages.example.com` | Preview for PR/MR #42 |
+| `docs.tool.com` | Production, via a verified custom domain |
+| anything else | `404` (built-in page) |
+
+The preview prefix is always `pr-<n>`, including for GitLab merge requests. Rationale and trade-offs: [ADR-0003](../adr/0003-hostname-scheme.md).
+
+## 4.2 Project names
+
+The default is `<repo>-<owner-path>`:
+
+- The owner path is the namespace path, **innermost segment first** for GitLab subgroups: `gitlab.com/acme/web/docs` → `docs-web-acme`.
+- Normalized to a DNS label: lowercase, any character outside `[a-z0-9-]` → `-`, runs of `-` collapsed, leading/trailing `-` trimmed.
+- If longer than 63 characters, it's truncated to 56 characters + `-` + a 6-hex hash of the full repo path.
+- Reserved names (`api`, `www`, `admin`, `auth`, `_*`, …) are rejected.
+
+**Binding.** The first project to use a name binds it permanently (until the project is deleted). A rename of the repo or owner does **not** change the name. Clashes, e.g. `github.com/acme/docs` vs `gitlab.com/acme/docs`, or `my-docs`/`acme` vs `my`/`docs-acme`, fail the second project's deploy with:
+
+```
+error: project name "docs-acme" is already used by gitlab.com/acme/docs.
+       Set `name: <other-name>` in git-pages.yml (applies on the next production deploy).
+```
+
+**Override.** `name:` in the repo config overrides the default. It is applied on production deploys only, and subject to the same binding rules. A renamed project releases its old name immediately; old hostnames are not redirected in v1.
+
+## 4.3 Custom domains
+
+- Declared in the repo config: `domain: docs.tool.com` (one per project in v1). Applied on **production deploys only**, so a PR can never claim a domain.
+- **Verification** (checked on deploy, then every 6 hours, and on `git pages domain recheck <project>`):
+  - Subdomain: `CNAME docs.tool.com → docs-acme.pages.example.com`, **or**
+  - Apex/other: `TXT _git-pages.docs.tool.com = "docs-acme"`, plus A/AAAA records pointing at the server.
+- The first project to verify a domain owns it. A domain already verified by another project is rejected.
+- A domain that fails verification for 7 days in a row is detached (and its cert is no longer approved).
+- Custom domains serve **production only**. Previews always use the base domain.
+- `www.` ↔ apex redirects are out of scope for v1. Users declare the domain they want.
+
+## 4.4 TLS & reverse proxy
+
+The server speaks **plain HTTP only**. TLS is the reverse proxy's job ([ADR-0004](../adr/0004-tls-via-reverse-proxy-caddy.md)). **Caddy is the reference proxy**, and the project ships a Caddyfile and docker-compose.
+
+- The server exposes `GET /tls/ask?domain=<host>` on a **separate internal listener** (default `127.0.0.1:8081`, never public). It returns `200` only for:
+  - the base domain,
+  - `<project name>.<base>` for existing projects,
+  - `pr-<n>.<project name>.<base>` for existing previews,
+  - verified custom domains.
+- Caddy's `on_demand_tls` uses this endpoint, so certificates are issued per host on first request.
+- **Certificate volume**: two-level preview hosts can't share a single `*.pages.example.com` wildcard, so each preview gets its own certificate. Let's Encrypt allows a limited number of new certificates per registered domain per week. Mitigations:
+  - Caddy falls back to ZeroSSL automatically.
+  - Operators can optionally add a DNS-01 wildcard `*.pages.example.com` for production hosts.
+  - Using a dedicated registered domain for pages is recommended (see [Security](08-security.md)).
+- **DNS**: the operator creates `pages.example.com` and `*.pages.example.com`. Per RFC 4592 the wildcard also matches `pr-42.docs-acme.pages.example.com`, because the intermediate name doesn't exist explicitly. Behaviour should be verified per DNS provider.
+
+## 4.5 Serving rules
+
+For a request to a resolved environment, the server resolves the path in this order:
+
+1. **Redirect rules** from the deployment's repo config (first match wins).
+2. **Exact file**. A directory path without a trailing slash is redirected with `301` to the path with `/`, and a directory with a slash serves its `index.html`.
+3. **Clean URLs** (default on): `/about` → `/about.html`.
+4. **SPA fallback** (if `spa: true`): `/index.html` with status `200` for paths without a file extension.
+5. **Custom 404**: the configured `not_found` file (default `404.html`) with status `404`.
+6. Built-in 404.
+
+Then:
+
+- **Header rules** from the repo config are applied after resolution.
+- **Defaults**: `ETag`/`Last-Modified` with conditional requests, `Content-Type` by extension, `Cache-Control: public, max-age=0, must-revalidate` unless overridden.
+- **Previews** always add `X-Robots-Tag: noindex`.
+- Only `GET`/`HEAD`. Range requests are supported.
+- Precompressed `.br`/`.gz` siblings are **not** in v1 (on-the-fly compression is left to Caddy).
