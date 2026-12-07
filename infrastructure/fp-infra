@@ -254,6 +254,7 @@ cmd_update() {
   if [[ -d .git ]]; then
     run git fetch --tags --quiet
     [[ -n $tag ]] || tag=$(git tag --list --sort=-v:refname | grep -Ev -- '-beta' | head -1)
+    [[ -n $tag ]] || tag=$(git -c versionsort.suffix=- tag --list --sort=-v:refname | head -1)
     [[ -n $tag ]] || die "no release tag found"
     info "checking out $tag"
     run git checkout --quiet "$tag"

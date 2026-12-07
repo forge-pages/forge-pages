@@ -21,7 +21,8 @@ The wildcard covers projects (`docs-acme.pages.example.com`) and, per RFC 4592, 
 
 ```sh
 git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages
-git checkout "$(git tag --sort=-v:refname | grep -v beta | head -1)"
+tag=$(git tag --sort=-v:refname | grep -v -- -beta | head -1)   # newest stable release
+git checkout "${tag:-$(git -c versionsort.suffix=- tag --sort=-v:refname | head -1)}"   # else newest pre-release
 ./fp-infra setup
 ./fp-infra start
 ```

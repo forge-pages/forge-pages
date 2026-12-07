@@ -18,7 +18,8 @@ Requirements: a Linux host with Docker (Compose v2), ports 80 and 443 reachable,
 
 ```sh
 git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages
-git checkout "$(git tag --sort=-v:refname | grep -v beta | head -1)"
+tag=$(git tag --sort=-v:refname | grep -v -- -beta | head -1)   # newest stable release
+git checkout "${tag:-$(git -c versionsort.suffix=- tag --sort=-v:refname | head -1)}"   # else newest pre-release
 ./fp-infra setup     # .env + server.yml, encryption key, base domain, ACME e-mail
 ./fp-infra start
 ```
