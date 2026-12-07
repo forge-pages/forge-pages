@@ -1,91 +1,45 @@
 package cli
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
-	"time"
 
+	"github.com/forge-pages/forge-pages/cli/internal/api"
+	"github.com/forge-pages/forge-pages/cli/internal/credentials"
 	"github.com/forge-pages/forge-pages/libs/apierr"
-	"github.com/forge-pages/forge-pages/libs/version"
 )
 
-// Credentials are stored in ~/.config/forge-pages/credentials.json (mode 0600), keyed by server URL.
-type Credentials struct {
-	Default string                  `json:"default,omitempty"`
-	Servers map[string]*ServerLogin `json:"servers"`
+// session is the stored credentials, loaded once per command run.
+type session struct {
+	path string
+	file *credentials.File
+	err  error // loading failed; file is empty then
 }
 
-// ServerLogin is a session on one server.
-type ServerLogin struct {
-	Token   string `json:"token"`
-	Account string `json:"account,omitempty"`
-}
-
-func credentialsPath(g *Globals) (string, error) {
-	dir := g.env("XDG_CONFIG_HOME")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
+// credentials loads the credentials file on first use.
+func (g *Globals) credentials() *session {
+	if g.creds == nil {
+		s := &session{}
+		s.path, s.err = credentials.Path(g.env)
+		if s.err == nil {
+			s.file, s.err = credentials.Load(s.path)
+		} else {
+			s.file = &credentials.File{Servers: map[string]*credentials.Login{}}
 		}
-		dir = filepath.Join(home, ".config")
+		g.creds = s
 	}
-	return filepath.Join(dir, "forge-pages", "credentials.json"), nil
+	return g.creds
 }
 
-func loadCredentials(g *Globals) (*Credentials, error) {
-	c := &Credentials{Servers: map[string]*ServerLogin{}}
-	p, err := credentialsPath(g)
-	if err != nil {
-		return c, err
+// saveCredentials writes the (changed) credentials file.
+func (g *Globals) saveCredentials() error {
+	s := g.credentials()
+	if s.path == "" {
+		return s.err
 	}
-	raw, err := os.ReadFile(p)
-	if errors.Is(err, os.ErrNotExist) {
-		p = filepath.Join(filepath.Dir(filepath.Dir(p)), "git-pages", "credentials.json")
-		raw, err = os.ReadFile(p)
-	}
-	if errors.Is(err, os.ErrNotExist) {
-		return c, nil
-	}
-	if err != nil {
-		return c, err
-	}
-	if err := json.Unmarshal(raw, c); err != nil {
-		return c, fmt.Errorf("%s: %w", p, err)
-	}
-	if c.Servers == nil {
-		c.Servers = map[string]*ServerLogin{}
-	}
-	return c, nil
-}
-
-func saveCredentials(g *Globals, c *Credentials) error {
-	p, err := credentialsPath(g)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	raw, _ := json.MarshalIndent(c, "", "  ")
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return s.file.Save(s.path)
 }
 
 func normalizeServer(s string) (string, error) {
@@ -129,92 +83,35 @@ func (g *Globals) serverURL() (string, error) {
 		s = g.env("FORGE_PAGES_SERVER")
 	}
 	if s == "" {
-		if c, err := loadCredentials(g); err == nil {
-			s = c.Default
-		}
+		s = g.credentials().file.Default
 	}
 	if s == "" {
-		return "", apierr.BadRequest("no_server", "no server given").
+		return "", apierr.New("no_server", "no server given").
 			WithHint("Pass --server https://pages.example.com, set FORGE_PAGES_SERVER, or log in first.")
 	}
 	return normalizeServer(s)
 }
 
-// Client is a small API client.
-type Client struct {
-	Server string
-	Token  string
-	HTTP   *http.Client
+// client is an API client for the server, with the stored session when there is one; needLogin
+// requires one. CI commands authenticate differently and use anonClient.
+func (g *Globals) client(needLogin bool) (*api.Client, error) {
+	c, err := g.anonClient()
+	if err != nil {
+		return nil, err
+	}
+	tok := g.credentials().file.Token(c.Server())
+	if needLogin && tok == "" {
+		return nil, apierr.New("not_logged_in", "you are not logged in to %s", c.Server()).
+			WithHint("Run: git pages login --server %s", c.Server())
+	}
+	return c.WithToken(tok), nil
 }
 
-func (g *Globals) client(needLogin bool) (*Client, error) {
+// anonClient is an API client for the server without a session.
+func (g *Globals) anonClient(opts ...api.Option) (*api.Client, error) {
 	srv, err := g.serverURL()
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{Server: srv, HTTP: &http.Client{Timeout: 60 * time.Second}}
-	creds, _ := loadCredentials(g)
-	if l := creds.Servers[srv]; l != nil {
-		c.Token = l.Token
-	}
-	if needLogin && c.Token == "" {
-		return nil, apierr.Unauthorized("not_logged_in", "you are not logged in to %s", srv).
-			WithHint("Run: git pages login --server %s", srv)
-	}
-	return c, nil
-}
-
-func (c *Client) url(path string) string { return c.Server + path }
-
-// Do sends a JSON request and decodes the JSON response into out.
-func (c *Client) Do(ctx context.Context, method, path string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.url(path), body)
-	if err != nil {
-		return err
-	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	return c.send(req, out)
-}
-
-func (c *Client) send(req *http.Request, out any) error {
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "forge-pages/"+version.Get().Version)
-	if c.Token != "" && req.Header.Get("Authorization") == "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return fmt.Errorf("can't reach %s: %w", c.Server, err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode >= 400 {
-		var e struct {
-			Error *apierr.Error `json:"error"`
-		}
-		if json.Unmarshal(raw, &e) == nil && e.Error != nil {
-			e.Error.Status = resp.StatusCode
-			return e.Error
-		}
-		return fmt.Errorf("%s %s: HTTP %d: %s", req.Method, req.URL.Path, resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-	if out != nil && len(raw) > 0 {
-		if err := json.Unmarshal(raw, out); err != nil {
-			return fmt.Errorf("unexpected response from %s: %w", c.Server, err)
-		}
-	}
-	return nil
+	return api.New(srv, opts...), nil
 }

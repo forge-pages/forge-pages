@@ -1,226 +1,214 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
-	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/forge-pages/forge-pages/cli/internal/api"
+	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
-// fetch GETs a list for a picker (never printed, even with --json).
-func (g *Globals) fetch(cmd *cobra.Command, path string, out any) error {
-	c, err := g.client(true)
-	if err != nil {
-		return err
-	}
-	return c.Do(cmd.Context(), http.MethodGet, path, nil, out)
-}
+// The argument pickers below fetch candidates for a missing positional argument. Fetching never
+// prints, even with --json.
 
 // projectArg picks a project by name. keep filters the candidates (nil: all readable projects).
-func (g *Globals) projectArg(keep func(apitypes.Project) bool) argPick {
+func projectArg(keep func(apitypes.Project) bool) argPick {
 	return argPick{
 		Name: "project",
 		Hint: "List projects with: git pages project list",
-		Choices: func(cmd *cobra.Command, _ []string) ([]Choice, error) {
-			var ps []apitypes.Project
-			if err := g.fetch(cmd, apitypes.ProjectsPath, &ps); err != nil {
-				return nil, err
-			}
+		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
+			ps, err := projectsWhere(cmd, c, keep)
 			var out []Choice
 			for _, p := range ps {
-				if keep == nil || keep(p) {
-					out = append(out, Choice{Value: p.Name, Label: fmt.Sprintf("%s/%s  (%s)", p.Forge, p.Repo, p.Permission)})
-				}
+				out = append(out, Choice{Value: p.Name, Label: fmt.Sprintf("%s  (%s)", p.RepoRef(), p.Permission)})
 			}
-			return out, nil
+			return out, err
 		},
 	}
 }
 
-func canWrite(p apitypes.Project) bool { return p.Permission == "write" || p.Permission == "admin" }
-func isAdmin(p apitypes.Project) bool  { return p.Permission == "admin" }
-
-// repoArg picks a repository (<host>/<owner>/<repo>) among existing projects.
-func (g *Globals) repoArg() argPick {
-	pick := g.projectArg(isAdmin)
-	pick.Name = "repository"
-	pick.Hint = "Pass <host>/<owner>/<repo>, e.g. github.com/acme/docs (the repository needs no project yet)"
-	inner := pick.Choices
-	pick.Choices = func(cmd *cobra.Command, prev []string) ([]Choice, error) {
-		cs, err := inner(cmd, prev)
-		for i := range cs {
-			repo, _, _ := strings.Cut(cs[i].Label, "  ")
-			cs[i] = Choice{Value: repo, Label: cs[i].Value}
-		}
-		return cs, err
+func projectsWhere(cmd *cobra.Command, c *api.Client, keep func(apitypes.Project) bool) ([]apitypes.Project, error) {
+	ps, err := c.Projects(cmd.Context())
+	if err != nil || keep == nil {
+		return ps, err
 	}
-	return pick
+	var out []apitypes.Project
+	for _, p := range ps {
+		if keep(p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// repoArg picks a repository (<host>/<owner>/<repo>) among the projects you administer.
+func repoArg() argPick {
+	return argPick{
+		Name: "repository",
+		Hint: "Pass <host>/<owner>/<repo>, e.g. github.com/acme/docs (the repository needs no project yet)",
+		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
+			ps, err := projectsWhere(cmd, c, apitypes.Project.IsAdmin)
+			var out []Choice
+			for _, p := range ps {
+				out = append(out, Choice{Value: p.RepoRef(), Label: p.Name})
+			}
+			return out, err
+		},
+	}
 }
 
 // previewArg picks a preview number of the project in prev[0].
-func (g *Globals) previewArg() argPick {
+func previewArg() argPick {
 	return argPick{
 		Name: "preview",
 		Hint: "List previews with: git pages preview list <project>",
-		Choices: func(cmd *cobra.Command, prev []string) ([]Choice, error) {
-			var ps []struct {
-				Number    int64     `json:"number"`
-				URL       string    `json:"url"`
-				UpdatedAt time.Time `json:"updated_at"`
-			}
-			if err := g.fetch(cmd, apitypes.ProjectPath(prev[0])+"/previews", &ps); err != nil {
-				return nil, err
-			}
+		Choices: func(cmd *cobra.Command, c *api.Client, prev []string) ([]Choice, error) {
+			ps, err := c.Previews(cmd.Context(), prev[0])
 			var out []Choice
 			for _, p := range ps {
-				out = append(out, Choice{Value: strconv.FormatInt(p.Number, 10), Label: fmt.Sprintf("pr-%d  %s  updated %s", p.Number, p.URL, date(p.UpdatedAt))})
+				out = append(out, Choice{
+					Value: strconv.FormatInt(p.Number, 10),
+					Label: fmt.Sprintf("%s  %s  updated %s", format.PreviewName(p.Number), p.URL, format.Date(p.UpdatedAt)),
+				})
 			}
-			return out, nil
+			return out, err
 		},
 	}
 }
 
 // tokenArg picks a deploy token id of the project in prev[0].
-func (g *Globals) tokenArg() argPick {
+func tokenArg() argPick {
 	return argPick{
 		Name: "token",
 		Hint: "List tokens with: git pages token list <project>",
-		Choices: func(cmd *cobra.Command, prev []string) ([]Choice, error) {
-			var ts []struct {
-				ID              int64      `json:"id"`
-				AllowProduction bool       `json:"allow_production"`
-				Description     string     `json:"description"`
-				ExpiresAt       *time.Time `json:"expires_at"`
-				LastUsedAt      *time.Time `json:"last_used_at"`
-			}
-			if err := g.fetch(cmd, apitypes.ProjectPath(prev[0])+"/tokens", &ts); err != nil {
-				return nil, err
-			}
+		Choices: func(cmd *cobra.Command, c *api.Client, prev []string) ([]Choice, error) {
+			ts, err := c.Tokens(cmd.Context(), prev[0])
 			var out []Choice
 			for _, t := range ts {
-				scope := "previews"
-				if t.AllowProduction {
-					scope = "previews+production"
-				}
-				label := fmt.Sprintf("%s, expires %s, last used %s", scope, datep(t.ExpiresAt), datep(t.LastUsedAt))
+				label := fmt.Sprintf("%s, expires %s, last used %s", format.TokenScope(t.AllowProduction), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt))
 				if t.Description != "" {
 					label = t.Description + "  " + label
 				}
 				out = append(out, Choice{Value: strconv.FormatInt(t.ID, 10), Label: label})
 			}
-			return out, nil
+			return out, err
 		},
 	}
 }
 
 // namespaceArg picks an enabled namespace.
-func (g *Globals) namespaceArg() argPick {
+func namespaceArg() argPick {
 	return argPick{
 		Name: "namespace",
 		Hint: "List namespaces with: git pages namespace list",
-		Choices: func(cmd *cobra.Command, _ []string) ([]Choice, error) {
-			var ns []apitypes.Namespace
-			if err := g.fetch(cmd, apitypes.NamespacesPath, &ns); err != nil {
-				return nil, err
-			}
+		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
+			ns, err := c.Namespaces(cmd.Context())
 			var out []Choice
 			for _, n := range ns {
-				out = append(out, Choice{Value: n.Namespace, Label: n.Kind + ", " + n.MembersLabel()})
+				out = append(out, Choice{Value: n.Namespace, Label: n.Kind + ", " + format.Members(n)})
 			}
-			return out, nil
+			return out, err
 		},
 	}
 }
 
-// memberArg picks a member identity of the namespace in args[0].
-func (g *Globals) memberArg() argPick {
+// memberArg picks a member identity of the namespace in prev[0].
+func memberArg() argPick {
 	return argPick{
 		Name: "member",
 		Hint: "Pass the member identity as <forge host>/<username>; list members with: git pages namespace list",
-		Choices: func(cmd *cobra.Command, args []string) ([]Choice, error) {
-			var ns []apitypes.Namespace
-			if err := g.fetch(cmd, apitypes.NamespacesPath, &ns); err != nil {
-				return nil, err
-			}
+		Choices: func(cmd *cobra.Command, c *api.Client, prev []string) ([]Choice, error) {
+			ns, err := c.Namespaces(cmd.Context())
 			var out []Choice
 			for _, n := range ns {
-				if len(args) == 0 || !strings.EqualFold(n.Namespace, strings.Trim(args[0], "/")) {
+				if !strings.EqualFold(n.Namespace, strings.Trim(prev[0], "/")) {
 					continue
 				}
 				for _, m := range n.Members {
 					label := m.AccountName
-					if f := m.Flag(); f != "" {
+					if f := format.MemberFlag(m); f != "" {
 						label += "  " + f
 					}
 					out = append(out, Choice{Value: m.Identity, Label: label})
 				}
 			}
-			return out, nil
+			return out, err
 		},
 	}
 }
 
 // inviteArg picks an open invite.
-func (g *Globals) inviteArg() argPick {
+func inviteArg() argPick {
 	return argPick{
 		Name: "invite",
 		Hint: "List invites with: git pages invite list",
-		Choices: func(cmd *cobra.Command, _ []string) ([]Choice, error) {
-			var is []struct {
-				ID        int64     `json:"id"`
-				Role      string    `json:"role"`
-				Status    string    `json:"status"`
-				ExpiresAt time.Time `json:"expires_at"`
-			}
-			if err := g.fetch(cmd, "/api/v1/invites", &is); err != nil {
-				return nil, err
-			}
+		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
+			is, err := c.Invites(cmd.Context())
 			var out []Choice
 			for _, i := range is {
-				if i.Status == "open" {
-					out = append(out, Choice{Value: strconv.FormatInt(i.ID, 10), Label: fmt.Sprintf("%s, expires %s", i.Role, date(i.ExpiresAt))})
+				if i.Status == apitypes.InviteOpen {
+					out = append(out, Choice{Value: strconv.FormatInt(i.ID, 10), Label: fmt.Sprintf("%s, expires %s", i.Role, format.Date(i.ExpiresAt))})
 				}
+			}
+			return out, err
+		},
+	}
+}
+
+// userArg picks an account; role filters by current role ("" for all).
+func userArg(role string) argPick {
+	return argPick{
+		Name: "account",
+		Hint: "List accounts with: git pages user list",
+		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
+			us, err := c.Users(cmd.Context())
+			var out []Choice
+			for _, u := range us {
+				if role == "" || u.Role == role {
+					out = append(out, Choice{Value: strconv.FormatInt(u.ID, 10), Label: fmt.Sprintf("%s (%s)  %s", u.Name, u.Role, format.Identities(u.Identities))})
+				}
+			}
+			return out, err
+		},
+	}
+}
+
+// identityArg picks one of your own identities from me.
+func identityArg(me apitypes.Me) argPick {
+	return argPick{
+		Name: "identity",
+		Hint: "List yours with: git pages whoami",
+		Choices: func(*cobra.Command, *api.Client, []string) ([]Choice, error) {
+			var out []Choice
+			for _, i := range me.Identities {
+				out = append(out, Choice{Value: i.Ref(), Label: "id " + i.UserID})
 			}
 			return out, nil
 		},
 	}
 }
 
-// userArg picks an account; role filters by current role ("" for all).
-func (g *Globals) userArg(role string) argPick {
-	return argPick{
-		Name: "account",
-		Hint: "List accounts with: git pages user list",
-		Choices: func(cmd *cobra.Command, _ []string) ([]Choice, error) {
-			var us []struct {
-				ID         int64  `json:"id"`
-				Name       string `json:"name"`
-				Role       string `json:"role"`
-				Identities []struct {
-					Forge    string `json:"forge"`
-					Username string `json:"username"`
-				} `json:"identities"`
-			}
-			if err := g.fetch(cmd, "/api/v1/users", &us); err != nil {
-				return nil, err
-			}
-			var out []Choice
-			for _, u := range us {
-				if role != "" && u.Role != role {
-					continue
-				}
-				var ids []string
-				for _, i := range u.Identities {
-					ids = append(ids, i.Forge+"/"+i.Username)
-				}
-				out = append(out, Choice{Value: strconv.FormatInt(u.ID, 10), Label: fmt.Sprintf("%s (%s)  %s", u.Name, u.Role, strings.Join(ids, ", "))})
-			}
-			return out, nil
-		},
+// intArg parses a positive number argument.
+func intArg(s, what string) (int64, error) {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s must be a positive number, got %q", what, s)
 	}
+	return n, nil
+}
+
+// accountName looks up an account's name for messages, falling back to "account <id>".
+func accountName(cmd *cobra.Command, c *api.Client, id int64) string {
+	us, _ := c.Users(cmd.Context())
+	for _, u := range us {
+		if u.ID == id {
+			return cmp.Or(u.Name, fmt.Sprintf("account %d", id))
+		}
+	}
+	return fmt.Sprintf("account %d", id)
 }

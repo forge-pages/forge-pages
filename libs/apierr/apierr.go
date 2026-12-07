@@ -8,7 +8,8 @@ import (
 	"net/http"
 )
 
-// Error is a client-facing error.
+// Error is a client-facing error. Status is the HTTP status for errors from (or for) the API, and
+// 0 for errors that never crossed HTTP (see New).
 type Error struct {
 	Status  int    `json:"-"`
 	Code    string `json:"code"`
@@ -32,6 +33,12 @@ func (e *Error) WithHint(format string, args ...any) *Error {
 
 func newf(status int, code, format string, args ...any) *Error {
 	return &Error{Status: status, Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// New is an error without an HTTP status, for clients reporting their own failures (a missing
+// argument, no terminal) in the same {code, message, hint} shape as API errors.
+func New(code, format string, args ...any) *Error {
+	return newf(0, code, format, args...)
 }
 
 func BadRequest(code, format string, args ...any) *Error {

@@ -1,6 +1,9 @@
 // Package tui is the full-screen terminal UI (`git pages tui`): browse projects, previews,
 // deployments, tokens, domains, namespaces, invites and users, and act on them, through the same
 // HTTP API as the CLI.
+//
+// All model state changes happen in Update. Commands (screen loads, actions) run off the UI
+// goroutine and only return messages; they read the immutable options and their own arguments.
 package tui
 
 import (
@@ -16,29 +19,28 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/forge-pages/forge-pages/cli/internal/api"
+	"github.com/forge-pages/forge-pages/cli/internal/format"
+	"github.com/forge-pages/forge-pages/cli/internal/login"
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
-
-// Client is the API client (cli.Client satisfies it).
-type Client interface {
-	Do(ctx context.Context, method, path string, in, out any) error
-}
 
 // Options configure the TUI.
 type Options struct {
-	Client Client
-	Server string
-	Open   func(url string) // opens a URL in the browser
+	Client *api.Client        // logged in
+	Open   func(url string)   // opens a URL in the browser
+	Poll   login.PollInterval // overrides the login poll interval (tests)
 }
 
 // Run starts the TUI and blocks until the user quits.
 func Run(ctx context.Context, opts Options) error {
-	var me meInfo
-	if err := opts.Client.Do(ctx, "GET", "/api/v1/me", nil, &me); err != nil {
+	me, err := opts.Client.Me(ctx)
+	if err != nil {
 		return err
 	}
 	m := newModel(ctx, opts, me)
-	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx)).Run()
+	_, err = tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx)).Run()
 	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
 		return nil //nolint:nilerr // interrupted by a signal: a normal way to leave
 	}
@@ -48,9 +50,16 @@ func Run(ctx context.Context, opts Options) error {
 // ---- screen definitions ----
 
 type row struct {
-	key   string // identifies the row for actions (name, id, …)
+	key   string // identifies the row in messages (name, id, …)
 	cells []string
 	url   string // opened with "o"
+	data  any    // the API value the row shows, for actions
+}
+
+// payload is the row's API value as a T.
+func payload[T any](r row) (T, bool) {
+	v, ok := r.data.(T)
+	return v, ok
 }
 
 type col struct {
@@ -83,10 +92,15 @@ type action struct {
 	run       func(ctx context.Context, r row, input string) (result, error)
 }
 
+func (a action) binding() key.Binding {
+	return key.NewBinding(key.WithKeys(a.key), key.WithHelp(a.key, a.help))
+}
+
 type screen struct {
 	title   string
 	columns []col
 	load    func(ctx context.Context) ([]row, error)
+	forges  bool // its dialogs use the login forges: load them along with the rows
 	actions []action
 	enter   func(r row) *group // drill down
 	empty   string
@@ -120,20 +134,10 @@ type screenState struct {
 }
 
 func newScreenState(s *screen) *screenState {
-	km := table.KeyMap{
-		LineUp:       key.NewBinding(key.WithKeys("up", "k")),
-		LineDown:     key.NewBinding(key.WithKeys("down", "j")),
-		PageUp:       key.NewBinding(key.WithKeys("pgup")),
-		PageDown:     key.NewBinding(key.WithKeys("pgdown")),
-		HalfPageUp:   key.NewBinding(key.WithKeys("ctrl+u")),
-		HalfPageDown: key.NewBinding(key.WithKeys("ctrl+d")),
-		GotoTop:      key.NewBinding(key.WithKeys("home")),
-		GotoBottom:   key.NewBinding(key.WithKeys("end")),
-	}
 	st := table.DefaultStyles()
 	st.Header = st.Header.BorderStyle(lipgloss.NormalBorder()).BorderBottom(true).BorderForeground(colDim).Bold(true)
 	st.Selected = st.Selected.Foreground(lipgloss.Color("0")).Background(colAccent).Bold(false)
-	t := table.New(table.WithFocused(true), table.WithKeyMap(km), table.WithStyles(st))
+	t := table.New(table.WithFocused(true), table.WithKeyMap(keys.table), table.WithStyles(st))
 	ss := &screenState{def: s, table: t}
 	ss.layout(100, 20) // the table needs columns before rows; resized on the first WindowSizeMsg
 	return ss
@@ -149,17 +153,8 @@ func (s *screenState) selected() (row, bool) {
 
 func (s *screenState) applyFilter() {
 	s.shown = s.shown[:0]
-	terms := strings.Fields(strings.ToLower(s.filter))
 	for _, r := range s.rows {
-		hay := strings.ToLower(strings.Join(r.cells, " "))
-		ok := true
-		for _, t := range terms {
-			if !strings.Contains(hay, t) {
-				ok = false
-				break
-			}
-		}
-		if ok {
+		if format.Match(s.filter, r.cells...) {
 			s.shown = append(s.shown, r)
 		}
 	}
@@ -222,25 +217,7 @@ func (s *screenState) layout(width, height int) {
 
 // ---- model ----
 
-type meInfo struct {
-	Account struct {
-		ID   int64  `json:"id"`
-		Name string `json:"name"`
-		Role string `json:"role"`
-	} `json:"account"`
-}
-
-type modal int
-
-const (
-	modalNone modal = iota
-	modalConfirm
-	modalInput
-	modalReveal
-	modalHelp
-	modalWait
-)
-
+// pending is an action on its way through its dialogs.
 type pending struct {
 	act   action
 	row   row
@@ -251,7 +228,7 @@ type pending struct {
 type model struct {
 	ctx    context.Context
 	opts   Options
-	me     meInfo
+	me     apitypes.Me
 	stack  []*group
 	width  int
 	height int
@@ -261,21 +238,12 @@ type model struct {
 	busy      int
 	spinner   spinner.Model
 
-	modal       modal
-	pending     *pending
-	confirmText string
-	input       textinput.Model
-	inputPrompt string
-	revealTitle string
-	reveal      string
-	waitTitle   string
-	waitText    string
-	waitCancel  context.CancelFunc
+	dialog dialog // shown over the current screen, and gets the keys; nil: none
 
 	filtering   bool
 	filterInput textinput.Model
 
-	forges forgeList
+	forges []string // hosts of the forges with login, as last loaded
 }
 
 type loadedMsg struct {
@@ -284,6 +252,9 @@ type loadedMsg struct {
 	err  error
 }
 
+// forgesLoadedMsg carries the hosts of the forges with login configured.
+type forgesLoadedMsg struct{ hosts []string }
+
 type doneMsg struct {
 	st     *screenState
 	res    result
@@ -291,10 +262,9 @@ type doneMsg struct {
 	waited bool // the result of a wait step
 }
 
-func newModel(ctx context.Context, opts Options, me meInfo) *model {
+func newModel(ctx context.Context, opts Options, me apitypes.Me) *model {
 	m := &model{ctx: ctx, opts: opts, me: me, width: 100, height: 30}
 	m.spinner = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(lipgloss.NewStyle().Foreground(colAccent)))
-	m.input = textinput.New()
 	m.filterInput = textinput.New()
 	m.filterInput.Prompt = "/"
 	m.stack = []*group{m.rootGroup()}
@@ -309,9 +279,29 @@ func (m *model) Init() tea.Cmd { return tea.Batch(m.spinner.Tick, m.load(m.curre
 func (m *model) load(st *screenState) tea.Cmd {
 	st.loading = true
 	ctx := m.ctx
-	return func() tea.Msg {
+	rows := func() tea.Msg {
 		rows, err := st.def.load(ctx)
 		return loadedMsg{st: st, rows: rows, err: err}
+	}
+	if !st.def.forges {
+		return rows
+	}
+	return tea.Batch(rows, m.loadForges())
+}
+
+// loadForges fetches the login forges; dialogs prefill from them when they are known.
+func (m *model) loadForges() tea.Cmd {
+	ctx, c := m.ctx, m.opts.Client
+	return func() tea.Msg {
+		fs, err := c.LoginForges(ctx)
+		if err != nil {
+			return nil // optional: dialogs just don't prefill
+		}
+		hosts := make([]string, len(fs))
+		for i, f := range fs {
+			hosts[i] = f.Host
+		}
+		return forgesLoadedMsg{hosts: hosts}
 	}
 }
 
@@ -375,187 +365,162 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			st.layout(st.width, st.height) // column widths follow the content
 		}
 		return m, nil
+	case forgesLoadedMsg:
+		m.forges = msg.hosts
+		return m, nil
 	case doneMsg:
-		m.busy--
-		if msg.waited {
-			if m.modal == modalWait {
-				m.modal = modalNone
-			}
-			m.waitCancel()
-			m.waitCancel = nil
-			if errors.Is(msg.err, context.Canceled) {
-				m.setStatus("Cancelled.", false)
-				return m, nil
-			}
-		}
-		if msg.err != nil {
-			m.setStatus(errText(msg.err), true)
-			return m, nil
-		}
-		if w := msg.res.wait; w != nil {
-			return m, m.startWait(msg.st, w)
-		}
-		if a := msg.res.prompt; a != nil {
-			return m, m.trigger(msg.st, *a)
-		}
-		m.setStatus(msg.res.status, false)
-		if msg.res.reveal != "" {
-			m.modal, m.reveal, m.revealTitle = modalReveal, msg.res.reveal, msg.res.revealTitle
-		}
-		if msg.res.pop && len(m.stack) > 1 {
-			m.stack = m.stack[:len(m.stack)-1]
-			return m, m.load(m.current())
-		}
-		return m, m.load(msg.st)
+		return m, m.done(msg)
 	case tea.KeyMsg:
-		return m.key(msg)
+		return m, m.key(msg)
 	}
 	return m, nil
 }
 
-func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if k.String() == "ctrl+c" {
-		return m, tea.Quit
+// done handles an action's (or wait step's) result.
+func (m *model) done(msg doneMsg) tea.Cmd {
+	m.busy--
+	if msg.waited {
+		if d, ok := m.dialog.(*waitDialog); ok {
+			d.cancel()
+			m.dialog = nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			m.setStatus("Cancelled.", false)
+			return nil
+		}
+	}
+	if msg.err != nil {
+		m.setStatus(errText(msg.err), true)
+		return nil
+	}
+	if w := msg.res.wait; w != nil {
+		return m.startWait(msg.st, w)
+	}
+	if a := msg.res.prompt; a != nil {
+		return m.trigger(msg.st, *a)
+	}
+	m.setStatus(msg.res.status, false)
+	if msg.res.reveal != "" {
+		m.dialog = &revealDialog{title: msg.res.revealTitle, body: msg.res.reveal}
+	}
+	if msg.res.pop && len(m.stack) > 1 {
+		m.stack = m.stack[:len(m.stack)-1]
+		return m.load(m.current())
+	}
+	return m.load(msg.st)
+}
+
+func (m *model) key(k tea.KeyMsg) tea.Cmd {
+	if key.Matches(k, keys.forceQuit) {
+		return tea.Quit
 	}
 	// Keys typed in quick succession can arrive as one message ("4n"); outside text fields each is
 	// its own command.
-	if k.Type == tea.KeyRunes && len(k.Runes) > 1 && !k.Paste && m.modal != modalInput && !m.filtering {
+	if _, typing := m.dialog.(*inputDialog); k.Type == tea.KeyRunes && len(k.Runes) > 1 && !k.Paste && !typing && !m.filtering {
 		var cmds []tea.Cmd
 		for _, r := range k.Runes {
-			_, cmd := m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}, Alt: k.Alt})
-			cmds = append(cmds, cmd)
+			cmds = append(cmds, m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}, Alt: k.Alt}))
 		}
-		return m, tea.Batch(cmds...)
+		return tea.Batch(cmds...)
 	}
-	switch m.modal {
-	case modalConfirm:
-		switch k.String() {
-		case "y", "Y":
-			m.modal = modalNone
-			return m, m.run(m.pending)
-		case "n", "N", "esc", "q":
-			m.modal, m.pending = modalNone, nil
-			m.setStatus("Cancelled.", false)
-		}
-		return m, nil
-	case modalInput:
-		switch k.String() {
-		case "esc":
-			m.modal, m.pending = modalNone, nil
-			m.setStatus("Cancelled.", false)
-			return m, nil
-		case "enter":
-			p := m.pending
-			p.input = strings.TrimSpace(m.input.Value())
-			m.input.SetValue("")
-			m.modal = modalNone
-			return m, m.proceed(p)
-		}
-		var cmd tea.Cmd
-		m.input, cmd = m.input.Update(k)
-		return m, cmd
-	case modalWait:
-		if k.String() == "esc" {
-			m.waitCancel()
-		}
-		return m, nil
-	case modalReveal, modalHelp:
-		switch k.String() {
-		case "enter", "esc", "q", "?":
-			m.modal = modalNone
-		}
-		return m, nil
+	if m.dialog != nil {
+		return m.dialog.update(m, k)
 	}
-
-	st := m.current()
 	if m.filtering {
-		switch k.String() {
-		case "enter":
-			m.filtering = false
-			m.filterInput.Blur()
-		case "esc":
-			m.filtering = false
-			m.filterInput.Blur()
-			m.filterInput.SetValue("")
-			st.filter = ""
-			st.applyFilter()
-			m.resize()
-		default:
-			var cmd tea.Cmd
-			m.filterInput, cmd = m.filterInput.Update(k)
-			st.filter = m.filterInput.Value()
-			st.applyFilter()
-			return m, cmd
-		}
-		return m, nil
+		return m.filterKey(k)
 	}
 
-	g := m.group()
-	switch s := k.String(); s {
-	case "q":
+	st, g := m.current(), m.group()
+	switch {
+	case key.Matches(k, keys.quit):
 		if len(m.stack) == 1 {
-			return m, tea.Quit
+			return tea.Quit
 		}
 		m.stack = m.stack[:len(m.stack)-1]
-		return m, m.show()
-	case "esc", "backspace":
+		return m.show()
+	case key.Matches(k, keys.back):
 		if st.filter != "" {
-			st.filter = ""
-			m.filterInput.SetValue("")
-			st.applyFilter()
-			m.resize()
-			return m, nil
+			m.clearFilter(st)
+			return nil
 		}
 		if len(m.stack) > 1 {
 			m.stack = m.stack[:len(m.stack)-1]
-			return m, m.show()
+			return m.show()
 		}
-		return m, nil
-	case "tab", "right", "l":
+		return nil
+	case key.Matches(k, keys.nextTab):
 		g.active = (g.active + 1) % len(g.screens)
-		return m, m.show()
-	case "shift+tab", "left", "h":
+		return m.show()
+	case key.Matches(k, keys.prevTab):
 		g.active = (g.active - 1 + len(g.screens)) % len(g.screens)
-		return m, m.show()
-	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		if i := int(s[0] - '1'); i < len(g.screens) {
+		return m.show()
+	case key.Matches(k, keys.tabN):
+		if i := int(k.String()[0] - '1'); i < len(g.screens) {
 			g.active = i
-			return m, m.show()
+			return m.show()
 		}
-		return m, nil
-	case "r", "ctrl+r":
+		return nil
+	case key.Matches(k, keys.refresh):
 		m.setStatus("", false)
-		return m, m.load(st)
-	case "/":
+		return m.load(st)
+	case key.Matches(k, keys.filter):
 		m.filtering = true
 		m.filterInput.SetValue(st.filter)
 		m.resize()
-		return m, m.filterInput.Focus()
-	case "?":
-		m.modal = modalHelp
-		return m, nil
-	case "enter":
+		return m.filterInput.Focus()
+	case key.Matches(k, keys.help):
+		m.dialog = helpDialog{}
+		return nil
+	case key.Matches(k, keys.enter):
 		if r, ok := st.selected(); ok && st.def.enter != nil {
 			m.stack = append(m.stack, st.def.enter(r))
 			m.setStatus("", false)
-			return m, m.show()
+			return m.show()
 		}
-		return m, nil
-	case "o":
+		return nil
+	case key.Matches(k, keys.browse):
 		if r, ok := st.selected(); ok && r.url != "" && m.opts.Open != nil {
 			m.opts.Open(r.url)
 			m.setStatus("Opened "+r.url, false)
 		}
-		return m, nil
+		return nil
 	}
 	for _, a := range st.def.actions {
-		if a.key == k.String() {
-			return m, m.trigger(st, a)
+		if key.Matches(k, a.binding()) {
+			return m.trigger(st, a)
 		}
 	}
 	var cmd tea.Cmd
 	st.table, cmd = st.table.Update(k)
-	return m, cmd
+	return cmd
+}
+
+// filterKey edits the filter of the current screen.
+func (m *model) filterKey(k tea.KeyMsg) tea.Cmd {
+	st := m.current()
+	switch k.Type {
+	case tea.KeyEnter:
+		m.filtering = false
+		m.filterInput.Blur()
+	case tea.KeyEsc:
+		m.filtering = false
+		m.filterInput.Blur()
+		m.clearFilter(st)
+	default:
+		var cmd tea.Cmd
+		m.filterInput, cmd = m.filterInput.Update(k)
+		st.filter = m.filterInput.Value()
+		st.applyFilter()
+		return cmd
+	}
+	return nil
+}
+
+func (m *model) clearFilter(st *screenState) {
+	st.filter = ""
+	m.filterInput.SetValue("")
+	st.applyFilter()
+	m.resize()
 }
 
 // trigger starts an action: input dialog → confirm dialog → run.
@@ -572,11 +537,9 @@ func (m *model) trigger(st *screenState, a action) tea.Cmd {
 			p.input = initial
 			return m.proceed(p)
 		}
-		m.inputPrompt = prompt
-		m.input.SetValue(initial)
-		m.input.CursorEnd()
-		m.modal, m.pending = modalInput, p
-		return m.input.Focus()
+		d := newInputDialog(p, prompt, initial)
+		m.dialog = d
+		return d.input.Focus()
 	}
 	return m.proceed(p)
 }
@@ -584,7 +547,7 @@ func (m *model) trigger(st *screenState, a action) tea.Cmd {
 func (m *model) proceed(p *pending) tea.Cmd {
 	if p.act.confirm != nil {
 		if text := p.act.confirm(p.row, p.input); text != "" {
-			m.modal, m.pending, m.confirmText = modalConfirm, p, text
+			m.dialog = &confirmDialog{p: p, text: text}
 			return nil
 		}
 	}
@@ -592,7 +555,6 @@ func (m *model) proceed(p *pending) tea.Cmd {
 }
 
 func (m *model) run(p *pending) tea.Cmd {
-	m.pending = nil
 	m.busy++
 	m.setStatus("Working…", false)
 	ctx := m.ctx
@@ -605,8 +567,7 @@ func (m *model) run(p *pending) tea.Cmd {
 // startWait shows a wait step's dialog and runs it until it returns or is cancelled.
 func (m *model) startWait(st *screenState, w *wait) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
-	m.waitCancel = cancel
-	m.modal, m.waitTitle, m.waitText = modalWait, w.title, w.text
+	m.dialog = &waitDialog{title: w.title, text: w.text, cancel: cancel}
 	m.busy++
 	m.setStatus("Waiting…", false)
 	return func() tea.Msg {
@@ -636,7 +597,7 @@ var (
 func (m *model) View() string {
 	var b strings.Builder
 	who := fmt.Sprintf("%s (%s)", m.me.Account.Name, m.me.Account.Role)
-	head := sTitle.Render("forge-pages") + sDim.Render("  "+m.opts.Server+"  ·  "+who)
+	head := sTitle.Render("forge-pages") + sDim.Render("  "+m.opts.Client.Server()+"  ·  "+who)
 	if m.busy > 0 {
 		head += "  " + m.spinner.View()
 	}
@@ -645,17 +606,8 @@ func (m *model) View() string {
 
 	st := m.current()
 	body := m.bodyView(st)
-	switch m.modal {
-	case modalConfirm:
-		body = m.dialog(m.confirmText + "\n\n" + sKey.Render("y") + " yes   " + sKey.Render("n") + " no")
-	case modalInput:
-		body = m.dialog(m.inputPrompt + "\n\n" + m.input.View() + "\n\n" + sDim.Render("enter to continue, esc to cancel"))
-	case modalReveal:
-		body = m.dialog(sTitle.Render(m.revealTitle) + "\n\n" + m.reveal + "\n\n" + sDim.Render("This is shown only once. enter to close"))
-	case modalHelp:
-		body = m.dialog(m.helpText())
-	case modalWait:
-		body = m.dialog(sTitle.Render(m.waitTitle) + "\n\n" + m.waitText + "\n\n" + m.spinner.View() + sDim.Render(" waiting… esc to cancel"))
+	if m.dialog != nil {
+		body = m.box(m.dialog.view(m))
 	}
 	b.WriteString(lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).Render(body) + "\n")
 	if m.filtering || st.filter != "" {
@@ -663,13 +615,13 @@ func (m *model) View() string {
 	}
 	switch {
 	case m.statusErr:
-		b.WriteString(sErr.Render(truncate(m.status, m.width)) + "\n")
+		b.WriteString(sErr.Render(format.Truncate(m.status, m.width)) + "\n")
 	case m.status != "":
-		b.WriteString(sOK.Render(truncate(m.status, m.width)) + "\n")
+		b.WriteString(sOK.Render(format.Truncate(m.status, m.width)) + "\n")
 	default:
 		b.WriteString("\n")
 	}
-	b.WriteString(truncate(m.keysView(st), m.width))
+	b.WriteString(format.Truncate(m.keysView(st), m.width))
 	return b.String()
 }
 
@@ -712,57 +664,31 @@ func (m *model) bodyView(st *screenState) string {
 	return st.table.View()
 }
 
-func (m *model) dialog(content string) string {
+// box centers a dialog's content in the body.
+func (m *model) box(content string) string {
 	box := sDialog.Width(min(70, max(m.width-4, 20))).Render(content)
 	return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, box)
 }
 
+// keysView is the footer: the keys that do something on the current screen.
 func (m *model) keysView(st *screenState) string {
-	var parts []string
-	add := func(k, h string) { parts = append(parts, sKey.Render(k)+" "+sDim.Render(h)) }
+	var bs []key.Binding
 	if st.def.enter != nil {
-		add("enter", "open")
+		bs = append(bs, keys.enter)
 	}
 	for _, a := range st.def.actions {
-		add(a.key, a.help)
+		bs = append(bs, a.binding())
 	}
 	if len(m.group().screens) > 1 {
-		add("tab", "next")
+		bs = append(bs, keys.nextTab)
 	}
 	if len(m.stack) > 1 {
-		add("esc", "back")
+		bs = append(bs, keys.back)
 	}
-	add("/", "filter")
-	add("?", "help")
-	add("q", "quit")
+	bs = append(bs, keys.filter, keys.help, keys.quit)
+	parts := make([]string, len(bs))
+	for i, b := range bs {
+		parts[i] = sKey.Render(shortKey(b)) + " " + sDim.Render(shortHelp(b))
+	}
 	return strings.Join(parts, "  ")
-}
-
-func (m *model) helpText() string {
-	lines := []string{
-		sTitle.Render("Keys"), "",
-		"↑/↓ j/k        move            pgup/pgdn  page",
-		"tab ←/→ 1-9    switch tab      enter      open",
-		"esc            back            /          filter",
-		"o              open in browser r          refresh",
-		"q              back / quit     ctrl+c     quit",
-	}
-	if acts := m.current().def.actions; len(acts) > 0 {
-		lines = append(lines, "", sTitle.Render("On this screen"), "")
-		for _, a := range acts {
-			lines = append(lines, fmt.Sprintf("%-14s %s", a.key, a.help))
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-func truncate(s string, w int) string {
-	if w <= 1 || lipgloss.Width(s) <= w {
-		return s
-	}
-	r := []rune(s)
-	for len(r) > 0 && lipgloss.Width(string(r)) > w-1 {
-		r = r[:len(r)-1]
-	}
-	return string(r) + "…"
 }

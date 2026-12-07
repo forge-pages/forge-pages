@@ -1,39 +1,16 @@
-// Package fpenv reads FORGE_PAGES_* environment variables, falling back to their legacy GIT_PAGES_* names.
+// Package fpenv reads FORGE_PAGES_* environment variables, from the process or from an injected
+// environment (in-process CLI calls in tests).
 package fpenv
 
-import (
-	"os"
-	"strings"
-)
+import "os"
 
-func legacyEnvKey(key string) (string, bool) {
-	suffix, ok := strings.CutPrefix(key, "FORGE_PAGES_")
-	return "GIT_PAGES_" + suffix, ok
-}
+// Lookup is os.LookupEnv.
+func Lookup(key string) (string, bool) { return os.LookupEnv(key) }
 
-// Lookup is os.LookupEnv with the legacy fallback.
-func Lookup(key string) (string, bool) {
-	if value, ok := os.LookupEnv(key); ok {
-		return value, true
-	}
-	if legacy, ok := legacyEnvKey(key); ok {
-		return os.LookupEnv(legacy)
-	}
-	return "", false
-}
-
-// Getenv reads Forge Pages options, accepting their old names as a fallback.
-// A custom getenv supplies an alternate environment for in-process CLI calls.
+// Getenv reads key from getenv, or from the process environment when getenv is nil.
 func Getenv(getenv func(string) string, key string) string {
 	if getenv == nil {
-		value, _ := Lookup(key)
-		return value
+		return os.Getenv(key)
 	}
-	if value := getenv(key); value != "" {
-		return value
-	}
-	if legacy, ok := legacyEnvKey(key); ok {
-		return getenv(legacy)
-	}
-	return ""
+	return getenv(key)
 }

@@ -4,22 +4,18 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"mime/multipart"
-	"net/http"
-	"net/textproto"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/cli/internal/cienv"
 	"github.com/forge-pages/forge-pages/cli/internal/comment"
 	"github.com/forge-pages/forge-pages/libs/apierr"
@@ -27,15 +23,72 @@ import (
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
 )
 
+// commentMode says when CI commands upsert the preview comment (--comment).
+type commentMode string
+
+const (
+	commentAuto   commentMode = "auto"   // on previews, when a forge token is available
+	commentAlways commentMode = "always" // like auto, but warn when it can't be posted
+	commentNever  commentMode = "never"
+)
+
+func (m *commentMode) String() string { return string(*m) }
+func (m *commentMode) Type() string   { return "mode" }
+func (m *commentMode) Set(s string) error {
+	switch v := commentMode(strings.ToLower(s)); v {
+	case commentAuto, commentAlways, commentNever:
+		*m = v
+	case "true":
+		*m = commentAlways
+	case "false":
+		*m = commentNever
+	default:
+		return fmt.Errorf("must be auto, always or never")
+	}
+	return nil
+}
+
+// ciOpts are the options of CI commands.
+type ciOpts struct {
+	token    string // deploy token; default FORGE_PAGES_TOKEN, else the CI identity token
+	audience string // OIDC audience to request; default the server's
+	preview  int    // PR/MR number; default the pipeline's
+	comment  commentMode
+}
+
+// commentFlags adds --comment[=auto|always|never] and its alias --no-comment.
+func (o *ciOpts) commentFlags(cmd *cobra.Command) {
+	o.comment = commentAuto
+	f := cmd.Flags()
+	f.Var(&o.comment, "comment", "upsert the preview comment: auto (on previews, when a forge token is available), always (and warn when it can't be posted) or never; --comment alone means always")
+	f.Lookup("comment").NoOptDefVal = string(commentAlways)
+	f.Var(noCommentFlag{&o.comment}, "no-comment", "don't post a preview comment (same as --comment=never)")
+	f.Lookup("no-comment").NoOptDefVal = "true"
+	cmd.MarkFlagsMutuallyExclusive("comment", "no-comment")
+}
+
+// noCommentFlag is --no-comment, a boolean alias of --comment=never.
+type noCommentFlag struct{ m *commentMode }
+
+func (f noCommentFlag) String() string   { return "false" }
+func (f noCommentFlag) Type() string     { return "bool" }
+func (f noCommentFlag) IsBoolFlag() bool { return true }
+func (f noCommentFlag) Set(s string) error {
+	switch s {
+	case "true":
+		*f.m = commentNever
+	case "false":
+	default:
+		return fmt.Errorf("must be true or false")
+	}
+	return nil
+}
+
 type deployOpts struct {
+	ciOpts
 	delete     bool
 	production bool
-	preview    int
 	config     string
-	comment    bool
-	noComment  bool
-	token      string
-	audience   string
 }
 
 func deployCmd(g *Globals) *cobra.Command {
@@ -53,11 +106,15 @@ or GitLab CI ($FORGE_PAGES_ID_TOKEN), or a deploy token (--token / $FORGE_PAGES_
   FORGE_PAGES_TOKEN=fp_… forge-pages deploy dist --preview 42`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			env := cienv.Detect(g.Getenv)
+			if o.delete {
+				return runDeletePreview(cmd.Context(), g, env, o.ciOpts)
+			}
 			dir := "."
 			if len(args) == 1 {
 				dir = args[0]
 			}
-			return runDeploy(cmd.Context(), g, o, dir)
+			return runDeploy(cmd.Context(), g, env, o, dir)
 		},
 	}
 	f := cmd.Flags()
@@ -65,63 +122,73 @@ or GitLab CI ($FORGE_PAGES_ID_TOKEN), or a deploy token (--token / $FORGE_PAGES_
 	f.BoolVar(&o.production, "production", false, "force a production deploy")
 	f.IntVar(&o.preview, "preview", 0, "force a preview deploy for PR/MR `n`")
 	f.StringVar(&o.config, "config", "", "repo config path (default ./forge-pages.yml)")
-	f.BoolVar(&o.comment, "comment", false, "upsert the preview comment (default: on for previews when a forge token is available)")
-	f.BoolVar(&o.noComment, "no-comment", false, "don't post a preview comment")
 	f.StringVar(&o.token, "token", "", "deploy token (env FORGE_PAGES_TOKEN)")
 	f.StringVar(&o.audience, "audience", "", "OIDC audience to request (default: the server's configured audience)")
+	o.commentFlags(cmd)
 	cmd.MarkFlagsMutuallyExclusive("production", "preview")
-	cmd.MarkFlagsMutuallyExclusive("comment", "no-comment")
 	return cmd
 }
 
-// credential returns the bearer token for a CI command.
-func ciCredential(ctx context.Context, g *Globals, c *Client, env cienv.Env, token, audience string) (string, error) {
+// ciClient is an API client for a CI command, authenticated with a deploy token (--token,
+// FORGE_PAGES_TOKEN) or else the CI identity token for the audience (--audience, else the
+// server's configured one).
+func ciClient(ctx context.Context, g *Globals, env cienv.Env, o ciOpts) (*api.Client, error) {
+	c, err := g.anonClient()
+	if err != nil {
+		return nil, err
+	}
+	token := o.token
 	if token == "" {
 		token = g.env("FORGE_PAGES_TOKEN")
 	}
 	if token != "" {
-		return strings.TrimSpace(token), nil
+		return c.WithToken(strings.TrimSpace(token)), nil
 	}
+	audience := o.audience
 	if audience == "" {
-		var info struct {
-			Audience string `json:"audience"`
-		}
-		if err := c.Do(ctx, http.MethodGet, "/api/v1/server", nil, &info); err == nil && info.Audience != "" {
+		if info, err := c.ServerInfo(ctx); err == nil && info.Audience != "" {
 			audience = info.Audience
 		} else {
-			audience = c.Server
+			audience = c.Server()
 		}
 	}
-	return env.IDToken(ctx, audience, nil)
+	token, err = env.IDToken(ctx, audience)
+	if err != nil {
+		return nil, err
+	}
+	return c.WithToken(token), nil
 }
 
-func runDeploy(ctx context.Context, g *Globals, o *deployOpts, dir string) error {
-	env := cienv.Detect(g.Getenv)
-	srv, err := g.serverURL()
+// loadRepoConfig reads the repo config: path (--config) must exist; without it, ./forge-pages.yml
+// is optional.
+func loadRepoConfig(path string) (*repoconfig.Repo, error) {
+	optional := path == ""
+	if optional {
+		path = repoconfig.FileName
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) && optional {
+		return &repoconfig.Repo{}, nil
+	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	c := &Client{Server: srv, HTTP: &http.Client{Timeout: 0}}
-	if o.delete {
-		return runDeletePreview(ctx, g, c, env, o)
-	}
+	return repoconfig.Parse(raw)
+}
+
+func runDeploy(ctx context.Context, g *Globals, env cienv.Env, o *deployOpts, dir string) error {
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)
 	}
-	cfgPath, mustExist := o.config, true
-	if cfgPath == "" {
-		cfgPath, mustExist = repoconfig.FileName, false
-	}
-	repoCfg, err := repoconfig.Load(cfgPath, mustExist)
+	repoCfg, err := loadRepoConfig(o.config)
 	if err != nil {
 		return err
 	}
-	cred, err := ciCredential(ctx, g, c, env, o.token, o.audience)
+	c, err := ciClient(ctx, g, env, o.ciOpts)
 	if err != nil {
 		return err
 	}
-	c.Token = cred
 
 	meta := apitypes.DeployRequest{Target: apitypes.DeployTargetAuto, CommitSHA: env.SHA, Ref: env.Ref, Config: *repoCfg}
 	switch {
@@ -136,23 +203,18 @@ func runDeploy(ctx context.Context, g *Globals, o *deployOpts, dir string) error
 		meta.CommitSHA = g.env("FORGE_PAGES_COMMIT_SHA")
 	}
 
-	res, err := upload(ctx, c, meta, dir)
+	res, err := c.Deploy(ctx, meta, func(w io.Writer) error { return WriteArchive(w, dir) })
 	if err != nil {
 		return err
 	}
 	for _, w := range res.Warnings {
 		g.warnf("%s", w)
 	}
-	if g.JSON {
-		g.emitJSON(res)
-	} else {
-		fmt.Fprintln(g.Stdout, res.URL)
-	}
+	g.emitResult(res, res.URL, func(w io.Writer) { fmt.Fprintln(w, res.URL) })
 	if err := env.WriteOutputs(cienv.Outputs{URL: res.URL, Project: res.Project, Environment: res.Environment, Warnings: res.Warnings}); err != nil {
 		g.warnf("writing CI outputs: %v", err)
 	}
-	if meta.Target == apitypes.DeployTargetPreview && strings.HasPrefix(res.Environment, "pr-") && wantComment(o) {
-		pr, _ := strconv.Atoi(strings.TrimPrefix(res.Environment, "pr-"))
+	if pr := previewNumber(res); meta.Target == apitypes.DeployTargetPreview && pr > 0 && o.comment != commentNever {
 		env.PRNumber = pr
 		var notes []string
 		if repoCfg.Name != "" || repoCfg.Domain != "" {
@@ -165,13 +227,22 @@ func runDeploy(ctx context.Context, g *Globals, o *deployOpts, dir string) error
 	return nil
 }
 
-func wantComment(o *deployOpts) bool { return !o.noComment }
+// previewNumber is the PR/MR number of a preview deploy, 0 for production. Servers that don't
+// send DeployResult.Preview yet name the environment "pr-<n>"; drop that fallback once every
+// supported server sends it.
+func previewNumber(res apitypes.DeployResult) int {
+	if res.Preview > 0 {
+		return res.Preview
+	}
+	n, _ := apitypes.ParsePreviewEnvironment(res.Environment)
+	return n
+}
 
-func postComment(ctx context.Context, g *Globals, env cienv.Env, info comment.Info, explicit bool) {
-	err := comment.Upsert(ctx, env, nil, comment.Body(info))
+func postComment(ctx context.Context, g *Globals, env cienv.Env, info comment.Info, mode commentMode) {
+	err := comment.Upsert(ctx, env, comment.Body(info))
 	switch {
 	case err == nil:
-	case errors.Is(err, comment.ErrNoToken) && !explicit:
+	case errors.Is(err, comment.ErrNoToken) && mode != commentAlways:
 		if env.Name == cienv.GitLab {
 			return // the MR widget shows environment:url anyway
 		}
@@ -181,82 +252,40 @@ func postComment(ctx context.Context, g *Globals, env cienv.Env, info comment.In
 	}
 }
 
-func runDeletePreview(ctx context.Context, g *Globals, c *Client, env cienv.Env, o *deployOpts) error {
+// runDeletePreview deletes this PR's preview from CI (deploy --delete, preview delete in CI).
+func runDeletePreview(ctx context.Context, g *Globals, env cienv.Env, o ciOpts) error {
 	n := o.preview
 	if n == 0 {
 		n = env.PRNumber
 	}
 	if n <= 0 {
-		return apierr.BadRequest("invalid_preview", "no PR number: run this in a pull/merge request pipeline or pass --preview <n>")
+		return apierr.New("invalid_preview", "no PR number: run this in a pull/merge request pipeline or pass --preview <n>")
 	}
-	cred, err := ciCredential(ctx, g, c, env, o.token, o.audience)
+	if o.comment == "" {
+		o.comment = commentAuto
+	}
+	c, err := ciClient(ctx, g, env, o)
 	if err != nil {
 		return err
 	}
-	c.Token = cred
-	var res struct {
-		Deleted     bool   `json:"deleted"`
-		Project     string `json:"project"`
-		Environment string `json:"environment"`
-	}
-	if err := c.Do(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/projects/_/previews/%d", n), nil, &res); err != nil {
+	res, err := c.DeletePreview(ctx, apitypes.CurrentRepoProject, int64(n))
+	if err != nil {
 		return err
 	}
-	switch {
-	case g.JSON:
-		g.emitJSON(res)
-	case res.Deleted:
-		g.printf("Deleted preview pr-%d of %s\n", n, res.Project)
-	default:
-		g.printf("No preview pr-%d to delete\n", n)
-	}
-	_ = env.WriteOutputs(cienv.Outputs{Project: res.Project, Environment: fmt.Sprintf("pr-%d", n), Deleted: true})
-	if res.Deleted && wantComment(o) {
+	environment := apitypes.PreviewEnvironment(n)
+	g.emit(res, func(w io.Writer) {
+		if res.Deleted {
+			fmt.Fprintf(w, "Deleted preview %s of %s\n", environment, res.Project)
+		} else {
+			fmt.Fprintf(w, "No preview %s to delete\n", environment)
+		}
+	})
+	_ = env.WriteOutputs(cienv.Outputs{Project: res.Project, Environment: environment, Deleted: true})
+	if res.Deleted && o.comment != commentNever {
 		env.PRNumber = n
-		postComment(ctx, g, env, comment.Info{Project: res.Project, Environment: fmt.Sprintf("pr-%d", n), Deleted: true}, o.comment)
+		postComment(ctx, g, env, comment.Info{Project: res.Project, Environment: environment, Deleted: true}, o.comment)
 	}
 	return nil
-}
-
-// upload streams a multipart body (meta JSON, then the tar.gz of dir) to POST /api/v1/deployments.
-func upload(ctx context.Context, c *Client, meta apitypes.DeployRequest, dir string) (*apitypes.DeployResult, error) {
-	pr, pw := io.Pipe()
-	mw := multipart.NewWriter(pw)
-	go func() {
-		err := func() error {
-			mh := textproto.MIMEHeader{}
-			mh.Set("Content-Disposition", `form-data; name="meta"`)
-			mh.Set("Content-Type", "application/json")
-			w, err := mw.CreatePart(mh)
-			if err != nil {
-				return err
-			}
-			if err := json.NewEncoder(w).Encode(meta); err != nil {
-				return err
-			}
-			ah := textproto.MIMEHeader{}
-			ah.Set("Content-Disposition", `form-data; name="archive"; filename="site.tar.gz"`)
-			ah.Set("Content-Type", "application/gzip")
-			if w, err = mw.CreatePart(ah); err != nil {
-				return err
-			}
-			if err := WriteArchive(w, dir); err != nil {
-				return err
-			}
-			return mw.Close()
-		}()
-		_ = pw.CloseWithError(err)
-	}()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url("/api/v1/deployments"), pr)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	var res apitypes.DeployResult
-	if err := c.send(req, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
 }
 
 // WriteArchive writes dir as a gzip-compressed tar. Symlinks to files are followed; symlinked

@@ -3,7 +3,7 @@ package version
 
 import "runtime/debug"
 
-// Set via -ldflags "-X github.com/forge-pages/forge-pages/internal/version.Version=…".
+// Set via -ldflags "-X github.com/forge-pages/forge-pages/libs/version.Version=…" (see the Makefile).
 var (
 	Version = "dev"
 	Commit  = ""

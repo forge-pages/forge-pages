@@ -45,15 +45,6 @@ func ParsePattern(s string) (Pattern, error) {
 	return p, nil
 }
 
-// MustPattern parses a pattern that is known to be valid.
-func MustPattern(s string) Pattern {
-	p, err := ParsePattern(s)
-	if err != nil {
-		panic(err)
-	}
-	return p
-}
-
 // Match matches a URL path. It returns captured params ("splat" for *) and whether it matched.
 // Trailing slashes are ignored for non-splat patterns.
 func (p Pattern) Match(urlPath string) (map[string]string, bool) {
