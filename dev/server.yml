@@ -1,12 +1,14 @@
-# Server config for running on the host: run config "Server", or `make run`.
-# Needs a devseed build (-tags devseed) because of the devseed section below.
+# Dev server config, shared by the host server (`make run`, run config "Server") and the containerised
+# one (`make run-container`). Needs a devseed build (-tags devseed) because of the devseed section.
+# compose-server.yml adapts it for the container through the environment: ${VAR:-default} below for
+# values inside lists, FORGE_PAGES_<PATH> overrides (e.g. FORGE_PAGES_DATA_DIR) for everything else.
 public_url: http://localhost:8080
 base_domain: pages.localhost # sites: http://<project>.pages.localhost:8080
 listen: ":8080"
 # Caddy (in Docker) asks host.docker.internal:8081/tls/ask, so listen on all interfaces in dev.
 # Never do this in production.
 internal_listen: ":8081"
-data_dir: .data # also mounted into the containerised server (`make run-container`)
+data_dir: .data # the container mounts ./.data, so both servers share one database
 # Development-only key. Production keys come from `openssl rand -base64 32`.
 encryption_key: 1Rn1tWRmYxDvh5kk0C319loCbuHxB/k1JQL0RPM5YDc=
 
@@ -17,16 +19,21 @@ log:
 previews:
   ttl: 14d
 
+# oidc.audience defaults to public_url. The containerised server sets FORGE_PAGES_OIDC_AUDIENCE, because
+# its CLI container reaches it as http://forge-pages:8080; dev/deploy.sh asks the server which one.
+
 forges:
   # In-repo fake forge (compose-dev.yml, or run config "Fake forge"): users alice, bob, carol, dave.
+  # In containers the server reaches it by service name. Device login (the default) works in both modes;
+  # `login --mode browser` only on the host, since the browser can't resolve the service name.
   - host: fakeforge
     type: fake
-    url: http://localhost:9000
+    url: ${FAKEFORGE_URL:-http://localhost:9000}
     oauth:
       client_id: forge-pages
       client_secret: dev-secret
-  # Local Forgejo (profile forgejo). dev/forgejo/setup.sh writes the OAuth app to dev/forgejo.local.env;
-  # export it before starting the server to log in with Forgejo.
+  # Local Forgejo (profile forgejo, host server only). dev/forgejo/setup.sh writes the OAuth app to
+  # dev/forgejo.local.env, which `make run` loads.
   - host: localhost:3000
     type: forgejo
     url: http://localhost:3000
