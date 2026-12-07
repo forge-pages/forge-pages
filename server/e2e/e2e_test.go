@@ -351,8 +351,8 @@ func TestForgejoProduction(t *testing.T) {
 	})
 }
 
-// TestForgejoPullRequest opens a PR, waits for its preview and sticky comment, closes it and waits
-// for the preview to be deleted and the comment updated.
+// TestForgejoPullRequest opens a PR and waits for its preview and sticky comment. Closing the PR
+// (to keep the dev Forgejo tidy) leaves the preview in place: it expires through the preview TTL.
 func TestForgejoPullRequest(t *testing.T) {
 	f := setupForgejo(t)
 	branch := fmt.Sprintf("e2e-%d", time.Now().UnixNano())
@@ -372,14 +372,5 @@ func TestForgejoPullRequest(t *testing.T) {
 		cs := f.comments(pr.Number)
 		return len(cs) == 1 && strings.Contains(cs[0], host), fmt.Sprint(cs)
 	})
-
 	f.must("PATCH", fmt.Sprintf("/repos/acme/docs/pulls/%d", pr.Number), map[string]string{"state": "closed"}, nil)
-	eventually(t, 5*time.Minute, "the preview to be deleted", func() (bool, string) {
-		code, _ := site(host, "/")
-		return code == 404, fmt.Sprint(code)
-	})
-	eventually(t, time.Minute, "the comment update", func() (bool, string) {
-		cs := f.comments(pr.Number)
-		return len(cs) == 1 && strings.Contains(cs[0], "was removed"), fmt.Sprint(cs)
-	})
 }

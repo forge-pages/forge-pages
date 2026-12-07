@@ -1,6 +1,6 @@
 # forge-pages specification
 
-Status: **draft v0.1** (design phase, no implementation yet). Vocabulary follows [GLOSSARY.md](../../GLOSSARY.md). Key decisions are recorded as [ADRs](../adr/). How it gets built: [implementation plan](../IMPLEMENTATION-PLAN.md).
+Status: **draft v0.1** (design phase, no implementation yet). Vocabulary follows [GLOSSARY.md](../../GLOSSARY.md). Key decisions are recorded as [ADRs](../adr/).
 
 | #   | Document                                                 | Covers                                                                     |
 | --- | -------------------------------------------------------- | -------------------------------------------------------------------------- |
