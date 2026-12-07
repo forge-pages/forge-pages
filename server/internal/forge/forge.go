@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"golang.org/x/oauth2"
 
@@ -88,9 +87,6 @@ type Forge interface {
 
 // New creates the client for a forge config.
 func New(cfg config.Forge, client *http.Client) Forge {
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
 	b := base{cfg: cfg, client: client}
 	switch cfg.Type {
 	case config.ForgeGitLab:

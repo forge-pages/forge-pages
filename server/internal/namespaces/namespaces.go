@@ -38,13 +38,6 @@ type Service struct {
 	statuses map[memberKey]memberEntry
 }
 
-func (s *Service) now() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
-}
-
 // ParseRef splits "github.com/acme" or "gitlab.com/acme/web" into forge host and path.
 func ParseRef(ref string) (host, path string, err error) {
 	host, path, ok := strings.Cut(strings.Trim(ref, "/"), "/")
@@ -62,12 +55,12 @@ func (s *Service) EnablePersonal(ctx context.Context, f forge.Forge, token strin
 	}
 	return s.Store.Tx(ctx, func(q *db.Queries) error {
 		row, err := q.UpsertNamespace(ctx, db.UpsertNamespaceParams{
-			Forge: f.Host(), ForgeNamespaceID: ns.ID, Path: ns.Path, Kind: "user", EnabledBy: &accountID, EnabledAt: s.now().Unix(),
+			Forge: f.Host(), ForgeNamespaceID: ns.ID, Path: ns.Path, Kind: "user", EnabledBy: &accountID, EnabledAt: s.Now().Unix(),
 		})
 		if err != nil {
 			return err
 		}
-		_, err = q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: row.ID, IdentityID: identityID, JoinedAt: s.now().Unix()})
+		_, err = q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: row.ID, IdentityID: identityID, JoinedAt: s.Now().Unix()})
 		return err
 	})
 }
@@ -140,13 +133,13 @@ func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (Enabl
 		}
 		// On conflict the upsert keeps enabled_by: it records the first enabler only.
 		if res.Namespace, err = q.UpsertNamespace(ctx, db.UpsertNamespaceParams{
-			Forge: host, ForgeNamespaceID: ns.ID, Path: ns.Path, Kind: ns.Kind, EnabledBy: &acc.ID, EnabledAt: s.now().Unix(),
+			Forge: host, ForgeNamespaceID: ns.ID, Path: ns.Path, Kind: ns.Kind, EnabledBy: &acc.ID, EnabledAt: s.Now().Unix(),
 		}); err != nil {
 			return err
 		}
 		var added int64
 		for _, id := range admins {
-			n, err := q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: res.Namespace.ID, IdentityID: id, JoinedAt: s.now().Unix()})
+			n, err := q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: res.Namespace.ID, IdentityID: id, JoinedAt: s.Now().Unix()})
 			if err != nil {
 				return err
 			}
@@ -321,7 +314,7 @@ func (s *Service) Members(ctx context.Context) (map[int64][]Member, error) {
 func (s *Service) memberStatus(ctx context.Context, ns db.Namespace, identityID int64) string {
 	k := memberKey{ns.ID, identityID}
 	s.mu.Lock()
-	if e, ok := s.statuses[k]; ok && s.now().Before(e.expires) {
+	if e, ok := s.statuses[k]; ok && s.Now().Before(e.expires) {
 		s.mu.Unlock()
 		return e.status
 	}
@@ -353,7 +346,7 @@ func (s *Service) memberStatus(ctx context.Context, ns db.Namespace, identityID 
 	if s.statuses == nil {
 		s.statuses = map[memberKey]memberEntry{}
 	}
-	s.statuses[k] = memberEntry{status, s.now().Add(memberTTL)}
+	s.statuses[k] = memberEntry{status, s.Now().Add(memberTTL)}
 	s.mu.Unlock()
 	return status
 }
@@ -523,7 +516,7 @@ func (s *Service) RefreshGitLab(ctx context.Context) {
 				"forge", ns.Forge, "old_path", ns.Path, "new_path", cur.Path, "id", ns.ForgeNamespaceID)
 			_ = s.Store.DeleteNamespace(ctx, ns.ID)
 		default:
-			_ = s.Store.SetNamespaceChecked(ctx, db.SetNamespaceCheckedParams{Path: ns.Path, CheckedAt: store.Ptr(s.now().Unix()), ID: ns.ID})
+			_ = s.Store.SetNamespaceChecked(ctx, db.SetNamespaceCheckedParams{Path: ns.Path, CheckedAt: store.Ptr(s.Now().Unix()), ID: ns.ID})
 		}
 	}
 }

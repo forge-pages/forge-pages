@@ -58,17 +58,7 @@ type Service struct {
 }
 
 func (s *Service) oauthCtx(ctx context.Context) context.Context {
-	if s.HTTPClient != nil {
-		return context.WithValue(ctx, oauth2.HTTPClient, s.HTTPClient)
-	}
-	return ctx
-}
-
-func (s *Service) now() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
+	return context.WithValue(ctx, oauth2.HTTPClient, s.HTTPClient)
 }
 
 // CallbackURL is the OAuth redirect URI for a forge.
@@ -101,7 +91,7 @@ func (s *Service) forgeHosts() []string {
 // Authenticate resolves a session token.
 func (s *Service) Authenticate(ctx context.Context, token string) (db.Account, db.Session, error) {
 	sess, err := s.Store.GetSessionByHash(ctx, secretbox.Hash(token))
-	if err != nil || sess.ExpiresAt < s.now().Unix() {
+	if err != nil || sess.ExpiresAt < s.Now().Unix() {
 		if err != nil && !store.IsNotFound(err) {
 			return db.Account{}, db.Session{}, err
 		}
@@ -112,7 +102,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (db.Account, d
 	if err != nil {
 		return db.Account{}, db.Session{}, err
 	}
-	if now := s.now().Unix(); now-sess.LastUsedAt > 60 {
+	if now := s.Now().Unix(); now-sess.LastUsedAt > 60 {
 		_ = s.Store.TouchSession(ctx, db.TouchSessionParams{LastUsedAt: now, ID: sess.ID})
 	}
 	return acc, sess, nil
@@ -120,7 +110,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (db.Account, d
 
 func (s *Service) createSession(ctx context.Context, q *db.Queries, accountID int64) (string, error) {
 	tok := secretbox.NewToken(SessionPrefix)
-	now := s.now()
+	now := s.Now()
 	_, err := q.CreateSession(ctx, db.CreateSessionParams{
 		TokenHash: secretbox.Hash(tok), AccountID: accountID,
 		CreatedAt: now.Unix(), ExpiresAt: now.Add(s.Cfg.Sessions.TTL.D()).Unix(), LastUsedAt: now.Unix(),
@@ -202,7 +192,7 @@ func (s *Service) IdentityToken(ctx context.Context, ident db.ForgeIdentity) (Cr
 	if ident.TokenExpiry != nil {
 		tok.Expiry = time.Unix(*ident.TokenExpiry, 0)
 	}
-	if tok.Expiry.IsZero() || tok.Expiry.After(s.now().Add(time.Minute)) {
+	if tok.Expiry.IsZero() || tok.Expiry.After(s.Now().Add(time.Minute)) {
 		return Cred{Token: access, User: user, IdentityID: ident.ID}, nil
 	}
 	refresh, err := s.Box.Open(ident.RefreshToken)
@@ -215,7 +205,7 @@ func (s *Service) IdentityToken(ctx context.Context, ident db.ForgeIdentity) (Cr
 		return Cred{}, apierr.BadRequest("unknown_forge", "forge %q is no longer configured", forgeHost)
 	}
 	tok.RefreshToken = refresh
-	tok.Expiry = s.now().Add(-time.Second) // force refresh
+	tok.Expiry = s.Now().Add(-time.Second) // force refresh
 	newTok, err := f.OAuthConfig(s.CallbackURL(forgeHost)).TokenSource(s.oauthCtx(ctx), tok).Token()
 	if err != nil {
 		return Cred{}, apierr.Unauthorized("forge_token_expired", "refreshing the token for %s failed: %v", who, err).
@@ -230,7 +220,7 @@ func (s *Service) IdentityToken(ctx context.Context, ident db.ForgeIdentity) (Cr
 func (s *Service) tokenParams(identID int64, t *oauth2.Token) db.UpdateIdentityTokensParams {
 	p := db.UpdateIdentityTokensParams{
 		AccessToken: s.Box.Seal(t.AccessToken), RefreshToken: s.Box.Seal(t.RefreshToken),
-		UpdatedAt: s.now().Unix(), ID: identID,
+		UpdatedAt: s.Now().Unix(), ID: identID,
 	}
 	if !t.Expiry.IsZero() {
 		p.TokenExpiry = store.Ptr(t.Expiry.Unix())
@@ -249,7 +239,7 @@ func (s *Service) CreateInvite(ctx context.Context, by db.Account, role string, 
 		ttl = 7 * 24 * time.Hour
 	}
 	code := secretbox.NewToken(InvitePrefix)
-	now := s.now()
+	now := s.Now()
 	inv, err := s.Store.CreateInvite(ctx, db.CreateInviteParams{
 		CodeHash: secretbox.Hash(code), Role: role, CreatedBy: &by.ID,
 		CreatedAt: now.Unix(), ExpiresAt: now.Add(ttl).Unix(),

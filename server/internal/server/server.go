@@ -36,11 +36,24 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/tlsask"
 )
 
-// Options inject dependencies for tests.
+// Options inject dependencies for tests. Zero values select the production defaults.
 type Options struct {
 	HTTPClient *http.Client     // for forge APIs, OAuth and OIDC discovery
 	Resolver   domains.Resolver // DNS for custom domains
 	Now        func() time.Time
+}
+
+func (o Options) withDefaults() Options {
+	if o.HTTPClient == nil {
+		o.HTTPClient = &http.Client{Timeout: 20 * time.Second}
+	}
+	if o.Resolver == nil {
+		o.Resolver = net.DefaultResolver
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	return o
 }
 
 // Server is a fully wired forge-pages server.
@@ -57,6 +70,8 @@ type Server struct {
 
 	Public   http.Handler
 	Internal http.Handler
+
+	now func() time.Time
 }
 
 // NewLogger builds the logger from the config.
@@ -72,6 +87,7 @@ func NewLogger(cfg *config.Server, w io.Writer) *slog.Logger {
 
 // New opens the database and wires all services.
 func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options) (*Server, error) {
+	opts = opts.withDefaults()
 	if cfg.Devseed.Kind != 0 && devseed.Apply == nil {
 		return nil, errors.New("the server config has a devseed section, which only development builds (-tags devseed) accept; remove it")
 	}
@@ -102,19 +118,13 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 		return nil, err
 	}
 	client := opts.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
 	forges := forge.NewRegistry(cfg, client)
 
-	s := &Server{Cfg: cfg, Log: log, Store: st}
+	s := &Server{Cfg: cfg, Log: log, Store: st, now: opts.Now}
 	s.Accounts = &accounts.Service{Store: st, Forges: forges, Box: box, Cfg: cfg, Log: log, Now: opts.Now, HTTPClient: client}
 	s.Perms = &perms.Service{Accounts: s.Accounts, Forges: forges, Now: opts.Now}
 	s.Perms.OnRepo = func(ctx context.Context, forgeHost string, r forge.Repo) {
-		now := time.Now()
-		if opts.Now != nil {
-			now = opts.Now()
-		}
+		now := opts.Now()
 		ref := projects.RepoRef{Forge: forgeHost, RepoID: r.ID, RepoPath: r.Path, NamespaceID: r.NamespaceID, NamespacePath: r.NamespacePath}
 		if err := projects.Refresh(ctx, st.Queries, ref, now); err != nil {
 			log.Warn("refreshing a project's repository", "forge", forgeHost, "repo", r.Path, "err", err)
@@ -125,10 +135,7 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	s.Deploy = &deploy.Service{Store: st, Cfg: cfg, Namespaces: s.Namespaces, Domains: s.Domains, Log: log, Now: opts.Now}
 	s.Namespaces.Projects = s.Deploy
 	s.Accounts.Namespaces = s.Namespaces
-	s.Verifier = oidc.NewVerifier(cfg, client)
-	if opts.Now != nil {
-		s.Verifier.SetClock(opts.Now)
-	}
+	s.Verifier = oidc.NewVerifier(cfg, client, opts.Now)
 
 	a := &api.API{
 		Cfg: cfg, Store: st, Accounts: s.Accounts, Perms: s.Perms, Namespaces: s.Namespaces, Deploy: s.Deploy,
@@ -215,7 +222,7 @@ func serveListener(srv *http.Server, listener net.Listener, name string) error {
 
 func (s *Server) gc(ctx context.Context) {
 	s.Deploy.GC(ctx)
-	now := time.Now().Unix()
+	now := s.now().Unix()
 	if n, err := s.Store.DeleteExpiredSessions(ctx, now); err == nil && n > 0 {
 		s.Log.Info("gc: expired sessions removed", "count", n)
 	}

@@ -34,20 +34,6 @@ type Service struct {
 	Now      func() time.Time
 }
 
-func (s *Service) now() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
-}
-
-func (s *Service) resolver() Resolver {
-	if s.Resolver != nil {
-		return s.Resolver
-	}
-	return net.DefaultResolver
-}
-
 // ProjectHost is the production host a CNAME must point at.
 func (s *Service) ProjectHost(p db.Project) string { return p.Name + "." + s.Cfg.BaseDomain }
 
@@ -95,7 +81,7 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domain string) (strin
 	}
 	if !hasCur || cur.Domain != domain {
 		if cur, err = s.Store.ClaimDomain(ctx, db.ClaimDomainParams{
-			ProjectID: p.ID, Domain: domain, CreatedAt: s.now().Unix(), Challenge: secretbox.RandomID(16),
+			ProjectID: p.ID, Domain: domain, CreatedAt: s.Now().Unix(), Challenge: secretbox.RandomID(16),
 		}); err != nil {
 			return "", err
 		}
@@ -116,7 +102,7 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domain string) (strin
 
 // verify checks DNS for a domain claim without touching the database.
 func (s *Service) verify(ctx context.Context, p db.Project, d db.Domain) error {
-	r := s.resolver()
+	r := s.Resolver
 	want := s.ProjectHost(p)
 	domain := d.Domain
 	cname, err := r.LookupCNAME(ctx, domain)
@@ -163,7 +149,7 @@ func (s *Service) serverAddrs(ctx context.Context) ([]net.IP, error) {
 	if len(out) > 0 {
 		return out, nil
 	}
-	addrs, err := s.resolver().LookupIPAddr(ctx, s.Cfg.BaseDomain)
+	addrs, err := s.Resolver.LookupIPAddr(ctx, s.Cfg.BaseDomain)
 	if err != nil || len(addrs) == 0 {
 		return nil, fmt.Errorf("can't resolve the server's own address (%s); set domains.server_addresses", s.Cfg.BaseDomain)
 	}
@@ -175,7 +161,7 @@ func (s *Service) serverAddrs(ctx context.Context) ([]net.IP, error) {
 
 // Check verifies a claim and records the result. The first project to verify a domain owns it.
 func (s *Service) Check(ctx context.Context, p db.Project, d db.Domain) (db.Domain, error) {
-	now := s.now().Unix()
+	now := s.Now().Unix()
 	verr := s.verify(ctx, p, d)
 	if verr == nil {
 		if other, err := s.Store.GetVerifiedDomain(ctx, d.Domain); err == nil && other.ProjectID != p.ID {
@@ -237,7 +223,7 @@ func (s *Service) RecheckAll(ctx context.Context) {
 			s.Log.Warn("domain check failed", "domain", d.Domain, "err", err)
 			continue
 		}
-		cutoff := s.now().Add(-s.Cfg.Domains.DetachAfter.D()).Unix()
+		cutoff := s.Now().Add(-s.Cfg.Domains.DetachAfter.D()).Unix()
 		if d.FailingSince != nil && *d.FailingSince <= cutoff {
 			s.Log.Warn("detaching custom domain: verification failing", "domain", d.Domain, "project", p.Name, "since", time.Unix(*d.FailingSince, 0).UTC())
 			_ = s.Store.DeleteDomain(ctx, db.DeleteDomainParams{Challenge: d.Challenge, FailingSince: &cutoff})

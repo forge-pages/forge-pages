@@ -245,7 +245,7 @@ func (a *API) inviteViewOf(i db.Invite, names map[int64]string) inviteView {
 	switch {
 	case i.RedeemedAt != nil:
 		status = "redeemed"
-	case i.ExpiresAt < a.now().Unix():
+	case i.ExpiresAt < a.Now().Unix():
 		status = "expired"
 	}
 	name := func(id *int64) string {

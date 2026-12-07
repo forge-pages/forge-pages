@@ -46,13 +46,6 @@ type Service struct {
 	staging sync.RWMutex // held by uploads while their staging directories are in use
 }
 
-func (s *Service) now() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
-}
-
 // Caller is the authenticated CI principal of a deploy.
 type Caller struct {
 	CI    *oidc.Identity
@@ -249,7 +242,7 @@ func (s *Service) publish(ctx context.Context, c Caller, req apitypes.DeployRequ
 	if c.CI != nil && c.CI.SHA != "" && sha == "" {
 		sha = c.CI.SHA
 	}
-	now := s.now()
+	now := s.Now()
 	initialName := ""
 	if pr == 0 {
 		initialName = req.Config.Name
@@ -339,7 +332,7 @@ func (s *Service) reserveDeployment(ctx context.Context) (int64, string, error) 
 }
 
 func (s *Service) activate(ctx context.Context, q *db.Queries, p db.Project, d db.Deployment, pr int) error {
-	now := s.now().Unix()
+	now := s.Now().Unix()
 	if err := q.DeactivateOtherDeployments(ctx, db.DeactivateOtherDeploymentsParams{ProjectID: p.ID, Environment: d.Environment, ID: d.ID}); err != nil {
 		return err
 	}

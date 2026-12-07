@@ -151,7 +151,7 @@ func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64
 			return err
 		}
 		target.Status = "active"
-		return q.SetProjectActiveDeployment(ctx, db.SetProjectActiveDeploymentParams{ActiveDeploymentID: &target.ID, UpdatedAt: s.now().Unix(), ID: p.ID})
+		return q.SetProjectActiveDeployment(ctx, db.SetProjectActiveDeploymentParams{ActiveDeploymentID: &target.ID, UpdatedAt: s.Now().Unix(), ID: p.ID})
 	})
 	if err == nil {
 		s.Log.Info("rolled back", "project", p.Name, "deployment", target.ID)
@@ -161,7 +161,7 @@ func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64
 
 // GC runs one garbage-collection pass: preview TTL, production retention, stale staging and orphan directories.
 func (s *Service) GC(ctx context.Context) {
-	now := s.now()
+	now := s.Now()
 	// Preview TTL.
 	expiresBefore := now.Add(-s.Cfg.Previews.TTL.D()).Unix()
 	stale, err := s.Store.ListStalePreviews(ctx, expiresBefore)

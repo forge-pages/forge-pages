@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
@@ -44,7 +45,7 @@ func TestGitLabRefreshKeepsPrivateNamespaceEnabled(t *testing.T) {
 	}))
 	defer api.Close()
 	s := Service{
-		Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: time.Now,
 		Forges: forge.Registry{host: forge.New(config.Forge{Host: host, Type: config.ForgeGitLab, APIURL: api.URL}, api.Client())},
 	}
 	check := func(id, path string, want bool) {

@@ -60,16 +60,14 @@ type Verifier struct {
 	verifiers map[string]*gooidc.IDTokenVerifier
 }
 
-// NewVerifier creates a verifier for all forges with OIDC enabled.
-func NewVerifier(cfg *config.Server, client *http.Client) *Verifier {
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
+// NewVerifier creates a verifier for all forges with OIDC enabled. client is used for discovery
+// and JWKS requests, now is the clock for the token age checks.
+func NewVerifier(cfg *config.Server, client *http.Client, now func() time.Time) *Verifier {
 	v := &Verifier{
 		audience:  cfg.OIDC.Audience,
 		maxAge:    cfg.OIDC.MaxTokenAge.D(),
 		client:    client,
-		now:       time.Now,
+		now:       now,
 		byIssuer:  map[string]config.Forge{},
 		verifiers: map[string]*gooidc.IDTokenVerifier{},
 	}
@@ -80,9 +78,6 @@ func NewVerifier(cfg *config.Server, client *http.Client) *Verifier {
 	}
 	return v
 }
-
-// SetClock overrides the clock (tests).
-func (v *Verifier) SetClock(now func() time.Time) { v.now = now }
 
 // LooksLikeJWT reports whether a bearer token has JWT shape.
 func LooksLikeJWT(tok string) bool {

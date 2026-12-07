@@ -100,7 +100,7 @@ func (a *API) patchProject(r *request) (any, error) {
 		if err := projects.ValidBranch(b); err != nil {
 			return nil, err
 		}
-		if err := a.Store.SetProductionBranch(r.ctx(), db.SetProductionBranchParams{ProductionBranch: b, UpdatedAt: a.now().Unix(), ID: p.ID}); err != nil {
+		if err := a.Store.SetProductionBranch(r.ctx(), db.SetProductionBranchParams{ProductionBranch: b, UpdatedAt: a.Now().Unix(), ID: p.ID}); err != nil {
 			return nil, err
 		}
 		p.ProductionBranch = b
@@ -335,7 +335,7 @@ func (a *API) createToken(r *request) (any, error) {
 		if err != nil || d <= 0 {
 			return nil, apierr.BadRequest("invalid_expiry", "expires must be a duration like 90d, or \"never\"")
 		}
-		expires = store.Ptr(a.now().Add(d).Unix())
+		expires = store.Ptr(a.Now().Add(d).Unix())
 	}
 	allow := int64(0)
 	if body.AllowProduction {
@@ -345,7 +345,7 @@ func (a *API) createToken(r *request) (any, error) {
 	t, err := a.Store.CreateDeployToken(r.ctx(), db.CreateDeployTokenParams{
 		TokenHash: secretbox.Hash(secret), Forge: host, ForgeRepoID: repo.ID, RepoPath: repo.Path,
 		NamespaceID: repo.NamespaceID, NamespacePath: repo.NamespacePath, Description: body.Description,
-		AllowProduction: allow, CreatedBy: r.principal.Account.ID, CreatedAt: a.now().Unix(), ExpiresAt: expires,
+		AllowProduction: allow, CreatedBy: r.principal.Account.ID, CreatedAt: a.Now().Unix(), ExpiresAt: expires,
 	})
 	if err != nil {
 		return nil, err

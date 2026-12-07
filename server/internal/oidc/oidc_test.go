@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ forges:
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ff, oidc.NewVerifier(cfg, nil)
+	return ff, oidc.NewVerifier(cfg, http.DefaultClient, time.Now)
 }
 
 func TestVerifyShapes(t *testing.T) {

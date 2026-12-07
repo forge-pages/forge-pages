@@ -39,13 +39,6 @@ type API struct {
 	Now        func() time.Time
 }
 
-func (a *API) now() time.Time {
-	if a.Now != nil {
-		return a.Now()
-	}
-	return time.Now()
-}
-
 // Handler returns the router for the API host.
 func (a *API) Handler() http.Handler {
 	m := http.NewServeMux()

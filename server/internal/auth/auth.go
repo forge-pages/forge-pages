@@ -41,13 +41,6 @@ type Authenticator struct {
 	Now      func() time.Time
 }
 
-func (a *Authenticator) now() time.Time {
-	if a.Now != nil {
-		return a.Now()
-	}
-	return time.Now()
-}
-
 // Bearer extracts the bearer token from a request.
 func Bearer(r *http.Request) string {
 	h := r.Header.Get("Authorization")
@@ -71,7 +64,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 		return &Principal{Account: &acc, Session: &sess}, nil
 	case strings.HasPrefix(tok, DeployTokenPrefix), strings.HasPrefix(tok, "gp_"):
 		t, err := a.Store.GetDeployTokenByHash(ctx, secretbox.Hash(tok))
-		if store.IsNotFound(err) || (err == nil && t.ExpiresAt != nil && *t.ExpiresAt < a.now().Unix()) {
+		if store.IsNotFound(err) || (err == nil && t.ExpiresAt != nil && *t.ExpiresAt < a.Now().Unix()) {
 			return nil, apierr.Unauthorized("invalid_token", "deploy token is invalid, revoked or expired")
 		}
 		if err != nil {
@@ -80,7 +73,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 		if err := a.refreshDeployRepo(ctx, &t); err != nil {
 			return nil, err
 		}
-		_ = a.Store.TouchDeployToken(ctx, db.TouchDeployTokenParams{LastUsedAt: store.Ptr(a.now().Unix()), ID: t.ID})
+		_ = a.Store.TouchDeployToken(ctx, db.TouchDeployTokenParams{LastUsedAt: store.Ptr(a.Now().Unix()), ID: t.ID})
 		return &Principal{Token: &t}, nil
 	case oidc.LooksLikeJWT(tok):
 		id, err := a.Verifier.Verify(ctx, tok)

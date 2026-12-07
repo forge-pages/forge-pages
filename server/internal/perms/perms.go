@@ -48,13 +48,6 @@ type Service struct {
 	cache map[key]entry
 }
 
-func (s *Service) now() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
-}
-
 // Of returns the account's permission on a repo (Admin for server admins): the most that any of
 // its identities on the forge may do. When some identities couldn't be asked (e.g. no stored
 // token), err says why, alongside the best permission the others gave.
@@ -68,7 +61,7 @@ func (s *Service) Of(ctx context.Context, acc db.Account, r Repo) (forge.Permiss
 func (s *Service) forgePermission(ctx context.Context, acc db.Account, r Repo) (forge.Permission, error) {
 	k := key{acc.ID, r.Forge, r.RepoID}
 	s.mu.Lock()
-	if e, ok := s.cache[k]; ok && s.now().Before(e.expires) {
+	if e, ok := s.cache[k]; ok && s.Now().Before(e.expires) {
 		s.mu.Unlock()
 		return e.perm, nil
 	}
@@ -122,7 +115,7 @@ func (s *Service) forgePermission(ctx context.Context, acc db.Account, r Repo) (
 	if s.cache == nil {
 		s.cache = map[key]entry{}
 	}
-	s.cache[k] = entry{perm, s.now().Add(TTL)}
+	s.cache[k] = entry{perm, s.Now().Add(TTL)}
 	s.mu.Unlock()
 	return perm, nil
 }

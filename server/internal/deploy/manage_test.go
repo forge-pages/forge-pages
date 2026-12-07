@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/forge-pages/forge-pages/server/internal/serve"
 	"github.com/forge-pages/forge-pages/server/internal/store"
@@ -18,7 +19,7 @@ func TestRemoveOrphanRechecksDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	s := Service{Store: st}
+	s := Service{Store: st, Now: time.Now}
 	project, err := st.CreateProject(ctx, db.CreateProjectParams{
 		Forge: "forge.example", ForgeRepoID: "1", RepoPath: "alice/docs", NamespaceID: "1",
 		NamespacePath: "alice", Name: "docs-alice",

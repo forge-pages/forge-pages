@@ -67,7 +67,7 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 		return nil, loginBusy()
 	}
 	id := secretbox.RandomID(loginIDLength / 2)
-	now := s.now()
+	now := s.Now()
 	params := db.CreateLoginRequestParams{
 		ID: secretbox.Hash(id), Forge: f.Host(), CreatedAt: now.Unix(), ExpiresAt: now.Add(loginTTL).Unix(),
 		Kind: "device", PollInterval: 2, MaxPending: maxPendingLogins,
@@ -123,7 +123,7 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 }
 
 func (s *Service) allowLoginStart() bool {
-	second := time.Now().Unix()
+	second := s.Now().Unix()
 	s.loginStartMu.Lock()
 	defer s.loginStartMu.Unlock()
 	if second != s.loginStartSecond {
@@ -148,7 +148,7 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 	}
 	id = secretbox.Hash(id)
 	req, err := s.Store.GetLoginRequest(ctx, id)
-	if store.IsNotFound(err) || (err == nil && req.ExpiresAt <= s.now().Unix()) {
+	if store.IsNotFound(err) || (err == nil && req.ExpiresAt <= s.Now().Unix()) {
 		return nil, expiredLogin()
 	}
 	if err != nil {
@@ -165,10 +165,10 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 		}
 		return nil, e
 	}
-	if req.Kind != "device" || req.NextPollAt > s.now().Unix() || req.DeviceCode == nil {
+	if req.Kind != "device" || req.NextPollAt > s.Now().Unix() || req.DeviceCode == nil {
 		return &PollResult{Status: "pending"}, nil
 	}
-	n, err := s.Store.ClaimDevicePoll(ctx, db.ClaimDevicePollParams{ID: id, Now: s.now().Unix()})
+	n, err := s.Store.ClaimDevicePoll(ctx, db.ClaimDevicePollParams{ID: id, Now: s.Now().Unix()})
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 		return &PollResult{Status: "pending"}, nil
 	case "slow_down":
 		iv := req.PollInterval + 5
-		_ = s.Store.SetLoginRequestPoll(ctx, db.SetLoginRequestPollParams{PollInterval: iv, NextPollAt: s.now().Unix() + iv, ID: id})
+		_ = s.Store.SetLoginRequestPoll(ctx, db.SetLoginRequestPollParams{PollInterval: iv, NextPollAt: s.Now().Unix() + iv, ID: id})
 		return &PollResult{Status: "pending"}, nil
 	default:
 		_ = s.Store.DeleteLoginRequest(ctx, id)
@@ -216,7 +216,7 @@ func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation strin
 		return nil, apierr.BadRequest("invalid_login_confirmation", "the browser confirmation code is invalid")
 	}
 	req, err := s.Store.ConsumeBrowserLogin(ctx, db.ConsumeBrowserLoginParams{
-		ID: id, ConfirmationHash: store.Ptr(secretbox.Hash(confirmation)), Now: s.now().Unix(),
+		ID: id, ConfirmationHash: store.Ptr(secretbox.Hash(confirmation)), Now: s.Now().Unix(),
 	})
 	if store.IsNotFound(err) {
 		return nil, apierr.BadRequest("invalid_login_confirmation", "the browser confirmation code is invalid or expired")
@@ -261,11 +261,7 @@ func (s *Service) pollDevice(ctx context.Context, f forge.Forge, deviceCode stri
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	client := s.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
-	resp, err := client.Do(req)
+	resp, err := s.HTTPClient.Do(req)
 	if err != nil {
 		return nil, "", err
 	}
@@ -288,7 +284,7 @@ func (s *Service) pollDevice(ctx context.Context, f forge.Forge, deviceCode stri
 	}
 	t := &oauth2.Token{AccessToken: r.AccessToken, RefreshToken: r.RefreshToken}
 	if r.ExpiresIn > 0 {
-		t.Expiry = s.now().Add(time.Duration(r.ExpiresIn) * time.Second)
+		t.Expiry = s.Now().Add(time.Duration(r.ExpiresIn) * time.Second)
 	}
 	return t, "", nil
 }
@@ -299,7 +295,7 @@ func (s *Service) BrowserStart(ctx context.Context, forgeHost, handle string) (s
 		return "", expiredLogin()
 	}
 	req, err := s.Store.GetLoginRequestByBrowserHandle(ctx, store.Ptr(secretbox.Hash(handle)))
-	if err != nil || req.Kind != "browser" || req.Status != "pending" || req.ExpiresAt <= s.now().Unix() || !strings.EqualFold(req.Forge, forgeHost) {
+	if err != nil || req.Kind != "browser" || req.Status != "pending" || req.ExpiresAt <= s.Now().Unix() || !strings.EqualFold(req.Forge, forgeHost) {
 		return "", apierr.NotFound("login_expired", "this login link is invalid or expired").WithHint("Start again with: git pages login")
 	}
 	f, err := s.forge(req.Forge)
@@ -330,7 +326,7 @@ func (s *Service) BrowserCallback(ctx context.Context, forgeHost, state, code, o
 		return "", apierr.BadRequest("invalid_state", "invalid state parameter")
 	}
 	req, err := s.Store.GetLoginRequestByState(ctx, &state)
-	if err != nil || req.Status != "pending" || req.ExpiresAt <= s.now().Unix() || !strings.EqualFold(req.Forge, forgeHost) {
+	if err != nil || req.Status != "pending" || req.ExpiresAt <= s.Now().Unix() || !strings.EqualFold(req.Forge, forgeHost) {
 		return "", expiredLogin()
 	}
 	fail := func(e *apierr.Error) error {
@@ -355,7 +351,7 @@ func (s *Service) BrowserCallback(ctx context.Context, forgeHost, state, code, o
 	confirmation := secretbox.RandomID(loginIDLength / 2)
 	n, err := s.Store.CompleteBrowserLogin(ctx, db.CompleteBrowserLoginParams{
 		OauthToken: s.Box.Seal(string(raw)), ConfirmationHash: store.Ptr(secretbox.Hash(confirmation)),
-		OauthState: &state, Now: s.now().Unix(),
+		OauthState: &state, Now: s.Now().Unix(),
 	})
 	if err != nil {
 		return "", err
@@ -373,7 +369,7 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 	if err != nil {
 		return "", apierr.BadGateway("forge_error", "reading your %s user failed: %v", f.Host(), err)
 	}
-	now := s.now()
+	now := s.Now()
 	var expiry *int64
 	if !tok.Expiry.IsZero() {
 		expiry = store.Ptr(tok.Expiry.Unix())
