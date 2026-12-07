@@ -52,7 +52,7 @@ production:
   keep_deployments: 3
 
 previews:
-  ttl: 720h # 30 days without update → deleted
+  ttl: 14d # without update → deleted
 
 sessions:
   ttl: 2160h # 90 days

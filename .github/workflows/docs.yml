@@ -94,12 +94,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
       - uses: ./cli/actions/deploy
-        if: env.FORGE_PAGES_TOKEN != ''
+        if: env.PREVIEW_TOKEN != '' # secrets can't be used in if:
         env:
-          FORGE_PAGES_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
+          PREVIEW_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
         with:
           server: ${{ vars.FORGE_PAGES_SERVER }}
           delete: "true"
-          token: ${{ env.FORGE_PAGES_TOKEN }}
+          token: ${{ env.PREVIEW_TOKEN }}
           comment: "false"
           version: local

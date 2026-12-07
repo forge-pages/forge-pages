@@ -34,7 +34,7 @@ func TestParseDefaults(t *testing.T) {
 	if f.LoginEnabled() {
 		t.Fatal("login without an OAuth app")
 	}
-	if c.Production.KeepDeployments != 3 || c.Previews.TTL.D() != 30*24*time.Hour || c.Limits.MaxUploadSize != 500<<20 {
+	if c.Production.KeepDeployments != 3 || c.Previews.TTL.D() != 14*24*time.Hour || c.Limits.MaxUploadSize != 500<<20 {
 		t.Fatalf("defaults: %+v %+v %+v", c.Production, c.Previews, c.Limits)
 	}
 	if c.SiteURL("docs.pages.example.com") != "https://docs.pages.example.com" {

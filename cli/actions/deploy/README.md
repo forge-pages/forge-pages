@@ -41,13 +41,13 @@ jobs:
     permissions: {}
     steps:
       - uses: forge-pages/action@v0
-        if: env.FORGE_PAGES_TOKEN != ''
+        if: env.PREVIEW_TOKEN != '' # secrets can't be used in if:
         env:
-          FORGE_PAGES_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
+          PREVIEW_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
         with:
           server: https://pages.example.com
           delete: 'true'
-          token: ${{ env.FORGE_PAGES_TOKEN }}
+          token: ${{ env.PREVIEW_TOKEN }}
           comment: 'false'
 ```
 

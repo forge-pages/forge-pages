@@ -155,7 +155,7 @@ func Defaults() *Server {
 	}
 	c.OIDC.MaxTokenAge = Duration(10 * time.Minute)
 	c.Production.KeepDeployments = 3
-	c.Previews.TTL = Duration(720 * time.Hour)
+	c.Previews.TTL = Duration(14 * 24 * time.Hour)
 	c.Sessions.TTL = Duration(2160 * time.Hour)
 	c.Domains.RecheckInterval = Duration(6 * time.Hour)
 	c.Domains.DetachAfter = Duration(7 * 24 * time.Hour)

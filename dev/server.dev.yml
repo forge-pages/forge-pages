@@ -15,7 +15,7 @@ log:
   level: debug
 
 previews:
-  ttl: 720h
+  ttl: 14d
 
 forges:
   # In-repo fake forge (compose-dev.yml, or run config "Fake forge"): users alice, bob, carol, dave.
