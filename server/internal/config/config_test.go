@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,13 +45,15 @@ func TestParseDefaults(t *testing.T) {
 
 func TestParseErrors(t *testing.T) {
 	for name, tc := range map[string]struct{ yaml, want string }{
-		"unknown key":       {minimal + "colour: blue\n", "colour"},
-		"no public_url":     {"base_domain: x.org\n", "public_url"},
-		"bad base_domain":   {"public_url: https://x.org\nbase_domain: https://x.org\n", "base_domain"},
-		"unknown forge":     {"public_url: https://x.org\nbase_domain: x.org\nforges:\n  - host: x\n    type: svn\n", "svn"},
-		"duplicate forge":   {minimal + "  - host: github.com\n    type: github\n", "github.com"},
-		"oauth without key": {"public_url: https://x.org\nbase_domain: x.org\nforges:\n  - host: github.com\n    type: github\n    oauth: {client_id: a, client_secret: b}\n", "encryption_key"},
-		"bad duration":      {minimal + "previews:\n  ttl: soon\n", "soon"},
+		"unknown key":        {minimal + "colour: blue\n", "field colour is not a known setting"},
+		"unknown nested key": {minimal + "limits:\n  max_size: 1\n", "field max_size is not a known setting in Limits"},
+		"bad log level":      {minimal + "log:\n  level: loud\n", "log.level"},
+		"no public_url":      {"base_domain: x.org\n", "public_url"},
+		"bad base_domain":    {"public_url: https://x.org\nbase_domain: https://x.org\n", "base_domain"},
+		"unknown forge":      {"public_url: https://x.org\nbase_domain: x.org\nforges:\n  - host: x\n    type: svn\n", "svn"},
+		"duplicate forge":    {minimal + "  - host: github.com\n    type: github\n", "github.com"},
+		"oauth without key":  {"public_url: https://x.org\nbase_domain: x.org\nforges:\n  - host: github.com\n    type: github\n    oauth: {client_id: a, client_secret: b}\n", "encryption_key"},
+		"bad duration":       {minimal + "previews:\n  ttl: soon\n", "soon"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.yaml))
@@ -58,6 +61,44 @@ func TestParseErrors(t *testing.T) {
 				t.Fatalf("want an error mentioning %q, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestForgeTypeDefaults(t *testing.T) {
+	yml := "public_url: https://x.org\nbase_domain: x.org\nforges:\n" +
+		"  - {host: ghe.corp, type: github}\n" +
+		"  - {host: gitlab.com, type: gitlab}\n" +
+		"  - {host: codeberg.org, type: forgejo}\n" +
+		"  - {host: gitea.io, type: gitea}\n" +
+		"  - {host: fake.test, type: fake, url: http://fake.test:8080/}\n"
+	c, err := Parse([]byte(yml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]struct {
+		api, issuer string
+		device      bool
+	}{
+		"ghe.corp":     {"https://ghe.corp/api/v3", "https://ghe.corp/_services/token", true},
+		"gitlab.com":   {"https://gitlab.com/api/v4", "https://gitlab.com", true},
+		"codeberg.org": {"https://codeberg.org/api/v1", "https://codeberg.org/api/actions", false},
+		"gitea.io":     {"https://gitea.io/api/v1", "https://gitea.io/api/actions", false},
+		"fake.test":    {"http://fake.test:8080/api/v3", "http://fake.test:8080", true},
+	} {
+		f, ok := forgeByHost(c, host)
+		if !ok || f.APIURL != want.api || f.OIDCIssuer != want.issuer || f.DeviceFlowEnabled() != want.device {
+			t.Errorf("%s: api %q issuer %q device flow %v, want %+v", host, f.APIURL, f.OIDCIssuer, f.DeviceFlowEnabled(), want)
+		}
+	}
+}
+
+func TestLogLevel(t *testing.T) {
+	c, err := Parse([]byte(minimal + "log:\n  level: WARN\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.LogLevel() != slog.LevelWarn {
+		t.Fatalf("log level %v", c.LogLevel())
 	}
 }
 

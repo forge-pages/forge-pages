@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -126,11 +127,23 @@ func (f Forge) DeviceFlowEnabled() bool {
 	if f.OAuth.DeviceFlow != nil {
 		return *f.OAuth.DeviceFlow
 	}
-	switch f.Type {
-	case ForgeGitHub, ForgeGitLab, ForgeFake:
-		return true
-	}
-	return false
+	return forgeTypes[f.Type].deviceFlow
+}
+
+// forgeType is what differs between forge types.
+type forgeType struct {
+	deviceFlow bool   // supports the OAuth device flow by default
+	apiPath    string // API base below the forge URL
+	issuerPath string // CI identity token issuer below the forge URL
+}
+
+var forgeTypes = map[string]forgeType{
+	ForgeGitHub:  {deviceFlow: true, apiPath: "/api/v3", issuerPath: "/_services/token"}, // GitHub Enterprise Server
+	ForgeGitLab:  {deviceFlow: true, apiPath: "/api/v4"},
+	ForgeForgejo: {apiPath: "/api/v1", issuerPath: "/api/actions"},
+	ForgeGitea:   {apiPath: "/api/v1", issuerPath: "/api/actions"},
+	// dev/fakeforge serves a GitHub-style API and is its own issuer.
+	ForgeFake: {deviceFlow: true, apiPath: "/api/v3"},
 }
 
 // LoginEnabled reports whether OAuth login is configured for the forge.
@@ -178,7 +191,7 @@ func Load(path string) (*Server, error) {
 	if err := applyEnv(reflect.ValueOf(c).Elem(), "FORGE_PAGES", fpenv.Lookup); err != nil {
 		return nil, err
 	}
-	if err := c.Validate(); err != nil {
+	if err := c.finish(); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -190,7 +203,7 @@ func Parse(raw []byte) (*Server, error) {
 	if err := c.parse(raw); err != nil {
 		return nil, err
 	}
-	if err := c.Validate(); err != nil {
+	if err := c.finish(); err != nil {
 		return nil, err
 	}
 	return c, nil
@@ -258,12 +271,19 @@ func splitComment(line []byte) (code, comment []byte) {
 	return line, nil
 }
 
+// friendlyYAMLError lists decoding problems one per line. yaml.v3 reports unknown fields only as
+// text ("field x not found in type config.Server"), so their wording is rewritten here.
 func friendlyYAMLError(err error) error {
-	msg := err.Error()
-	msg = strings.TrimPrefix(msg, "yaml: unmarshal errors:\n")
-	msg = strings.ReplaceAll(msg, "not found in type config.Server", "is not a known setting")
-	msg = strings.ReplaceAll(msg, "not found in type config.", "is not a known setting in ")
-	return errors.New(strings.TrimSpace(msg))
+	var te *yaml.TypeError
+	if !errors.As(err, &te) {
+		return err
+	}
+	msgs := make([]string, len(te.Errors))
+	for i, m := range te.Errors {
+		m = strings.Replace(m, "not found in type config.Server", "is not a known setting", 1)
+		msgs[i] = strings.Replace(m, "not found in type config.", "is not a known setting in ", 1)
+	}
+	return errors.New(strings.Join(msgs, "\n"))
 }
 
 // applyEnv walks scalar fields and overrides them from PREFIX_<YAML_PATH> (or PREFIX_<YAML_PATH>_FILE).
@@ -275,8 +295,8 @@ func applyEnv(v reflect.Value, prefix string, lookup func(string) (string, bool)
 			continue
 		}
 		tag := strings.Split(f.Tag.Get("yaml"), ",")[0]
-		if tag == "" || tag == "-" || tag == "devseed" {
-			continue
+		if tag == "" || tag == "-" || f.Type == reflect.TypeFor[yaml.Node]() {
+			continue // raw YAML sections have no scalar settings
 		}
 		name := prefix + "_" + strings.ToUpper(tag)
 		fv := v.Field(i)
@@ -337,21 +357,89 @@ func setScalar(fv reflect.Value, val string) error {
 	return nil
 }
 
-// Validate checks the config, fills derived defaults and reads *_file secrets.
-func (c *Server) Validate() error {
-	var errs []string
-	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
+// finish normalizes the config, reads *_file secrets and validates the result.
+func (c *Server) finish() error {
+	c.normalize()
+	errs := c.loadSecrets()
+	errs = append(errs, c.validate()...)
+	if len(errs) > 0 {
+		return fmt.Errorf("invalid server config:\n  - %s", strings.Join(errs, "\n  - "))
+	}
+	return nil
+}
 
-	if c.PublicURL == "" {
-		add("public_url is required (e.g. https://pages.example.com)")
-	} else if u, err := url.Parse(c.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		add("public_url must be an absolute http(s) URL, got %q", c.PublicURL)
-	} else {
+// normalize canonicalizes values and fills the defaults derived from other settings.
+func (c *Server) normalize() {
+	if u, err := url.Parse(c.PublicURL); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
 		u.Path = strings.TrimSuffix(u.Path, "/")
 		c.PublicURL = u.String()
 		c.publicURL = u
 	}
 	c.BaseDomain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(c.BaseDomain), "."))
+	if c.OIDC.Audience == "" {
+		c.OIDC.Audience = c.PublicURL
+	}
+	c.Log.Level = strings.ToLower(c.Log.Level)
+	for i := range c.Forges {
+		f := &c.Forges[i]
+		f.Host = strings.ToLower(strings.TrimSpace(f.Host))
+		if f.URL == "" {
+			f.URL = "https://" + f.Host
+		}
+		f.URL = strings.TrimSuffix(f.URL, "/")
+		if f.APIURL == "" {
+			f.APIURL = defaultAPIURL(*f)
+		}
+		f.APIURL = strings.TrimSuffix(f.APIURL, "/")
+		if f.OIDCIssuer == "" {
+			f.OIDCIssuer = defaultIssuer(*f)
+		}
+	}
+}
+
+// loadSecrets reads secrets from their *_file settings and decodes the encryption key.
+func (c *Server) loadSecrets() []string {
+	var errs []string
+	if c.EncryptionKey == "" && c.EncryptionKeyFile != "" {
+		b, err := os.ReadFile(c.EncryptionKeyFile)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("encryption_key_file: %v", err))
+		} else {
+			c.EncryptionKey = strings.TrimSpace(string(b))
+		}
+	}
+	if c.EncryptionKey != "" {
+		key, err := base64.StdEncoding.DecodeString(c.EncryptionKey)
+		if err != nil || len(key) != 32 {
+			errs = append(errs, "encryption key must be 32 bytes, base64-encoded (generate one with: openssl rand -base64 32)")
+		}
+		c.encryptionKey = key
+	}
+	for i := range c.Forges {
+		f := &c.Forges[i]
+		if f.OAuth.ClientSecret == "" && f.OAuth.ClientSecretFile != "" {
+			b, err := os.ReadFile(f.OAuth.ClientSecretFile)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("forge %q: oauth.client_secret_file: %v", f.Host, err))
+			} else {
+				f.OAuth.ClientSecret = strings.TrimSpace(string(b))
+			}
+		}
+	}
+	return errs
+}
+
+// validate checks the normalized config. It changes nothing.
+func (c *Server) validate() []string {
+	var errs []string
+	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
+
+	switch {
+	case c.PublicURL == "":
+		add("public_url is required (e.g. https://pages.example.com)")
+	case c.publicURL == nil:
+		add("public_url must be an absolute http(s) URL, got %q", c.PublicURL)
+	}
 	if c.BaseDomain == "" {
 		add("base_domain is required (e.g. pages.example.com)")
 	} else if strings.Contains(c.BaseDomain, ":") || strings.Contains(c.BaseDomain, "/") {
@@ -359,9 +447,6 @@ func (c *Server) Validate() error {
 	}
 	if c.DataDir == "" {
 		add("data_dir is required")
-	}
-	if c.OIDC.Audience == "" {
-		c.OIDC.Audience = c.PublicURL
 	}
 	if c.Production.KeepDeployments < 1 {
 		add("production.keep_deployments must be at least 1")
@@ -374,27 +459,13 @@ func (c *Server) Validate() error {
 	default:
 		add("log.format must be text or json")
 	}
-
-	if c.EncryptionKey == "" && c.EncryptionKeyFile != "" {
-		b, err := os.ReadFile(c.EncryptionKeyFile)
-		if err != nil {
-			add("encryption_key_file: %v", err)
-		} else {
-			c.EncryptionKey = strings.TrimSpace(string(b))
-		}
-	}
-	if c.EncryptionKey != "" {
-		key, err := base64.StdEncoding.DecodeString(c.EncryptionKey)
-		if err != nil || len(key) != 32 {
-			add("encryption key must be 32 bytes, base64-encoded (generate one with: openssl rand -base64 32)")
-		}
-		c.encryptionKey = key
+	var lvl slog.Level
+	if err := lvl.UnmarshalText([]byte(c.Log.Level)); err != nil {
+		add("log.level must be debug, info, warn or error, got %q", c.Log.Level)
 	}
 
 	seen := map[string]bool{}
-	for i := range c.Forges {
-		f := &c.Forges[i]
-		f.Host = strings.ToLower(strings.TrimSpace(f.Host))
+	for i, f := range c.Forges {
 		if f.Host == "" {
 			add("forges[%d].host is required", i)
 			continue
@@ -403,29 +474,8 @@ func (c *Server) Validate() error {
 			add("forge %q is configured twice", f.Host)
 		}
 		seen[f.Host] = true
-		switch f.Type {
-		case ForgeGitHub, ForgeGitLab, ForgeForgejo, ForgeGitea, ForgeFake:
-		default:
+		if _, ok := forgeTypes[f.Type]; !ok {
 			add("forge %q: type %q is not supported; use one of github, gitlab, forgejo, gitea, fake", f.Host, f.Type)
-		}
-		if f.URL == "" {
-			f.URL = "https://" + f.Host
-		}
-		f.URL = strings.TrimSuffix(f.URL, "/")
-		if f.APIURL == "" {
-			f.APIURL = defaultAPIURL(*f)
-		}
-		f.APIURL = strings.TrimSuffix(f.APIURL, "/")
-		if f.OIDCIssuer == "" {
-			f.OIDCIssuer = defaultIssuer(*f)
-		}
-		if f.OAuth.ClientSecret == "" && f.OAuth.ClientSecretFile != "" {
-			b, err := os.ReadFile(f.OAuth.ClientSecretFile)
-			if err != nil {
-				add("forge %q: oauth.client_secret_file: %v", f.Host, err)
-			} else {
-				f.OAuth.ClientSecret = strings.TrimSpace(string(b))
-			}
 		}
 		if f.OAuth.ClientID != "" && c.encryptionKey == nil && c.EncryptionKey == "" {
 			add("forge %q has OAuth login configured, so encryption_key or encryption_key_file is required", f.Host)
@@ -436,40 +486,32 @@ func (c *Server) Validate() error {
 			add("domains.server_addresses: %q is not an IP address", a)
 		}
 	}
-	if len(errs) > 0 {
-		return fmt.Errorf("invalid server config:\n  - %s", strings.Join(errs, "\n  - "))
-	}
-	return nil
+	return errs
+}
+
+// LogLevel is the validated log.level.
+func (c *Server) LogLevel() slog.Level {
+	var lvl slog.Level
+	_ = lvl.UnmarshalText([]byte(c.Log.Level)) // validated by Load and Parse
+	return lvl
 }
 
 func defaultAPIURL(f Forge) string {
-	switch f.Type {
-	case ForgeGitHub:
-		if f.Host == "github.com" {
-			return "https://api.github.com"
-		}
-		return f.URL + "/api/v3"
-	case ForgeFake:
-		return f.URL + "/api/v3"
-	case ForgeGitLab:
-		return f.URL + "/api/v4"
-	default:
-		return f.URL + "/api/v1"
+	if f.Type == ForgeGitHub && f.Host == "github.com" {
+		return "https://api.github.com"
 	}
+	t, ok := forgeTypes[f.Type]
+	if !ok {
+		return f.URL // invalid type, reported by validate
+	}
+	return f.URL + t.apiPath
 }
 
 func defaultIssuer(f Forge) string {
-	switch f.Type {
-	case ForgeGitHub:
-		if f.Host == "github.com" {
-			return "https://token.actions.githubusercontent.com"
-		}
-		return f.URL + "/_services/token"
-	case ForgeGitLab, ForgeFake:
-		return f.URL
-	default:
-		return f.URL + "/api/actions"
+	if f.Type == ForgeGitHub && f.Host == "github.com" {
+		return "https://token.actions.githubusercontent.com"
 	}
+	return f.URL + forgeTypes[f.Type].issuerPath
 }
 
 // OAuthCallbackURL is the OAuth redirect URI for logins with a forge.
