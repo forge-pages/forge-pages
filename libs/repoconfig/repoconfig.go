@@ -161,7 +161,9 @@ func (r *Repo) check() error {
 			add("redirects[%d].from: %v", i, err)
 		}
 		switch {
+		case isSiteRelative(rd.To):
 		case strings.HasPrefix(rd.To, "/"):
+			add("redirects[%d].to must not start with // or /\\ (a link to another host), got %q", i, rd.To)
 		case strings.HasPrefix(rd.To, "http://"), strings.HasPrefix(rd.To, "https://"):
 			if _, err := url.Parse(rd.To); err != nil {
 				add("redirects[%d].to: %v", i, err)

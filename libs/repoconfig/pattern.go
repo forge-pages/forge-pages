@@ -14,8 +14,8 @@ type Pattern struct {
 
 // ParsePattern parses a pattern such as "/blog/:year/*".
 func ParsePattern(s string) (Pattern, error) {
-	if !strings.HasPrefix(s, "/") {
-		return Pattern{}, fmt.Errorf("pattern %q must start with /", s)
+	if !isSiteRelative(s) {
+		return Pattern{}, fmt.Errorf("pattern %q must start with a single /", s)
 	}
 	var p Pattern
 	body := strings.TrimPrefix(s, "/")
@@ -78,8 +78,23 @@ func (p Pattern) Match(urlPath string) (map[string]string, bool) {
 	return params, true
 }
 
-// Expand substitutes ":name" and ":splat" placeholders in a redirect target.
+// isSiteRelative reports whether s is a path on the same site: it starts with "/" but not "//" or
+// "/\", which browsers read as a protocol-relative URL to another host.
+func isSiteRelative(s string) bool {
+	return strings.HasPrefix(s, "/") && (len(s) == 1 || (s[1] != '/' && s[1] != '\\'))
+}
+
+// Expand substitutes ":name" and ":splat" placeholders in a redirect target. A site-relative
+// target stays on the site: captured values can't turn it into "//other.host/…".
 func Expand(to string, params map[string]string) string {
+	out := expand(to, params)
+	if strings.HasPrefix(to, "/") && !isSiteRelative(out) {
+		out = "/" + strings.TrimLeft(out, "/\\")
+	}
+	return out
+}
+
+func expand(to string, params map[string]string) string {
 	if len(params) == 0 {
 		return to
 	}

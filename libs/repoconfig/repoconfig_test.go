@@ -2,6 +2,7 @@ package repoconfig
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -119,5 +120,35 @@ func TestPatterns(t *testing.T) {
 	}
 	if got := Expand("/posts/:splat?from=:page", map[string]string{"splat": "a/b", "page": "x"}); got != "/posts/a/b?from=x" {
 		t.Errorf("Expand = %q", got)
+	}
+}
+
+func TestRedirectTargetsStayOnSite(t *testing.T) {
+	p, err := ParsePattern("/go/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []string{"/go//evil.example", "/go/\\evil.example", "/go/\\/evil.example"} {
+		params, ok := p.Match(req)
+		if !ok {
+			t.Fatalf("%s did not match", req)
+		}
+		if got := Expand("/:splat", params); got != "/evil.example" && got != "/evil.example/" {
+			t.Errorf("Expand(/:splat) for %s = %q, want a same-site path", req, got)
+		}
+	}
+	if got := Expand("https://other.example/:splat", map[string]string{"splat": "/x"}); got != "https://other.example//x" {
+		t.Errorf("absolute target changed: %q", got)
+	}
+	for _, from := range []string{"//x", "/\\x"} {
+		if _, err := ParsePattern(from); err == nil {
+			t.Errorf("ParsePattern(%q) accepted", from)
+		}
+	}
+	for _, to := range []string{"//evil.example", "/\\evil.example"} {
+		r := Repo{Redirects: []Redirect{{From: "/a", To: to}}}
+		if err := r.Validate(); err == nil || !strings.Contains(err.Error(), "another host") {
+			t.Errorf("Validate accepted redirect to %q: %v", to, err)
+		}
 	}
 }
