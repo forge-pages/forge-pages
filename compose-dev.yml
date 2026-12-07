@@ -4,8 +4,8 @@ name: forge-pages-local-dev
 
 services:
   forge-pages-caddy:
-    # TLS for *.pages.localhost; on-demand certs gated by the server's /tls/ask on the host.
-    image: caddy:2.10.0 # renovate
+    # TLS for *.pages.localhost; on-demand certs gated by the server's /tls/ask (dev/Caddyfile).
+    image: caddy:2.10.0
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./dev/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -43,16 +43,15 @@ services:
       retries: 30
 
   forgejo-runner:
-    profiles: [forgejo]
+    # Registered, configured (dev/forgejo/runner-config.yml) and started by dev/forgejo/setup.sh,
+    # which is why it has its own profile: it can't run before the registration exists.
+    profiles: [forgejo-runner]
     image: code.forgejo.org/forgejo/runner:12.13.2
     user: "0:0"
     working_dir: /data
     depends_on:
       forgejo: { condition: service_healthy }
-    # Registered by dev/forgejo/setup.sh (writes /data/.runner); waits until then.
-    command: >-
-      sh -c 'while [ ! -f /data/.runner ]; do echo "waiting for dev/forgejo/setup.sh"; sleep 5; done;
-             forgejo-runner daemon --config /data/config.yml'
+    command: ["forgejo-runner", "daemon", "--config", "/data/config.yml"]
     volumes:
       - forgejo-runner-data:/data
       - /var/run/docker.sock:/var/run/docker.sock
