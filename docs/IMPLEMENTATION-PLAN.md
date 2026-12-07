@@ -140,7 +140,7 @@ https:// {
 
 ### 4.3 Local hostnames, configs and scripts
 
-- **Base domain `pages.localhost`.** Browsers and curl resolve `*.localhost` to loopback, so `http://docs-acme.pages.localhost:8080` (direct) and `https://pr-1.docs-acme.pages.localhost` (via Caddy; run `caddy trust` once, or accept the warning) work without editing `/etc/hosts`. The CLI talks to `http://localhost:8080` directly.
+- **Base domain `pages.localhost`.** Browsers and curl resolve `*.localhost` to loopback, so `http://docs.pages.localhost:8080` (direct) and `https://pr-1.docs.pages.localhost` (via Caddy; run `caddy trust` once, or accept the warning) work without editing `/etc/hosts`. The CLI talks to `http://localhost:8080` directly.
 - `dev/server.dev.yml`: server config for running on the host. Data in `./.data`, forges: `fakeforge` (`http://localhost:9000`), `localhost:3000` (Forgejo, issuer `http://localhost:3000/api/actions`).
 - `dev/server.container.yml`: the same for the containerised server (forge URLs use compose service names). In this mode the CLI also runs in a container (`docker compose run --rm cli …`), so the token issuer URL and the server's view of it match.
 - `dev/deploy.sh <dir> [pr-number] [repo] [ref]`: mints a CI identity token from the fake forge (`/mint?repo=acme/docs&ref=…`) and runs `go run ./cli/cmd/forge-pages deploy`. This makes the CI path testable without CI.
@@ -172,8 +172,8 @@ Administration only ever happens through the CLI on the admin's machine, talking
 | Server with dependencies             | Go Application | Server, with "Dependency Containers" as a before-launch task (as in poweruptime) |
 | Containerized                        | Docker Compose | `compose-dev.yml` + `compose-server.yml`, `--build`                              |
 | CLI: login (fake forge)              | Go Application | `login --server http://localhost:8080 --forge fakeforge`                         |
-| CLI: deploy static-site (production) | Shell          | `dev/deploy.sh examples/static-site` → `http://docs-acme.pages.localhost:8080`   |
-| CLI: deploy spa (preview #1)         | Shell          | `dev/deploy.sh examples/spa 1` → `http://pr-1.docs-acme.pages.localhost:8080`    |
+| CLI: deploy static-site (production) | Shell          | `dev/deploy.sh examples/static-site` → `http://docs.pages.localhost:8080`        |
+| CLI: deploy spa (preview #1)         | Shell          | `dev/deploy.sh examples/spa 1` → `http://pr-1.docs.pages.localhost:8080`         |
 | Fake forge                           | Go Application | `dev/fakeforge` on the host (for debugging it)                                   |
 | Tests                                | Go Test        | `./...` with `-race`                                                             |
 | E2E Tests                            | Go Test        | `./server/e2e/...`, tag `e2e`, before-launch "Dependency Containers + Forgejo"   |
@@ -236,7 +236,7 @@ Each milestone is a set of PRs that can be merged on their own. "Done when" is t
 - [x] CLI `deploy`: CI detection (GitHub, Forgejo/Gitea, GitLab, generic `FORGE_PAGES_ID_TOKEN`), tar.gz streaming, outputs (`GITHUB_OUTPUT`, job summary, GitLab dotenv).
 - [x] Fuzz tests: archive extraction, path resolution, project-name normalisation.
 
-**Done when** the "CLI: deploy static-site" run config makes `http://docs-acme.pages.localhost:8080` serve the example, and a table-driven serving test suite covers every rule in spec 4.5.
+**Done when** the "CLI: deploy static-site" run config makes `http://docs.pages.localhost:8080` serve the example, and a table-driven serving test suite covers every rule in spec 4.5.
 
 ### M2: Accounts, login & namespaces
 

@@ -85,7 +85,7 @@ This file is optional. It's read from the repository root by the CLI (override w
 
 ```yaml
 # ── project-level: applied on production deploys only ───────────
-name: docs # override default <repo>-<owner> project name
+name: docs # override the default project name (<repo>, or <repo>-<owner> if taken)
 domain: docs.tool.com # custom domain (verified via DNS)
 
 # ── deployment-level: stored per deployment (previews use their own) ──

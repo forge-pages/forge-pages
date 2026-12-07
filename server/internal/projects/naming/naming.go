@@ -19,14 +19,24 @@ var reserved = map[string]bool{
 	"forge-pages": true, "git-pages": true, "pages": true, "docs-forge-pages-internal": true, "docs-git-pages-internal": true, "metrics": true, "tls": true,
 }
 
-// Default returns the default project name for a repo: "<repo>-<owner path, innermost first>".
+// Defaults returns the default project names for a repo, in order of preference: "<repo>", then
+// "<repo>-<owner path, innermost first>" for when the short name is taken or reserved.
 // forgeHost is only used for the hash of over-long names.
-func Default(forgeHost, repoPath string) string {
+func Defaults(forgeHost, repoPath string) []string {
 	segs := strings.Split(strings.Trim(repoPath, "/"), "/")
 	parts := []string{segs[len(segs)-1]}
 	for i := len(segs) - 2; i >= 0; i-- {
 		parts = append(parts, segs[i])
 	}
+	short, qualified := label(forgeHost, repoPath, parts[:1]), label(forgeHost, repoPath, parts)
+	if short == qualified {
+		return []string{short}
+	}
+	return []string{short, qualified}
+}
+
+// label joins parts into a DNS label, hashing over-long names.
+func label(forgeHost, repoPath string, parts []string) string {
 	name := Normalize(strings.Join(parts, "-"))
 	if name == "" {
 		name = "p"

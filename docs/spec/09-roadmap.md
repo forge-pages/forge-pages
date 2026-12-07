@@ -9,7 +9,7 @@
 - [ ] Namespaces: personal auto-enable, org/group enable with owner/admin check, disable
 - [ ] Forge-derived permission checks with caching
 - [ ] Deploy pipeline: upload, safe extraction, atomic activation, retention, rollback
-- [ ] Project naming: `<repo>-<owner>`, binding, `name:` override
+- [ ] Project naming: `<repo>` (falls back to `<repo>-<owner>`), binding, `name:` override
 - [ ] Previews `pr-<n>`, explicit delete, TTL GC
 - [ ] Custom domains with DNS verification + `/tls/ask`
 - [ ] Serving: clean URLs, SPA fallback, custom 404, redirects, headers

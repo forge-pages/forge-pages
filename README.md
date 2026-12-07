@@ -8,7 +8,7 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 
 - **Works with GitHub, GitLab and Forgejo/Gitea.** That covers github.com and GitHub Enterprise Server, gitlab.com and self-managed GitLab, and Codeberg or your own Forgejo. Any other CI can use deploy tokens.
 - **OIDC for deployments.** Pipelines can authenticate with CI identity tokens. A repo-scoped deploy token is available for GitHub preview cleanup and forges without OIDC.
-- **Previews per PR/MR.** For example `pr-42.docs-acme.pages.example.com`. The URL is posted as a sticky comment on the PR (and shown in the GitLab MR widget). Previews are cleaned up when the PR closes.
+- **Previews per PR/MR.** For example `pr-42.docs.pages.example.com`. The URL is posted as a sticky comment on the PR (and shown in the GitLab MR widget). Previews are cleaned up when the PR closes.
 - **Your CI builds, forge-pages serves.** The server never clones repos or runs builds. It receives a tarball and serves it.
 - **Simple to run.** One Go binary, one SQLite file and one data directory, behind Caddy.
 - **No web UI (for now).** A CLI for pipelines, the same CLI for humans, and one server config file.
@@ -31,8 +31,8 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
      │  SQLite (accounts, namespaces, projects)
      │  /data/deployments/…  (extracted sites)
      ▼
-   docs-acme.pages.example.com          ← production (main)
-   pr-42.docs-acme.pages.example.com    ← preview for PR #42
+   docs.pages.example.com          ← production (main)
+   pr-42.docs.pages.example.com    ← preview for PR #42
    docs.tool.com                        ← custom domain → production
 ```
 
@@ -55,7 +55,7 @@ curl -fsSL https://github.com/forge-pages/forge-pages/releases/latest/download/i
 ```sh
 git pages login                         # or: fp login
 git pages namespace enable github.com/acme
-git pages preview list docs-acme
+git pages preview list docs
 git pages tui                           # browse and manage everything in a terminal UI
 ```
 

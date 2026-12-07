@@ -110,4 +110,4 @@ fi
 log "done"
 echo "  Forgejo:   $url (alice / bob / forgejo-admin, password: $pass)"
 echo "  OAuth app: $envfile (source it before starting the server)"
-echo "  Repo:      $url/acme/docs → http://docs-acme.pages.localhost:8080 once the workflow ran"
+echo "  Repo:      $url/acme/docs → http://docs.pages.localhost:8080 once the workflow ran"

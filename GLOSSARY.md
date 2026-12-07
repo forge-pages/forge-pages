@@ -51,7 +51,7 @@ The site belonging to exactly one forge repository. The repository is its identi
 _Avoid_: Site, app, page
 
 **Project name**:
-The DNS label a project is served under. It defaults to `<repo>-<owner>` and stays bound to its project once taken.
+The DNS label a project is served under. It defaults to `<repo>`, or `<repo>-<owner>` when that is taken, and stays bound to its project once taken.
 _Avoid_: Slug, subdomain
 
 **Deployment**:

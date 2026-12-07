@@ -5,7 +5,7 @@
 #   dev/deploy.sh <dir> [pr-number] [repo] [ref]
 #     dir        site directory, e.g. examples/static-site
 #     pr-number  deploy preview pr-<n> instead of production
-#     repo       fake forge repo (default: acme/docs → http://docs-acme.pages.localhost:8080)
+#     repo       fake forge repo (default: acme/docs → http://docs.pages.localhost:8080)
 #     ref        token ref (default: refs/heads/main, or refs/pull/<n>/merge for previews)
 #
 # Env: SHAPE=github|gitlab|forgejo (token claim shape, default github)

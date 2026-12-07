@@ -230,7 +230,7 @@ func TestCaddyOnDemandTLS(t *testing.T) {
 			return dialer.DialContext(ctx, network, "127.0.0.1:443")
 		},
 	}}
-	resp, err := client.Get("https://blog-alice." + base + "/")
+	resp, err := client.Get("https://blog." + base + "/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestForgejoProduction(t *testing.T) {
 	marker := fmt.Sprintf("main-%d", time.Now().UnixNano())
 	f.putFile("main", "e2e.html", marker, "e2e: production "+marker)
 	eventually(t, 5*time.Minute, "the production deploy", func() (bool, string) {
-		code, body := site("docs-acme."+base, "/e2e.html")
+		code, body := site("docs."+base, "/e2e.html")
 		return code == 200 && strings.Contains(body, marker), fmt.Sprintf("%d %.80q", code, body)
 	})
 }
@@ -362,7 +362,7 @@ func TestForgejoPullRequest(t *testing.T) {
 		Number int `json:"number"`
 	}
 	f.must("POST", "/repos/acme/docs/pulls", map[string]string{"head": branch, "base": "main", "title": "e2e " + branch}, &pr)
-	host := fmt.Sprintf("pr-%d.docs-acme.%s", pr.Number, base)
+	host := fmt.Sprintf("pr-%d.docs.%s", pr.Number, base)
 
 	eventually(t, 5*time.Minute, "the preview deploy", func() (bool, string) {
 		code, body := site(host, "/e2e.html")

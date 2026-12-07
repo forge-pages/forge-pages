@@ -87,7 +87,7 @@ func TestCLIDeployFromGitHubActions(t *testing.T) {
 		}
 	}
 	outputs, _ := os.ReadFile(vars["GITHUB_OUTPUT"])
-	for _, want := range []string{"url=" + e.siteURL(docs), "project=docs-acme", "environment=production"} {
+	for _, want := range []string{"url=" + e.siteURL(docs), "project=docs", "environment=production"} {
 		if !strings.Contains(string(outputs), want) {
 			t.Fatalf("GITHUB_OUTPUT missing %q:\n%s", want, outputs)
 		}
@@ -136,7 +136,7 @@ func TestCLICleansUpMergedGitHubPreview(t *testing.T) {
 	e.mustDeploy(e.mint("acme/docs", pr(9)), apitypes.DeployRequest{}, site{"index.html": "preview"})
 
 	var token struct{ Token string }
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/tokens", admin, map[string]string{"description": "preview cleanup"}, &token))
+	e.must(e.call("POST", "/api/v1/projects/docs/tokens", admin, map[string]string{"description": "preview cleanup"}, &token))
 	vars := e.githubActions("acme/docs", main, "pull_request")
 	vars["GITHUB_EVENT_PATH"] = filepath.Join(t.TempDir(), "event.json")
 	if err := os.WriteFile(vars["GITHUB_EVENT_PATH"], []byte(`{"action":"closed","number":9,"pull_request":{"merged":true}}`), 0o600); err != nil {
@@ -170,7 +170,7 @@ func TestCLIManagement(t *testing.T) {
 		{"whoami"},
 		{"project", "list"},
 		{"project", "show", "fakeforge/acme/docs"},
-		{"deployment", "list", "docs-acme"},
+		{"deployment", "list", "docs"},
 		{"namespace", "list"},
 		{"invite", "create"},
 		{"token", "create", "fakeforge/acme/docs", "--description", "ci"},
@@ -184,8 +184,8 @@ func TestCLIManagement(t *testing.T) {
 			t.Fatalf("%v printed nothing", args)
 		}
 	}
-	out, _, err := e.runCLI(vars, "project", "show", "docs-acme", "--json")
-	if err != nil || !strings.Contains(out, `"name": "docs-acme"`) {
+	out, _, err := e.runCLI(vars, "project", "show", "docs", "--json")
+	if err != nil || !strings.Contains(out, `"name": "docs"`) {
 		t.Fatalf("project show --json: %v\n%s", err, out)
 	}
 
@@ -263,18 +263,18 @@ func TestCLIPicksMissingArguments(t *testing.T) {
 			return ""
 		}
 	}
-	out, err := e.runPicking(vars, pickFirst("spa-acme"), "project", "show")
-	if err != nil || !strings.Contains(out, "Name:               spa-acme") {
+	out, err := e.runPicking(vars, pickFirst("spa"), "project", "show")
+	if err != nil || !strings.Contains(out, "Name:               spa") {
 		t.Fatalf("project show: %v\n%s", err, out)
 	}
 	// Two arguments in a row: project, then one of its previews.
-	answers := map[string]string{"Select a project": "docs-acme", "Select a preview": "4"}
+	answers := map[string]string{"Select a project": "docs", "Select a preview": "4"}
 	out, err = e.runPicking(vars, func(p string, _ []cli.Choice) string { prompts = append(prompts, p); return answers[p] }, "preview", "delete")
-	if err != nil || !strings.Contains(out, "Deleted preview pr-4 of docs-acme") {
+	if err != nil || !strings.Contains(out, "Deleted preview pr-4 of docs") {
 		t.Fatalf("preview delete: %v\n%s", err, out)
 	}
 	// Nothing to choose from is an error, not an empty prompt.
-	_, err = e.runPicking(vars, pickFirst("x"), "preview", "delete", "docs-acme")
+	_, err = e.runPicking(vars, pickFirst("x"), "preview", "delete", "docs")
 	if err == nil || !strings.Contains(err.Error(), "no preview to choose from") {
 		t.Fatalf("want nothing_to_select, got %v", err)
 	}

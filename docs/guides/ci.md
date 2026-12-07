@@ -2,7 +2,7 @@
 
 All CI integrations run `git pages deploy`; the wrappers only install the CLI and pass inputs. Before a repository can deploy, its **namespace must be enabled** on the server: personal namespaces are enabled at login, orgs/groups with `git pages namespace enable <host>/<org>` by an org owner.
 
-The first deploy creates the project, named `<repo>-<owner>` (e.g. `docs-acme.pages.example.com`). Pushes to the **production branch** (default `main`, change with `git pages project set <name> --production-branch <b>`) update production; pull/merge requests deploy `pr-<n>` previews.
+The first deploy creates the project, named after the repository (e.g. `docs.pages.example.com`), or `<repo>-<owner>` if that name is already taken. Pushes to the **production branch** (default `main`, change with `git pages project set <name> --production-branch <b>`) update production; pull/merge requests deploy `pr-<n>` previews.
 
 ## GitHub Actions
 

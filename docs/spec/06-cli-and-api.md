@@ -70,7 +70,7 @@ CI detection and outputs:
 | `git pages token create <host>/<repo-path> [--allow-production] [--expires 365d]` · `token list <project>` · `token revoke <id>`                                                                                                                       | repo admin                                              |
 | `git pages domain status <project>` · `domain recheck <project>`                                                                                                                                                                                       | repo read / admin                                       |
 
-`<project>` accepts either the project name (`docs-acme`) or the repo path (`github.com/acme/docs`).
+`<project>` accepts either the project name (`docs`) or the repo path (`github.com/acme/docs`).
 
 **Missing arguments.** On an interactive terminal, a command whose positional argument is missing
 (`git pages project show`, `preview delete`, `token revoke`, …) shows a filterable picker filled from

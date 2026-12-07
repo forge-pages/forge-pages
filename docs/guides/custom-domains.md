@@ -1,8 +1,8 @@
 # Custom domains
 
-Serve a project's **production** site on your own hostname, e.g. `docs.tool.com` instead of `docs-acme.pages.example.com`. Previews always stay on the base domain (`pr-42.docs-acme.pages.example.com`). Reference: [spec 4.3](../spec/04-routing-and-serving.md#43-custom-domains).
+Serve a project's **production** site on your own hostname, e.g. `docs.tool.com` instead of `docs.pages.example.com`. Previews always stay on the base domain (`pr-42.docs.pages.example.com`). Reference: [spec 4.3](../spec/04-routing-and-serving.md#43-custom-domains).
 
-Examples below use the project `docs-acme` on the server `pages.example.com`. Find your project name with `git pages project list`; it's also the first label of your production URL.
+Examples below use the project `docs` on the server `pages.example.com`. Find your project name with `git pages project list`; it's also the first label of your production URL.
 
 ## 1. Declare the domain
 
@@ -23,14 +23,14 @@ The first production deploy with `domain:` set creates a **claim** with a random
 The deploy log shows a warning with the records to create. You can show them again at any time:
 
 ```sh
-git pages domain status docs-acme
+git pages domain status docs
 ```
 
 ```
-docs-acme: docs.tool.com is NOT verified: no TXT _forge-pages.docs.tool.com = "<value>"
+docs: docs.tool.com is NOT verified: no TXT _forge-pages.docs.tool.com = "<value>"
 
 Add the TXT record _forge-pages.docs.tool.com = "<value>".
-Point docs.tool.com to docs-acme.pages.example.com with a CNAME, or use A/AAAA records for this server.
+Point docs.tool.com to docs.pages.example.com with a CNAME, or use A/AAAA records for this server.
 ```
 
 ## 3. Add the DNS records
@@ -40,7 +40,7 @@ You need **both** a TXT record (proves you control the domain) and a routing rec
 | Record                  | Name                         | Value                                      |
 | ----------------------- | ---------------------------- | ------------------------------------------ |
 | TXT                     | `_forge-pages.docs.tool.com` | the value from `git pages domain status`   |
-| CNAME (subdomains)      | `docs.tool.com`              | `docs-acme.pages.example.com`              |
+| CNAME (subdomains)      | `docs.tool.com`              | `docs.pages.example.com`                   |
 | _or_ A/AAAA (apex, any) | `docs.tool.com`              | the server's IPs (same as the base domain) |
 
 - **Apex domains** (`tool.com`) can't have a CNAME. Use A/AAAA records, or your provider's ALIAS/ANAME/CNAME flattening, which resolves to the server's IPs and passes the same check.
@@ -60,11 +60,11 @@ dig +short docs.tool.com
 You don't need to redeploy. Trigger a check:
 
 ```sh
-git pages domain recheck docs-acme
+git pages domain recheck docs
 ```
 
 ```
-docs-acme: docs.tool.com is verified.
+docs: docs.tool.com is verified.
 ```
 
 Otherwise the server rechecks every 6 hours (`domains.recheck_interval`) and on every production deploy.

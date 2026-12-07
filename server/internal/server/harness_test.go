@@ -350,7 +350,7 @@ func (e *env) mustDeploy(token string, req apitypes.DeployRequest, files site) *
 	return res
 }
 
-// get fetches a path from a site host (e.g. docs-acme.pages.test) through the public listener.
+// get fetches a path from a site host (e.g. docs.pages.test) through the public listener.
 func (e *env) get(host, path string) *http.Response {
 	e.t.Helper()
 	req, _ := http.NewRequest(http.MethodGet, e.url+path, nil)

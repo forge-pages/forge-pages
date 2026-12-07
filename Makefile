@@ -38,10 +38,10 @@ run-container: ## Run dependencies + containerised server
 fakeforge: ## Run the fake forge on the host
 	go run ./dev/fakeforge/cmd/fakeforge --addr :9000 --issuer http://localhost:9000 --config dev/fakeforge.yml
 
-deploy-example: ## Deploy examples/static-site to production (http://docs-acme.pages.localhost:8080)
+deploy-example: ## Deploy examples/static-site to production (http://docs.pages.localhost:8080)
 	dev/deploy.sh examples/static-site
 
-deploy-preview: ## Deploy examples/spa as preview #1 (http://pr-1.docs-acme.pages.localhost:8080)
+deploy-preview: ## Deploy examples/spa as preview #1 (http://pr-1.docs.pages.localhost:8080)
 	dev/deploy.sh examples/spa 1
 
 test: ## Unit + integration tests

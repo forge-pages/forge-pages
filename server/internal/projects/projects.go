@@ -3,6 +3,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -22,7 +23,7 @@ type RepoRef struct {
 	NamespacePath string
 }
 
-// Resolve finds a project by name ("docs-acme") or repo path ("github.com/acme/docs").
+// Resolve finds a project by name ("docs") or repo path ("github.com/acme/docs").
 func Resolve(ctx context.Context, q *db.Queries, ref string) (db.Project, error) {
 	ref = strings.Trim(ref, "/")
 	var p db.Project
@@ -67,10 +68,10 @@ func NameTakenError(name string, other db.Project) *apierr.Error {
 }
 
 // Ensure returns the project for a repo, creating it on first deploy. initialName is used for new
-// projects (the default name, or the repo config's name on a production deploy). The repo path is
-// refreshed on every call.
-func Ensure(ctx context.Context, q *db.Queries, r RepoRef, initialName string, now time.Time) (db.Project, bool, error) {
-	p, err := q.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: r.Forge, ForgeRepoID: r.RepoID})
+// projects (the repo config's name on a production deploy); if empty, the first free default name
+// is used ("<repo>", else "<repo>-<owner>"). The repo path is refreshed on every call.
+func Ensure(ctx context.Context, q *db.Queries, r RepoRef, initialName string, now time.Time) (p db.Project, created bool, err error) {
+	p, err = q.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: r.Forge, ForgeRepoID: r.RepoID})
 	if err == nil {
 		if p.RepoPath != r.RepoPath || p.NamespacePath != r.NamespacePath || p.NamespaceID != r.NamespaceID {
 			if err := q.UpdateProjectRepo(ctx, db.UpdateProjectRepoParams{
@@ -85,10 +86,22 @@ func Ensure(ctx context.Context, q *db.Queries, r RepoRef, initialName string, n
 	if !store.IsNotFound(err) {
 		return p, false, err
 	}
-	name := initialName
-	if name == "" {
-		name = naming.Default(r.Forge, r.RepoPath)
+	if initialName != "" {
+		return create(ctx, q, r, initialName, now)
 	}
+	// Default names: the first free one wins.
+	for _, name := range naming.Defaults(r.Forge, r.RepoPath) {
+		p, created, err = create(ctx, q, r, name, now)
+		var e *apierr.Error
+		if !errors.As(err, &e) || (e.Code != "name_taken" && e.Code != "invalid_name") {
+			break
+		}
+	}
+	return p, created, err
+}
+
+func create(ctx context.Context, q *db.Queries, r RepoRef, name string, now time.Time) (db.Project, bool, error) {
+	var p db.Project
 	if err := naming.Validate(name); err != nil {
 		return p, false, apierr.BadRequest("invalid_name", "%v", err).
 			WithHint("Set `name: <other-name>` in forge-pages.yml (applies on the next production deploy).")
@@ -96,7 +109,7 @@ func Ensure(ctx context.Context, q *db.Queries, r RepoRef, initialName string, n
 	if other, err := q.GetProjectByName(ctx, name); err == nil {
 		return p, false, NameTakenError(name, other)
 	}
-	p, err = q.CreateProject(ctx, db.CreateProjectParams{
+	p, err := q.CreateProject(ctx, db.CreateProjectParams{
 		Forge: r.Forge, ForgeRepoID: r.RepoID, RepoPath: r.RepoPath, NamespaceID: r.NamespaceID,
 		NamespacePath: r.NamespacePath, Name: name, CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
 	})

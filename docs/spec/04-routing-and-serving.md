@@ -7,8 +7,8 @@ With base domain `pages.example.com` and repo `github.com/acme/docs`:
 | Host                                                         | Serves                                                                                                              |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `pages.example.com`                                          | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response                                  |
-| `docs-acme.pages.example.com`                                | Production of the project                                                                                           |
-| `pr-42.docs-acme.pages.example.com`                          | Preview for PR/MR #42                                                                                               |
+| `docs.pages.example.com`                                     | Production of the project                                                                                           |
+| `pr-42.docs.pages.example.com`                               | Preview for PR/MR #42                                                                                               |
 | `docs.tool.com`                                              | Production, via a verified custom domain                                                                            |
 | `localhost`, an IP, a single-label name (`forge-pages:8080`) | The server itself, when it isn't a site (direct access: health checks, a CLI on the same host or container network) |
 | anything else                                                | `404` (built-in page)                                                                                               |
@@ -17,14 +17,14 @@ The preview prefix is always `pr-<n>`, including for GitLab merge requests. Rati
 
 ## 4.2 Project names
 
-The default is `<repo>-<owner-path>`:
+The default is the repository name, `<repo>`. If that name is already taken or reserved, the default falls back to `<repo>-<owner-path>`:
 
-- The owner path is the namespace path, **innermost segment first** for GitLab subgroups: `gitlab.com/acme/web/docs` → `docs-web-acme`.
+- The owner path is the namespace path, **innermost segment first** for GitLab subgroups: `gitlab.com/acme/web/docs` → `docs`, or `docs-web-acme` if `docs` is taken.
 - Normalized to a DNS label: lowercase, any character outside `[a-z0-9-]` → `-`, runs of `-` collapsed, leading/trailing `-` trimmed.
 - If longer than 63 characters, it's truncated to 56 characters + `-` + a 6-hex hash of the full repo path.
-- Reserved names (`api`, `www`, `admin`, `auth`, `_*`, …) are rejected.
+- Reserved names (`api`, `www`, `admin`, `auth`, `_*`, …) are never used: `acme/api` gets `api-acme`.
 
-**Binding.** The first project to use a name binds it permanently (until the project is deleted). A rename of the repo or owner does **not** change the name. Clashes, e.g. `github.com/acme/docs` vs `gitlab.com/acme/docs`, or `my-docs`/`acme` vs `my`/`docs-acme`, fail the second project's deploy with:
+**Binding.** The first project to use a name binds it permanently (until the project is deleted). A rename of the repo or owner does **not** change the name. Default names pick the first free candidate, so `github.com/acme/docs` deployed first gets `docs` and `github.com/alice/docs` deployed later gets `docs-alice`. If both candidates are taken (e.g. a third `acme/docs` after `github.com/acme/docs` got `docs` and `gitlab.com/acme/docs` got `docs-acme`), or a `name:` override is taken, the deploy fails with:
 
 ```
 error: project name "docs-acme" is already used by gitlab.com/acme/docs.
@@ -38,7 +38,7 @@ error: project name "docs-acme" is already used by gitlab.com/acme/docs.
 - Declared in the repo config: `domain: docs.tool.com` (one per project in v1). Applied on **production deploys only**, so a PR can never claim a domain.
 - **Verification** (checked on deploy, then every 6 hours, and on `git pages domain recheck <project>`):
   - Publish the TXT record shown by `git pages domain status <project>` at `_forge-pages.docs.tool.com`. Its value is unique to the claim.
-  - Route the hostname to the instance with `CNAME docs.tool.com → docs-acme.pages.example.com` or A/AAAA records pointing at the server.
+  - Route the hostname to the instance with `CNAME docs.tool.com → docs.pages.example.com` or A/AAAA records pointing at the server.
   - Previously verified domains can keep their existing records while the same claim remains attached. A new claim requires its own TXT value.
 - The first project to verify a domain owns it. A domain already verified by another project is rejected.
 - A domain that fails verification for 7 days in a row is detached (and its cert is no longer approved).
@@ -59,7 +59,7 @@ The server speaks **plain HTTP only**. TLS is the reverse proxy's job ([ADR-0004
   - Caddy falls back to ZeroSSL automatically.
   - Operators can optionally add a DNS-01 wildcard `*.pages.example.com` for production hosts.
   - Using a dedicated registered domain for pages is recommended (see [Security](08-security.md)).
-- **DNS**: the operator creates `pages.example.com` and `*.pages.example.com`. Per RFC 4592 the wildcard also matches `pr-42.docs-acme.pages.example.com`, because the intermediate name doesn't exist explicitly. Behaviour should be verified per DNS provider.
+- **DNS**: the operator creates `pages.example.com` and `*.pages.example.com`. Per RFC 4592 the wildcard also matches `pr-42.docs.pages.example.com`, because the intermediate name doesn't exist explicitly. Behaviour should be verified per DNS provider.
 
 ## 4.5 Serving rules
 

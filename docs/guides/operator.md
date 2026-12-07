@@ -15,7 +15,7 @@ pages.example.com.    A/AAAA  <server IP>
 *.pages.example.com.  A/AAAA  <server IP>
 ```
 
-The wildcard covers projects (`docs-acme.pages.example.com`) and, per RFC 4592, preview hosts two levels down (`pr-42.docs-acme.pages.example.com`). Some DNS providers behave differently; check with `dig pr-1.test.pages.example.com` after setup.
+The wildcard covers projects (`docs.pages.example.com`) and, per RFC 4592, preview hosts two levels down (`pr-42.docs.pages.example.com`). Some DNS providers behave differently; check with `dig pr-1.test.pages.example.com` after setup.
 
 ## 3. Install
 

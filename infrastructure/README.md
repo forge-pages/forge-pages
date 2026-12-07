@@ -33,7 +33,7 @@ pages.example.com.    A/AAAA  <server IP>
 *.pages.example.com.  A/AAAA  <server IP>
 ```
 
-The wildcard also matches preview hosts like `pr-42.docs-acme.pages.example.com`. Use a **dedicated registered domain** for pages (not your company domain): sites are untrusted content and share that registrable domain.
+The wildcard also matches preview hosts like `pr-42.docs.pages.example.com`. Use a **dedicated registered domain** for pages (not your company domain): sites are untrusted content and share that registrable domain.
 
 ### OAuth apps
 

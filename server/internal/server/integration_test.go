@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	docs = "docs-acme.pages.test"
-	spa  = "spa-acme.pages.test"
+	docs = "docs.pages.test"
+	spa  = "spa.pages.test"
 )
 
 func pr(n int) string { return fmt.Sprintf("refs/pull/%d/merge", n) }
@@ -56,7 +56,7 @@ func TestDeployFlow(t *testing.T) {
 
 	e.enable(alice, "fakeforge/acme")
 	res := e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{CommitSHA: "abc"}, site1)
-	if res.Project != "docs-acme" || res.Environment != "production" || res.URL != e.siteURL(docs) {
+	if res.Project != "docs" || res.Environment != "production" || res.URL != e.siteURL(docs) {
 		t.Fatalf("unexpected result %+v", res)
 	}
 	if code, body := e.body(docs, "/"); code != 200 || body != "<h1>v1</h1>" {
@@ -99,7 +99,7 @@ func TestDeployFlow(t *testing.T) {
 	e.wantErr(err, 401, "invalid_token")
 
 	// Changing the production branch (repo admin) moves production.
-	e.must(e.call("PATCH", "/api/v1/projects/docs-acme", alice, map[string]string{"production_branch": "release"}, nil))
+	e.must(e.call("PATCH", "/api/v1/projects/docs", alice, map[string]string{"production_branch": "release"}, nil))
 	_, err = e.deploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site1)
 	e.wantErr(err, 403, "not_production_branch")
 	e.mustDeploy(e.mint("acme/docs", "refs/heads/release"), apitypes.DeployRequest{}, site1)
@@ -126,7 +126,7 @@ func TestGitLabAndForgejoTokens(t *testing.T) {
 	for _, shape := range []string{"gitlab", "forgejo"} {
 		t.Run(shape, func(t *testing.T) {
 			res := e.mustDeploy(e.mint("acme/spa", main, func(o *fakeforge.MintOptions) { o.Shape = shape }), apitypes.DeployRequest{}, site{"index.html": shape})
-			if res.Project != "spa-acme" || res.Environment != "production" {
+			if res.Project != "spa" || res.Environment != "production" {
 				t.Fatalf("%+v", res)
 			}
 			ref := pr(3)
@@ -395,7 +395,7 @@ func TestSeveralIdentitiesOnOneForge(t *testing.T) {
 
 	// On her own, carol (a member) can only read acme/spa, and isn't an owner of beta.
 	spaPatch := map[string]string{"production_branch": "release"}
-	e.wantErr(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil), 403, "forbidden")
+	e.wantErr(e.call("PATCH", "/api/v1/projects/spa", carol, spaPatch, nil), 403, "forbidden")
 	e.wantErr(e.call("POST", "/api/v1/namespaces", carol, map[string]string{"namespace": "fakeforge/beta"}, nil), 403, "not_namespace_admin")
 
 	// Linking keeps the session: no new one is issued.
@@ -430,7 +430,7 @@ func TestSeveralIdentitiesOnOneForge(t *testing.T) {
 	}
 
 	// Now she has bob's access as well as her own.
-	e.must(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil))
+	e.must(e.call("PATCH", "/api/v1/projects/spa", carol, spaPatch, nil))
 	e.enable(carol, "fakeforge/beta")
 	var nss []struct {
 		Namespace     string
@@ -463,11 +463,11 @@ func TestSeveralIdentitiesOnOneForge(t *testing.T) {
 	e.must(e.call("POST", "/api/v1/auth/logout", carol, nil, nil))
 	e.must(e.call("POST", "/api/v1/auth/logout", bob, nil, nil))
 	carol = e.mustLogin("carol", "")
-	e.wantErr(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil), 401, "forge_token_missing")
-	e.wantErr(e.call("GET", "/api/v1/projects/notes-bob", carol, nil, nil), 401, "forge_token_missing")
+	e.wantErr(e.call("PATCH", "/api/v1/projects/spa", carol, spaPatch, nil), 401, "forge_token_missing")
+	e.wantErr(e.call("GET", "/api/v1/projects/notes", carol, nil, nil), 401, "forge_token_missing")
 	_, err := e.loginAs("bob", "", carol) // logging in as bob again restores his token
 	e.must(err)
-	e.must(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil))
+	e.must(e.call("PATCH", "/api/v1/projects/spa", carol, spaPatch, nil))
 
 	// Only your own identities can be unlinked, and never the last one.
 	e.must(e.call("GET", "/api/v1/me", alice, nil, &me))
@@ -483,7 +483,7 @@ func TestSeveralIdentitiesOnOneForge(t *testing.T) {
 	e.wantErr(e.call("DELETE", fmt.Sprintf("/api/v1/me/identities/%d", me.Identities[0].ID), carol, nil, nil), 409, "last_identity")
 
 	// Unlinked, bob's access is gone at once, and logging in as bob needs an invite again.
-	e.wantErr(e.call("PATCH", "/api/v1/projects/spa-acme", carol, spaPatch, nil), 403, "forbidden")
+	e.wantErr(e.call("PATCH", "/api/v1/projects/spa", carol, spaPatch, nil), 403, "forbidden")
 	e.must(e.call("GET", "/api/v1/projects", carol, nil, &ps))
 	if len(ps) != 1 {
 		t.Fatalf("projects after unlink %+v", ps)
@@ -515,13 +515,13 @@ func TestPermissionMatrix(t *testing.T) {
 	for _, u := range []string{"bob", "carol", "dave"} {
 		e.must(e.call("GET", proj, session[u], nil, nil)) // public repo → readable
 	}
-	e.wantErr(e.call("DELETE", "/api/v1/projects/docs-acme/previews/4", session["carol"], nil, nil), 403, "forbidden")
-	e.wantErr(e.call("POST", "/api/v1/projects/docs-acme/rollback", session["carol"], map[string]any{}, nil), 403, "forbidden")
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/rollback", session["bob"], map[string]any{}, nil))
-	e.wantErr(e.call("PATCH", "/api/v1/projects/docs-acme", session["bob"], map[string]string{"production_branch": "x"}, nil), 403, "forbidden")
-	e.wantErr(e.call("POST", "/api/v1/projects/docs-acme/tokens", session["bob"], map[string]any{}, nil), 403, "forbidden")
-	e.wantErr(e.call("DELETE", "/api/v1/projects/docs-acme", session["bob"], nil, nil), 403, "forbidden")
-	e.must(e.call("DELETE", "/api/v1/projects/docs-acme/previews/4", session["bob"], nil, nil))
+	e.wantErr(e.call("DELETE", "/api/v1/projects/docs/previews/4", session["carol"], nil, nil), 403, "forbidden")
+	e.wantErr(e.call("POST", "/api/v1/projects/docs/rollback", session["carol"], map[string]any{}, nil), 403, "forbidden")
+	e.must(e.call("POST", "/api/v1/projects/docs/rollback", session["bob"], map[string]any{}, nil))
+	e.wantErr(e.call("PATCH", "/api/v1/projects/docs", session["bob"], map[string]string{"production_branch": "x"}, nil), 403, "forbidden")
+	e.wantErr(e.call("POST", "/api/v1/projects/docs/tokens", session["bob"], map[string]any{}, nil), 403, "forbidden")
+	e.wantErr(e.call("DELETE", "/api/v1/projects/docs", session["bob"], nil, nil), 403, "forbidden")
+	e.must(e.call("DELETE", "/api/v1/projects/docs/previews/4", session["bob"], nil, nil))
 
 	// Permission changes on the forge apply after the cache TTL.
 	e.ff.UpdateState(func(s *fakeforge.State) {
@@ -532,7 +532,7 @@ func TestPermissionMatrix(t *testing.T) {
 		}
 	})
 	e.clock.Advance(61 * time.Second)
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/rollback", session["carol"], map[string]any{"deployment_id": latest.DeploymentID}, nil))
+	e.must(e.call("POST", "/api/v1/projects/docs/rollback", session["carol"], map[string]any{"deployment_id": latest.DeploymentID}, nil))
 
 	// Private repos are invisible to outsiders; namespace admin is checked on the forge.
 	e.wantErr(e.call("POST", "/api/v1/namespaces", session["carol"], map[string]string{"namespace": "fakeforge/bob"}, nil), 403, "not_namespace_admin")
@@ -541,7 +541,7 @@ func TestPermissionMatrix(t *testing.T) {
 	var projects []struct{ Name string }
 	e.must(e.call("GET", "/api/v1/projects", session["dave"], nil, &projects))
 	for _, p := range projects {
-		if p.Name == "notes-bob" {
+		if p.Name == "notes" {
 			t.Fatal("dave sees bob's private project")
 		}
 	}
@@ -563,12 +563,12 @@ func TestDeployTokens(t *testing.T) {
 	_, err := e.deploy(tok.Token, apitypes.DeployRequest{}, site{"index.html": "x"})
 	e.wantErr(err, 403, "production_not_allowed")
 	res := e.mustDeploy(tok.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetPreview, Preview: 2}, site{"index.html": "x"})
-	if res.Project != "spa-acme" || res.Environment != "pr-2" {
+	if res.Project != "spa" || res.Environment != "pr-2" {
 		t.Fatalf("%+v", res)
 	}
 
 	var prod struct{ Token string }
-	e.must(e.call("POST", "/api/v1/projects/spa-acme/tokens", alice, map[string]any{"allow_production": true}, &prod))
+	e.must(e.call("POST", "/api/v1/projects/spa/tokens", alice, map[string]any{"allow_production": true}, &prod))
 	res = e.mustDeploy(prod.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "prod"})
 	if res.Environment != "production" {
 		t.Fatalf("%+v", res)
@@ -583,7 +583,7 @@ func TestDeployTokens(t *testing.T) {
 
 	// Expired tokens stop working.
 	var short struct{ Token string }
-	e.must(e.call("POST", "/api/v1/projects/spa-acme/tokens", alice, map[string]any{"expires": "1d"}, &short))
+	e.must(e.call("POST", "/api/v1/projects/spa/tokens", alice, map[string]any{"expires": "1d"}, &short))
 	e.clock.Advance(25 * time.Hour)
 	_, err = e.deploy(short.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetPreview, Preview: 2}, site{"index.html": "x"})
 	e.wantErr(err, 401, "invalid_token")
@@ -596,7 +596,7 @@ func TestDeployTokenChecksPrivateRepoWithCreatorLogin(t *testing.T) {
 	path := "/api/v1/projects/" + url.PathEscape("fakeforge/bob/notes") + "/tokens"
 	e.must(e.call("POST", path, bob, map[string]any{"allow_production": true}, &tok))
 	res := e.mustDeploy(tok.Token, apitypes.DeployRequest{}, site{"index.html": "notes"})
-	if res.Project != "notes-bob" {
+	if res.Project != "notes" {
 		t.Fatalf("unexpected project: %s", res.Project)
 	}
 }
@@ -621,6 +621,34 @@ func TestNameBindingAndConflicts(t *testing.T) {
 	// Reserved and invalid names are rejected.
 	_, err = e.deploy(e.mint("alice/blog", main), apitypes.DeployRequest{Config: repoconfig.Repo{Name: "api"}}, site{"index.html": "x"})
 	e.wantErr(err, 400, "invalid_name")
+}
+
+// The default name is the repo name; the owner is added only when that is taken or reserved (spec 4.2).
+func TestDefaultNameFallsBackToOwner(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	e.enable(alice, "fakeforge/acme")
+	e.enable(alice, "fakeforge/alice")
+	e.ff.UpdateState(func(st *fakeforge.State) {
+		st.Repos = append(st.Repos,
+			fakeforge.Repo{ID: 2000, Owner: "alice", Name: "docs"},
+			fakeforge.Repo{ID: 2001, Owner: "alice", Name: "api"})
+	})
+	for _, tt := range []struct{ repo, want string }{
+		{"acme/docs", "docs"},
+		{"alice/docs", "docs-alice"},
+		{"alice/api", "api-alice"},
+	} {
+		res := e.mustDeploy(e.mint(tt.repo, main), apitypes.DeployRequest{}, site{"index.html": tt.repo})
+		if res.Project != tt.want || res.URL != e.siteURL(tt.want+".pages.test") {
+			t.Fatalf("%s: %+v", tt.repo, res)
+		}
+	}
+	// The name stays bound to its project.
+	res := e.mustDeploy(e.mint("alice/docs", main), apitypes.DeployRequest{}, site{"index.html": "again"})
+	if res.Project != "docs-alice" {
+		t.Fatalf("%+v", res)
+	}
 }
 
 func TestRejectedDeploymentKeepsProjectState(t *testing.T) {
@@ -694,7 +722,7 @@ func TestCustomDomains(t *testing.T) {
 	// The CNAME routes the site but the claim still needs its own TXT challenge.
 	e.dns.setCNAME("docs.example.org", docs)
 	var st struct{ Domain apitypes.Domain }
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/domain/recheck", alice, nil, &st))
+	e.must(e.call("POST", "/api/v1/projects/docs/domain/recheck", alice, nil, &st))
 	if st.Domain.Verified || st.Domain.TXTValue == "" {
 		t.Fatalf("claim with only a CNAME: %+v", st.Domain)
 	}
@@ -702,7 +730,7 @@ func TestCustomDomains(t *testing.T) {
 	e.dns.mu.Lock()
 	e.dns.txt[st.Domain.TXTRecord] = []string{challenge}
 	e.dns.mu.Unlock()
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/domain/recheck", alice, nil, &st))
+	e.must(e.call("POST", "/api/v1/projects/docs/domain/recheck", alice, nil, &st))
 	if !st.Domain.Verified {
 		t.Fatal("domain not verified")
 	}
@@ -753,14 +781,14 @@ func TestCustomDomains(t *testing.T) {
 	e.dns.ips["docs.example.org"] = []string{"203.0.113.10"}
 	e.dns.mu.Unlock()
 	e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{Config: cfg}, site{"index.html": "docs"})
-	e.must(e.call("GET", "/api/v1/projects/docs-acme/domain", alice, nil, &st))
+	e.must(e.call("GET", "/api/v1/projects/docs/domain", alice, nil, &st))
 	if st.Domain.Verified || st.Domain.TXTValue == challenge {
 		t.Fatalf("reattached domain reused its old verification: %+v", st.Domain)
 	}
 	e.dns.mu.Lock()
 	e.dns.txt[st.Domain.TXTRecord] = []string{st.Domain.TXTValue}
 	e.dns.mu.Unlock()
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/domain/recheck", alice, nil, &st))
+	e.must(e.call("POST", "/api/v1/projects/docs/domain/recheck", alice, nil, &st))
 	if code, _ := e.body("docs.example.org", "/"); code != 200 {
 		t.Fatalf("TXT verification: %d", code)
 	}
@@ -809,26 +837,26 @@ func TestRetentionGCAndRollback(t *testing.T) {
 		Status      string
 	}
 	var deps []dep
-	e.must(e.call("GET", "/api/v1/projects/docs-acme/deployments", alice, nil, &deps))
+	e.must(e.call("GET", "/api/v1/projects/docs/deployments", alice, nil, &deps))
 	if len(deps) != 2 || deps[0].ID != ids[3] || deps[1].ID != ids[2] {
 		t.Fatalf("retention kept %+v", deps)
 	}
 
 	// Rollback to the previous deployment, then roll forward again explicitly.
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/rollback", alice, map[string]any{}, nil))
+	e.must(e.call("POST", "/api/v1/projects/docs/rollback", alice, map[string]any{}, nil))
 	if _, body := e.body(docs, "/"); body != "v2" {
 		t.Fatalf("after rollback: %q", body)
 	}
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/rollback", alice, map[string]any{"deployment_id": ids[3]}, nil))
+	e.must(e.call("POST", "/api/v1/projects/docs/rollback", alice, map[string]any{"deployment_id": ids[3]}, nil))
 	if _, body := e.body(docs, "/"); body != "v3" {
 		t.Fatalf("after roll forward: %q", body)
 	}
-	e.wantErr(e.call("POST", "/api/v1/projects/docs-acme/rollback", alice, map[string]any{"deployment_id": ids[0]}, nil), 404, "deployment_not_found")
+	e.wantErr(e.call("POST", "/api/v1/projects/docs/rollback", alice, map[string]any{"deployment_id": ids[0]}, nil), 404, "deployment_not_found")
 
 	// A preview keeps only its latest deployment, and expires after the TTL.
 	e.mustDeploy(e.mint("acme/docs", pr(8)), apitypes.DeployRequest{}, site{"index.html": "a"})
 	e.mustDeploy(e.mint("acme/docs", pr(8)), apitypes.DeployRequest{}, site{"index.html": "b"})
-	e.must(e.call("GET", "/api/v1/projects/docs-acme/deployments", alice, nil, &deps))
+	e.must(e.call("GET", "/api/v1/projects/docs/deployments", alice, nil, &deps))
 	n := 0
 	for _, d := range deps {
 		if d.Environment == "pr-8" {
@@ -848,7 +876,7 @@ func TestRetentionGCAndRollback(t *testing.T) {
 	}
 
 	// Deleting the project removes the site.
-	e.must(e.call("DELETE", "/api/v1/projects/docs-acme", alice, nil, nil))
+	e.must(e.call("DELETE", "/api/v1/projects/docs", alice, nil, nil))
 	if code, _ := e.body(docs, "/"); code != 404 {
 		t.Fatalf("deleted project still serves: %d", code)
 	}
@@ -986,7 +1014,7 @@ func TestProjectFollowsRepoTransfer(t *testing.T) {
 	e.enable(alice, "fakeforge/acme")
 	e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"index.html": "x"})
 	var tok struct{ Token string }
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/tokens", alice, map[string]any{"allow_production": true}, &tok))
+	e.must(e.call("POST", "/api/v1/projects/docs/tokens", alice, map[string]any{"allow_production": true}, &tok))
 	var inv struct{ Code string }
 	e.must(e.call("POST", "/api/v1/invites", alice, map[string]any{}, &inv))
 	bob := e.mustLogin("bob", inv.Code)
@@ -1003,13 +1031,13 @@ func TestProjectFollowsRepoTransfer(t *testing.T) {
 	e.wantErr(err, 403, "deploy_repo_transferred")
 	// An admin can issue a replacement by the project's existing name before a display refresh.
 	var replacement struct{ Token string }
-	e.must(e.call("POST", "/api/v1/projects/docs-acme/tokens", alice, map[string]any{"allow_production": true}, &replacement))
+	e.must(e.call("POST", "/api/v1/projects/docs/tokens", alice, map[string]any{"allow_production": true}, &replacement))
 	_, err = e.deploy(replacement.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "y"})
 	e.wantErr(err, 403, "namespace_not_enabled")
 	e.clock.Advance(61 * time.Second)
 	var p apitypes.Project
-	e.must(e.call("GET", "/api/v1/projects/docs-acme", bob, nil, &p))
-	if p.Name != "docs-acme" || p.Repo != "globex/docs" || p.Namespace != "fakeforge/globex" || p.NamespaceEnabled {
+	e.must(e.call("GET", "/api/v1/projects/docs", bob, nil, &p))
+	if p.Name != "docs" || p.Repo != "globex/docs" || p.Namespace != "fakeforge/globex" || p.NamespaceEnabled {
 		t.Fatalf("transferred project %+v", p)
 	}
 	if p.Warning() != "⚠ fakeforge/globex not enabled" {
@@ -1053,7 +1081,7 @@ func TestForgejoTokensResolveByPath(t *testing.T) {
 	e.enable(alice, "fakeforge/acme")
 	forgejo := func(o *fakeforge.MintOptions) { o.Shape = "forgejo" }
 	res := e.mustDeploy(e.mint("acme/docs", main, forgejo), apitypes.DeployRequest{}, site{"index.html": "fj"})
-	if res.Project != "docs-acme" {
+	if res.Project != "docs" {
 		t.Fatalf("%+v", res)
 	}
 	var inv struct{ Code string }
@@ -1074,7 +1102,7 @@ func TestForgejoTokensResolveByPath(t *testing.T) {
 		}
 	})
 	res = e.mustDeploy(e.mint("acme/handbook", main, forgejo), apitypes.DeployRequest{}, site{"index.html": "renamed"})
-	if res.Project != "docs-acme" {
+	if res.Project != "docs" {
 		t.Fatalf("a renamed repo should keep its project, got %+v", res)
 	}
 }
