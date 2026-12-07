@@ -45,10 +45,6 @@ inputs:
     description: CLI version to install (`latest`, `x.y.z`), or `local` to build ./cli/cmd/forge-pages from the checked-out workspace.
     required: false
     default: latest
-  download-token:
-    description: GitHub token with Contents read access to forge-pages/forge-pages for private release downloads.
-    required: false
-    default: ""
   forge-token:
     description: Forge token used for the preview comment.
     required: false
@@ -73,7 +69,6 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
         RELEASE_REPO: github.com/forge-pages/forge-pages
-        GH_TOKEN: ${{ inputs.download-token }}
       run: |
         set -euo pipefail
         bin="$RUNNER_TEMP/forge-pages-bin"
@@ -85,12 +80,8 @@ runs:
           case "$RUNNER_OS" in Linux) os=linux ;; macOS) os=darwin ;; *) echo "::error::unsupported runner OS $RUNNER_OS"; exit 1 ;; esac
           case "$RUNNER_ARCH" in X64) arch=amd64 ;; ARM64) arch=arm64 ;; *) echo "::error::unsupported runner arch $RUNNER_ARCH"; exit 1 ;; esac
           if [ "$VERSION" = latest ]; then
-            if [ -n "$GH_TOKEN" ]; then
-              VERSION=$(gh release view --repo "$RELEASE_REPO" --json tagName --jq .tagName)
-            else
-              VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest")
-              VERSION=${VERSION##*/}
-            fi
+            VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest")
+            VERSION=${VERSION##*/}
           fi
           VERSION=${VERSION#v}
           if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
@@ -101,13 +92,8 @@ runs:
           archive="forge-pages_${VERSION}_${os}_${arch}.tar.gz"
           downloads=$(mktemp -d "$RUNNER_TEMP/forge-pages-download.XXXXXX")
           trap 'rm -rf "$downloads"' EXIT
-          if [ -n "$GH_TOKEN" ]; then
-            gh release download "$tag" --repo "$RELEASE_REPO" --dir "$downloads" \
-              --pattern "$archive" --pattern checksums.txt
-          else
-            curl -fsSL -o "$downloads/$archive" "$repo_url/releases/download/$tag/$archive"
-            curl -fsSL -o "$downloads/checksums.txt" "$repo_url/releases/download/$tag/checksums.txt"
-          fi
+          curl -fsSL -o "$downloads/$archive" "$repo_url/releases/download/$tag/$archive"
+          curl -fsSL -o "$downloads/checksums.txt" "$repo_url/releases/download/$tag/checksums.txt"
           (
             cd "$downloads"
             if command -v sha256sum >/dev/null 2>&1; then

@@ -43,7 +43,6 @@ jobs:
       - run: npm ci && npm run build
       - uses: forge-pages/action@v0
         with:
-          download-token: ${{ secrets.FORGE_PAGES_DOWNLOAD_TOKEN }}
           server: https://pages.example.com
           dir: dist
 
@@ -57,7 +56,6 @@ jobs:
         env:
           FORGE_PAGES_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
         with:
-          download-token: ${{ secrets.FORGE_PAGES_DOWNLOAD_TOKEN }}
           server: https://pages.example.com
           delete: 'true'
           token: ${{ env.FORGE_PAGES_TOKEN }}
@@ -66,7 +64,7 @@ jobs:
 
 For GitHub cleanup, create a preview-only deploy token with `git pages token create github.com/<owner>/<repo>` and store it as the `FORGE_PAGES_PREVIEW_TOKEN` repository secret. GitHub uses the base branch ref on merge, so the cleanup job uses the deploy token to authorize the PR number from the event payload. Previews expire on schedule if the cleanup token is unavailable.
 
-Action inputs include `server` (required), `dir`, `delete`, `config`, `comment` (default `true`), `token` (deploy token fallback), `version` (CLI version), and `download-token` (GitHub Contents read access for private releases). Outputs are `url`, `project`, and `environment`.
+Action inputs include `server` (required), `dir`, `delete`, `config`, `comment` (default `true`), `token` (deploy token fallback), and `version` (CLI version). Outputs are `url`, `project`, and `environment`.
 
 ## 7.3 Forgejo / Gitea Actions
 
@@ -86,7 +84,6 @@ jobs:
       - run: npm ci && npm run build
       - uses: https://forgejo.example.com/acme/forge-pages-action@v0
         with:
-          download-token: ${{ secrets.FORGE_PAGES_DOWNLOAD_TOKEN }}
           server: https://pages.example.com
           dir: dist
 ```
@@ -94,7 +91,7 @@ jobs:
 - Set `enable-openid-connect` per job. Runners before v12.5 reject the key ("Unknown Property"); the workflow-level form needs runner ≥ v12.10.
 - **Forgejo 15 tokens carry no IDs** (verified against a real token): only `repository`, `repository_owner`, `ref`, `sha`, `event_name`, … and `sub: repo:<owner>/<repo>:ref:<ref>`. The server then looks the repository up **anonymously** on the forge by path to get its repository and owner IDs, and binds by those. Consequences: it works for **public** repositories; private repositories need a deploy token on such versions. IDs are never derived from names. If a future Forgejo adds `repository_id`/`repository_owner_id` claims, they are used directly.
 - Gitea versions that support OIDC use GitHub's `permissions: id-token: write` syntax.
-- Operators can mirror the composite action to their Forgejo instance. The runner needs `gh` and GitHub read access if it downloads private CLI releases.
+- Operators can mirror the composite action to their Forgejo instance. The runner needs `curl` and access to github.com to download the CLI release.
 - If the instance can't issue CI identity tokens, set `token: ${{ secrets.FORGE_PAGES_TOKEN }}` instead.
 - Never enable OIDC in `pull_request_target` workflows. The Forgejo docs warn that untrusted PR code can request tokens there.
 

@@ -16,8 +16,6 @@ Production setup for a [forge-pages](https://github.com/forge-pages/forge-pages)
 
 Requirements: a Linux host with Docker (Compose v2), ports 80 and 443 reachable, `openssl` and `gpg`.
 
-The container image is private. On the deployment host, authenticate to `ghcr.io` with a GitHub personal access token (classic) with `read:packages` and access to the package. [GitHub Container Registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
-
 ```sh
 git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages
 git checkout "$(git tag --sort=-v:refname | grep -v beta | head -1)"

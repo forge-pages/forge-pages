@@ -40,11 +40,10 @@ Who may manage a project is decided **live by the forge**. If you can push to th
 
 ## Quick look
 
-**Install** on Linux or macOS with an authenticated GitHub CLI:
+**Install** on Linux or macOS:
 
 ```sh
-gh release download --repo forge-pages/forge-pages --pattern install.sh
-sh install.sh --github-cli
+curl -fsSL https://github.com/forge-pages/forge-pages/releases/latest/download/install.sh | sh
 ```
 
 **CLI** works as `forge-pages`, `fp`, or `git pages`. The installer and release archives include the executable Git uses for the subcommand.
@@ -64,7 +63,6 @@ steps:
   - run: npm ci && npm run build
   - uses: forge-pages/action@v0
     with:
-      download-token: ${{ secrets.FORGE_PAGES_DOWNLOAD_TOKEN }}
       server: https://pages.example.com
       dir: dist
 ```

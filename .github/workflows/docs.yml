@@ -48,7 +48,6 @@ jobs:
         with:
           server: ${{ vars.FORGE_PAGES_SERVER }}
           dir: site
-          download-token: ${{ github.token }}
 
   cleanup:
     if: >-
@@ -71,4 +70,3 @@ jobs:
           delete: "true"
           token: ${{ env.FORGE_PAGES_TOKEN }}
           comment: "false"
-          download-token: ${{ github.token }}

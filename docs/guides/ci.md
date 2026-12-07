@@ -8,15 +8,13 @@ The first deploy creates the project, named `<repo>-<owner>` (e.g. `docs-acme.pa
 
 See [`examples/workflows/github.yml`](../../examples/workflows/github.yml) and the [action README](../../cli/actions/deploy/README.md). Required permissions: `id-token: write` (CI identity token) and `pull-requests: write` (preview comment).
 
-Set `FORGE_PAGES_DOWNLOAD_TOKEN` to a GitHub token with Contents read access to `forge-pages/forge-pages`. The action repository is available to repositories in the `forge-pages` organization. The download token is separate from the preview cleanup token.
-
 For cleanup on merge or close, create a preview-only deploy token with `git pages token create github.com/<owner>/<repo>` and save it as the `FORGE_PAGES_PREVIEW_TOKEN` repository secret. GitHub's token uses the base branch ref on merge, so the cleanup job uses the deploy token to authorize the PR number from the event payload. The server's preview TTL covers skipped cleanup.
 
 > ⚠️ **Never deploy from `pull_request_target` workflows.** They run with the base repository's credentials and secrets, and would let untrusted PR code deploy. Fork PRs get no CI identity token under `pull_request`, so they get no preview; that's intended.
 
 ## Forgejo / Gitea Actions
 
-See [`examples/workflows/forgejo.yml`](../../examples/workflows/forgejo.yml). Mirror `cli/actions/deploy` into a repository your Forgejo runners can access, and install `gh` on the runner for private CLI downloads. Forgejo ≥ 15 enables CI identity tokens with `enable-openid-connect: true` on the job (forgejo-runner ≥ 12.5). Forgejo 15 tokens carry no repository IDs, so private repositories need a deploy token.
+See [`examples/workflows/forgejo.yml`](../../examples/workflows/forgejo.yml). Mirror `cli/actions/deploy` into a repository your Forgejo runners can access. Forgejo ≥ 15 enables CI identity tokens with `enable-openid-connect: true` on the job (forgejo-runner ≥ 12.5). Forgejo 15 tokens carry no repository IDs, so private repositories need a deploy token.
 
 Instances without CI identity tokens: create a deploy token and pass `token: ${{ secrets.FORGE_PAGES_TOKEN }}`.
 

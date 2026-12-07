@@ -19,7 +19,6 @@ jobs:
       - run: npm ci && npm run build
       - uses: https://forgejo.example.com/acme/forge-pages-action@v0
         with:
-          download-token: ${{ secrets.FORGE_PAGES_DOWNLOAD_TOKEN }}
           server: https://pages.example.com
           dir: dist
           # Private repos on Forgejo 15, or instances without CI identity tokens:
@@ -32,6 +31,5 @@ jobs:
     steps:
       - uses: https://forgejo.example.com/acme/forge-pages-action@v0
         with:
-          download-token: ${{ secrets.FORGE_PAGES_DOWNLOAD_TOKEN }}
           server: https://pages.example.com
           delete: true

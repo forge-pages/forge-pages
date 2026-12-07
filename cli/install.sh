@@ -1,21 +1,26 @@
 #!/bin/sh
 # Install forge-pages, the git-pages subcommand, the man pages, and the optional fp alias.
-#
-#   gh release download --repo forge-pages/forge-pages --pattern install.sh
-#   sh install.sh --github-cli [--version x.y.z] [--prefix DIR] [--no-fp]
-#
-#   --version   release to install (default: latest)
-#   --prefix    install prefix (default: /usr/local if writable, else ~/.local)
-#   --no-fp     don't create the `fp` symlink
-#   --github-cli download using the authenticated GitHub CLI
+# Run with --help for usage.
 set -eu
+
+usage() {
+  cat <<'USAGE'
+Install forge-pages, the git-pages subcommand, the man pages, and the optional fp alias.
+
+  curl -fsSL https://github.com/forge-pages/forge-pages/releases/latest/download/install.sh | sh
+  curl -fsSL .../install.sh | sh -s -- [--version x.y.z] [--prefix DIR] [--no-fp]
+
+  --version   release to install (default: latest)
+  --prefix    install prefix (default: /usr/local if writable, else ~/.local)
+  --no-fp     don't create the `fp` symlink
+USAGE
+}
 
 RELEASE_REPO=github.com/forge-pages/forge-pages
 REPO_URL=https://$RELEASE_REPO
 version=latest
 prefix=
 fp=true
-github_cli=false
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -24,8 +29,7 @@ while [ $# -gt 0 ]; do
     --prefix) prefix=$2; shift 2 ;;
     --prefix=*) prefix=${1#*=}; shift ;;
     --no-fp|--no-gp) fp=false; shift ;;
-    --github-cli) github_cli=true; shift ;;
-    -h | --help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -34,7 +38,7 @@ say() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required"; }
-if $github_cli; then need gh; else need curl; fi
+need curl
 need tar
 
 case $(uname -s) in
@@ -55,12 +59,8 @@ bindir=$prefix/bin
 mandir=$prefix/share/man/man1
 
 if [ "$version" = latest ]; then
-  if $github_cli; then
-    version=$(gh release view --repo "$RELEASE_REPO" --json tagName --jq .tagName)
-  else
-    version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO_URL/releases/latest")
-    version=${version##*/}
-  fi
+  version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO_URL/releases/latest")
+  version=${version##*/}
 fi
 version=${version#v}
 tag=v$version # release tags are v-prefixed; archive names aren't
@@ -69,12 +69,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 archive=forge-pages_${version}_${os}_${arch}.tar.gz
 say "downloading forge-pages $version ($os/$arch)"
-if $github_cli; then
-  gh release download "$tag" --repo "$RELEASE_REPO" --dir "$tmp" --pattern "$archive" --pattern checksums.txt
-else
-  curl -fsSL -o "$tmp/$archive" "$REPO_URL/releases/download/$tag/$archive"
-  curl -fsSL -o "$tmp/checksums.txt" "$REPO_URL/releases/download/$tag/checksums.txt"
-fi
+curl -fsSL -o "$tmp/$archive" "$REPO_URL/releases/download/$tag/$archive"
+curl -fsSL -o "$tmp/checksums.txt" "$REPO_URL/releases/download/$tag/checksums.txt"
 (
   cd "$tmp"
   if command -v sha256sum >/dev/null 2>&1; then grep " $archive\$" checksums.txt | sha256sum -c - >/dev/null
