@@ -6,7 +6,7 @@ listen: ":8080"
 # Caddy (in Docker) asks host.docker.internal:8081/tls/ask, so listen on all interfaces in dev.
 # Never do this in production.
 internal_listen: ":8081"
-data_dir: .data
+data_dir: .data # also mounted into the containerised server (`make run-container`)
 # Development-only key. Production keys come from `openssl rand -base64 32`.
 encryption_key: 1Rn1tWRmYxDvh5kk0C319loCbuHxB/k1JQL0RPM5YDc=
 

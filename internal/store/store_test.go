@@ -3,41 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/forge-pages/forge-pages/internal/store/db"
 )
-
-func TestOpenExistingGitPagesDatabase(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	legacy, err := OpenFile(ctx, filepath.Join(dir, "git-pages.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	acc, err := legacy.CreateAccount(ctx, db.CreateAccountParams{Name: "alice", Role: "admin"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := legacy.Close(); err != nil {
-		t.Fatal(err)
-	}
-	st, err := Open(ctx, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	got, err := st.GetAccount(ctx, acc.ID)
-	if err != nil || got.Name != acc.Name {
-		t.Fatalf("existing account: %+v, %v", got, err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, FileName)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("unexpected new database: %v", err)
-	}
-}
 
 func TestOpenMigrateIdempotent(t *testing.T) {
 	ctx := context.Background()

@@ -11,7 +11,8 @@ services:
       FORGE_PAGES_CONFIG: /etc/forge-pages/server.yml
     volumes:
       - ./dev/server.container.yml:/etc/forge-pages/server.yml:ro
-      - forge-pages-data:/data
+      # Same data dir as `make run` (dev/server.dev.yml), so both share one database.
+      - ./.data:/data
     ports: ["8080:8080"]
     depends_on: [forge-pages-fakeforge]
 
@@ -39,6 +40,3 @@ services:
       FORGE_PAGES_TOKEN: ${FORGE_PAGES_TOKEN:-${GIT_PAGES_TOKEN:-}}
     volumes: [".:/work:ro"]
     depends_on: [forge-pages]
-
-volumes:
-  forge-pages-data:

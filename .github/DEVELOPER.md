@@ -29,7 +29,7 @@ make deploy-preview  # → http://pr-1.docs-acme.pages.localhost:8080
 
 `*.localhost` resolves to loopback everywhere, so no `/etc/hosts` changes are needed. Through Caddy the same hosts work on `https://` (run `caddy trust` once, or accept the warning).
 
-- **Dev data** lives in `./.data` (git-ignored). Delete it to start fresh.
+- **Dev data** lives in `./.data` (git-ignored), shared by `make run` and `make run-container`. Delete it to start fresh. Run only one server at a time.
 - **Seeding**: the dev configs contain a `devseed:` section (accounts, fake-forge identities, enabled namespaces). It's only applied by binaries built with `-tags devseed`; release builds reject it. Run configs and `make run` set the tag.
 - **CI without CI**: `dev/deploy.sh <dir> [pr] [repo] [ref]` mints a CI identity token from the fake forge (`SHAPE=github|gitlab|forgejo`) and runs `forge-pages deploy`.
 - **Login**: run config "CLI: login (fake forge)", or `go run ./cmd/forge-pages login --server http://localhost:8080 --forge fakeforge`. The fake forge's approve page lets you pick a user (`alice`, `bob`, …, see `dev/fakeforge.yml`). Preview comments it receives are listed at http://localhost:9000/comments.

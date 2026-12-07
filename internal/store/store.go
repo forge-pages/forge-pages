@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -40,14 +39,7 @@ func IsNotFound(err error) bool { return errors.Is(err, sql.ErrNoRows) }
 
 // Open opens (creating if needed) the database in dataDir and applies migrations.
 func Open(ctx context.Context, dataDir string) (*Store, error) {
-	path := filepath.Join(dataDir, FileName)
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		legacy := filepath.Join(dataDir, "git-pages.db")
-		if _, legacyErr := os.Stat(legacy); !errors.Is(legacyErr, os.ErrNotExist) {
-			path = legacy
-		}
-	}
-	return OpenFile(ctx, path)
+	return OpenFile(ctx, filepath.Join(dataDir, FileName))
 }
 
 // OpenFile opens the database at path and applies migrations.
