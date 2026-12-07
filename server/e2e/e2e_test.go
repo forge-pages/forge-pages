@@ -4,12 +4,11 @@
 // Caddy (on-demand TLS for *.pages.localhost), the fake forge, and, with the forgejo profile, a real
 // Forgejo with an Actions runner and OIDC.
 //
-//	docker compose -f compose-dev.yml --profile forgejo up -d && dev/forgejo/setup.sh
-//	set -a; . dev/forgejo.local.env; set +a
-//	go test -tags e2e -count=1 -v ./server/e2e/...
+//	make dev-deps-forgejo   # containers + dev/forgejo/setup.sh
+//	make e2e                # loads dev/forgejo.local.env, then go test -tags e2e ./server/e2e/...
 //
 // Tests whose dependency isn't reachable are skipped, so `make dev-deps` alone runs the Caddy and fake
-// forge tests.
+// forge tests. With E2E_REQUIRE=1 (set in CI) a missing dependency fails the test instead.
 package e2e
 
 import (
@@ -147,12 +146,22 @@ func waitHTTP(u string, timeout time.Duration) error {
 	}
 }
 
+// missingDependency skips the test, or fails it when E2E_REQUIRE is set (CI), so a broken dependency
+// can't turn the e2e job green by skipping everything.
+func missingDependency(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("E2E_REQUIRE") != "" {
+		t.Fatalf("E2E_REQUIRE is set but "+format, args...)
+	}
+	t.Skipf(format, args...)
+}
+
 func reachable(t *testing.T, u string) {
 	t.Helper()
 	c := &http.Client{Timeout: 3 * time.Second}
 	resp, err := c.Get(u)
 	if err != nil {
-		t.Skipf("%s not reachable (%v): start the dependency containers", u, err)
+		missingDependency(t, "%s not reachable (%v): start the dependency containers", u, err)
 	}
 	_ = resp.Body.Close()
 }
@@ -216,7 +225,7 @@ func mint(t *testing.T, repo, ref string) string {
 func TestCaddyOnDemandTLS(t *testing.T) {
 	reachable(t, fakeforge+"/healthz")
 	if c, err := net.DialTimeout("tcp", "127.0.0.1:443", 2*time.Second); err != nil {
-		t.Skip("Caddy not listening on :443")
+		missingDependency(t, "Caddy not listening on :443")
 	} else {
 		_ = c.Close()
 	}
@@ -334,7 +343,7 @@ func setupForgejo(t *testing.T) forgejo {
 		ID int64 `json:"id"`
 	}
 	if err := f.do("GET", "/orgs/acme", nil, &org); err != nil {
-		t.Skipf("Forgejo is not seeded (run dev/forgejo/setup.sh): %v", err)
+		missingDependency(t, "Forgejo is not seeded (run dev/forgejo/setup.sh): %v", err)
 	}
 	enable(t, "localhost:3000", fmt.Sprint(org.ID), "acme", "org")
 	return f

@@ -1,0 +1,19 @@
+# forgejo-runner config for the dev runner. dev/forgejo/setup.sh fills in the @PLACEHOLDERS@ and writes
+# it to the runner's volume on every run. Keys left out keep forgejo-runner's defaults
+# (`forgejo-runner generate-config` prints them all).
+log:
+  level: info
+
+runner:
+  file: .runner
+  capacity: 1
+  # Overrides the labels stored at registration. Job image: Node from .node-version.
+  labels: ["docker:docker://node:@NODE_VERSION@-bookworm"]
+
+container:
+  # Job containers use the host network and resolve `forgejo` (the runner's instance URL, used for
+  # checkout, the API and OIDC) and `forge-pages` (the server on the host's :8080) to the host gateway,
+  # so this works on Linux and Docker Desktop alike. The host-built CLI is mounted read-only.
+  network: host
+  options: -v @BINDIR@:/opt/forge-pages-bin:ro --add-host=forgejo:host-gateway --add-host=forge-pages:host-gateway
+  valid_volumes: ["@BINDIR@"]

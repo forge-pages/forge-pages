@@ -1,13 +1,17 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="E2E Tests" type="GoTestRunConfiguration" factoryName="Go Test">
-    <module name="forge-pages" />
-    <working_directory value="$PROJECT_DIR$" />
-    <go_parameters value="-tags e2e -count=1" />
-    <kind value="DIRECTORY" />
-    <package value="github.com/forge-pages/forge-pages" />
-    <directory value="$PROJECT_DIR$/server/e2e" />
-    <filePath value="$PROJECT_DIR$" />
-    <framework value="gotest" />
+  <configuration default="false" name="E2E Tests" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="make e2e" />
+    <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
+    <option name="SCRIPT_PATH" value="" />
+    <option name="SCRIPT_OPTIONS" value="" />
+    <option name="EXECUTE_SCRIPT_FILE" value="false" />
+    <option name="INDEPENDENT_SCRIPT_WORKING_DIRECTORY" value="true" />
+    <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="INDEPENDENT_INTERPRETER_PATH" value="true" />
+    <option name="INTERPRETER_PATH" value="/bin/bash" />
+    <option name="INTERPRETER_OPTIONS" value="" />
+    <option name="EXECUTE_IN_TERMINAL" value="true" />
+    <envs />
     <method v="2">
       <option name="RunConfigurationTask" enabled="true" run_configuration_name="Dependency Containers + Forgejo" run_configuration_type="ShConfigurationType" />
     </method>

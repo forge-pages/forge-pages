@@ -2,13 +2,15 @@ package fakeforge
 
 import (
 	"encoding/json"
-	"fmt"
-	"html/template"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// githubActionsBotID is the user ID of github-actions[bot] on github.com, which authors comments made with
+// a workflow's GITHUB_TOKEN. Comments posted with tokens unknown to the fake forge get this author.
+const githubActionsBotID = 41898282
 
 type apiCtx struct {
 	login string // "" when anonymous
@@ -161,7 +163,7 @@ func (s *Server) commentAuthor(c apiCtx) User {
 		u, _ := s.user(c.login)
 		return u
 	}
-	return User{ID: 41898282, Login: "github-actions[bot]"}
+	return User{ID: githubActionsBotID, Login: "github-actions[bot]"}
 }
 
 func (s *Server) apiListComments(w http.ResponseWriter, r *http.Request, _ apiCtx) {
@@ -222,20 +224,4 @@ func (s *Server) apiUpdateComment(w http.ResponseWriter, r *http.Request, c apiC
 		}
 	}
 	apiError(w, http.StatusNotFound, "Not Found")
-}
-
-// GET /comments — every stored comment, newest first.
-func (s *Server) handleComments(w http.ResponseWriter, _ *http.Request) {
-	s.mu.Lock()
-	var b strings.Builder
-	if len(s.comments) == 0 {
-		b.WriteString("<p><em>No comments yet.</em></p>")
-	}
-	for i := len(s.comments) - 1; i >= 0; i-- {
-		c := s.comments[i]
-		fmt.Fprintf(&b, "<h3>%s #%d — comment %d by %s</h3><pre>%s</pre><hr>",
-			template.HTMLEscapeString(c.Repo), c.Number, c.ID, template.HTMLEscapeString(c.User.Login), template.HTMLEscapeString(c.Body))
-	}
-	s.mu.Unlock()
-	render(w, template.HTML(b.String()))
 }

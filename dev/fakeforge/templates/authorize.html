@@ -1,0 +1,5 @@
+{{define "authorize.html"}}{{template "header"}}
+    <p>Application <code>{{.ClientID}}</code> wants to sign you in. Continue as:</p>
+    {{range .Users}}<a href="/login/oauth/approve?req={{$.Request}}&user={{.Login}}"><button>{{.Login}}</button></a>
+    {{end}}
+{{template "footer"}}{{end}}

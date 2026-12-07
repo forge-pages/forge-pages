@@ -21,7 +21,7 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version-file: .node-version, cache: pnpm }
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Check pull request commits
         env:
@@ -36,9 +36,9 @@ jobs:
         with: { persist-credentials: false }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm format:check
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: make format-check
 
   lint:
     runs-on: ubuntu-latest
@@ -46,9 +46,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod }
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with: { version: v2.15 } # ≥ 2.15 understands Go 1.27 export data
+        with: { go-version-file: go.mod, cache-dependency-path: "go.sum\ntools/go.sum" }
+      - run: make lint-go # golangci-lint pinned in tools/go.mod
 
   test:
     runs-on: ubuntu-latest
@@ -57,8 +56,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
-      - run: go test -race ./...
-      - run: go test -race -tags devseed ./...
+      - run: make test
 
   generate:
     name: sqlc / generated code
@@ -67,17 +65,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod }
-      - uses: sqlc-dev/setup-sqlc@bac53b7fb28c039a6c7f5736fd1e89744021bdd6 # v5.0.0
-        with: { sqlc-version: "1.31.1" }
-      - run: sqlc diff -f server/sqlc.yaml
-      - run: sqlc vet -f server/sqlc.yaml
-      - name: man page generates
-        run: |
-          go run ./cli/cmd/forge-pages __man "$RUNNER_TEMP/man"
-          test -s "$RUNNER_TEMP/man/forge-pages.1"
-          test -s "$RUNNER_TEMP/man/git-pages.1"
-          test -s "$RUNNER_TEMP/man/fp.1"
+        with: { go-version-file: go.mod, cache-dependency-path: "go.sum\ntools/go.sum" }
+      - run: make check-generated # sqlc pinned in tools/go.mod
 
   release-build:
     name: release build has no devseed
@@ -87,13 +76,13 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
-      - run: CGO_ENABLED=0 go build -trimpath -o forge-pages-server ./server/cmd/forge-pages-server
-      - run: ./forge-pages-server version --json | jq -e '.devseed == false'
+      - run: make build-server
+      - run: dist/forge-pages-server version --json | jq -e '.devseed == false'
       - name: a devseed section is rejected by release builds
         run: |
           printf 'public_url: http://localhost:8080\nbase_domain: pages.localhost\ndata_dir: %s\nencryption_key: %s\ndevseed: {}\n' \
             "$RUNNER_TEMP/data" "$(openssl rand -base64 32)" > "$RUNNER_TEMP/server.yml"
-          if timeout 10 ./forge-pages-server --config "$RUNNER_TEMP/server.yml"; then
+          if timeout 10 dist/forge-pages-server --config "$RUNNER_TEMP/server.yml"; then
             echo "::error::release build accepted a devseed section"; exit 1
           fi
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -108,16 +97,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
       - name: start dependency containers + Forgejo
-        run: docker compose -f compose-dev.yml --profile forgejo up -d --build --wait forge-pages-fakeforge forgejo
-      - run: docker compose -f compose-dev.yml --profile forgejo up -d
-      - run: dev/forgejo/setup.sh
+        run: make dev-deps-forgejo
       - name: e2e tests
-        run: |
-          set -a; . dev/forgejo.local.env; set +a
-          go test -tags e2e -count=1 -v ./server/e2e/...
+        run: make e2e
+        env:
+          E2E_REQUIRE: "1" # a missing dependency fails the job instead of skipping tests
       - name: container logs
         if: failure()
-        run: docker compose -f compose-dev.yml --profile forgejo logs --no-color --tail 500
+        run: docker compose -f compose-dev.yml --profile forgejo --profile forgejo-runner logs --no-color --tail 500
 
   action-self-test:
     # Real GitHub OIDC against a throwaway server; fork PRs get no id-token, so skip them.
@@ -132,11 +119,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
       - name: build server image (devseed)
-        run: docker build --build-arg TAGS=devseed -f server/Dockerfile -t forge-pages:self-test .
+        run: make image-server IMAGE_TAGS=devseed SERVER_IMAGE=forge-pages:self-test
       - name: start server
-        env:
-          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
-          GITHUB_REPOSITORY_OWNER_ID: ${{ github.repository_owner_id }}
+        # GITHUB_REPOSITORY_OWNER(_ID) are default runner variables; dev/server.self-test.yml reads them.
         run: |
           docker run -d --name forge-pages -p 8080:8080 \
             -e GITHUB_REPOSITORY_OWNER -e GITHUB_REPOSITORY_OWNER_ID \
@@ -157,8 +142,7 @@ jobs:
           URL: ${{ steps.deploy.outputs.url }}
           PROJECT: ${{ steps.deploy.outputs.project }}
         run: |
-          owner='${{ github.repository_owner }}'
-          test "$PROJECT" = "forge-pages-${owner,,}"
+          test "$PROJECT" = "forge-pages-${GITHUB_REPOSITORY_OWNER,,}"
           host=$(sed -E 's#^https?://([^/:]+).*#\1#' <<<"$URL")
           echo "deployed to $URL (host $host)"
           curl -fsS -H "Host: $host" http://localhost:8080/ | grep -q 'forge-pages example site'

@@ -1,4 +1,4 @@
-# Seed data for the fake forge (dev/fakeforge). Permissions: read | write | admin.
+# Seed data for the fake forge, embedded as its default state (DefaultState). Permissions: read | write | admin.
 # Repo owners and org owners are admins of their repos; public repos are readable by everyone.
 users:
   - { id: 1, login: alice }

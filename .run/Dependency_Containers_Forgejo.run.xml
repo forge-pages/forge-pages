@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="Dependency Containers + Forgejo" type="ShConfigurationType">
-    <option name="SCRIPT_TEXT" value="docker compose -f compose-dev.yml --profile forgejo up -d --build &amp;&amp; dev/forgejo/setup.sh" />
+    <option name="SCRIPT_TEXT" value="make dev-deps-forgejo" />
     <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
     <option name="SCRIPT_PATH" value="" />
     <option name="SCRIPT_OPTIONS" value="" />

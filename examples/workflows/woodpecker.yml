@@ -1,6 +1,6 @@
 # .woodpecker/pages.yml: generic CI with a deploy token.
 # Create it with: git pages token create <host>/<owner>/<repo> [--allow-production]
-# and store it as the Woodpecker secret `git_pages_token`.
+# and store it as the Woodpecker secret `forge_pages_token`.
 when:
   - event: push
     branch: main
@@ -19,7 +19,7 @@ steps:
     image: ghcr.io/forge-pages/forge-pages-cli:0
     environment:
       FORGE_PAGES_SERVER: https://pages.example.com
-      FORGE_PAGES_TOKEN: { from_secret: git_pages_token }
+      FORGE_PAGES_TOKEN: { from_secret: forge_pages_token }
     commands:
       - forge-pages deploy dist --production
     when:
@@ -30,7 +30,7 @@ steps:
     image: ghcr.io/forge-pages/forge-pages-cli:0
     environment:
       FORGE_PAGES_SERVER: https://pages.example.com
-      FORGE_PAGES_TOKEN: { from_secret: git_pages_token }
+      FORGE_PAGES_TOKEN: { from_secret: forge_pages_token }
     commands:
       - forge-pages deploy dist --preview "$CI_COMMIT_PULL_REQUEST"
     when:
@@ -40,7 +40,7 @@ steps:
     image: ghcr.io/forge-pages/forge-pages-cli:0
     environment:
       FORGE_PAGES_SERVER: https://pages.example.com
-      FORGE_PAGES_TOKEN: { from_secret: git_pages_token }
+      FORGE_PAGES_TOKEN: { from_secret: forge_pages_token }
     commands:
       - forge-pages deploy --delete --preview "$CI_COMMIT_PULL_REQUEST"
     when:

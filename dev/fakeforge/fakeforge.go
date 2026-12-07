@@ -4,15 +4,18 @@
 package fakeforge
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	_ "embed" // seed.yml
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,25 +47,23 @@ type Repo struct {
 	Permissions map[string]string `yaml:"permissions"`
 }
 
-// State is the seed data (dev/fakeforge.yml).
+// State is the seed data (seed.yml in this package is the default).
 type State struct {
 	Users []User `yaml:"users"`
 	Orgs  []Org  `yaml:"orgs"`
 	Repos []Repo `yaml:"repos"`
 }
 
-// DefaultState is used when no config file is given.
+//go:embed seed.yml
+var defaultSeed []byte
+
+// DefaultState is the embedded seed.yml, used when no config file is given.
 func DefaultState() State {
-	return State{
-		Users: []User{{1, "alice"}, {2, "bob"}, {3, "carol"}, {4, "dave"}},
-		Orgs:  []Org{{ID: 100, Login: "acme", Owners: []string{"alice"}, Members: []string{"bob", "carol"}}},
-		Repos: []Repo{
-			{ID: 1000, Owner: "acme", Name: "docs", Permissions: map[string]string{"bob": "write", "carol": "read"}},
-			{ID: 1001, Owner: "alice", Name: "blog"},
-			{ID: 1002, Owner: "acme", Name: "spa", Permissions: map[string]string{"bob": "admin"}},
-			{ID: 1003, Owner: "bob", Name: "notes", Private: true},
-		},
+	s, err := parseState(defaultSeed)
+	if err != nil {
+		panic("fakeforge: embedded seed.yml: " + err.Error())
 	}
+	return s
 }
 
 // LoadState reads a YAML seed file.
@@ -71,11 +72,19 @@ func LoadState(path string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+	s, err := parseState(raw)
+	if err != nil {
+		return State{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return s, nil
+}
+
+func parseState(raw []byte) (State, error) {
 	var s State
-	dec := yaml.NewDecoder(strings.NewReader(string(raw)))
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(&s); err != nil {
-		return State{}, fmt.Errorf("%s: %w", path, err)
+		return State{}, err
 	}
 	return s, nil
 }
@@ -330,11 +339,7 @@ func (s *Server) jwk() jose.JSONWebKey {
 	return jose.JSONWebKey{Key: &s.key.PublicKey, KeyID: s.kid, Algorithm: "RS256", Use: "sig"}
 }
 
-func sortedLogins(m map[string]*deviceCode) []string {
-	var out []string
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+// sortedDeviceCodes returns the device codes in a stable order for the approvals page.
+func sortedDeviceCodes(m map[string]*deviceCode) []string {
+	return slices.Sorted(maps.Keys(m))
 }

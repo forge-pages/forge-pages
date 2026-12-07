@@ -64,42 +64,18 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-        RELEASE_REPO: github.com/forge-pages/forge-pages
       run: |
         set -euo pipefail
-        bin="$RUNNER_TEMP/forge-pages-bin"
-        repo_url="https://$RELEASE_REPO"
-        mkdir -p "$bin"
+        prefix="$RUNNER_TEMP/forge-pages"
+        bin="$prefix/bin"
         if [ "$VERSION" = local ]; then
+          mkdir -p "$bin"
           (cd "$GITHUB_WORKSPACE" && CGO_ENABLED=0 go build -trimpath -o "$bin/forge-pages" ./cli/cmd/forge-pages)
         else
-          case "$RUNNER_OS" in Linux) os=linux ;; macOS) os=darwin ;; *) echo "::error::unsupported runner OS $RUNNER_OS"; exit 1 ;; esac
-          case "$RUNNER_ARCH" in X64) arch=amd64 ;; ARM64) arch=arm64 ;; *) echo "::error::unsupported runner arch $RUNNER_ARCH"; exit 1 ;; esac
-          if [ "$VERSION" = latest ]; then
-            VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest")
-            VERSION=${VERSION##*/}
-          fi
-          VERSION=${VERSION#v}
-          if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
-            echo "::error::invalid Forge Pages release version"
-            exit 1
-          fi
-          tag="v$VERSION" # release tags are v-prefixed; archive names aren't
-          archive="forge-pages_${VERSION}_${os}_${arch}.tar.gz"
-          downloads=$(mktemp -d "$RUNNER_TEMP/forge-pages-download.XXXXXX")
-          trap 'rm -rf "$downloads"' EXIT
-          curl -fsSL -o "$downloads/$archive" "$repo_url/releases/download/$tag/$archive"
-          curl -fsSL -o "$downloads/checksums.txt" "$repo_url/releases/download/$tag/checksums.txt"
-          (
-            cd "$downloads"
-            if command -v sha256sum >/dev/null 2>&1; then
-              awk -v file="$archive" '$2 == file' checksums.txt | sha256sum -c -
-            else
-              awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c -
-            fi
-          )
-          tar -xzf "$downloads/$archive" -C "$bin" forge-pages
+          # The same installer as `curl …/install.sh | sh`: resolves latest, verifies the checksum.
+          sh "$GITHUB_ACTION_PATH/install.sh" --version "$VERSION" --prefix "$prefix"
         fi
+        # $bin goes first on PATH, so these win even where install.sh skipped an existing git-pages/fp.
         ln -sf forge-pages "$bin/git-pages"
         ln -sf forge-pages "$bin/fp"
         echo "$bin" >> "$GITHUB_PATH"

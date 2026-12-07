@@ -1,31 +1,37 @@
 # syntax=docker/dockerfile:1
-# Server image: distroless static, nonroot, no shell. Build from the repository root:
-#   docker build -f server/Dockerfile .
-# Build args: TAGS=devseed for dev / self-test images (never for releases).
+# Server image: distroless static, nonroot, no shell. One Dockerfile for both ways of building it:
+#
+#   docker build -f server/Dockerfile .   from source (make image; compose-server.yml; CI self-test)
+#   BINARY=prebuilt                       GoReleaser: copies <os>/<arch>/forge-pages-server from its context
+#
+# Build args (source builds): LDFLAGS (the Makefile passes the version flags), TAGS=devseed for dev and
+# self-test images (never for releases).
+ARG BINARY=source
 
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS source
 ARG TARGETOS TARGETARCH
 ARG TAGS=""
-ARG VERSION=dev
-ARG COMMIT=unknown
-ARG DATE=unknown
+ARG LDFLAGS="-s -w"
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY libs/ libs/
 COPY server/ server/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags "$TAGS" \
-      -ldflags "-s -w \
-        -X github.com/forge-pages/forge-pages/libs/version.Version=$VERSION \
-        -X github.com/forge-pages/forge-pages/libs/version.Commit=$COMMIT \
-        -X github.com/forge-pages/forge-pages/libs/version.Date=$DATE" \
-      -o /out/bin/forge-pages-server ./server/cmd/forge-pages-server \
- && mkdir -p /out/data
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -tags "$TAGS" -ldflags "$LDFLAGS" -o /forge-pages-server ./server/cmd/forge-pages-server
+
+FROM scratch AS prebuilt
+ARG TARGETPLATFORM
+COPY ${TARGETPLATFORM}/forge-pages-server /forge-pages-server
+
+FROM ${BINARY} AS binary
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/bin/ /usr/local/bin/
-COPY --from=build --chown=nonroot:nonroot /out/data /data
+COPY --from=binary --chmod=0755 /forge-pages-server /usr/local/bin/forge-pages-server
+# WORKDIR creates /data owned by the image's user (nonroot, 65532), so a fresh volume is writable.
+WORKDIR /data
+WORKDIR /home/nonroot
 VOLUME /data
 EXPOSE 8080 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["forge-pages-server", "healthcheck"]
