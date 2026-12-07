@@ -187,16 +187,13 @@ func (e Env) WriteOutputs(o Outputs) error {
 			return appendFile(p, summary(o))
 		}
 	case e.Name == GitLab:
-		return errors.Join(
-			writeDotenv("forge-pages.env", "FORGE_PAGES", o),
-			writeDotenv("git-pages.env", "GIT_PAGES", o),
-		)
+		return writeDotenv("forge-pages.env", o)
 	}
 	return nil
 }
 
-func writeDotenv(path, prefix string, o Outputs) error {
-	body := fmt.Sprintf("%[1]s_URL=%[2]s\n%[1]s_PROJECT=%[3]s\n%[1]s_ENVIRONMENT=%[4]s\n", prefix, o.URL, o.Project, o.Environment)
+func writeDotenv(path string, o Outputs) error {
+	body := fmt.Sprintf("FORGE_PAGES_URL=%s\nFORGE_PAGES_PROJECT=%s\nFORGE_PAGES_ENVIRONMENT=%s\n", o.URL, o.Project, o.Environment)
 	return os.WriteFile(path, []byte(body), 0o600)
 }
 

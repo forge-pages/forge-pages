@@ -51,10 +51,6 @@ func loadCredentials(g *Globals) (*Credentials, error) {
 	}
 	raw, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
-		p = filepath.Join(filepath.Dir(filepath.Dir(p)), "git-pages", "credentials.json")
-		raw, err = os.ReadFile(p)
-	}
-	if errors.Is(err, os.ErrNotExist) {
 		return c, nil
 	}
 	if err != nil {

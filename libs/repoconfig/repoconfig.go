@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -79,9 +78,6 @@ func Parse(raw []byte) (*Repo, error) {
 // Load reads and parses a repo config file. A missing file yields an empty config.
 func Load(file string, mustExist bool) (*Repo, error) {
 	raw, err := os.ReadFile(file)
-	if errors.Is(err, os.ErrNotExist) && !mustExist && filepath.Base(file) == FileName {
-		raw, err = os.ReadFile(filepath.Join(filepath.Dir(file), "git-pages.yml"))
-	}
 	if errors.Is(err, os.ErrNotExist) && !mustExist {
 		return &Repo{}, nil
 	}

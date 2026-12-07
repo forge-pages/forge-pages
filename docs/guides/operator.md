@@ -66,7 +66,7 @@ A backup captures SQLite and its published deployment files together inside the 
 
 The encryption key in `.env` protects stored forge OAuth tokens. Without it, restored servers still work, but users have to log in again.
 
-Forge Pages can open an existing `git-pages.db` in the same data directory and restore backups made with the old name. The new defaults are `forge-pages.db`, `/etc/forge-pages/server.yml`, and `FORGE_PAGES_*` environment variables. The server still accepts the old config path and environment variables.
+Forge Pages can open an existing `git-pages.db` in the same data directory and restore backups made with the old name. The new defaults are `forge-pages.db`, `/etc/forge-pages/server.yml`, and `FORGE_PAGES_*` environment variables. The server still accepts the old config path; old `GIT_PAGES_*` environment variables are no longer read.
 
 ## 6. Upgrades
 

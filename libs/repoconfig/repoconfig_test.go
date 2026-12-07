@@ -2,7 +2,6 @@ package repoconfig
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -46,25 +45,6 @@ headers:
 	}
 	if _, err := Load(filepath.Join(t.TempDir(), "missing.yml"), true); err == nil {
 		t.Fatal("a missing --config file should fail")
-	}
-}
-
-func TestLegacyFileName(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, FileName)
-	if err := os.WriteFile(filepath.Join(dir, "git-pages.yml"), []byte("spa: true\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	legacy, err := Load(path, false)
-	if err != nil || !legacy.SPA {
-		t.Fatalf("legacy repo config: %+v, %v", legacy, err)
-	}
-	if err := os.WriteFile(path, []byte("spa: false\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	current, err := Load(path, false)
-	if err != nil || current.SPA {
-		t.Fatalf("current repo config: %+v, %v", current, err)
 	}
 }
 

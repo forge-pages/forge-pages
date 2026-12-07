@@ -18,14 +18,9 @@ import (
 )
 
 // Marker identifies forge-pages' own comment.
-const (
-	Marker       = "<!-- forge-pages:preview -->"
-	legacyMarker = "<!-- git-pages:preview -->"
-)
+const Marker = "<!-- forge-pages:preview -->"
 
-func isPreviewComment(body string) bool {
-	return strings.Contains(body, Marker) || strings.Contains(body, legacyMarker)
-}
+func isPreviewComment(body string) bool { return strings.Contains(body, Marker) }
 
 // Info is what the comment shows.
 type Info struct {
