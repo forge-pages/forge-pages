@@ -13,6 +13,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -35,7 +36,7 @@ type Service struct {
 }
 
 // ProjectHost is the production host a CNAME must point at.
-func (s *Service) ProjectHost(p db.Project) string { return p.Name + "." + s.Cfg.BaseDomain }
+func (s *Service) ProjectHost(p db.Project) string { return hosts.Site(p.Name, 0, s.Cfg.BaseDomain) }
 
 // Status is a domain's verification state for the API.
 type Status struct {
@@ -73,7 +74,7 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domain string) (strin
 		}
 		return "", nil
 	}
-	if strings.HasSuffix(domain, "."+s.Cfg.BaseDomain) || domain == s.Cfg.BaseDomain {
+	if hosts.UnderBase(domain, s.Cfg.BaseDomain) {
 		return fmt.Sprintf("domain %s ignored: it is under the base domain", domain), nil
 	}
 	if other, err := s.Store.GetVerifiedDomain(ctx, domain); err == nil && other.ProjectID != p.ID {

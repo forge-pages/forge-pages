@@ -4,12 +4,12 @@ package projects
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/errs"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/projects/naming"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -183,10 +183,10 @@ func ValidBranch(b string) error {
 	return nil
 }
 
-// EnvironmentName returns "production" or "pr-<n>".
+// EnvironmentName returns "production", or for a preview its host label "pr-<n>".
 func EnvironmentName(pr int) string {
 	if pr > 0 {
-		return fmt.Sprintf("pr-%d", pr)
+		return hosts.PreviewLabel(pr)
 	}
 	return Production
 }

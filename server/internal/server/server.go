@@ -11,8 +11,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,14 +23,15 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/devseed"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/namespaces"
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/serve"
+	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
-	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/tlsask"
 )
 
@@ -91,10 +90,9 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	if cfg.Devseed.Kind != 0 && devseed.Apply == nil {
 		return nil, errors.New("the server config has a devseed section, which only development builds (-tags devseed) accept; remove it")
 	}
-	for _, d := range []string{cfg.DataDir, filepath.Join(cfg.DataDir, "deployments"), filepath.Join(cfg.DataDir, "staging")} {
-		if err := os.MkdirAll(d, 0o750); err != nil {
-			return nil, fmt.Errorf("creating data dir: %w", err)
-		}
+	sites := sitestore.New(cfg.DataDir)
+	if err := sites.Init(); err != nil {
+		return nil, err
 	}
 	st, err := store.Open(ctx, cfg.DataDir)
 	if err != nil {
@@ -132,7 +130,7 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	}
 	s.Domains = &domains.Service{Store: st, Cfg: cfg, Resolver: opts.Resolver, Log: log, Now: opts.Now}
 	s.Namespaces = &namespaces.Service{Store: st, Forges: forges, Accounts: s.Accounts, Log: log, Now: opts.Now}
-	s.Deploy = &deploy.Service{Store: st, Cfg: cfg, Namespaces: s.Namespaces, Domains: s.Domains, Log: log, Now: opts.Now}
+	s.Deploy = &deploy.Service{Store: st, Sites: sites, Cfg: cfg, Namespaces: s.Namespaces, Domains: s.Domains, Log: log, Now: opts.Now}
 	s.Namespaces.Projects = s.Deploy
 	s.Accounts.Namespaces = s.Namespaces
 	s.Verifier = oidc.NewVerifier(cfg, client, opts.Now)
@@ -143,11 +141,11 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 		Auth: &auth.Authenticator{Accounts: s.Accounts, Forges: forges, Verifier: s.Verifier, Store: st, Now: opts.Now},
 	}
 	apiHosts := map[string]bool{}
-	if h := serve.NormalizeHost(cfg.PublicHost()); h != "" {
+	if h := hosts.Normalize(cfg.PublicHost()); h != "" {
 		apiHosts[h] = true
 	}
 	s.Public = logRequests(log, &serve.Handler{
-		Store: st, DataDir: cfg.DataDir, BaseDomain: cfg.BaseDomain, APIHosts: apiHosts, API: a.Handler(), Log: log,
+		Store: st, Sites: sites, BaseDomain: cfg.BaseDomain, APIHosts: apiHosts, API: a.Handler(), Log: log,
 	})
 
 	internal := http.NewServeMux()
@@ -280,91 +278,5 @@ func logRequests(log *slog.Logger, h http.Handler) http.Handler {
 		}
 		log.Debug("request", "host", r.Host, "method", r.Method, "path", r.URL.Path, "status", rec.status,
 			"bytes", rec.bytes, "duration", time.Since(start).Round(time.Microsecond))
-	})
-}
-
-// Backup writes a consistent snapshot: <dir>/forge-pages.db (VACUUM INTO) and <dir>/deployments/.
-func Backup(ctx context.Context, cfg *config.Server, dir string) error {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return err
-	}
-	staging, err := os.MkdirTemp(dir, ".forge-pages-backup-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(staging) }()
-	st, err := store.Open(ctx, cfg.DataDir)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	// The immediate transaction blocks deployment and GC writes across processes.
-	// In WAL mode VACUUM INTO can read the same frozen state on another connection.
-	return st.Tx(ctx, func(q *db.Queries) error {
-		dbPath := filepath.Join(dir, store.FileName)
-		deployments := filepath.Join(dir, "deployments")
-		for _, path := range []string{dbPath, deployments} {
-			if _, err := os.Lstat(path); err == nil {
-				return fmt.Errorf("%s already exists", path)
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-		}
-
-		snapshot := filepath.Join(staging, store.FileName)
-		if err := st.Backup(ctx, snapshot); err != nil {
-			return fmt.Errorf("snapshotting database: %w", err)
-		}
-		ids, err := q.ListDeploymentIDs(ctx)
-		if err != nil {
-			return err
-		}
-		stagedDeployments := filepath.Join(staging, "deployments")
-		if err := os.Mkdir(stagedDeployments, 0o750); err != nil {
-			return err
-		}
-		for _, id := range ids {
-			src := serve.DeploymentDir(cfg.DataDir, id)
-			if err := copyTree(src, filepath.Join(stagedDeployments, filepath.Base(src))); err != nil {
-				return fmt.Errorf("copying deployment %d: %w", id, err)
-			}
-		}
-		if err := os.Rename(stagedDeployments, deployments); err != nil {
-			return err
-		}
-		if err := os.Rename(snapshot, dbPath); err != nil {
-			return errors.Join(err, os.RemoveAll(deployments))
-		}
-		return nil
-	})
-}
-
-func copyTree(src, dst string) error {
-	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, p)
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o750)
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		in, err := os.Open(p) //nolint:gosec // G122: the data dir is the server's own; deployments never contain links
-		if err != nil {
-			return err
-		}
-		defer in.Close()
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(out, in); err != nil {
-			_ = out.Close()
-			return err
-		}
-		return out.Close()
 	})
 }

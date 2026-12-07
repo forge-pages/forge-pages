@@ -7,18 +7,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
-	"github.com/forge-pages/forge-pages/server/internal/serve"
+	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
@@ -39,14 +37,14 @@ type DomainApplier interface {
 // Service runs deploys and manages deployments.
 type Service struct {
 	Store      *store.Store
+	Sites      *sitestore.Store
 	Cfg        *config.Server
 	Namespaces NamespaceChecker
 	Domains    DomainApplier
 	Log        *slog.Logger
 	Now        func() time.Time
 
-	locks   locks
-	staging sync.RWMutex // held by uploads while their staging directories are in use
+	locks locks
 }
 
 // Caller is the authenticated CI principal of a deploy.
@@ -221,22 +219,16 @@ func checkProductionBranch(id *oidc.Identity, p db.Project) error {
 func (s *Service) publish(ctx context.Context, c Caller, req apitypes.DeployRequest, pr int, archive io.Reader) (db.Project, db.Deployment, bool, error) {
 	var p db.Project
 	var d db.Deployment
-	s.staging.RLock()
-	defer s.staging.RUnlock()
-	stagingRoot := filepath.Join(s.Cfg.DataDir, "staging")
-	if err := os.MkdirAll(stagingRoot, 0o750); err != nil {
-		return p, d, false, err
-	}
-	staging, err := os.MkdirTemp(stagingRoot, "upload-")
+	upload, err := s.Sites.Stage()
 	if err != nil {
 		return p, d, false, err
 	}
-	defer func() { _ = os.RemoveAll(staging) }()
-	stats, err := s.extract(archive, staging)
+	defer upload.Close()
+	stats, err := s.extract(archive, upload.Dir)
 	if err != nil {
 		return p, d, false, err
 	}
-	id, final, err := s.reserveDeployment(ctx)
+	id, err := s.reserveDeployment(ctx)
 	if err != nil {
 		return p, d, false, err
 	}
@@ -291,18 +283,14 @@ func (s *Service) publish(ctx context.Context, c Caller, req apitypes.DeployRequ
 		}
 		// If the commit fails after the move, GC can remove the directory once it
 		// confirms that the deployment row is absent.
-		return os.Rename(staging, final)
+		return upload.Publish(id)
 	})
 	return p, d, renamed, err
 }
 
 // EnvironmentURL returns the public URL of production (pr=0) or a preview.
 func (s *Service) EnvironmentURL(name string, pr int) string {
-	host := name + "." + s.Cfg.BaseDomain
-	if pr > 0 {
-		host = fmt.Sprintf("pr-%d.%s", pr, host)
-	}
-	return s.Cfg.SiteURL(host)
+	return s.Cfg.SiteURL(hosts.Site(name, pr, s.Cfg.BaseDomain))
 }
 
 func (s *Service) extract(archive io.Reader, staging string) (Stats, error) {
@@ -324,21 +312,15 @@ func (s *Service) extract(archive io.Reader, staging string) (Stats, error) {
 	return stats, nil
 }
 
-func (s *Service) reserveDeployment(ctx context.Context) (int64, string, error) {
-	if err := os.MkdirAll(filepath.Join(s.Cfg.DataDir, "deployments"), 0o750); err != nil {
-		return 0, "", err
-	}
+// reserveDeployment reserves the next deployment ID that has no directory yet.
+func (s *Service) reserveDeployment(ctx context.Context) (int64, error) {
 	for {
 		id, err := s.Store.ReserveDeploymentID(ctx)
 		if err != nil {
-			return 0, "", err
+			return 0, err
 		}
-		final := serve.DeploymentDir(s.Cfg.DataDir, id)
-		// Older versions may have left orphan directories above the migrated sequence.
-		if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
-			return id, final, nil
-		} else if err != nil {
-			return 0, "", err
+		if free, err := s.Sites.Free(id); free || err != nil {
+			return id, err
 		}
 	}
 }

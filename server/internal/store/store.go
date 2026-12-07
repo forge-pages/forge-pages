@@ -92,30 +92,48 @@ func (s *Store) Tx(ctx context.Context, fn func(q *db.Queries) error) error {
 	return tx.Commit()
 }
 
+type migration struct {
+	version int
+	name    string
+}
+
+// embedded lists the embedded migrations in order.
+func embedded() ([]migration, error) {
+	entries, err := fs.ReadDir(migrations, "migrations")
+	if err != nil {
+		return nil, err
+	}
+	var all []migration
+	for _, e := range entries {
+		prefix, _, ok := strings.Cut(e.Name(), "_")
+		v, err := strconv.Atoi(prefix)
+		if !ok || err != nil {
+			return nil, fmt.Errorf("migration %q must be named NNNN_name.sql", e.Name())
+		}
+		all = append(all, migration{v, e.Name()})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].version < all[j].version })
+	return all, nil
+}
+
+// LatestMigration is the version of the newest migration this binary applies.
+func LatestMigration() (int, error) {
+	all, err := embedded()
+	if err != nil || len(all) == 0 {
+		return 0, err
+	}
+	return all[len(all)-1].version, nil
+}
+
 // Migrate applies all embedded migrations that haven't run yet.
 func Migrate(ctx context.Context, sqldb *sql.DB) error {
 	if _, err := sqldb.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL DEFAULT (unixepoch()))`); err != nil {
 		return fmt.Errorf("creating schema_migrations: %w", err)
 	}
-	entries, err := fs.ReadDir(migrations, "migrations")
+	all, err := embedded()
 	if err != nil {
 		return err
 	}
-	type mig struct {
-		version int
-		name    string
-	}
-	var all []mig
-	for _, e := range entries {
-		prefix, _, ok := strings.Cut(e.Name(), "_")
-		v, err := strconv.Atoi(prefix)
-		if !ok || err != nil {
-			return fmt.Errorf("migration %q must be named NNNN_name.sql", e.Name())
-		}
-		all = append(all, mig{v, e.Name()})
-	}
-	sort.Slice(all, func(i, j int) bool { return all[i].version < all[j].version })
-
 	for _, m := range all {
 		var n int
 		if err := sqldb.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, m.version).Scan(&n); err != nil {

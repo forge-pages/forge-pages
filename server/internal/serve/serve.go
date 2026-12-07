@@ -2,7 +2,6 @@
 package serve
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,61 +13,16 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
+	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
-
-// HostKind classifies a request host.
-type HostKind int
-
-const (
-	HostOther      HostKind = iota // not under the base domain
-	HostBase                       // the base domain itself
-	HostProduction                 // <name>.<base>
-	HostPreview                    // pr-<n>.<name>.<base>
-	HostInvalid                    // under the base domain but not a valid site host
-)
-
-var prLabel = regexp.MustCompile(`^pr-([1-9][0-9]{0,9})$`)
-
-// NormalizeHost lowercases and strips the port and a trailing dot.
-func NormalizeHost(h string) string {
-	h = strings.ToLower(strings.TrimSpace(h))
-	if host, _, err := net.SplitHostPort(h); err == nil {
-		h = host
-	}
-	return strings.TrimSuffix(h, ".")
-}
-
-// ParseHost classifies a normalised host relative to the base domain.
-func ParseHost(host, base string) (kind HostKind, name string, pr int) {
-	if host == base {
-		return HostBase, "", 0
-	}
-	sub, ok := strings.CutSuffix(host, "."+base)
-	if !ok || sub == "" {
-		return HostOther, "", 0
-	}
-	labels := strings.Split(sub, ".")
-	switch len(labels) {
-	case 1:
-		if repoconfig.ValidLabel(labels[0]) {
-			return HostProduction, labels[0], 0
-		}
-	case 2:
-		if m := prLabel.FindStringSubmatch(labels[0]); m != nil && repoconfig.ValidLabel(labels[1]) {
-			n, _ := strconv.Atoi(m[1])
-			return HostPreview, labels[1], n
-		}
-	}
-	return HostInvalid, "", 0
-}
 
 // Site is a resolved environment to serve.
 type Site struct {
@@ -128,7 +82,7 @@ func Compile(raw string) (*Compiled, error) {
 // Handler serves sites and hands everything else to API.
 type Handler struct {
 	Store      *store.Store
-	DataDir    string
+	Sites      *sitestore.Store
 	BaseDomain string
 	// APIHosts are hosts (besides the base domain) that serve the API, e.g. public_url's host.
 	APIHosts map[string]bool
@@ -160,23 +114,23 @@ func (h *Handler) compiled(id int64, raw string) (*Compiled, error) {
 
 // ServeHTTP dispatches by Host.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	host := NormalizeHost(r.Host)
-	kind, name, pr := ParseHost(host, h.BaseDomain)
+	host := hosts.Normalize(r.Host)
+	kind, name, pr := hosts.Parse(host, h.BaseDomain)
 	ctx := r.Context()
 	switch kind {
-	case HostBase:
+	case hosts.Base:
 		h.API.ServeHTTP(w, r)
 		return
-	case HostInvalid:
+	case hosts.Invalid:
 		builtin404(w, r)
 		return
-	case HostProduction:
+	case hosts.Production:
 		row, err := h.Store.ResolveProductionByName(ctx, name)
-		h.serveResolved(w, r, err, row.Name, row.DeploymentID, row.Config, false)
+		h.serveResolved(w, r, resolved{err: err, deploymentID: row.DeploymentID, config: row.Config})
 		return
-	case HostPreview:
+	case hosts.Preview:
 		row, err := h.Store.ResolvePreviewByName(ctx, db.ResolvePreviewByNameParams{Name: name, Number: int64(pr)})
-		h.serveResolved(w, r, err, row.Name, row.DeploymentID, row.Config, true)
+		h.serveResolved(w, r, resolved{err: err, deploymentID: row.DeploymentID, config: row.Config, preview: true})
 		return
 	}
 	if h.APIHosts[host] {
@@ -190,31 +144,34 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.API.ServeHTTP(w, r)
 		return
 	}
-	h.serveResolved(w, r, err, row.Name, row.DeploymentID, row.Config, false)
+	h.serveResolved(w, r, resolved{err: err, deploymentID: row.DeploymentID, config: row.Config})
 }
 
-func (h *Handler) serveResolved(w http.ResponseWriter, r *http.Request, err error, name string, depID int64, rawCfg string, preview bool) {
-	if err != nil {
-		if !store.IsNotFound(err) {
-			h.Log.Error("resolving site", "host", r.Host, "err", err)
+// resolved is the outcome of looking up the environment a host serves.
+type resolved struct {
+	err          error // store.ErrNotFound when the host serves nothing
+	deploymentID int64
+	config       string // the deployment's repo config, as stored
+	preview      bool
+}
+
+func (h *Handler) serveResolved(w http.ResponseWriter, r *http.Request, res resolved) {
+	if res.err != nil {
+		if !store.IsNotFound(res.err) {
+			h.Log.Error("resolving site", "host", r.Host, "err", res.err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
 		builtin404(w, r)
 		return
 	}
-	cfg, err := h.compiled(depID, rawCfg)
+	cfg, err := h.compiled(res.deploymentID, res.config)
 	if err != nil {
-		h.Log.Error("compiling deployment config", "deployment", depID, "err", err)
+		h.Log.Error("compiling deployment config", "deployment", res.deploymentID, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	h.ServeSite(w, r, &Site{DeploymentID: depID, Preview: preview, Config: cfg})
-}
-
-// DeploymentDir returns the directory of a deployment.
-func DeploymentDir(dataDir string, id int64) string {
-	return filepath.Join(dataDir, "deployments", strconv.FormatInt(id, 10))
+	h.ServeSite(w, r, &Site{DeploymentID: res.deploymentID, Preview: res.preview, Config: cfg})
 }
 
 // ServeSite resolves the request path in the order of spec 4.5 and serves the result.
@@ -248,7 +205,7 @@ func (h *Handler) ServeSite(w http.ResponseWriter, r *http.Request, s *Site) {
 		}
 	}
 
-	root := DeploymentDir(h.DataDir, s.DeploymentID)
+	root := h.Sites.Dir(s.DeploymentID)
 	clean := path.Clean(reqPath)
 
 	// 2. Exact file, or directory (slash redirect / index.html).
@@ -367,31 +324,4 @@ func builtin404(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodHead {
 		_, _ = io.WriteString(w, notFoundPage)
 	}
-}
-
-// Exists reports whether a host should get a certificate (spec 4.4): the base domain, existing
-// projects and previews, and verified custom domains.
-func Exists(ctx context.Context, st *store.Store, base, host string, extra map[string]bool) (bool, error) {
-	host = NormalizeHost(host)
-	if extra[host] {
-		return true, nil
-	}
-	kind, name, pr := ParseHost(host, base)
-	switch kind {
-	case HostBase:
-		return true, nil
-	case HostProduction:
-		n, err := st.ProjectNameExists(ctx, name)
-		return n > 0, err
-	case HostPreview:
-		n, err := st.PreviewExists(ctx, db.PreviewExistsParams{Name: name, Number: int64(pr)})
-		return n > 0, err
-	case HostOther:
-		_, err := st.GetVerifiedDomain(ctx, host)
-		if store.IsNotFound(err) {
-			return false, nil
-		}
-		return err == nil, err
-	}
-	return false, nil
 }

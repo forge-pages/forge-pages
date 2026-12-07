@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forge-pages/forge-pages/server/internal/serve"
+	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
@@ -19,7 +19,7 @@ func TestRemoveOrphanRechecksDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	s := Service{Store: st, Now: time.Now}
+	s := Service{Store: st, Sites: sitestore.New(dir), Now: time.Now}
 	project, err := st.CreateProject(ctx, db.CreateProjectParams{
 		Forge: "forge.example", ForgeRepoID: "1", RepoPath: "alice/docs", NamespaceID: "1",
 		NamespacePath: "alice", Name: "docs-alice",
@@ -31,7 +31,7 @@ func TestRemoveOrphanRechecksDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := serve.DeploymentDir(dir, id)
+	path := s.Sites.Dir(id)
 	if err := os.MkdirAll(path, 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestRemoveOrphanRechecksDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	// GC could have listed IDs before the row appeared.
-	if err := s.removeOrphan(ctx, id, path); err != nil {
+	if err := s.removeOrphan(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -48,7 +48,7 @@ func TestRemoveOrphanRechecksDeployment(t *testing.T) {
 	if err := st.DeleteDeployment(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.removeOrphan(ctx, id, path); err != nil {
+	if err := s.removeOrphan(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

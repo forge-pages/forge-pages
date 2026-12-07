@@ -502,4 +502,3 @@ func (c *Server) SiteURL(host string) string {
 	}
 	return c.PublicScheme() + "://" + host
 }
-
