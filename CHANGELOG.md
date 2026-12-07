@@ -1,5 +1,24 @@
 # forge-pages
 
+## 0.1.0-beta.1
+
+### Minor Changes
+
+- aee5042: The CLI now downloads from public GitHub releases. Install it with
+  `curl -fsSL https://github.com/forge-pages/forge-pages/releases/latest/download/install.sh | sh`.
+  The container images can be pulled without a registry login.
+
+  **Breaking:** the deploy action's `download-token` input and `install.sh`'s
+  `--github-cli` flag are removed. Drop `download-token` from your workflows.
+
+### Patch Changes
+
+- abcab2d: Enforce production branch and merge request rules for GitLab CI, check repository ownership when issuing or using deploy tokens, and bound archive extraction and pending logins.
+
+  Browser login now requires a confirmation code from the browser in the CLI or TUI. Upgrade the CLI with the server and restart pending logins. Existing sessions stay valid.
+
+  New custom-domain claims require a unique TXT record in addition to DNS routing. Existing verified claims can keep their DNS records. Private-repository deploy tokens require a usable linked forge login for their creator. Create new tokens after transfers and rotate tokens for repositories transferred before this release.
+
 ## 0.1.0-beta.0
 
 ### Minor Changes

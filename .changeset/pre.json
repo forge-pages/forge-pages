@@ -4,5 +4,12 @@
   "initialVersions": {
     "forge-pages": "0.0.0"
   },
-  "changesets": ["account-names", "initial-platform", "namespace-members", "split-server-cli"]
+  "changesets": [
+    "account-names",
+    "initial-platform",
+    "namespace-members",
+    "public-downloads",
+    "split-server-cli",
+    "verify-deployment-ownership"
+  ]
 }

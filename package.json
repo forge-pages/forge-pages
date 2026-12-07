@@ -1,6 +1,6 @@
 {
   "name": "forge-pages",
-  "version": "0.1.0-beta.0",
+  "version": "0.1.0-beta.1",
   "private": true,
   "description": "Tooling only (changesets, prettier). The product is the Go module.",
   "license": "MIT",
