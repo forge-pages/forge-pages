@@ -80,7 +80,6 @@ dockers_v2:
     build_args: { BINARY: prebuilt } # copy the release binary instead of compiling
     images:
       - ghcr.io/forge-pages/forge-pages
-      - '{{ if eq (index .Env "PUBLISH_DOCKERHUB") "true" }}docker.io/gitpages/forge-pages{{ end }}'
     # stable: x.y.z, latest, x   ·   beta: x.y.z-beta.n, x.y.z-beta, latest-beta
     tags:
       - "{{ .Version }}"
@@ -101,7 +100,6 @@ dockers_v2:
     build_args: { BINARY: prebuilt }
     images:
       - ghcr.io/forge-pages/forge-pages-cli
-      - '{{ if eq (index .Env "PUBLISH_DOCKERHUB") "true" }}docker.io/gitpages/forge-pages-cli{{ end }}'
     tags:
       - "{{ .Version }}"
       - "{{ if .Prerelease }}{{ .Major }}.{{ .Minor }}.{{ .Patch }}-beta{{ else }}latest{{ end }}"
