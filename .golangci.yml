@@ -41,7 +41,7 @@ linters:
     rules:
       - path: _test\.go
         linters: [gosec, noctx, bodyclose]
-      - path: (cmd/fakeforge|internal/fakeforge|e2e)/
+      - path: (dev/fakeforge|server/e2e)/
         linters: [gosec]
 
 formatters:

@@ -3,9 +3,9 @@
     <module name="forge-pages" />
     <working_directory value="$PROJECT_DIR$" />
     <go_parameters value="-tags devseed" />
-    <parameters value="server --config dev/server.dev.yml" />
+    <parameters value="--config dev/server.dev.yml" />
     <kind value="PACKAGE" />
-    <package value="github.com/forge-pages/forge-pages/cmd/forge-pages" />
+    <package value="github.com/forge-pages/forge-pages/server/cmd/forge-pages-server" />
     <directory value="$PROJECT_DIR$" />
     <filePath value="$PROJECT_DIR$" />
     <method v="2">

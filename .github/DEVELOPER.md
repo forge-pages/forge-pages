@@ -8,15 +8,16 @@
 
 ## Layout
 
-| Path                                             | Contents                                                                                                    |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `cmd/forge-pages`                                | The one binary: server + CLI (works as `forge-pages`, `git pages`, `fp`)                                    |
-| `cmd/fakeforge`                                  | Fake forge for local dev and tests: OIDC issuer, OAuth, forge API                                           |
-| `internal/…`                                     | Server and CLI packages (see the [implementation plan](../docs/IMPLEMENTATION-PLAN.md#3-repository-layout)) |
-| `e2e/`                                           | End-to-end tests (`-tags e2e`)                                                                              |
-| `dev/`                                           | Dev server configs, Caddyfile, `deploy.sh`, Forgejo seeding                                                 |
-| `examples/`                                      | Sample sites and CI workflows                                                                               |
-| `actions/deploy`, `ci/gitlab`, `infrastructure/` | Mirrored to their own repositories on release                                                               |
+| Path                                                     | Contents                                                                                                                                                                                            |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/`                                                | The server: `cmd/forge-pages-server`, its packages in `server/internal/…`, `Dockerfile`, `sqlc.yaml`, `e2e/` (`-tags e2e`)                                                                          |
+| `cli/`                                                   | The CLI: `cmd/forge-pages` (works as `forge-pages`, `git pages`, `fp`), commands, `internal/` (TUI, CI detection, comments), `Dockerfile`, `install.sh`, the GitHub Action and the GitLab component |
+| `libs/`                                                  | Shared by both: API wire types, API errors, repo config (`forge-pages.yml`), env lookup, version                                                                                                    |
+| `dev/`                                                   | Dev server configs, Caddyfile, `deploy.sh`, Forgejo seeding, and `fakeforge/` (OIDC issuer, OAuth, forge API for dev/tests)                                                                         |
+| `examples/`                                              | Sample sites and CI workflows                                                                                                                                                                       |
+| `cli/actions/deploy`, `cli/ci/gitlab`, `infrastructure/` | Mirrored to their own repositories on release                                                                                                                                                       |
+
+The server and the CLI only talk over the HTTP API. `server/internal` and `cli/internal` can't import each other (Go's `internal` rule); anything both need goes in `libs/`. The server's integration tests drive the CLI in-process through the public `cli` package.
 
 ## Local development
 
@@ -32,8 +33,8 @@ make deploy-preview  # → http://pr-1.docs-acme.pages.localhost:8080
 - **Dev data** lives in `./.data` (git-ignored), shared by `make run` and `make run-container`. Delete it to start fresh. Run only one server at a time.
 - **Seeding**: the dev configs contain a `devseed:` section (accounts, fake-forge identities, enabled namespaces). It's only applied by binaries built with `-tags devseed`; release builds reject it. Run configs and `make run` set the tag.
 - **CI without CI**: `dev/deploy.sh <dir> [pr] [repo] [ref]` mints a CI identity token from the fake forge (`SHAPE=github|gitlab|forgejo`) and runs `forge-pages deploy`.
-- **Login**: run config "CLI: login (fake forge)", or `go run ./cmd/forge-pages login --server http://localhost:8080 --forge fakeforge`. The fake forge's approve page lets you pick a user (`alice`, `bob`, …, see `dev/fakeforge.yml`). Preview comments it receives are listed at http://localhost:9000/comments.
-- **Containerised**: `make run-container` (run config "Containerized") runs the server from the `Dockerfile`; use `CONTAINER=1 dev/deploy.sh …` so the CLI also runs in a container.
+- **Login**: run config "CLI: login (fake forge)", or `go run ./cli/cmd/forge-pages login --server http://localhost:8080 --forge fakeforge`. The fake forge's approve page lets you pick a user (`alice`, `bob`, …, see `dev/fakeforge.yml`). Preview comments it receives are listed at http://localhost:9000/comments.
+- **Containerised**: `make run-container` (run config "Containerized") runs the server from `server/Dockerfile`; use `CONTAINER=1 dev/deploy.sh …` so the CLI also runs in a container.
 
 ### Real forges
 
@@ -53,7 +54,7 @@ Integration tests use `httptest`, the fake forge as a library and a temp SQLite 
 
 ## Code generation
 
-`make generate` runs `sqlc generate` (queries in `internal/store`) and regenerates the man pages. Commit generated code; CI fails on drift (`sqlc diff`).
+`make generate` runs `sqlc generate -f server/sqlc.yaml` (queries in `server/internal/store`) and regenerates the man pages. Commit generated code; CI fails on drift (`sqlc diff`).
 
 ## Releases
 

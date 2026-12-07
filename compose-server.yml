@@ -5,7 +5,7 @@ services:
   forge-pages:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: server/Dockerfile
       args: { TAGS: devseed, VERSION: dev }
     environment:
       FORGE_PAGES_CONFIG: /etc/forge-pages/server.yml
@@ -32,7 +32,7 @@ services:
     profiles: [cli]
     build:
       context: .
-      dockerfile: Dockerfile.cli
+      dockerfile: cli/Dockerfile
       args: { VERSION: dev }
     entrypoint: ["forge-pages"]
     working_dir: /work

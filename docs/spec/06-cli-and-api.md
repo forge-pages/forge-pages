@@ -16,12 +16,13 @@ Git opens the `git-pages(1)` man page for `git pages --help`. It links to `forge
 
 Distribution:
 
-- release archives for Linux, macOS and Windows on amd64 and arm64, with all three executable names and the man pages
-- OCI image `ghcr.io/<org>/forge-pages`: the server (distroless, nonroot, no shell; entrypoint `forge-pages`, default command `server`)
+- CLI release archives for Linux, macOS and Windows on amd64 and arm64, with all three executable names and the man pages
+- server release archives (`forge-pages-server`) for Linux and macOS on amd64 and arm64
+- OCI image `ghcr.io/<org>/forge-pages`: the server (distroless, nonroot, no shell; entrypoint `forge-pages-server`)
 - OCI image `ghcr.io/<org>/forge-pages-cli`: a CI image (Alpine with `sh`, `git`, CA certs, and `forge-pages` on `PATH`). GitLab CI jobs need a shell to run `script:`, so the distroless image can't be used there.
 - an install script for Linux and macOS with `--no-fp` to skip the short name
 
-`git pages server` runs the server. `forge-pages server backup <dir>` writes a consistent snapshot (SQLite `VACUUM INTO` + deployments). It runs inside the server container and is called by the infrastructure script `./fp-infra backup`. All _administration_ (invites, users, namespaces, projects) goes through the CLI on the admin's machine via the API; there are no server-local admin commands. `forge-pages healthcheck` probes `/healthz`, for container `HEALTHCHECK` in images without curl. Everything else is the CLI. All examples in this spec use `git pages …`, except CI scripts, which call `forge-pages …` directly.
+The server is its own binary, `forge-pages-server`; the CLI contains no server code. `forge-pages-server` runs the server. `forge-pages-server backup <dir>` writes a consistent snapshot (SQLite `VACUUM INTO` + deployments). It runs inside the server container and is called by the infrastructure script `./fp-infra backup`. All _administration_ (invites, users, namespaces, projects) goes through the CLI on the admin's machine via the API; there are no server-local admin commands. `forge-pages-server healthcheck` probes `/healthz`, for container `HEALTHCHECK` in images without curl. Everything else is the CLI (`forge-pages`). All examples in this spec use `git pages …`, except CI scripts, which call `forge-pages …` directly.
 
 Global flags: `--server <url>` (env `FORGE_PAGES_SERVER`; defaults to the server of the most recent login), `--json` (machine-readable output), `-q/--quiet`.
 

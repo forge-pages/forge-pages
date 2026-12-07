@@ -71,7 +71,7 @@ steps:
 
 **GitLab CI**
 
-If you publish `ci/gitlab` as a GitLab component, substitute your component's repository in the example below.
+If you publish `cli/ci/gitlab` as a GitLab component, substitute your component's repository in the example below.
 
 ```yaml
 include:

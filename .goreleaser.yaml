@@ -6,29 +6,39 @@ project_name: forge-pages
 before:
   hooks:
     - go mod download
-    - go run ./cmd/forge-pages __man man/
+    - go run ./cli/cmd/forge-pages __man man/
 
 builds:
+  # CLI: forge-pages, plus git-pages (git dispatches "git pages" to it) and fp.
   - &cli-build
     id: forge-pages
-    main: ./cmd/forge-pages
+    main: ./cli/cmd/forge-pages
     binary: forge-pages
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags:
+    ldflags: &ldflags
       - -s -w
-      - -X github.com/forge-pages/forge-pages/internal/version.Version={{ .Version }}
-      - -X github.com/forge-pages/forge-pages/internal/version.Commit={{ .ShortCommit }}
-      - -X github.com/forge-pages/forge-pages/internal/version.Date={{ .Date }}
+      - -X github.com/forge-pages/forge-pages/libs/version.Version={{ .Version }}
+      - -X github.com/forge-pages/forge-pages/libs/version.Commit={{ .ShortCommit }}
+      - -X github.com/forge-pages/forge-pages/libs/version.Date={{ .Date }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
-  # Git dispatches "git pages" to git-pages on PATH.
   - <<: *cli-build
     id: git-pages
     binary: git-pages
   - <<: *cli-build
     id: fp
     binary: fp
+
+  # Server.
+  - id: forge-pages-server
+    main: ./server/cmd/forge-pages-server
+    binary: forge-pages-server
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: *ldflags
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
 
 archives:
   - id: forge-pages
@@ -45,6 +55,13 @@ archives:
         dst: man
         strip_parent: true
 
+  - id: forge-pages-server
+    ids: [forge-pages-server]
+    name_template: "forge-pages-server_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    files:
+      - LICENSE
+
 checksum:
   name_template: checksums.txt
 
@@ -54,12 +71,12 @@ changelog:
 release:
   prerelease: auto
   extra_files:
-    - glob: install.sh
+    - glob: cli/install.sh
 
 dockers_v2:
   - id: server
-    ids: [forge-pages]
-    dockerfile: Dockerfile.goreleaser
+    ids: [forge-pages-server]
+    dockerfile: server/Dockerfile.goreleaser
     images:
       - ghcr.io/forge-pages/forge-pages
       - '{{ if eq (index .Env "PUBLISH_DOCKERHUB") "true" }}docker.io/gitpages/forge-pages{{ end }}'
@@ -79,7 +96,7 @@ dockers_v2:
 
   - id: cli
     ids: [forge-pages]
-    dockerfile: Dockerfile.cli.goreleaser
+    dockerfile: cli/Dockerfile.goreleaser
     images:
       - ghcr.io/forge-pages/forge-pages-cli
       - '{{ if eq (index .Env "PUBLISH_DOCKERHUB") "true" }}docker.io/gitpages/forge-pages-cli{{ end }}'

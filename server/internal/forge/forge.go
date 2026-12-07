@@ -1,0 +1,187 @@
+// Package forge talks to forge APIs on behalf of a logged-in user: identity, namespace admin
+// checks and repository permission lookups. It never writes to the forge.
+package forge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"golang.org/x/oauth2"
+
+	"github.com/forge-pages/forge-pages/server/internal/config"
+)
+
+// Permission on a repository.
+type Permission int
+
+const (
+	None Permission = iota
+	Read
+	Write
+	Admin
+)
+
+func (p Permission) String() string {
+	switch p {
+	case Read:
+		return "read"
+	case Write:
+		return "write"
+	case Admin:
+		return "admin"
+	}
+	return "none"
+}
+
+// User is a forge user.
+type User struct {
+	ID       string
+	Username string
+}
+
+// Namespace is a forge user or organization/group.
+type Namespace struct {
+	ID   string
+	Path string
+	Kind string // user | org
+}
+
+// Repo is a repository with the caller's permission on it.
+type Repo struct {
+	ID            string
+	Path          string
+	NamespaceID   string
+	NamespacePath string
+	Permission    Permission
+}
+
+// ErrNotFound means the forge returned 404 (or the caller can't see the object).
+var ErrNotFound = errors.New("not found on the forge")
+
+// ErrUnauthorized means the stored forge token is invalid or expired.
+var ErrUnauthorized = errors.New("forge rejected the stored token; log in again")
+
+// Forge is one configured forge.
+type Forge interface {
+	Host() string
+	Type() string
+	Config() config.Forge
+	// OAuthConfig returns the OAuth client config. Endpoint.DeviceAuthURL is set when device flow is used.
+	OAuthConfig(redirectURL string) *oauth2.Config
+	DeviceFlow() bool
+
+	CurrentUser(ctx context.Context, token string) (User, error)
+	PersonalNamespace(ctx context.Context, token string, u User) (Namespace, error)
+	Namespace(ctx context.Context, token, path string) (Namespace, error)
+	// NamespaceByID looks up a namespace by immutable ID. token may be empty (anonymous).
+	NamespaceByID(ctx context.Context, token, id string) (Namespace, error)
+	IsNamespaceAdmin(ctx context.Context, token string, u User, ns Namespace) (bool, error)
+	RepoByPath(ctx context.Context, token, path string) (Repo, error)
+	RepoByID(ctx context.Context, token, id string) (Repo, error)
+}
+
+// New creates the client for a forge config.
+func New(cfg config.Forge, client *http.Client) Forge {
+	if client == nil {
+		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	b := base{cfg: cfg, client: client}
+	switch cfg.Type {
+	case config.ForgeGitLab:
+		return &gitlab{b}
+	case config.ForgeForgejo, config.ForgeGitea:
+		return &forgejo{b}
+	default: // github, fake
+		return &github{b}
+	}
+}
+
+// Registry holds all configured forges.
+type Registry map[string]Forge
+
+// NewRegistry builds clients for every configured forge.
+func NewRegistry(cfg *config.Server, client *http.Client) Registry {
+	r := Registry{}
+	for _, f := range cfg.Forges {
+		r[f.Host] = New(f, client)
+	}
+	return r
+}
+
+type base struct {
+	cfg    config.Forge
+	client *http.Client
+}
+
+func (b *base) Host() string           { return b.cfg.Host }
+func (b *base) Type() string           { return b.cfg.Type }
+func (b *base) Config() config.Forge   { return b.cfg }
+func (b *base) DeviceFlow() bool       { return b.cfg.DeviceFlowEnabled() }
+func (b *base) api(path string) string { return b.cfg.APIURL + path }
+
+func (b *base) oauthConfig(redirectURL string, ep oauth2.Endpoint, defaultScopes []string) *oauth2.Config {
+	scopes := b.cfg.OAuth.Scopes
+	if len(scopes) == 0 {
+		scopes = defaultScopes
+	}
+	if !b.DeviceFlow() {
+		ep.DeviceAuthURL = ""
+	}
+	return &oauth2.Config{
+		ClientID:     b.cfg.OAuth.ClientID,
+		ClientSecret: b.cfg.OAuth.ClientSecret,
+		Endpoint:     ep,
+		RedirectURL:  redirectURL,
+		Scopes:       scopes,
+	}
+}
+
+// get performs an authenticated GET and decodes JSON into out.
+func (b *base) get(ctx context.Context, token, url string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("%s: %w", b.cfg.Host, err)
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return ErrNotFound
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrUnauthorized
+	case resp.StatusCode >= 300:
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("%s API %s: HTTP %d: %s", b.cfg.Host, strings.TrimPrefix(url, b.cfg.APIURL), resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+}
+
+// flexID decodes numeric or string IDs.
+type flexID string
+
+func (f *flexID) UnmarshalJSON(b []byte) error {
+	var n json.Number
+	if err := json.Unmarshal(b, &n); err == nil {
+		*f = flexID(n.String())
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	*f = flexID(s)
+	return nil
+}

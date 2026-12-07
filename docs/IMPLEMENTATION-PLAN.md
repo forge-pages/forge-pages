@@ -35,12 +35,13 @@ How to get from the [spec](spec/README.md) to a v1.0 release. The local and prod
 ## 3. Repository layout
 
 ```
-cmd/
-  forge-pages/            main.go: the one binary (server + CLI); argv[0]-agnostic (forge-pages, fp)
-  fakeforge/            fake forge for local dev & tests (OIDC issuer, OAuth, API)
-internal/
-  cli/                  cobra commands: CI (deploy) + human (login, project, …), man page gen
-  config/               server config (yaml + FORGE_PAGES_* env + *_file), repo config (forge-pages.yml)
+server/
+  cmd/forge-pages-server/ main.go: the server binary (run, backup, healthcheck, version)
+  Dockerfile            server image (distroless static, nonroot)
+  sqlc.yaml             sqlc config for internal/store
+  e2e/                  end-to-end tests (go test -tags e2e)
+server/internal/
+  config/               server config (yaml + FORGE_PAGES_* env + *_file)
   store/                SQLite open (WAL, busy_timeout, foreign_keys), migrations/, sqlc queries
   oidc/                 multi-issuer verifier, per-forge claim normalisation
   forge/                Forge interface + github/, gitlab/, forgejo/ (gitea reuses it), fake/
@@ -54,19 +55,23 @@ internal/
   tlsask/               internal /tls/ask
   gc/                   preview TTL, retention, orphan directories, domain detaching
   api/                  /api/v1 handlers, error model
-  cienv/                CI detection & outputs (GitHub, Forgejo/Gitea, GitLab, Woodpecker, generic)
-  comment/              sticky preview comment per forge (runs in the CLI)
-actions/deploy/         composite action (GitHub + Forgejo); mirrored to its own repo
-ci/gitlab/              GitLab CI/CD component (templates/deploy.yml); mirrored to gitlab.com
+cli/
+  cmd/forge-pages/      main.go: the CLI binary; argv[0]-agnostic (forge-pages, git-pages, fp)
+  *.go                  cobra commands: CI (deploy) + human (login, project, …), man page gen
+  internal/cienv/       CI detection & outputs (GitHub, Forgejo/Gitea, GitLab, Woodpecker, generic)
+  internal/comment/     sticky preview comment per forge
+  internal/tui/         terminal UI
+  actions/deploy/       composite action (GitHub + Forgejo); mirrored to its own repo
+  ci/gitlab/            GitLab CI/CD component (templates/deploy.yml); mirrored to gitlab.com
+  install.sh            installer for release archives
+  Dockerfile            CI image (alpine + sh + git + forge-pages)
+libs/                   shared by server and CLI: apitypes/, apierr/, repoconfig/ (forge-pages.yml), fpenv/, version/
 infrastructure/         production self-hosting (compose + Caddy + helper script); mirrored
-dev/                    local dev configs & scripts (see §4)
+dev/                    local dev configs & scripts (see §4); fakeforge/ (OIDC issuer, OAuth, API for dev & tests)
 examples/               static-site/, spa/, redirects/: sample sites for dev and e2e
-e2e/                    end-to-end tests (go test -tags e2e)
 .run/                   GoLand run configurations (shared, committed)
 compose-dev.yml         dependency containers for local dev
 compose-server.yml      overlay: containerised forge-pages server (+ CLI runner)
-Dockerfile              server image (distroless static, nonroot)
-Dockerfile.cli          CI image (alpine + sh + git + forge-pages)
 Makefile                the same tasks as the run configs, for terminal users
 .goreleaser.yaml, .changeset/, package.json (tooling only: changesets, prettier)
 docs/                   spec/, adr/, IMPLEMENTATION-PLAN.md, guides/ (operator, forges, CI)
@@ -77,15 +82,15 @@ docs/                   spec/, adr/, IMPLEMENTATION-PLAN.md, guides/ (operator, 
 
 ### 4.1 Mapping from poweruptime
 
-| poweruptime                                                                   | forge-pages                                                                                                            | Notes                                                 |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `compose-dev.yml` (postgres, rabbitmq, apprise)                               | `compose-dev.yml` (caddy, fakeforge; profile `forgejo`: forgejo + runner; profile `gitlab`: gitlab-ce + runner)        | No database container: SQLite is a file in `./.data/` |
-| `backend/compose.yml`, `web/compose.yml` overlays                             | `compose-server.yml` overlay (forge-pages server built from `Dockerfile`, plus a `cli` service under profile `cli`)    | For the "Containerized" run config                    |
-| `.run/*.run.xml` (IntelliJ)                                                   | `.run/*.run.xml` (GoLand / IntelliJ + Go plugin)                                                                       | See 4.5                                               |
-| `infrastructure/{_base,local,prod}.yml`, `versions.env`, `.env.example`, `pu` | `infrastructure/{_base,local,prod}.yml`, `versions.env`, `.env.example`, `server.example.yml`, `Caddyfile`, `fp-infra` | See §5                                                |
-| `backend/HealthCheck.java` (distroless has no curl)                           | `forge-pages healthcheck` subcommand                                                                                   | Same reason                                           |
-| `package.json` scripts                                                        | `Makefile` targets (+ `package.json` for changesets/prettier only)                                                     |                                                       |
-| `DEVELOPER.md`, `CONTRIBUTING.md`                                             | same                                                                                                                   |                                                       |
+| poweruptime                                                                   | forge-pages                                                                                                                | Notes                                                 |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `compose-dev.yml` (postgres, rabbitmq, apprise)                               | `compose-dev.yml` (caddy, fakeforge; profile `forgejo`: forgejo + runner; profile `gitlab`: gitlab-ce + runner)            | No database container: SQLite is a file in `./.data/` |
+| `backend/compose.yml`, `web/compose.yml` overlays                             | `compose-server.yml` overlay (forge-pages server built from `server/Dockerfile`, plus a `cli` service under profile `cli`) | For the "Containerized" run config                    |
+| `.run/*.run.xml` (IntelliJ)                                                   | `.run/*.run.xml` (GoLand / IntelliJ + Go plugin)                                                                           | See 4.5                                               |
+| `infrastructure/{_base,local,prod}.yml`, `versions.env`, `.env.example`, `pu` | `infrastructure/{_base,local,prod}.yml`, `versions.env`, `.env.example`, `server.example.yml`, `Caddyfile`, `fp-infra`     | See §5                                                |
+| `backend/HealthCheck.java` (distroless has no curl)                           | `forge-pages-server healthcheck` subcommand                                                                                | Same reason                                           |
+| `package.json` scripts                                                        | `Makefile` targets (+ `package.json` for changesets/prettier only)                                                         |                                                       |
+| `DEVELOPER.md`, `CONTRIBUTING.md`                                             | same                                                                                                                       |                                                       |
 
 ### 4.2 `compose-dev.yml`
 
@@ -138,11 +143,11 @@ https:// {
 - **Base domain `pages.localhost`.** Browsers and curl resolve `*.localhost` to loopback, so `http://docs-acme.pages.localhost:8080` (direct) and `https://pr-1.docs-acme.pages.localhost` (via Caddy; run `caddy trust` once, or accept the warning) work without editing `/etc/hosts`. The CLI talks to `http://localhost:8080` directly.
 - `dev/server.dev.yml`: server config for running on the host. Data in `./.data`, forges: `fakeforge` (`http://localhost:9000`), `localhost:3000` (Forgejo, issuer `http://localhost:3000/api/actions`).
 - `dev/server.container.yml`: the same for the containerised server (forge URLs use compose service names). In this mode the CLI also runs in a container (`docker compose run --rm cli …`), so the token issuer URL and the server's view of it match.
-- `dev/deploy.sh <dir> [pr-number] [repo] [ref]`: mints a CI identity token from the fake forge (`/mint?repo=acme/docs&ref=…`) and runs `go run ./cmd/forge-pages deploy`. This makes the CI path testable without CI.
+- `dev/deploy.sh <dir> [pr-number] [repo] [ref]`: mints a CI identity token from the fake forge (`/mint?repo=acme/docs&ref=…`) and runs `go run ./cli/cmd/forge-pages deploy`. This makes the CI path testable without CI.
 - `dev/forgejo/setup.sh`: idempotent seeding for the `forgejo` profile. It creates an admin, an OAuth app for forge-pages (callback `http://localhost:8080/auth/localhost:3000/callback`), org `acme`, repo `docs` from `examples/static-site` with a workflow using `enable-openid-connect: true`, and registers the runner.
 - `.data/` and `dev/*.local.*` are git-ignored.
 
-**fakeforge** (`cmd/fakeforge`, also used as a library by Go tests):
+**fakeforge** (`dev/fakeforge`, also used as a library by Go tests):
 
 - `/.well-known/openid-configuration`, `/jwks`, `/mint` (signs tokens with GitHub-, GitLab- or Forgejo-shaped claims, selectable by `?shape=`)
 - OAuth: device flow and authorization code + PKCE with an auto-approve page that lets you pick a user
@@ -153,8 +158,8 @@ https:// {
 
 Administration only ever happens through the CLI on the admin's machine, talking to the API. There is no local admin command on the server. Dev, e2e and CI still need a pre-populated server (an admin, enabled namespaces) without clicking through a forge login every time. For that:
 
-- `internal/devseed` is compiled **only** with `-tags devseed`. On startup it reads a `devseed:` section of the server config (accounts, linked fake-forge identities, enabled namespaces, invites) and upserts it into the database.
-- The dev configs (`dev/server.dev.yml`, `dev/server.container.yml`), the e2e suite and the action self-test (`ci/self-test.server.yml`) use it. Run configurations and `make run` pass the tag.
+- `server/internal/devseed` is compiled **only** with `-tags devseed`. On startup it reads a `devseed:` section of the server config (accounts, linked fake-forge identities, enabled namespaces, invites) and upserts it into the database.
+- The dev configs (`dev/server.dev.yml`, `dev/server.container.yml`), the e2e suite and the action self-test (`dev/server.self-test.yml`) use it. Run configurations and `make run` pass the tag.
 - Release builds (GoReleaser, both images) never set the tag. If a `devseed:` section is present, a normal binary rejects the config with an error. A CI check asserts that `forge-pages version --json` of release artifacts reports `"devseed": false`.
 
 ### 4.5 Run configurations (`.run/`, committed)
@@ -169,9 +174,9 @@ Administration only ever happens through the CLI on the admin's machine, talking
 | CLI: login (fake forge)              | Go Application | `login --server http://localhost:8080 --forge fakeforge`                         |
 | CLI: deploy static-site (production) | Shell          | `dev/deploy.sh examples/static-site` → `http://docs-acme.pages.localhost:8080`   |
 | CLI: deploy spa (preview #1)         | Shell          | `dev/deploy.sh examples/spa 1` → `http://pr-1.docs-acme.pages.localhost:8080`    |
-| Fake forge                           | Go Application | `cmd/fakeforge` on the host (for debugging it)                                   |
+| Fake forge                           | Go Application | `dev/fakeforge` on the host (for debugging it)                                   |
 | Tests                                | Go Test        | `./...` with `-race`                                                             |
-| E2E Tests                            | Go Test        | `./e2e/...`, tag `e2e`, before-launch "Dependency Containers + Forgejo"          |
+| E2E Tests                            | Go Test        | `./server/e2e/...`, tag `e2e`, before-launch "Dependency Containers + Forgejo"   |
 | Generate (sqlc, man page)            | Shell          | `make generate`                                                                  |
 
 `Makefile` targets offer the same: `dev-deps`, `dev-deps-forgejo`, `run`, `run-container`, `deploy-example`, `test`, `e2e`, `lint`, `generate`, `build`, `image`, `man`.
@@ -188,7 +193,7 @@ Mirrored to `github.com/forge-pages/docker-compose` by a workflow, as poweruptim
 | `versions.env`       | `CADDY_IMAGE="caddy:2.x.y" # renovate`, `FORGE_PAGES_VERSION="x.y.z"`. Renovate updates it with the same regex manager as poweruptime.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `.env.example`       | `PUBLIC_URL`, `BASE_DOMAIN`, `ACME_EMAIL`, `FORGE_PAGES_ENCRYPTION_KEY`, per-forge OAuth client IDs and secrets.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `server.example.yml` | Forge list and limits; secrets reference env vars.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `fp-infra`           | Helper script modelled on `pu`, with `--local` and `--dry-run`: `setup` (copy `.env`, generate the encryption key, prompt for the base domain, open the editor, check ports 80/443), `start`, `stop`, `restart`, `ps`, `logs`, `pull`, `update` (backup → checkout tag → pull → up), `backup` (`docker exec` → `forge-pages server backup` _inside the server container_ → gpg-encrypted archive), `backup-verify`, `backup-restore`, `config`, `version`. After the first `start` it prints a reminder: _"Server is unclaimed. Run `git pages login --server <PUBLIC_URL>` from your machine now to become admin."_ It only manages the compose stack; it never administers forge-pages itself (that happens via the CLI and the API). |
+| `fp-infra`           | Helper script modelled on `pu`, with `--local` and `--dry-run`: `setup` (copy `.env`, generate the encryption key, prompt for the base domain, open the editor, check ports 80/443), `start`, `stop`, `restart`, `ps`, `logs`, `pull`, `update` (backup → checkout tag → pull → up), `backup` (`docker exec` → `forge-pages-server backup` _inside the server container_ → gpg-encrypted archive), `backup-verify`, `backup-restore`, `config`, `version`. After the first `start` it prints a reminder: _"Server is unclaimed. Run `git pages login --server <PUBLIC_URL>` from your machine now to become admin."_ It only manages the compose stack; it never administers forge-pages itself (that happens via the CLI and the API). |
 | `README.md`          | Install, DNS (`pages.example.com` + `*.pages.example.com`), OAuth app setup per forge, update, backup/restore.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## 6. CI/CD for this repository
@@ -201,7 +206,7 @@ Mirrored to `github.com/forge-pages/docker-compose` by a workflow, as poweruptim
 | `docs.yml`    | PR, push to `main`           | **Dogfooding**: deploy `docs/` (rendered) to a real forge-pages instance with the action, producing PR previews and comments                                                                                                                                                                     |
 | Renovate      | schedule                     | gomod, github-actions, docker, `versions.env` regex manager; grouping rules as in poweruptime                                                                                                                                                                                                    |
 
-**Action self-test** (real GitHub OIDC without external infrastructure): the job starts the freshly built server image as a background container, configured with GitHub's issuer and audience `http://localhost:8080`. The image is built with the `devseed` build tag, and `ci/self-test.server.yml` pre-enables the repo owner's namespace (see §4.4). The job then runs `./actions/deploy` against `examples/static-site`, and asserts the content with curl and `Host: …` headers.
+**Action self-test** (real GitHub OIDC without external infrastructure): the job starts the freshly built server image as a background container, configured with GitHub's issuer and audience `http://localhost:8080`. The image is built with the `devseed` build tag, and `dev/server.self-test.yml` pre-enables the repo owner's namespace (see §4.4). The job then runs `./cli/actions/deploy` against `examples/static-site`, and asserts the content with curl and `Host: …` headers.
 
 ## 7. Milestones
 
@@ -269,7 +274,7 @@ Each milestone is a set of PRs that can be merged on their own. "Done when" is t
 - [x] Deploy tokens: create (previews-only default, `--allow-production`, expiry), list, revoke, hashed storage; revoked on project delete and account removal.
 - [x] `deployment list`, `rollback`.
 - [x] `git pages doctor` (including a single-admin warning), `git pages alias install`, install script (`fp` symlink with conflict checks), man page in archives and the install script.
-- [x] `forge-pages server backup` (runs in the server container) + `fp-infra backup/backup-verify/backup-restore`.
+- [x] `forge-pages-server backup` (runs in the server container) + `fp-infra backup/backup-verify/backup-restore`.
 - [ ] Generic CI (Woodpecker) documented and smoke-tested with a deploy token. _Status: documented; smoke test with a real Woodpecker pending._
 
 **Done when** every v1 checkbox in [spec 9](spec/09-roadmap.md) is ticked.
@@ -299,5 +304,5 @@ Each milestone is a set of PRs that can be merged on their own. "Done when" is t
 1. **No server-side admin tooling.** Nothing is installed on the server host apart from the containers. All administration goes through `git pages …` on the admin's machine via the API. `fp-infra` only manages the compose stack. Dev and test seeding uses the `devseed` build tag (§4.4), which never ships.
    - _Consequence_: if every admin loses access to their forge account, there's no recovery path short of editing the SQLite file by hand. Mitigation: encourage at least two admins (`git pages doctor` warns when you're the only admin).
 2. **Separate CI image `forge-pages-cli`** (spec 6.1). GitLab needs a shell in the job image.
-3. **`forge-pages healthcheck`** for the container `HEALTHCHECK`. `forge-pages server backup` runs inside the server container, called by `./fp-infra backup`.
+3. **`forge-pages-server healthcheck`** for the container `HEALTHCHECK`. `forge-pages-server backup` runs inside the server container, called by `./fp-infra backup`.
 4. **Helper script name: `./fp-infra`.**

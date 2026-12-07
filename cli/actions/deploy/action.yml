@@ -1,0 +1,152 @@
+name: forge-pages deploy
+description: Deploy a built static site to a forge-pages server (production or PR preview), and post the preview comment.
+author: forge-pages
+branding:
+  icon: upload-cloud
+  color: blue
+
+inputs:
+  server:
+    description: forge-pages server URL, e.g. https://pages.example.com
+    required: true
+  dir:
+    description: Directory with the built site. Not needed with `delete`.
+    required: false
+    default: "."
+  delete:
+    description: "Delete this pull request's preview instead of deploying (use on `pull_request: closed`)."
+    required: false
+    default: "false"
+  config:
+    description: Path to the repo config. Defaults to forge-pages.yml at the repository root.
+    required: false
+    default: ""
+  comment:
+    description: Upsert the sticky preview comment on the pull request.
+    required: false
+    default: "true"
+  token:
+    description: Deploy token (fp_…) for instances that can't issue CI identity tokens. Prefer OIDC.
+    required: false
+    default: ""
+  production:
+    description: Force a production deploy. The server still enforces the production branch.
+    required: false
+    default: "false"
+  preview:
+    description: Force a preview deploy for this PR number (deploy tokens only; OIDC tokens carry the PR number).
+    required: false
+    default: ""
+  audience:
+    description: OIDC audience to request. Defaults to the server URL.
+    required: false
+    default: ""
+  version:
+    description: CLI version to install (`latest`, `x.y.z`), or `local` to build ./cli/cmd/forge-pages from the checked-out workspace.
+    required: false
+    default: latest
+  download-token:
+    description: GitHub token with Contents read access to forge-pages/forge-pages for private release downloads.
+    required: false
+    default: ""
+  forge-token:
+    description: Forge token used for the preview comment.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  url:
+    description: URL of the deployed environment
+    value: ${{ steps.deploy.outputs.url }}
+  project:
+    description: Project name
+    value: ${{ steps.deploy.outputs.project }}
+  environment:
+    description: "`production` or `pr-<n>`"
+    value: ${{ steps.deploy.outputs.environment }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install forge-pages CLI
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        RELEASE_REPO: github.com/forge-pages/forge-pages
+        GH_TOKEN: ${{ inputs.download-token }}
+      run: |
+        set -euo pipefail
+        bin="$RUNNER_TEMP/forge-pages-bin"
+        repo_url="https://$RELEASE_REPO"
+        mkdir -p "$bin"
+        if [ "$VERSION" = local ]; then
+          (cd "$GITHUB_WORKSPACE" && CGO_ENABLED=0 go build -trimpath -o "$bin/forge-pages" ./cli/cmd/forge-pages)
+        else
+          case "$RUNNER_OS" in Linux) os=linux ;; macOS) os=darwin ;; *) echo "::error::unsupported runner OS $RUNNER_OS"; exit 1 ;; esac
+          case "$RUNNER_ARCH" in X64) arch=amd64 ;; ARM64) arch=arm64 ;; *) echo "::error::unsupported runner arch $RUNNER_ARCH"; exit 1 ;; esac
+          if [ "$VERSION" = latest ]; then
+            if [ -n "$GH_TOKEN" ]; then
+              VERSION=$(gh release view --repo "$RELEASE_REPO" --json tagName --jq .tagName)
+            else
+              VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest")
+              VERSION=${VERSION##*/}
+            fi
+          fi
+          VERSION=${VERSION#v}
+          if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::invalid Forge Pages release version"
+            exit 1
+          fi
+          archive="forge-pages_${VERSION}_${os}_${arch}.tar.gz"
+          downloads=$(mktemp -d "$RUNNER_TEMP/forge-pages-download.XXXXXX")
+          trap 'rm -rf "$downloads"' EXIT
+          if [ -n "$GH_TOKEN" ]; then
+            gh release download "$VERSION" --repo "$RELEASE_REPO" --dir "$downloads" \
+              --pattern "$archive" --pattern checksums.txt
+          else
+            curl -fsSL -o "$downloads/$archive" "$repo_url/releases/download/$VERSION/$archive"
+            curl -fsSL -o "$downloads/checksums.txt" "$repo_url/releases/download/$VERSION/checksums.txt"
+          fi
+          (
+            cd "$downloads"
+            if command -v sha256sum >/dev/null 2>&1; then
+              awk -v file="$archive" '$2 == file' checksums.txt | sha256sum -c -
+            else
+              awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c -
+            fi
+          )
+          tar -xzf "$downloads/$archive" -C "$bin" forge-pages
+        fi
+        ln -sf forge-pages "$bin/git-pages"
+        ln -sf forge-pages "$bin/fp"
+        echo "$bin" >> "$GITHUB_PATH"
+        "$bin/forge-pages" version
+
+    - name: Deploy
+      id: deploy
+      shell: bash
+      env:
+        FORGE_PAGES_SERVER: ${{ inputs.server }}
+        FORGE_PAGES_TOKEN: ${{ inputs.token }}
+        FORGE_PAGES_FORGE_TOKEN: ${{ inputs.forge-token }}
+        IN_DIR: ${{ inputs.dir }}
+        IN_DELETE: ${{ inputs.delete }}
+        IN_CONFIG: ${{ inputs.config }}
+        IN_COMMENT: ${{ inputs.comment }}
+        IN_PRODUCTION: ${{ inputs.production }}
+        IN_PREVIEW: ${{ inputs.preview }}
+        IN_AUDIENCE: ${{ inputs.audience }}
+      run: |
+        set -euo pipefail
+        args=(deploy)
+        if [ "$IN_DELETE" = true ]; then
+          args+=(--delete)
+        else
+          args+=("$IN_DIR")
+          [ "$IN_PRODUCTION" = true ] && args+=(--production)
+          [ -n "$IN_PREVIEW" ] && args+=(--preview "$IN_PREVIEW")
+        fi
+        [ -n "$IN_CONFIG" ] && args+=(--config "$IN_CONFIG")
+        [ -n "$IN_AUDIENCE" ] && args+=(--audience "$IN_AUDIENCE")
+        if [ "$IN_COMMENT" = true ]; then args+=(--comment); else args+=(--no-comment); fi
+        forge-pages "${args[@]}"

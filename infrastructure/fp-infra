@@ -161,7 +161,7 @@ cmd_backup() {
   local inner="/data/backups/$name"
   run mkdir -p "$BACKUP_DIR"
   info "snapshotting (SQLite VACUUM INTO + deployments)"
-  dc exec -T forge-pages forge-pages server backup "$inner"
+  dc exec -T forge-pages forge-pages-server backup "$inner"
   local tmp; tmp=$(mktemp -d)
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" RETURN
@@ -268,7 +268,7 @@ cmd_update() {
 cmd_version() {
   # shellcheck disable=SC1091
   ( set -a; . ./versions.env; echo "pinned: forge-pages $FORGE_PAGES_VERSION, $CADDY_IMAGE" )
-  dc exec -T forge-pages forge-pages version 2>/dev/null || echo "running: (server not running)"
+  dc exec -T forge-pages forge-pages-server version 2>/dev/null || echo "running: (server not running)"
 }
 
 case $CMD in

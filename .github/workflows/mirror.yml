@@ -1,13 +1,14 @@
 # Mirrors sub-trees into their own repositories:
-#   infrastructure/  → github.com/forge-pages/docker-compose
-#   actions/deploy/  → github.com/forge-pages/action (moves v<major> on release)
+#   infrastructure/      → github.com/forge-pages/docker-compose
+#   cli/actions/deploy/  → github.com/forge-pages/action (moves v<major> on release)
+#   cli/ci/gitlab/       → GitLab CI/CD component project
 #   Codeberg and GitLab mirrors run only when their repositories are configured.
 name: mirror
 
 on:
   push:
     branches: [main]
-    paths: ["infrastructure/**", "actions/deploy/**", "ci/gitlab/**", ".github/workflows/mirror.yml"]
+    paths: ["infrastructure/**", "cli/actions/deploy/**", "cli/ci/gitlab/**", ".github/workflows/mirror.yml"]
   release:
     types: [published]
   workflow_dispatch:
@@ -46,19 +47,19 @@ jobs:
             repository: forge-pages/docker-compose
             username: x-access-token
             credential: MIRROR_GITHUB_TOKEN
-          - prefix: actions/deploy
+          - prefix: cli/actions/deploy
             host: github.com
             repository: forge-pages/action
             username: x-access-token
             credential: MIRROR_GITHUB_TOKEN
             major_tag: true
-          - prefix: actions/deploy
+          - prefix: cli/actions/deploy
             host: codeberg.org
             repository: ${{ vars.MIRROR_CODEBERG_REPOSITORY }}
             username: ${{ vars.MIRROR_CODEBERG_USERNAME }}
             credential: MIRROR_CODEBERG_TOKEN
             major_tag: true
-          - prefix: ci/gitlab
+          - prefix: cli/ci/gitlab
             host: gitlab.com
             repository: ${{ vars.MIRROR_GITLAB_PROJECT }}
             username: oauth2

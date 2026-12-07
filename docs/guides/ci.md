@@ -6,7 +6,7 @@ The first deploy creates the project, named `<repo>-<owner>` (e.g. `docs-acme.pa
 
 ## GitHub Actions
 
-See [`examples/workflows/github.yml`](../../examples/workflows/github.yml) and the [action README](../../actions/deploy/README.md). Required permissions: `id-token: write` (CI identity token) and `pull-requests: write` (preview comment).
+See [`examples/workflows/github.yml`](../../examples/workflows/github.yml) and the [action README](../../cli/actions/deploy/README.md). Required permissions: `id-token: write` (CI identity token) and `pull-requests: write` (preview comment).
 
 Set `FORGE_PAGES_DOWNLOAD_TOKEN` to a GitHub token with Contents read access to `forge-pages/forge-pages`. The action repository is available to repositories in the `forge-pages` organization. The download token is separate from the preview cleanup token.
 
@@ -16,13 +16,13 @@ For cleanup on merge or close, create a preview-only deploy token with `git page
 
 ## Forgejo / Gitea Actions
 
-See [`examples/workflows/forgejo.yml`](../../examples/workflows/forgejo.yml). Mirror `actions/deploy` into a repository your Forgejo runners can access, and install `gh` on the runner for private CLI downloads. Forgejo ≥ 15 enables CI identity tokens with `enable-openid-connect: true` on the job (forgejo-runner ≥ 12.5). Forgejo 15 tokens carry no repository IDs, so private repositories need a deploy token.
+See [`examples/workflows/forgejo.yml`](../../examples/workflows/forgejo.yml). Mirror `cli/actions/deploy` into a repository your Forgejo runners can access, and install `gh` on the runner for private CLI downloads. Forgejo ≥ 15 enables CI identity tokens with `enable-openid-connect: true` on the job (forgejo-runner ≥ 12.5). Forgejo 15 tokens carry no repository IDs, so private repositories need a deploy token.
 
 Instances without CI identity tokens: create a deploy token and pass `token: ${{ secrets.FORGE_PAGES_TOKEN }}`.
 
 ## GitLab CI
 
-See [`examples/workflows/gitlab-ci.yml`](../../examples/workflows/gitlab-ci.yml) and the [component README](../../ci/gitlab/README.md). The component declares `id_tokens: FORGE_PAGES_ID_TOKEN` with the server URL as audience, writes `FORGE_PAGES_URL` as a dotenv report (shown in the MR widget), and stops the environment when the MR closes.
+See [`examples/workflows/gitlab-ci.yml`](../../examples/workflows/gitlab-ci.yml) and the [component README](../../cli/ci/gitlab/README.md). The component declares `id_tokens: FORGE_PAGES_ID_TOKEN` with the server URL as audience, writes `FORGE_PAGES_URL` as a dotenv report (shown in the MR widget), and stops the environment when the MR closes.
 
 The GitLab component needs a repository on your GitLab instance. Replace the sample path with that repository after publishing the component.
 

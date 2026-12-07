@@ -6,7 +6,7 @@ node_modules
 dist
 man
 docs
-e2e
+server/e2e
 examples
 infrastructure
 *.test

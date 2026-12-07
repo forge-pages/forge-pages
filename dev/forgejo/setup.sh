@@ -88,7 +88,7 @@ log "building linux forge-pages binary for job containers"
 arch=$(docker info --format '{{.Architecture}}')
 case $arch in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac
 mkdir -p .data/forgejo/bin
-CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -o .data/forgejo/bin/forge-pages ./cmd/forge-pages
+CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -o .data/forgejo/bin/forge-pages ./cli/cmd/forge-pages
 bindir=$root/.data/forgejo/bin
 
 log "runner"

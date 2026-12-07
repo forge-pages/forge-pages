@@ -5,7 +5,7 @@
     <go_parameters value="" />
     <parameters value="--addr :9000 --issuer http://localhost:9000 --config dev/fakeforge.yml" />
     <kind value="PACKAGE" />
-    <package value="github.com/forge-pages/forge-pages/cmd/fakeforge" />
+    <package value="github.com/forge-pages/forge-pages/dev/fakeforge/cmd/fakeforge" />
     <directory value="$PROJECT_DIR$" />
     <filePath value="$PROJECT_DIR$" />
     <method v="2">

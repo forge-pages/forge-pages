@@ -5,5 +5,5 @@ node_modules/
 pnpm-lock.yaml
 CHANGELOG.md
 .changeset/*.md
-internal/store/db/
+server/internal/store/db/
 **/testdata/

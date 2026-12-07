@@ -48,4 +48,4 @@ if [[ -n ${CONTAINER:-} ]]; then
     run --rm cli "${args[@]}" --no-comment
 fi
 
-FORGE_PAGES_ID_TOKEN=$token exec go run -tags devseed ./cmd/forge-pages "${args[@]}" --server "$server" --no-comment
+FORGE_PAGES_ID_TOKEN=$token exec go run ./cli/cmd/forge-pages "${args[@]}" --server "$server" --no-comment

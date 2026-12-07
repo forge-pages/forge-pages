@@ -2,10 +2,10 @@
   <configuration default="false" name="CLI: login (fake forge)" type="GoApplicationRunConfiguration" factoryName="Go Application">
     <module name="forge-pages" />
     <working_directory value="$PROJECT_DIR$" />
-    <go_parameters value="-tags devseed" />
+    <go_parameters value="" />
     <parameters value="login --server http://localhost:8080 --forge fakeforge" />
     <kind value="PACKAGE" />
-    <package value="github.com/forge-pages/forge-pages/cmd/forge-pages" />
+    <package value="github.com/forge-pages/forge-pages/cli/cmd/forge-pages" />
     <directory value="$PROJECT_DIR$" />
     <filePath value="$PROJECT_DIR$" />
     <method v="2">

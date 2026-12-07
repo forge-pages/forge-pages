@@ -30,7 +30,7 @@ git checkout "$(git tag --sort=-v:refname | grep -v beta | head -1)"
 
 ### Without docker compose
 
-The server is a single static binary: `forge-pages server --config /etc/forge-pages/server.yml`. Put any reverse proxy in front; for custom domains and previews it needs on-demand TLS gated by `GET http://127.0.0.1:8081/tls/ask?domain=<host>` (see `infrastructure/Caddyfile`). Never expose the internal listener.
+The server is a single static binary, separate from the CLI: `forge-pages-server --config /etc/forge-pages/server.yml` (release archives `forge-pages-server_<version>_<os>_<arch>.tar.gz`). Put any reverse proxy in front; for custom domains and previews it needs on-demand TLS gated by `GET http://127.0.0.1:8081/tls/ask?domain=<host>` (see `infrastructure/Caddyfile`). Never expose the internal listener.
 
 ## 4. Claim the server
 
@@ -78,6 +78,6 @@ Forge Pages can open an existing `git-pages.db` in the same data directory and r
 
 ## 7. Monitoring
 
-- `GET /healthz` on the public listener (the container healthcheck uses `forge-pages healthcheck`).
+- `GET /healthz` on the public listener (the container healthcheck uses `forge-pages-server healthcheck`).
 - Logs are JSON in the example config (`log.format: json`); `./fp-infra logs forge-pages`.
 - Watch Let's Encrypt rate limits if you expect many previews: each preview host gets its own certificate. Caddy falls back to ZeroSSL automatically.
