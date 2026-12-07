@@ -6,15 +6,10 @@ import (
 	"strings"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
-
-type loginStartReq struct {
-	Forge  string `json:"forge"`
-	Invite string `json:"invite"`
-	Mode   string `json:"mode"` // "" (auto), accounts.LoginDevice or accounts.LoginBrowser
-}
 
 const loginBodyLimit = 2048
 
@@ -22,7 +17,7 @@ const loginBodyLimit = 2048
 // With a session bearer token, the new identity is linked to that account.
 func (a *API) loginStart(r *request) (any, error) {
 	r.Body = http.MaxBytesReader(r.w, r.Body, loginBodyLimit)
-	var body loginStartReq
+	var body apitypes.LoginStartRequest
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
@@ -59,32 +54,31 @@ func loginForges(a *API) []string {
 // POST /api/v1/auth/poll {request_id, confirmation_code}
 func (a *API) loginPoll(r *request) (any, error) {
 	r.Body = http.MaxBytesReader(r.w, r.Body, loginBodyLimit)
-	var body struct {
-		RequestID    string `json:"request_id"`
-		Confirmation string `json:"confirmation_code"`
-	}
+	var body apitypes.LoginPollRequest
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	res, err := a.Accounts.Poll(r.ctx(), body.RequestID, body.Confirmation)
+	res, err := a.Accounts.Poll(r.ctx(), body.RequestID, body.ConfirmationCode)
 	if err != nil {
 		return nil, err
 	}
 	if res.Status != accounts.PollDone {
-		return map[string]string{"status": res.Status}, nil
+		return apitypes.LoginPoll{Status: res.Status}, nil
 	}
 	if res.LinkedTo != nil {
 		acc, err := a.Store.GetAccount(r.ctx(), *res.LinkedTo)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"status": res.Status, "linked": true, "account": accountViewOf(acc)}, nil
+		account := accountViewOf(acc)
+		return apitypes.LoginPoll{Status: res.Status, Linked: true, Account: &account}, nil
 	}
 	acc, _, err := a.Accounts.Authenticate(r.ctx(), res.SessionToken)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": res.Status, "session_token": res.SessionToken, "account": accountViewOf(acc)}, nil
+	account := accountViewOf(acc)
+	return apitypes.LoginPoll{Status: res.Status, SessionToken: res.SessionToken, Account: &account}, nil
 }
 
 // POST /api/v1/auth/logout

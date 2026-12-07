@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 )
 
@@ -46,8 +47,8 @@ type User struct {
 
 // Namespace kinds.
 const (
-	KindUser = "user" // a user's personal namespace
-	KindOrg  = "org"  // an organization or group
+	KindUser = apitypes.NamespaceUser // a user's personal namespace
+	KindOrg  = apitypes.NamespaceOrg  // an organization or group
 )
 
 // Namespace is a forge user or organization/group.

@@ -212,8 +212,8 @@ func TestNormalizePullRequestFacts(t *testing.T) {
 		{"gitlab push", config.ForgeGitLab, map[string]any{"pipeline_source": "push"}, false, true, false, 0},
 		{"gitlab mr", config.ForgeGitLab, map[string]any{"pipeline_source": "merge_request_event"}, true, true, true, 0},
 		{"gitlab external pr", config.ForgeGitLab, map[string]any{"pipeline_source": "external_pull_request_event"}, true, true, false, 0},
-		{"fake gitlab-shaped mr", config.ForgeFake, map[string]any{"project_id": "1", "pipeline_source": "merge_request_event"}, true, true, true, 0},
-		{"fake github-shaped pr", config.ForgeFake, map[string]any{"repository_owner_id": "1", "ref": "refs/pull/5/head"}, true, false, false, 5},
+		{"fake gitlab-shaped mr", config.ForgeFake, map[string]any{"fakeforge_shape": "gitlab", "project_id": "1", "pipeline_source": "merge_request_event"}, true, true, true, 0},
+		{"fake github-shaped pr", config.ForgeFake, map[string]any{"fakeforge_shape": "github", "repository_owner_id": "1", "ref": "refs/pull/5/head"}, true, false, false, 5},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c := map[string]any{

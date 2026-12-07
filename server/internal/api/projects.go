@@ -176,20 +176,8 @@ func (a *API) deleteProject(r *request) (any, error) {
 	return nil, a.Deploy.DeleteProject(r.ctx(), p)
 }
 
-type deploymentView struct {
-	ID          int64     `json:"id"`
-	Environment string    `json:"environment"`
-	Status      string    `json:"status"`
-	CommitSHA   string    `json:"commit_sha,omitempty"`
-	Ref         string    `json:"ref,omitempty"`
-	Files       int64     `json:"files"`
-	Bytes       int64     `json:"bytes"`
-	CreatedBy   string    `json:"created_by"`
-	CreatedAt   time.Time `json:"created_at"`
-}
-
-func deploymentViewOf(d db.Deployment) deploymentView {
-	return deploymentView{
+func deploymentViewOf(d db.Deployment) apitypes.Deployment {
+	return apitypes.Deployment{
 		ID: d.ID, Environment: d.Environment, Status: d.Status, CommitSHA: d.CommitSha, Ref: d.Ref,
 		Files: d.FileCount, Bytes: d.SizeBytes, CreatedBy: d.CreatedBy, CreatedAt: ts(d.CreatedAt),
 	}
@@ -205,7 +193,7 @@ func (a *API) listDeployments(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []deploymentView{}
+	out := []apitypes.Deployment{}
 	for _, d := range ds {
 		out = append(out, deploymentViewOf(d))
 	}
@@ -218,9 +206,7 @@ func (a *API) rollback(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		DeploymentID int64 `json:"deployment_id"`
-	}
+	var body apitypes.RollbackRequest
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
@@ -228,15 +214,7 @@ func (a *API) rollback(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"project": p.Name, "url": a.Deploy.EnvironmentURL(p.Name, 0), "deployment": deploymentViewOf(d)}, nil
-}
-
-type previewView struct {
-	Number       int64     `json:"number"`
-	URL          string    `json:"url"`
-	DeploymentID *int64    `json:"deployment_id,omitempty"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	ExpiresAt    time.Time `json:"expires_at"`
+	return apitypes.RollbackResult{Project: p.Name, URL: a.Deploy.EnvironmentURL(p.Name, 0), Deployment: deploymentViewOf(d)}, nil
 }
 
 // GET /api/v1/projects/{p}/previews
@@ -249,9 +227,9 @@ func (a *API) listPreviews(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []previewView{}
+	out := []apitypes.Preview{}
 	for _, v := range pvs {
-		out = append(out, previewView{
+		out = append(out, apitypes.Preview{
 			Number: v.Number, URL: a.Deploy.EnvironmentURL(p.Name, int(v.Number)), DeploymentID: v.ActiveDeploymentID,
 			UpdatedAt: ts(v.UpdatedAt), ExpiresAt: ts(v.UpdatedAt).Add(a.Cfg.Previews.TTL.D()),
 		})
@@ -261,20 +239,8 @@ func (a *API) listPreviews(r *request) (any, error) {
 
 // ---- deploy tokens ----
 
-type tokenView struct {
-	ID              int64      `json:"id"`
-	Repo            string     `json:"repo"`
-	Description     string     `json:"description,omitempty"`
-	AllowProduction bool       `json:"allow_production"`
-	CreatedBy       int64      `json:"created_by"`
-	CreatedAt       time.Time  `json:"created_at"`
-	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
-	LastUsedAt      *time.Time `json:"last_used_at,omitempty"`
-	Token           string     `json:"token,omitempty"`
-}
-
-func tokenViewOf(t db.DeployToken) tokenView {
-	return tokenView{
+func tokenViewOf(t db.DeployToken) apitypes.DeployToken {
+	return apitypes.DeployToken{
 		ID: t.ID, Repo: t.Forge + "/" + t.RepoPath, Description: t.Description, AllowProduction: t.AllowProduction == 1,
 		CreatedBy: t.CreatedBy, CreatedAt: ts(t.CreatedAt), ExpiresAt: tsp(t.ExpiresAt), LastUsedAt: tsp(t.LastUsedAt),
 	}
@@ -290,7 +256,7 @@ func (a *API) listTokens(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []tokenView{}
+	out := []apitypes.DeployToken{}
 	for _, t := range ts {
 		out = append(out, tokenViewOf(t))
 	}
@@ -303,11 +269,7 @@ func (a *API) createToken(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		AllowProduction bool   `json:"allow_production"`
-		Expires         string `json:"expires"`
-		Description     string `json:"description"`
-	}
+	var body apitypes.TokenCreateRequest
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
@@ -352,12 +314,12 @@ func (a *API) domainStatus(r *request) (any, error) {
 	}
 	d, err := a.Store.GetProjectDomain(r.ctx(), p.ID)
 	if store.IsNotFound(err) {
-		return map[string]any{"project": p.Name, "domain": nil}, nil
+		return apitypes.DomainStatus{Project: p.Name}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"project": p.Name, "domain": a.domainView(p, d), "checked_at": tsp(d.LastCheckedAt)}, nil
+	return apitypes.DomainStatus{Project: p.Name, Domain: a.domainView(p, d), CheckedAt: tsp(d.LastCheckedAt)}, nil
 }
 
 // POST /api/v1/projects/{p}/domain/recheck
@@ -374,5 +336,5 @@ func (a *API) domainRecheck(r *request) (any, error) {
 		return nil, apierr.NotFound("no_domain", "%s has no custom domain", p.Name).
 			WithHint("Set `domain:` in forge-pages.yml and deploy production.")
 	}
-	return map[string]any{"project": p.Name, "domain": domainStatusView(*st)}, nil
+	return apitypes.DomainStatus{Project: p.Name, Domain: domainStatusView(*st)}, nil
 }

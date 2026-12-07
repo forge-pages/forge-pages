@@ -47,8 +47,8 @@ func TestNamespaceMembership(t *testing.T) {
 	// The first owner enables it; another owner joins; enabling again changes nothing.
 	enable(alice, apitypes.NamespaceEnabled)
 	n := enable(dave, apitypes.NamespaceJoined)
-	if n.EnabledByName != "alice" || n.MembersLabel() != "alice (fakeforge/alice), dave (fakeforge/dave)" {
-		t.Fatalf("after join: enabled by %q, members %q", n.EnabledByName, n.MembersLabel())
+	if n.EnabledByName != "alice" || members(n) != "alice fakeforge/alice owner, dave fakeforge/dave owner" {
+		t.Fatalf("after join: enabled by %q, members %q", n.EnabledByName, members(n))
 	}
 	enable(dave, apitypes.NamespaceAlreadyMember)
 	e.wantErr(e.call("POST", apitypes.NamespacesPath, carol, map[string]string{"namespace": "fakeforge/acme"}, nil), 403, "not_namespace_admin")
@@ -56,7 +56,7 @@ func TestNamespaceMembership(t *testing.T) {
 	// A member who is no longer an owner on the forge is flagged once the cache expires.
 	e.ff.UpdateState(func(st *fakeforge.State) { st.Orgs[0].Owners = []string{"alice"} })
 	e.clock.Advance(61 * time.Second)
-	if got := acme(carol).MembersLabel(); got != "alice (fakeforge/alice), dave (fakeforge/dave) ⚠ no longer owner" {
+	if got := members(acme(carol)); got != "alice fakeforge/alice owner, dave fakeforge/dave not_owner" {
 		t.Fatalf("members %q", got)
 	}
 
@@ -76,7 +76,7 @@ func TestNamespaceMembership(t *testing.T) {
 	if change.Members != 0 || !change.Orphaned {
 		t.Fatalf("last member removed: %+v", change)
 	}
-	if got := acme(alice).MembersLabel(); got != "⚠ no members" {
+	if got := members(acme(alice)); got != "" {
 		t.Fatalf("orphaned members %q", got)
 	}
 	e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"index.html": "x"})
@@ -134,4 +134,13 @@ func TestNamespaceDisable(t *testing.T) {
 	if code, _ := e.body(docs, "/"); code != 404 {
 		t.Fatalf("--delete-projects kept the site: %d", code)
 	}
+}
+
+// members summarizes a namespace's members as "<account> <identity> <status>, …".
+func members(n apitypes.Namespace) string {
+	out := make([]string, len(n.Members))
+	for i, m := range n.Members {
+		out[i] = m.AccountName + " " + m.Identity + " " + m.Status
+	}
+	return strings.Join(out, ", ")
 }

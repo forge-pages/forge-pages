@@ -361,9 +361,6 @@ func TestProjectFollowsRepoTransfer(t *testing.T) {
 	if p.Name != "docs" || p.Repo != "globex/docs" || p.Namespace != "fakeforge/globex" || p.NamespaceEnabled {
 		t.Fatalf("transferred project %+v", p)
 	}
-	if p.Warning() != "⚠ fakeforge/globex not enabled" {
-		t.Fatalf("warning %q", p.Warning())
-	}
 	// Refreshing display state does not rebind the token to the new owner.
 	_, err = e.deploy(tok.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "y"})
 	e.wantErr(err, 403, "deploy_repo_transferred")

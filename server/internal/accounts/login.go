@@ -13,6 +13,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
@@ -21,8 +22,8 @@ import (
 
 // Login kinds (login_requests.kind) and modes a client may ask for.
 const (
-	LoginDevice  = "device"  // OAuth device authorization grant
-	LoginBrowser = "browser" // browser redirect with PKCE
+	LoginDevice  = apitypes.LoginModeDevice  // OAuth device authorization grant
+	LoginBrowser = apitypes.LoginModeBrowser // browser redirect with PKCE
 )
 
 // Login request statuses (login_requests.status).
@@ -34,9 +35,9 @@ const (
 
 // Poll statuses reported to the client.
 const (
-	PollPending              = "pending"
-	PollConfirmationRequired = "confirmation_required"
-	PollDone                 = "done"
+	PollPending              = apitypes.LoginPending
+	PollConfirmationRequired = apitypes.LoginConfirmationRequired
+	PollDone                 = apitypes.LoginDone
 )
 
 const (
@@ -46,17 +47,8 @@ const (
 	loginIDLength      = 32 // 16 random bytes, hex encoded
 )
 
-// LoginStart tells the CLI how to continue a login.
-type LoginStart struct {
-	RequestID               string `json:"request_id"`
-	Mode                    string `json:"mode"` // LoginDevice or LoginBrowser
-	VerificationURI         string `json:"verification_uri,omitempty"`
-	VerificationURIComplete string `json:"verification_uri_complete,omitempty"`
-	UserCode                string `json:"user_code,omitempty"`
-	BrowserURL              string `json:"browser_url,omitempty"`
-	Interval                int    `json:"interval"`
-	ExpiresIn               int    `json:"expires_in"`
-}
+// LoginStart tells the client how to continue a login.
+type LoginStart = apitypes.LoginStart
 
 // PollResult is the state of a login request.
 type PollResult struct {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/creds"
@@ -74,9 +75,9 @@ func (s *Service) EnablePersonal(ctx context.Context, f forge.Forge, token strin
 
 // Results of Enable.
 const (
-	Enabled       = "enabled"        // the namespace is new on this server
-	Joined        = "joined"         // it was enabled already; the caller's identities joined it
-	AlreadyMember = "already_member" // nothing changed
+	Enabled       = apitypes.NamespaceEnabled       // the namespace is new on this server
+	Joined        = apitypes.NamespaceJoined        // it was enabled already; the caller's identities joined it
+	AlreadyMember = apitypes.NamespaceAlreadyMember // nothing changed
 )
 
 // EnableResult is what Enable did.
@@ -244,9 +245,9 @@ func (s *Service) RemoveMember(ctx context.Context, acc db.Account, ref, identit
 
 // Member statuses: does the identity still verify as an owner/admin of the namespace on the forge?
 const (
-	MemberOwner      = "owner"
-	MemberNotOwner   = "not_owner"
-	MemberUnverified = "unverified" // no usable token, or the forge couldn't be asked
+	MemberOwner      = apitypes.MemberOwner
+	MemberNotOwner   = apitypes.MemberNotOwner
+	MemberUnverified = apitypes.MemberUnverified // no usable token, or the forge couldn't be asked
 )
 
 // memberTTL is how long a member's verified status is cached.

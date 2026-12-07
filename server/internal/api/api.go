@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/version"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/auth"
@@ -210,18 +211,18 @@ func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	// An exceeded body limit wins over whatever error reading the truncated body caused.
 	var mbe *http.MaxBytesError
 	if errors.As(err, &mbe) {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)})
+		writeJSON(w, http.StatusRequestEntityTooLarge, apitypes.ErrorResponse{Error: apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)})
 		return
 	}
 	if e, ok := apierr.As(err); ok {
-		writeJSON(w, e.Status, map[string]any{"error": e})
+		writeJSON(w, e.Status, apitypes.ErrorResponse{Error: e})
 		return
 	}
 	if errors.Is(err, context.Canceled) {
 		return
 	}
 	a.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	writeJSON(w, http.StatusInternalServerError, map[string]any{"error": &apierr.Error{Code: "internal", Message: "internal server error"}})
+	writeJSON(w, http.StatusInternalServerError, apitypes.ErrorResponse{Error: &apierr.Error{Code: "internal", Message: "internal server error"}})
 }
 
 func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
@@ -238,18 +239,10 @@ func (a *API) landing(w http.ResponseWriter, _ *http.Request) {
 	_, _ = io.WriteString(w, "forge-pages "+version.Get().Version+"\n\nThis server hosts static sites built by CI.\nUse the CLI: git pages login --server "+a.Cfg.PublicURL+"\n")
 }
 
-type forgeView struct {
-	Host       string `json:"host"`
-	Type       string `json:"type"`
-	Login      bool   `json:"login"`
-	DeviceFlow bool   `json:"device_flow"`
-	OIDC       bool   `json:"oidc"`
-}
-
 func (a *API) listForges(*request) (any, error) {
-	out := []forgeView{}
+	out := []apitypes.Forge{}
 	for _, f := range a.Cfg.Forges {
-		out = append(out, forgeView{f.Host, f.Type, f.LoginEnabled(), f.DeviceFlowEnabled(), f.OIDCEnabled()})
+		out = append(out, apitypes.Forge{Host: f.Host, Type: f.Type, Login: f.LoginEnabled(), DeviceFlow: f.DeviceFlowEnabled(), OIDC: f.OIDCEnabled()})
 	}
 	return out, nil
 }
@@ -259,8 +252,8 @@ func (a *API) serverInfo(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"public_url": a.Cfg.PublicURL, "base_domain": a.Cfg.BaseDomain, "audience": a.Cfg.OIDC.Audience,
-		"version": version.Get().Version, "unclaimed": unclaimed,
+	return apitypes.ServerInfo{
+		PublicURL: a.Cfg.PublicURL, BaseDomain: a.Cfg.BaseDomain, Audience: a.Cfg.OIDC.Audience,
+		Version: version.Get().Version, Unclaimed: unclaimed,
 	}, nil
 }

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/errs"
-	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/projects/naming"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -20,7 +20,7 @@ import (
 const DefaultProductionBranch = "main"
 
 // Production is the environment name of a project's production.
-const Production = "production"
+const Production = apitypes.EnvironmentProduction
 
 // ErrNotFound marks a project_not_found error.
 var ErrNotFound = errors.New("project not found")
@@ -208,7 +208,7 @@ func ValidBranch(b string) error {
 // EnvironmentName returns "production", or for a preview its host label "pr-<n>".
 func EnvironmentName(pr int) string {
 	if pr > 0 {
-		return hosts.PreviewLabel(pr)
+		return apitypes.PreviewEnvironment(pr)
 	}
 	return Production
 }

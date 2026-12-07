@@ -23,7 +23,7 @@ import (
 )
 
 // StatusActive is the status of the deployment an environment serves; replaced ones are "inactive".
-const StatusActive = "active"
+const StatusActive = apitypes.DeploymentActive
 
 // NamespaceChecker decides whether a repo's namespace is enabled.
 type NamespaceChecker interface {
@@ -233,7 +233,7 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 		s.Log.Error("pruning preview deployments", "err", err)
 	}
 	s.Log.Info("deployed", "project", p.Name, "environment", d.Environment, "deployment", d.ID, "files", d.FileCount, "bytes", d.SizeBytes, "by", c.Describe())
-	return &apitypes.DeployResult{URL: s.EnvironmentURL(p.Name, pr), Project: p.Name, Environment: d.Environment, DeploymentID: d.ID, Warnings: warnings}, nil
+	return &apitypes.DeployResult{URL: s.EnvironmentURL(p.Name, pr), Project: p.Name, Environment: d.Environment, DeploymentID: d.ID, Preview: pr, Warnings: warnings}, nil
 }
 
 // projectOrDefault returns the repo's project, or what Ensure would create for it.

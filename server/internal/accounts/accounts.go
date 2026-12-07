@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
@@ -30,8 +31,8 @@ const (
 
 // Roles.
 const (
-	RoleAdmin  = "admin"
-	RoleMember = "member"
+	RoleAdmin  = apitypes.RoleAdmin
+	RoleMember = apitypes.RoleMember
 )
 
 // DefaultInviteTTL is how long an invite stays valid unless its creator chooses otherwise.

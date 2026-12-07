@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -14,34 +13,12 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
-type accountView struct {
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
+func accountViewOf(a db.Account) apitypes.Account {
+	return apitypes.Account{ID: a.ID, Name: a.Name, Role: a.Role, CreatedAt: ts(a.CreatedAt)}
 }
 
-func accountViewOf(a db.Account) accountView {
-	return accountView{ID: a.ID, Name: a.Name, Role: a.Role, CreatedAt: ts(a.CreatedAt)}
-}
-
-type identityView struct {
-	ID       int64  `json:"id"`
-	Forge    string `json:"forge"`
-	Username string `json:"username"`
-	UserID   string `json:"user_id"`
-	LoggedIn bool   `json:"logged_in"`
-}
-
-type userView struct {
-	accountView
-	Identities []identityView `json:"identities"`
-	// PersonalNamespaces are the enabled personal namespaces of its identities.
-	PersonalNamespaces []string `json:"personal_namespaces"`
-}
-
-func identityViewOf(i db.ForgeIdentity) identityView {
-	return identityView{ID: i.ID, Forge: i.Forge, Username: i.Username, UserID: i.ForgeUserID, LoggedIn: len(i.AccessToken) > 0}
+func identityViewOf(i db.ForgeIdentity) apitypes.Identity {
+	return apitypes.Identity{ID: i.ID, Forge: i.Forge, Username: i.Username, UserID: i.ForgeUserID, LoggedIn: len(i.AccessToken) > 0}
 }
 
 // GET /api/v1/me
@@ -54,20 +31,17 @@ func (a *API) me(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"account": accountViewOf(*p.Account), "identities": []identityView{}}
-	var iv []identityView
+	out := apitypes.Me{Account: accountViewOf(*p.Account), Identities: []apitypes.Identity{}}
 	for _, i := range ids {
-		iv = append(iv, identityViewOf(i))
-	}
-	if iv != nil {
-		out["identities"] = iv
+		out.Identities = append(out.Identities, identityViewOf(i))
 	}
 	if p.Account.Role == accounts.RoleAdmin {
 		n, err := a.Store.CountAdmins(r.ctx())
 		if err != nil {
 			return nil, err
 		}
-		out["admins"] = n
+		admins := int(n)
+		out.Admins = &admins
 	}
 	return out, nil
 }
@@ -170,9 +144,7 @@ func (a *API) enableNamespace(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		Namespace string `json:"namespace"`
-	}
+	var body apitypes.NamespaceEnableRequest
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
@@ -202,7 +174,7 @@ func (a *API) disableNamespace(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"disabled": r.PathValue("ns"), "deleted_projects": n}, nil
+	return apitypes.NamespaceDisabled{Disabled: r.PathValue("ns"), DeletedProjects: n}, nil
 }
 
 // DELETE /api/v1/memberships/{host}/{path...}: leave a namespace. With ?identity=<host>/<username>,
@@ -230,28 +202,14 @@ func (a *API) endMembership(r *request) (any, error) {
 
 // ---- invites ----
 
-type inviteView struct {
-	ID             int64      `json:"id"`
-	Role           string     `json:"role"`
-	Status         string     `json:"status"`
-	CreatedBy      *int64     `json:"created_by,omitempty"`
-	CreatedByName  string     `json:"created_by_name,omitempty"`
-	CreatedAt      time.Time  `json:"created_at"`
-	ExpiresAt      time.Time  `json:"expires_at"`
-	RedeemedAt     *time.Time `json:"redeemed_at,omitempty"`
-	RedeemedBy     *int64     `json:"redeemed_by,omitempty"`
-	RedeemedByName string     `json:"redeemed_by_name,omitempty"`
-	Code           string     `json:"code,omitempty"`
-}
-
 // inviteViewOf renders an invite; names maps account IDs to names (accounts removed since are left out).
-func (a *API) inviteViewOf(i db.Invite, names map[int64]string) inviteView {
-	status := "open"
+func (a *API) inviteViewOf(i db.Invite, names map[int64]string) apitypes.Invite {
+	status := apitypes.InviteOpen
 	switch {
 	case i.RedeemedAt != nil:
-		status = "redeemed"
+		status = apitypes.InviteRedeemed
 	case i.ExpiresAt < a.Now().Unix():
-		status = "expired"
+		status = apitypes.InviteExpired
 	}
 	name := func(id *int64) string {
 		if id == nil {
@@ -259,7 +217,7 @@ func (a *API) inviteViewOf(i db.Invite, names map[int64]string) inviteView {
 		}
 		return names[*id]
 	}
-	return inviteView{
+	return apitypes.Invite{
 		ID: i.ID, Role: i.Role, Status: status, CreatedBy: i.CreatedBy, CreatedByName: name(i.CreatedBy), CreatedAt: ts(i.CreatedAt),
 		ExpiresAt: ts(i.ExpiresAt), RedeemedAt: tsp(i.RedeemedAt), RedeemedBy: i.RedeemedBy, RedeemedByName: name(i.RedeemedBy),
 	}
@@ -278,7 +236,7 @@ func (a *API) listInvites(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []inviteView{}
+	out := []apitypes.Invite{}
 	for _, i := range is {
 		out = append(out, a.inviteViewOf(i, names))
 	}
@@ -291,10 +249,7 @@ func (a *API) createInvite(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		Expires string `json:"expires"`
-		Admin   bool   `json:"admin"`
-	}
+	var body apitypes.InviteCreateRequest
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
@@ -345,7 +300,7 @@ func (a *API) listUsers(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	byAcc := map[int64][]identityView{}
+	byAcc := map[int64][]apitypes.Identity{}
 	for _, i := range ids {
 		byAcc[i.AccountID] = append(byAcc[i.AccountID], identityViewOf(i))
 	}
@@ -357,17 +312,17 @@ func (a *API) listUsers(r *request) (any, error) {
 	for _, n := range personal {
 		nsByAcc[n.AccountID] = append(nsByAcc[n.AccountID], n.Forge+"/"+n.Path)
 	}
-	out := []userView{}
+	out := []apitypes.User{}
 	for _, acc := range accs {
 		iv := byAcc[acc.ID]
 		if iv == nil {
-			iv = []identityView{}
+			iv = []apitypes.Identity{}
 		}
 		ns := nsByAcc[acc.ID]
 		if ns == nil {
 			ns = []string{}
 		}
-		out = append(out, userView{accountViewOf(acc), iv, ns})
+		out = append(out, apitypes.User{Account: accountViewOf(acc), Identities: iv, PersonalNamespaces: ns})
 	}
 	return out, nil
 }
@@ -381,10 +336,7 @@ func (a *API) patchUser(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		Role *string `json:"role"`
-		Name *string `json:"name"`
-	}
+	var body apitypes.UserPatch
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}

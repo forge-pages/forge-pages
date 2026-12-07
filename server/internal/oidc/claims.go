@@ -12,21 +12,17 @@ import (
 
 var prRefRe = regexp.MustCompile(`^refs/pull/(\d+)/(merge|head)$`)
 
+// fakeShapeClaim is the claim in which the fake forge (one issuer minting GitHub-, GitLab- and
+// Forgejo-shaped tokens) names the real forge a token imitates; see fakeforge.ShapeClaim.
+const fakeShapeClaim = "fakeforge_shape"
+
 // claimShape returns the forge type whose claim layout a token follows: the forge's own type, or
-// for the fake forge (which mints GitHub-, GitLab- and Forgejo-shaped tokens from one issuer) the
-// real forge its claims imitate.
+// for the fake forge the type its token declares.
 func claimShape(forgeType string, c map[string]any) string {
 	if forgeType != config.ForgeFake {
 		return forgeType
 	}
-	switch {
-	case has(c, "project_id"):
-		return config.ForgeGitLab
-	case has(c, "repository_owner_id"):
-		return config.ForgeGitHub
-	default:
-		return config.ForgeForgejo
-	}
+	return str(c, fakeShapeClaim)
 }
 
 // Normalize maps forge-specific claims to an Identity (forge host/type/issuer are filled by the
@@ -107,8 +103,6 @@ func Normalize(forgeType string, c map[string]any) (*Identity, error) {
 	}
 	return id, nil
 }
-
-func has(c map[string]any, k string) bool { _, ok := c[k]; return ok }
 
 func str(c map[string]any, k string) string {
 	switch v := c[k].(type) {

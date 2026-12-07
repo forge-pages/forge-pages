@@ -99,14 +99,14 @@ func (a *API) deletePreview(r *request) (any, error) {
 			return nil, err
 		}
 		if !found {
-			return map[string]any{"deleted": false}, nil
+			return apitypes.PreviewDeleted{}, nil
 		}
 	}
 	deleted, err := a.Deploy.DeletePreview(r.ctx(), p, int(n))
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"deleted": deleted, "project": p.Name, "environment": projects.EnvironmentName(int(n))}, nil
+	return apitypes.PreviewDeleted{Deleted: deleted, Project: p.Name, Environment: projects.EnvironmentName(int(n))}, nil
 }
 
 // project resolves {p} for a human and requires a permission.
