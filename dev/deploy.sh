@@ -30,8 +30,13 @@ else
   ref=${4:-refs/heads/main}
 fi
 
-aud=$server
-[[ -n ${CONTAINER:-} ]] && aud=http://forge-pages:8080
+# The token's audience must match the server's oidc.audience, which differs between the host server
+# (dev/server.dev.yml) and the containerised one (dev/server.container.yml). Ask the server.
+aud=$(curl -fsS "$server/api/v1/server" 2>/dev/null | sed -nE 's/.*"audience": *"([^"]*)".*/\1/p' || true)
+if [[ -z $aud ]]; then
+  aud=$server
+  [[ -n ${CONTAINER:-} ]] && aud=http://forge-pages:8080
+fi
 
 cd "$(dirname "$0")/.."
 token=$(curl -fsS --get "$fakeforge/mint" \
