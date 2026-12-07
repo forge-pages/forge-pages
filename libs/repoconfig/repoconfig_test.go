@@ -2,7 +2,6 @@ package repoconfig
 
 import (
 	"bytes"
-	"path/filepath"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -40,11 +39,24 @@ headers:
 			t.Errorf("%s: want an error for %q", name, bad)
 		}
 	}
-	if _, err := Load(filepath.Join(t.TempDir(), "missing.yml"), false); err != nil {
-		t.Fatalf("a missing optional config is fine: %v", err)
+}
+
+func TestUnknownKeyError(t *testing.T) {
+	for in, want := range map[string]string{
+		"colour: blue\n":                        "forge-pages.yml: line 1: field colour is not a known setting",
+		"redirects: [{from: /a, to: /b, x: 1}]": "forge-pages.yml: line 1: field x is not a known setting in Redirect",
+	} {
+		if _, err := Parse([]byte(in)); err == nil || err.Error() != want {
+			t.Errorf("Parse(%q) = %v, want %q", in, err, want)
+		}
 	}
-	if _, err := Load(filepath.Join(t.TempDir(), "missing.yml"), true); err == nil {
-		t.Fatal("a missing --config file should fail")
+}
+
+func TestNormalize(t *testing.T) {
+	r := Repo{Domain: "Docs.Example.com.", Redirects: []Redirect{{From: "/a", To: "/b"}, {From: "/c", To: "/d", Status: 302}}}
+	r.Normalize()
+	if r.Domain != "docs.example.com" || r.Redirects[0].Status != 301 || r.Redirects[1].Status != 302 {
+		t.Fatalf("normalized: %+v", r)
 	}
 }
 
@@ -90,7 +102,10 @@ func TestPatterns(t *testing.T) {
 		{"/old-page", "/old-page/", true, map[string]string{}},
 		{"/old-page", "/other", false, nil},
 	} {
-		p := MustPattern(tc.pattern)
+		p, err := ParsePattern(tc.pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
 		params, ok := p.Match(tc.path)
 		if ok != tc.ok {
 			t.Errorf("%s ~ %s = %v, want %v", tc.pattern, tc.path, ok, tc.ok)

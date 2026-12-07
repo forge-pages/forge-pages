@@ -58,16 +58,13 @@ func (r *Repo) NotFoundPage() string {
 	return r.NotFound
 }
 
-// Parse parses forge-pages.yml strictly: unknown keys are errors.
+// Parse parses forge-pages.yml strictly (unknown keys are errors), normalizes it and validates it.
 func Parse(raw []byte) (*Repo, error) {
 	var r Repo
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(&r); err != nil && !errors.Is(err, io.EOF) {
-		msg := strings.ReplaceAll(err.Error(), "not found in type repoconfig.Repo", "is not a known setting")
-		msg = strings.ReplaceAll(msg, "not found in type repoconfig.", "is not a known setting in ")
-		msg = strings.TrimPrefix(msg, "yaml: unmarshal errors:\n")
-		return nil, fmt.Errorf("forge-pages.yml: %s", strings.TrimSpace(msg))
+		return nil, fmt.Errorf("%s: %s", FileName, yamlErrorText(err))
 	}
 	if err := r.Validate(); err != nil {
 		return nil, err
@@ -85,6 +82,27 @@ func Load(file string, mustExist bool) (*Repo, error) {
 		return nil, err
 	}
 	return Parse(raw)
+}
+
+// yamlErrorText words a decoding error for people. yaml.v3 reports unknown keys (KnownFields) as
+// "line N: field X not found in type repoconfig.Repo" entries of a *yaml.TypeError, naming the Go
+// type; those entries name the setting instead. Other errors keep yaml.v3's text.
+func yamlErrorText(err error) string {
+	var te *yaml.TypeError
+	if !errors.As(err, &te) {
+		return err.Error()
+	}
+	msgs := make([]string, len(te.Errors))
+	for i, m := range te.Errors {
+		if before, typ, ok := strings.Cut(m, " not found in type repoconfig."); ok {
+			m = before + " is not a known setting"
+			if typ != "Repo" {
+				m += " in " + typ
+			}
+		}
+		msgs[i] = m
+	}
+	return strings.Join(msgs, "\n  ")
 }
 
 var (
@@ -114,8 +132,26 @@ func ValidDomain(s string) bool {
 	return true
 }
 
-// Validate checks the repo config. The server calls it again on every deploy.
+// Normalize puts the repo config into its canonical form: the domain lowercased without a
+// trailing dot, and the default status (301) on redirects that don't set one.
+func (r *Repo) Normalize() {
+	r.Domain = strings.ToLower(strings.TrimSuffix(r.Domain, "."))
+	for i := range r.Redirects {
+		if r.Redirects[i].Status == 0 {
+			r.Redirects[i].Status = http.StatusMovedPermanently
+		}
+	}
+}
+
+// Validate normalizes the repo config (see Normalize), then checks it. Parse calls it, and the
+// server calls it again on every deploy, on the config the client sent.
 func (r *Repo) Validate() error {
+	r.Normalize()
+	return r.check()
+}
+
+// check validates a normalized repo config without changing it.
+func (r *Repo) check() error {
 	var errs []string
 	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
 
@@ -123,7 +159,6 @@ func (r *Repo) Validate() error {
 		add("name %q must be a DNS label: lowercase letters, digits and '-', at most 63 characters", r.Name)
 	}
 	if r.Domain != "" {
-		r.Domain = strings.ToLower(strings.TrimSuffix(r.Domain, "."))
 		if !ValidDomain(r.Domain) {
 			add("domain %q is not a valid host name", r.Domain)
 		}
@@ -148,8 +183,6 @@ func (r *Repo) Validate() error {
 			add("redirects[%d].to must start with / or http(s)://, got %q", i, rd.To)
 		}
 		switch rd.Status {
-		case 0:
-			r.Redirects[i].Status = http.StatusMovedPermanently
 		case 301, 302, 307, 308:
 		default:
 			add("redirects[%d].status must be 301, 302, 307 or 308, got %d", i, rd.Status)
