@@ -40,14 +40,11 @@ type LoginStart struct {
 
 // PollResult is the state of a login request.
 type PollResult struct {
-	Status       string `json:"status"` // pending | confirmation_required | done
-	SessionToken string `json:"session_token,omitempty"`
+	Status       string // pending | confirmation_required | done
+	SessionToken string
 	// LinkedTo is set instead of SessionToken when the login linked an identity to an account
 	// that was already logged in: the caller keeps its session.
-	LinkedTo *int64        `json:"-"`
-	Account  *db.Account   `json:"-"`
-	Identity *forge.User   `json:"-"`
-	Error    *apierr.Error `json:"-"`
+	LinkedTo *int64
 }
 
 // StartLogin begins a login on a forge. linkTo is set when a logged-in account links another identity.

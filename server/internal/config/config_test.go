@@ -27,7 +27,7 @@ func TestParseDefaults(t *testing.T) {
 	if c.OIDC.Audience != "https://pages.example.com" {
 		t.Fatalf("audience defaults to public_url, got %q", c.OIDC.Audience)
 	}
-	f, ok := c.Forge("github.com")
+	f, ok := forgeByHost(c, "github.com")
 	if !ok || f.APIURL != "https://api.github.com" || f.OIDCIssuer != "https://token.actions.githubusercontent.com" {
 		t.Fatalf("github defaults: %+v", f)
 	}
@@ -82,7 +82,7 @@ func TestLoadEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, _ := c.Forge("github.com")
+	f, _ := forgeByHost(c, "github.com")
 	if f.OAuth.ClientID != "Iv1.abc" || f.OAuth.ClientSecret != "fallback" {
 		t.Fatalf("expansion: %+v", f.OAuth)
 	}
@@ -125,19 +125,6 @@ func TestUnits(t *testing.T) {
 	}
 }
 
-func TestLegacyConfigNames(t *testing.T) {
-	t.Setenv("GIT_PAGES_PUBLIC_URL", "https://pages.example.com")
-	t.Setenv("GIT_PAGES_BASE_DOMAIN", "pages.example.com")
-	t.Setenv("FORGE_PAGES_BASE_DOMAIN", "sites.example.com")
-	cfg, err := Load("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.PublicURL != "https://pages.example.com" || cfg.BaseDomain != "sites.example.com" {
-		t.Fatalf("unexpected config precedence: %s, %s", cfg.PublicURL, cfg.BaseDomain)
-	}
-}
-
 func TestExpandEnvSkipsComments(t *testing.T) {
 	lookup := func(k string) (string, bool) {
 		if k == "SET" {
@@ -157,4 +144,13 @@ func TestExpandEnvSkipsComments(t *testing.T) {
 	if _, err := expandEnv([]byte("a: ${UNSET}\n"), lookup); err == nil {
 		t.Fatal("unset variable accepted")
 	}
+}
+
+func forgeByHost(c *Server, host string) (Forge, bool) {
+	for _, f := range c.Forges {
+		if f.Host == host {
+			return f, true
+		}
+	}
+	return Forge{}, false
 }

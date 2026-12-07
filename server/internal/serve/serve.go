@@ -72,7 +72,6 @@ func ParseHost(host, base string) (kind HostKind, name string, pr int) {
 
 // Site is a resolved environment to serve.
 type Site struct {
-	ProjectName  string
 	DeploymentID int64
 	Preview      bool
 	Config       *Compiled
@@ -210,7 +209,7 @@ func (h *Handler) serveResolved(w http.ResponseWriter, r *http.Request, err erro
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	h.ServeSite(w, r, &Site{ProjectName: name, DeploymentID: depID, Preview: preview, Config: cfg})
+	h.ServeSite(w, r, &Site{DeploymentID: depID, Preview: preview, Config: cfg})
 }
 
 // DeploymentDir returns the directory of a deployment.

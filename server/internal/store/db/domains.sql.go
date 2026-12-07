@@ -13,8 +13,8 @@ const claimDomain = `-- name: ClaimDomain :one
 INSERT INTO domains (project_id, domain, created_at, challenge) VALUES (?, ?, ?, ?)
 ON CONFLICT (project_id) DO UPDATE SET domain = excluded.domain, verified = 0, verified_at = NULL,
     last_checked_at = NULL, failing_since = NULL, last_error = '', created_at = excluded.created_at,
-    challenge = excluded.challenge, legacy_proof = 0
-RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, legacy_proof
+    challenge = excluded.challenge
+RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge
 `
 
 type ClaimDomainParams struct {
@@ -43,7 +43,6 @@ func (q *Queries) ClaimDomain(ctx context.Context, arg ClaimDomainParams) (Domai
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
-		&i.LegacyProof,
 	)
 	return i, err
 }
@@ -72,7 +71,7 @@ func (q *Queries) DeleteProjectDomain(ctx context.Context, projectID int64) erro
 }
 
 const getProjectDomain = `-- name: GetProjectDomain :one
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, legacy_proof FROM domains WHERE project_id = ?
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge FROM domains WHERE project_id = ?
 `
 
 func (q *Queries) GetProjectDomain(ctx context.Context, projectID int64) (Domain, error) {
@@ -89,13 +88,12 @@ func (q *Queries) GetProjectDomain(ctx context.Context, projectID int64) (Domain
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
-		&i.LegacyProof,
 	)
 	return i, err
 }
 
 const getVerifiedDomain = `-- name: GetVerifiedDomain :one
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, legacy_proof FROM domains WHERE domain = ? AND verified = 1
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge FROM domains WHERE domain = ? AND verified = 1
 `
 
 func (q *Queries) GetVerifiedDomain(ctx context.Context, domain string) (Domain, error) {
@@ -112,13 +110,12 @@ func (q *Queries) GetVerifiedDomain(ctx context.Context, domain string) (Domain,
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
-		&i.LegacyProof,
 	)
 	return i, err
 }
 
 const listDomains = `-- name: ListDomains :many
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, legacy_proof FROM domains ORDER BY id
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge FROM domains ORDER BY id
 `
 
 func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
@@ -141,7 +138,6 @@ func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
 			&i.LastError,
 			&i.CreatedAt,
 			&i.Challenge,
-			&i.LegacyProof,
 		); err != nil {
 			return nil, err
 		}
@@ -158,7 +154,7 @@ func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
 
 const markDomainFailing = `-- name: MarkDomainFailing :one
 UPDATE domains SET last_checked_at = ?, failing_since = COALESCE(failing_since, ?), last_error = ?
-WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, legacy_proof
+WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge
 `
 
 type MarkDomainFailingParams struct {
@@ -187,14 +183,13 @@ func (q *Queries) MarkDomainFailing(ctx context.Context, arg MarkDomainFailingPa
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
-		&i.LegacyProof,
 	)
 	return i, err
 }
 
 const markDomainOK = `-- name: MarkDomainOK :one
 UPDATE domains SET verified = 1, verified_at = COALESCE(verified_at, ?), last_checked_at = ?, failing_since = NULL, last_error = ''
-WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, legacy_proof
+WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge
 `
 
 type MarkDomainOKParams struct {
@@ -217,7 +212,6 @@ func (q *Queries) MarkDomainOK(ctx context.Context, arg MarkDomainOKParams) (Dom
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
-		&i.LegacyProof,
 	)
 	return i, err
 }

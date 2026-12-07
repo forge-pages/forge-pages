@@ -30,7 +30,7 @@ type CreateDeploymentParams struct {
 }
 
 // Deployments are written already published ('active'), then become 'inactive' when replaced.
-// The schema's CHECK constraint still allows a legacy 'staging' status that is never written:
+// The schema's CHECK constraint still allows an unused 'staging' status that is never written:
 // rebuilding the table in SQLite would need foreign keys off, which migrations can't do in their
 // transaction, so the constraint stays.
 func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentParams) (Deployment, error) {

@@ -198,17 +198,3 @@ func unverifiedIssuer(raw string) (string, error) {
 	}
 	return c.Iss, nil
 }
-
-// UnverifiedClaims decodes a JWT payload without verifying it. Only for display in the CLI.
-func UnverifiedClaims(raw string) (map[string]any, error) {
-	parts := strings.Split(raw, ".")
-	if len(parts) != 3 {
-		return nil, errors.New("malformed token")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return nil, err
-	}
-	var m map[string]any
-	return m, json.Unmarshal(payload, &m)
-}

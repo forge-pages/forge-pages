@@ -56,13 +56,13 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 	switch {
 	case tok == "":
 		return nil, nil
-	case strings.HasPrefix(tok, accounts.SessionPrefix), strings.HasPrefix(tok, "gps_"):
+	case strings.HasPrefix(tok, accounts.SessionPrefix):
 		acc, sess, err := a.Accounts.Authenticate(ctx, tok)
 		if err != nil {
 			return nil, err
 		}
 		return &Principal{Account: &acc, Session: &sess}, nil
-	case strings.HasPrefix(tok, DeployTokenPrefix), strings.HasPrefix(tok, "gp_"):
+	case strings.HasPrefix(tok, DeployTokenPrefix):
 		t, err := a.Store.GetDeployTokenByHash(ctx, secretbox.Hash(tok))
 		if store.IsNotFound(err) || (err == nil && t.ExpiresAt != nil && *t.ExpiresAt < a.Now().Unix()) {
 			return nil, apierr.Unauthorized("invalid_token", "deploy token is invalid, revoked or expired")

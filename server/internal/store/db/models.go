@@ -57,7 +57,6 @@ type Domain struct {
 	LastError     string
 	CreatedAt     int64
 	Challenge     string
-	LegacyProof   int64
 }
 
 type ForgeIdentity struct {

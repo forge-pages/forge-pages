@@ -73,9 +73,6 @@ func configPath(flag string) string {
 	if _, err := os.Stat(config.DefaultPath); err == nil {
 		return config.DefaultPath
 	}
-	if _, err := os.Stat(config.LegacyDefaultPath); err == nil {
-		return config.LegacyDefaultPath
-	}
 	return "" // env-only configuration
 }
 

@@ -39,15 +39,15 @@ func (s *Service) ProjectHost(p db.Project) string { return p.Name + "." + s.Cfg
 
 // Status is a domain's verification state for the API.
 type Status struct {
-	Domain        string `json:"domain"`
-	Verified      bool   `json:"verified"`
-	VerifiedAt    *int64 `json:"verified_at,omitempty"`
-	LastCheckedAt *int64 `json:"last_checked_at,omitempty"`
-	FailingSince  *int64 `json:"failing_since,omitempty"`
-	LastError     string `json:"last_error,omitempty"`
-	CNAMETarget   string `json:"cname_target"`
-	TXTRecord     string `json:"txt_record"`
-	TXTValue      string `json:"txt_value"`
+	Domain        string
+	Verified      bool
+	VerifiedAt    *int64
+	LastCheckedAt *int64
+	FailingSince  *int64
+	LastError     string
+	CNAMETarget   string
+	TXTRecord     string
+	TXTValue      string
 }
 
 // StatusOf describes a domain claim.
@@ -107,19 +107,8 @@ func (s *Service) verify(ctx context.Context, p db.Project, d db.Domain) error {
 	domain := d.Domain
 	cname, err := r.LookupCNAME(ctx, domain)
 	pointsToProject := err == nil && strings.EqualFold(strings.TrimSuffix(cname, "."), want)
-	if d.LegacyProof == 1 && pointsToProject {
-		return nil
-	}
 	txts, err := r.LookupTXT(ctx, "_forge-pages."+domain)
-	validTXT := err == nil && slices.Contains(txts, d.Challenge)
-	if !validTXT && d.LegacyProof == 1 {
-		var dnsErr *net.DNSError
-		if (err == nil && len(txts) == 0) || (errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
-			txts, err = r.LookupTXT(ctx, "_git-pages."+domain)
-		}
-		validTXT = err == nil && slices.Contains(txts, p.Name)
-	}
-	if !validTXT {
+	if err != nil || !slices.Contains(txts, d.Challenge) {
 		return fmt.Errorf("no TXT _forge-pages.%s = %q", domain, d.Challenge)
 	}
 	if pointsToProject {

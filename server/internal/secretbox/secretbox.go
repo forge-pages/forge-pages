@@ -38,9 +38,7 @@ func (b *Box) Seal(plaintext string) []byte {
 		return nil
 	}
 	nonce := make([]byte, b.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		panic(err)
-	}
+	_, _ = rand.Read(nonce) // never fails (crypto/rand, Go 1.24+)
 	return b.aead.Seal(nonce, nonce, []byte(plaintext), nil)
 }
 
@@ -65,18 +63,14 @@ var enc = base32.StdEncoding.WithPadding(base32.NoPadding)
 // NewToken returns a random token with the given prefix, e.g. "fps_…".
 func NewToken(prefix string) string {
 	b := make([]byte, 20)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
+	_, _ = rand.Read(b) // never fails (crypto/rand, Go 1.24+)
 	return prefix + strings.ToLower(enc.EncodeToString(b))
 }
 
 // RandomID returns a random hex identifier of n bytes.
 func RandomID(n int) string {
 	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
+	_, _ = rand.Read(b) // never fails (crypto/rand, Go 1.24+)
 	return hex.EncodeToString(b)
 }
 

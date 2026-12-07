@@ -22,10 +22,7 @@ import (
 )
 
 // DefaultPath is where the server looks for its config when --config is not given.
-const (
-	DefaultPath       = "/etc/forge-pages/server.yml"
-	LegacyDefaultPath = "/etc/git-pages/server.yml"
-)
+const DefaultPath = "/etc/forge-pages/server.yml"
 
 // Forge types.
 const (
@@ -506,13 +503,3 @@ func (c *Server) SiteURL(host string) string {
 	return c.PublicScheme() + "://" + host
 }
 
-// Forge returns the forge config for a host.
-func (c *Server) Forge(host string) (Forge, bool) {
-	host = strings.ToLower(host)
-	for _, f := range c.Forges {
-		if f.Host == host {
-			return f, true
-		}
-	}
-	return Forge{}, false
-}
