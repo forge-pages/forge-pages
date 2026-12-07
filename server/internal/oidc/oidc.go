@@ -35,6 +35,17 @@ type Identity struct {
 	PRNumber       int    `json:"pr_number,omitempty"` // from the token; 0 if the token doesn't carry one
 	PipelineSource string `json:"pipeline_source,omitempty"`
 	EventName      string `json:"event_name,omitempty"`
+
+	// Forge-neutral pull request facts, derived from the forge-specific claims above.
+
+	// PullRequest is set when the run is for a pull/merge request (with or without PRNumber).
+	PullRequest bool `json:"pull_request,omitempty"`
+	// PRNumberFromRequest is set when the forge's tokens never carry the pull request number, so
+	// the deploy request names the preview (GitLab).
+	PRNumberFromRequest bool `json:"pr_number_from_request,omitempty"`
+	// MergeRequestPipeline is set for runs whose request may name a preview: merge request
+	// pipelines (not external pull request pipelines) on forges with PRNumberFromRequest.
+	MergeRequestPipeline bool `json:"merge_request_pipeline,omitempty"`
 	// ResolveByPath is set when the token has no repository/owner ID claims (Forgejo 15): the IDs
 	// must be looked up on the forge by RepoPath before the identity is used.
 	ResolveByPath bool `json:"-"`

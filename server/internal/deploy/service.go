@@ -121,25 +121,25 @@ func resolveCITarget(id *oidc.Identity, wantProduction, wantPreview bool, previe
 		}
 		return id.PRNumber, nil
 	}
-	if id.EventName == "pull_request" || id.EventName == "pull_request_target" {
-		return 0, apierr.Forbidden("preview_not_allowed", "this pull request token does not identify a preview")
-	}
-	if wantPreview {
-		// GitLab tokens don't carry the MR number: trust the CLI inside merge request pipelines (spec 9, Q4).
-		if id.ForgeType == config.ForgeGitLab || (id.ForgeType == config.ForgeFake && id.PipelineSource != "") {
-			if id.PipelineSource != "merge_request_event" {
-				return 0, apierr.Forbidden("preview_not_allowed", "previews need a merge request pipeline (pipeline_source is %q)", id.PipelineSource)
-			}
-			if preview <= 0 {
-				return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs the merge request IID")
-			}
+	if id.PRNumberFromRequest {
+		// The token can't carry the number: trust the request inside merge request pipelines (spec 9, Q4).
+		switch {
+		case wantPreview && !id.MergeRequestPipeline:
+			return 0, apierr.Forbidden("preview_not_allowed", "previews need a merge request pipeline (pipeline_source is %q)", id.PipelineSource)
+		case wantPreview && preview <= 0:
+			return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs the merge request IID")
+		case wantPreview:
 			return preview, nil
+		case id.PullRequest:
+			return 0, apierr.Forbidden("production_from_pr", "merge request pipelines can't deploy production")
 		}
-		return 0, apierr.Forbidden("preview_not_allowed", "this run is not for a pull request (ref %s), so it can't deploy a preview", id.Ref)
+		return 0, nil
 	}
-	switch id.PipelineSource {
-	case "merge_request_event", "external_pull_request_event":
-		return 0, apierr.Forbidden("production_from_pr", "merge request pipelines can't deploy production")
+	switch {
+	case id.PullRequest:
+		return 0, apierr.Forbidden("preview_not_allowed", "this pull request token does not identify a preview")
+	case wantPreview:
+		return 0, apierr.Forbidden("preview_not_allowed", "this run is not for a pull request (ref %s), so it can't deploy a preview", id.Ref)
 	}
 	return 0, nil
 }

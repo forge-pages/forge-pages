@@ -12,19 +12,27 @@ import (
 
 var prRefRe = regexp.MustCompile(`^refs/pull/(\d+)/(merge|head)$`)
 
-// Normalize maps forge-specific claims to an Identity (forge host/type/issuer are filled by the caller).
-func Normalize(forgeType string, c map[string]any) (*Identity, error) {
-	if forgeType == config.ForgeFake {
-		// The fake forge can mint any shape; detect it.
-		switch {
-		case has(c, "project_id"):
-			forgeType = config.ForgeGitLab
-		case has(c, "repository_owner_id"):
-			forgeType = config.ForgeGitHub
-		default:
-			forgeType = config.ForgeForgejo
-		}
+// claimShape returns the forge type whose claim layout a token follows: the forge's own type, or
+// for the fake forge (which mints GitHub-, GitLab- and Forgejo-shaped tokens from one issuer) the
+// real forge its claims imitate.
+func claimShape(forgeType string, c map[string]any) string {
+	if forgeType != config.ForgeFake {
+		return forgeType
 	}
+	switch {
+	case has(c, "project_id"):
+		return config.ForgeGitLab
+	case has(c, "repository_owner_id"):
+		return config.ForgeGitHub
+	default:
+		return config.ForgeForgejo
+	}
+}
+
+// Normalize maps forge-specific claims to an Identity (forge host/type/issuer are filled by the
+// caller), including the forge-neutral pull request facts the deploy rules use.
+func Normalize(forgeType string, c map[string]any) (*Identity, error) {
+	forgeType = claimShape(forgeType, c)
 	id := &Identity{
 		SHA:       str(c, "sha"),
 		EventName: str(c, "event_name"),
@@ -57,6 +65,15 @@ func Normalize(forgeType string, c map[string]any) (*Identity, error) {
 		if fullRef := str(c, "ref_path"); fullRef != "" && fullRef != id.Ref {
 			return nil, fail("GitLab token has inconsistent ref claims")
 		}
+		// GitLab tokens never carry the MR number: inside merge request pipelines the deploy
+		// request names the preview (spec 9, Q4).
+		id.PRNumberFromRequest = true
+		switch id.PipelineSource {
+		case "merge_request_event":
+			id.PullRequest, id.MergeRequestPipeline = true, true
+		case "external_pull_request_event":
+			id.PullRequest = true
+		}
 	case config.ForgeForgejo, config.ForgeGitea:
 		id.RepoID = str(c, "repository_id")
 		id.RepoPath = str(c, "repository")
@@ -72,8 +89,11 @@ func Normalize(forgeType string, c map[string]any) (*Identity, error) {
 	default:
 		return nil, fail("unsupported forge type %q", forgeType)
 	}
-	if m := prRefRe.FindStringSubmatch(id.Ref); m != nil && forgeType != config.ForgeGitLab {
-		id.PRNumber, _ = strconv.Atoi(m[1])
+	if forgeType != config.ForgeGitLab {
+		if m := prRefRe.FindStringSubmatch(id.Ref); m != nil {
+			id.PRNumber, _ = strconv.Atoi(m[1])
+		}
+		id.PullRequest = id.PRNumber > 0 || id.EventName == "pull_request" || id.EventName == "pull_request_target"
 	}
 	switch {
 	case id.RepoPath == "" || (id.RepoID == "" && !id.ResolveByPath):
