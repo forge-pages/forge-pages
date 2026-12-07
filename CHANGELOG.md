@@ -1,5 +1,19 @@
 # forge-pages
 
+## 0.1.0-beta.3
+
+### Minor Changes
+
+- 453c1cd: New projects are named after their repository (`docs.pages.example.com`
+  instead of `docs-acme.pages.example.com`). The owner is only appended when the
+  short name is already taken or reserved. Existing projects keep their names.
+
+### Patch Changes
+
+- 0c6706d: `git pages --version` (or `-v`) prints the same line as `git pages version`.
+- 0c6706d: The install instructions and `fp-infra update` fall back to the newest
+  pre-release tag when no stable release exists yet, instead of failing.
+
 ## 0.1.0-beta.2
 
 ### Patch Changes

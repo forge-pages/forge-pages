@@ -6,9 +6,12 @@
   },
   "changesets": [
     "account-names",
+    "cli-version-flag",
     "initial-platform",
     "namespace-members",
+    "prerelease-install-tag",
     "public-downloads",
+    "short-project-names",
     "split-server-cli",
     "sync-compose-version",
     "verify-deployment-ownership"
