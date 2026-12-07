@@ -260,6 +260,56 @@ func (q *Queries) ListNamespaceMembers(ctx context.Context) ([]ListNamespaceMemb
 	return items, nil
 }
 
+const listNamespaceMembersOf = `-- name: ListNamespaceMembersOf :many
+SELECT m.namespace_id, m.joined_at, i.id AS identity_id, i.forge, i.username, i.account_id, a.name AS account_name
+FROM namespace_members m
+JOIN forge_identities i ON i.id = m.identity_id
+JOIN accounts a ON a.id = i.account_id
+WHERE m.namespace_id = ?
+ORDER BY m.joined_at, i.id
+`
+
+type ListNamespaceMembersOfRow struct {
+	NamespaceID int64
+	JoinedAt    int64
+	IdentityID  int64
+	Forge       string
+	Username    string
+	AccountID   int64
+	AccountName string
+}
+
+func (q *Queries) ListNamespaceMembersOf(ctx context.Context, namespaceID int64) ([]ListNamespaceMembersOfRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNamespaceMembersOf, namespaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNamespaceMembersOfRow{}
+	for rows.Next() {
+		var i ListNamespaceMembersOfRow
+		if err := rows.Scan(
+			&i.NamespaceID,
+			&i.JoinedAt,
+			&i.IdentityID,
+			&i.Forge,
+			&i.Username,
+			&i.AccountID,
+			&i.AccountName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNamespaces = `-- name: ListNamespaces :many
 SELECT id, forge, forge_namespace_id, path, kind, enabled_by, enabled_at, checked_at FROM namespaces ORDER BY forge, path
 `

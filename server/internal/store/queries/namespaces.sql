@@ -46,6 +46,14 @@ JOIN forge_identities i ON i.id = m.identity_id
 JOIN accounts a ON a.id = i.account_id
 ORDER BY m.namespace_id, m.joined_at, i.id;
 
+-- name: ListNamespaceMembersOf :many
+SELECT m.namespace_id, m.joined_at, i.id AS identity_id, i.forge, i.username, i.account_id, a.name AS account_name
+FROM namespace_members m
+JOIN forge_identities i ON i.id = m.identity_id
+JOIN accounts a ON a.id = i.account_id
+WHERE m.namespace_id = ?
+ORDER BY m.joined_at, i.id;
+
 -- name: ListPersonalNamespaces :many
 SELECT n.*, i.account_id FROM namespaces n
 JOIN namespace_members m ON m.namespace_id = n.id

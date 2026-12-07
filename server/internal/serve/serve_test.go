@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
+	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
@@ -34,7 +35,7 @@ func newFixture(t testing.TB) *fixture {
 	t.Cleanup(func() { _ = st.Close() })
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "api") })
 	return &fixture{
-		h:       &Handler{Store: st, DataDir: dataDir, BaseDomain: "pages.test", API: api, Log: slog.New(slog.DiscardHandler), APIHosts: map[string]bool{"api.example": true}},
+		h:       &Handler{Store: st, Sites: sitestore.New(dataDir), BaseDomain: "pages.test", API: api, Log: slog.New(slog.DiscardHandler), APIHosts: map[string]bool{"api.example": true}},
 		st:      st,
 		dataDir: dataDir,
 	}
@@ -67,7 +68,7 @@ func (f *fixture) site(t testing.TB, name string, pr int, cfg repoconfig.Repo, f
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := DeploymentDir(f.dataDir, d.ID)
+	dir := f.h.Sites.Dir(d.ID)
 	for name, body := range files {
 		full := filepath.Join(dir, filepath.FromSlash(name))
 		_ = os.MkdirAll(filepath.Dir(full), 0o755)
@@ -96,33 +97,6 @@ func (f *fixture) get(method, host, target string, hdr ...string) *httptest.Resp
 	w := httptest.NewRecorder()
 	f.h.ServeHTTP(w, r)
 	return w
-}
-
-func TestParseHost(t *testing.T) {
-	tests := []struct {
-		host string
-		kind HostKind
-		name string
-		pr   int
-	}{
-		{"pages.test", HostBase, "", 0},
-		{"docs-acme.pages.test", HostProduction, "docs-acme", 0},
-		{"pr-42.docs-acme.pages.test", HostPreview, "docs-acme", 42},
-		{"pr-0.docs.pages.test", HostInvalid, "", 0},
-		{"x.y.docs.pages.test", HostInvalid, "", 0},
-		{"foo.docs.pages.test", HostInvalid, "", 0},
-		{"docs.tool.com", HostOther, "", 0},
-		{"evilpages.test", HostOther, "", 0},
-	}
-	for _, tt := range tests {
-		k, n, pr := ParseHost(tt.host, "pages.test")
-		if k != tt.kind || n != tt.name || pr != tt.pr {
-			t.Errorf("ParseHost(%q) = %v %q %d", tt.host, k, n, pr)
-		}
-	}
-	if NormalizeHost("Docs-Acme.Pages.Test.:8080") != "docs-acme.pages.test" {
-		t.Error("NormalizeHost")
-	}
 }
 
 func TestServingRules(t *testing.T) {
@@ -250,7 +224,7 @@ func TestConditionalRangeAndMethods(t *testing.T) {
 	}
 }
 
-func TestCustomDomainAndExists(t *testing.T) {
+func TestCustomDomain(t *testing.T) {
 	f := newFixture(t)
 	f.site(t, "docs", 0, repoconfig.Repo{}, map[string]string{"index.html": "prod"})
 	f.site(t, "docs", 2, repoconfig.Repo{}, map[string]string{"index.html": "pr2"})
@@ -263,23 +237,12 @@ func TestCustomDomainAndExists(t *testing.T) {
 	if w := f.get(http.MethodGet, "docs.tool.com", "/"); w.Code != 404 {
 		t.Fatalf("unverified domain served: %d", w.Code)
 	}
-	if ok, _ := Exists(ctx, f.st, "pages.test", "docs.tool.com", nil); ok {
-		t.Fatal("unverified domain approved for TLS")
-	}
 	now := int64(1)
 	if _, err := f.st.MarkDomainOK(ctx, db.MarkDomainOKParams{VerifiedAt: &now, LastCheckedAt: &now, Challenge: d.Challenge}); err != nil {
 		t.Fatal(err)
 	}
 	if w := f.get(http.MethodGet, "Docs.Tool.Com:443", "/"); w.Code != 200 || w.Body.String() != "prod" {
 		t.Fatalf("custom domain: %d %q", w.Code, w.Body.String())
-	}
-	for host, want := range map[string]bool{
-		"pages.test": true, "docs.pages.test": true, "pr-2.docs.pages.test": true, "docs.tool.com": true,
-		"pr-3.docs.pages.test": false, "nope.pages.test": false, "evil.com": false, "a.b.c.pages.test": false,
-	} {
-		if got, err := Exists(ctx, f.st, "pages.test", host, nil); got != want || err != nil {
-			t.Errorf("Exists(%q) = %v, %v", host, got, err)
-		}
 	}
 }
 

@@ -1,0 +1,128 @@
+package creds
+
+import (
+	"context"
+	"errors"
+
+	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/server/internal/forge"
+)
+
+// Identities are an account's usable identities on one forge.
+type Identities struct {
+	Forge forge.Forge
+	Creds []Cred
+	// Unusable explains identities that couldn't be used (no or expired token). Nil if all were.
+	Unusable error
+}
+
+// Identities returns the account's usable identities on a forge. It fails when the forge isn't
+// configured or no identity is usable (ErrNoForgeIdentity when none is linked).
+func (s *Service) Identities(ctx context.Context, accountID int64, host string) (*Identities, error) {
+	f, err := s.Forge(host)
+	if err != nil {
+		return nil, err
+	}
+	creds, credErr := s.ForgeTokens(ctx, accountID, f.Host())
+	if len(creds) == 0 {
+		return nil, credErr
+	}
+	return &Identities{Forge: f, Creds: creds, Unusable: credErr}, nil
+}
+
+// Deny is the error for a check none of the identities passed: an identity that couldn't be
+// asked might have passed, so its problem explains the failure better than denied.
+func (ids *Identities) Deny(denied error) error {
+	if ids.Unusable != nil {
+		return ids.Unusable
+	}
+	return denied
+}
+
+// RepoLookup is a repository as the account's identities see it.
+type RepoLookup struct {
+	// Repo is the copy with the most permission; Found is false if no identity can see it.
+	Repo  forge.Repo
+	Found bool
+	// Err explains identities that couldn't be asked: no usable token, a token the forge
+	// rejected, or a forge error. The best permission of the others is still reported.
+	Err error
+}
+
+// BestRepo looks a repository up with each of the account's identities on the forge and keeps
+// the copy with the most permission. lookup returns forge.ErrNotFound for an identity that can't
+// see it. ref names the repository in messages.
+func (s *Service) BestRepo(ctx context.Context, accountID int64, host, ref string,
+	lookup func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error),
+) (RepoLookup, error) {
+	ids, err := s.Identities(ctx, accountID, host)
+	if err != nil {
+		return RepoLookup{}, err
+	}
+	var res RepoLookup
+	var firstErr error
+	for _, c := range ids.Creds {
+		repo, err := lookup(ctx, ids.Forge, c.Token)
+		switch {
+		case errors.Is(err, forge.ErrNotFound):
+		case errors.Is(err, forge.ErrUnauthorized):
+			if firstErr == nil {
+				firstErr = apierr.Unauthorized("forge_token_invalid", "%s rejected the stored token for %s", host, c.User.Username).
+					WithHint("Log in again with: git pages login --forge %s", host)
+			}
+		case err != nil:
+			if firstErr == nil {
+				firstErr = apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, ref, err)
+			}
+		case !res.Found || repo.Permission > res.Repo.Permission:
+			res.Repo, res.Found = repo, true
+		}
+	}
+	res.Err = firstErr
+	if res.Err == nil {
+		res.Err = ids.Unusable
+	}
+	return res, nil
+}
+
+// NamespaceCheck is whether the account's identities own/administer a namespace.
+type NamespaceCheck struct {
+	// Namespace as the forge returned it; Found is false if no identity can see it.
+	Namespace forge.Namespace
+	Found     bool
+	// Admins are the identities that own/administer it.
+	Admins []int64
+	// Unusable explains identities that couldn't be asked; one of them might be an admin.
+	Unusable error
+}
+
+// NamespaceAdmins finds a namespace with each of the account's identities on the forge and checks
+// which of them own/administer it. lookup returns the namespace as one identity sees it
+// (forge.ErrNotFound if it can't). A forge error ends the check. ref names it in messages.
+func (s *Service) NamespaceAdmins(ctx context.Context, accountID int64, host, ref string,
+	lookup func(ctx context.Context, f forge.Forge, token string) (forge.Namespace, error),
+) (NamespaceCheck, error) {
+	ids, err := s.Identities(ctx, accountID, host)
+	if err != nil {
+		return NamespaceCheck{}, err
+	}
+	res := NamespaceCheck{Unusable: ids.Unusable}
+	for _, c := range ids.Creds {
+		ns, err := lookup(ctx, ids.Forge, c.Token)
+		if errors.Is(err, forge.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return res, apierr.BadGateway("forge_error", "looking up %s failed: %v", ref, err)
+		}
+		res.Namespace, res.Found = ns, true
+		admin, err := ids.Forge.IsNamespaceAdmin(ctx, c.Token, c.User, ns)
+		if err != nil {
+			return res, apierr.BadGateway("forge_error", "checking your role in %s failed: %v", ref, err)
+		}
+		if admin {
+			res.Admins = append(res.Admins, c.IdentityID)
+		}
+	}
+	return res, nil
+}

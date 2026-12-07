@@ -13,6 +13,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -34,34 +35,20 @@ type Service struct {
 	Now      func() time.Time
 }
 
-func (s *Service) now() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
-}
-
-func (s *Service) resolver() Resolver {
-	if s.Resolver != nil {
-		return s.Resolver
-	}
-	return net.DefaultResolver
-}
-
 // ProjectHost is the production host a CNAME must point at.
-func (s *Service) ProjectHost(p db.Project) string { return p.Name + "." + s.Cfg.BaseDomain }
+func (s *Service) ProjectHost(p db.Project) string { return hosts.Site(p.Name, 0, s.Cfg.BaseDomain) }
 
 // Status is a domain's verification state for the API.
 type Status struct {
-	Domain        string `json:"domain"`
-	Verified      bool   `json:"verified"`
-	VerifiedAt    *int64 `json:"verified_at,omitempty"`
-	LastCheckedAt *int64 `json:"last_checked_at,omitempty"`
-	FailingSince  *int64 `json:"failing_since,omitempty"`
-	LastError     string `json:"last_error,omitempty"`
-	CNAMETarget   string `json:"cname_target"`
-	TXTRecord     string `json:"txt_record"`
-	TXTValue      string `json:"txt_value"`
+	Domain        string
+	Verified      bool
+	VerifiedAt    *int64
+	LastCheckedAt *int64
+	FailingSince  *int64
+	LastError     string
+	CNAMETarget   string
+	TXTRecord     string
+	TXTValue      string
 }
 
 // StatusOf describes a domain claim.
@@ -87,7 +74,7 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domain string) (strin
 		}
 		return "", nil
 	}
-	if strings.HasSuffix(domain, "."+s.Cfg.BaseDomain) || domain == s.Cfg.BaseDomain {
+	if hosts.UnderBase(domain, s.Cfg.BaseDomain) {
 		return fmt.Sprintf("domain %s ignored: it is under the base domain", domain), nil
 	}
 	if other, err := s.Store.GetVerifiedDomain(ctx, domain); err == nil && other.ProjectID != p.ID {
@@ -95,7 +82,7 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domain string) (strin
 	}
 	if !hasCur || cur.Domain != domain {
 		if cur, err = s.Store.ClaimDomain(ctx, db.ClaimDomainParams{
-			ProjectID: p.ID, Domain: domain, CreatedAt: s.now().Unix(), Challenge: secretbox.RandomID(16),
+			ProjectID: p.ID, Domain: domain, CreatedAt: s.Now().Unix(), Challenge: secretbox.RandomID(16),
 		}); err != nil {
 			return "", err
 		}
@@ -116,24 +103,13 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domain string) (strin
 
 // verify checks DNS for a domain claim without touching the database.
 func (s *Service) verify(ctx context.Context, p db.Project, d db.Domain) error {
-	r := s.resolver()
+	r := s.Resolver
 	want := s.ProjectHost(p)
 	domain := d.Domain
 	cname, err := r.LookupCNAME(ctx, domain)
 	pointsToProject := err == nil && strings.EqualFold(strings.TrimSuffix(cname, "."), want)
-	if d.LegacyProof == 1 && pointsToProject {
-		return nil
-	}
 	txts, err := r.LookupTXT(ctx, "_forge-pages."+domain)
-	validTXT := err == nil && slices.Contains(txts, d.Challenge)
-	if !validTXT && d.LegacyProof == 1 {
-		var dnsErr *net.DNSError
-		if (err == nil && len(txts) == 0) || (errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
-			txts, err = r.LookupTXT(ctx, "_git-pages."+domain)
-		}
-		validTXT = err == nil && slices.Contains(txts, p.Name)
-	}
-	if !validTXT {
+	if err != nil || !slices.Contains(txts, d.Challenge) {
 		return fmt.Errorf("no TXT _forge-pages.%s = %q", domain, d.Challenge)
 	}
 	if pointsToProject {
@@ -163,7 +139,7 @@ func (s *Service) serverAddrs(ctx context.Context) ([]net.IP, error) {
 	if len(out) > 0 {
 		return out, nil
 	}
-	addrs, err := s.resolver().LookupIPAddr(ctx, s.Cfg.BaseDomain)
+	addrs, err := s.Resolver.LookupIPAddr(ctx, s.Cfg.BaseDomain)
 	if err != nil || len(addrs) == 0 {
 		return nil, fmt.Errorf("can't resolve the server's own address (%s); set domains.server_addresses", s.Cfg.BaseDomain)
 	}
@@ -175,7 +151,7 @@ func (s *Service) serverAddrs(ctx context.Context) ([]net.IP, error) {
 
 // Check verifies a claim and records the result. The first project to verify a domain owns it.
 func (s *Service) Check(ctx context.Context, p db.Project, d db.Domain) (db.Domain, error) {
-	now := s.now().Unix()
+	now := s.Now().Unix()
 	verr := s.verify(ctx, p, d)
 	if verr == nil {
 		if other, err := s.Store.GetVerifiedDomain(ctx, d.Domain); err == nil && other.ProjectID != p.ID {
@@ -184,7 +160,7 @@ func (s *Service) Check(ctx context.Context, p db.Project, d db.Domain) (db.Doma
 	}
 	if verr == nil {
 		updated, err := s.Store.MarkDomainOK(ctx, db.MarkDomainOKParams{VerifiedAt: &now, LastCheckedAt: &now, Challenge: d.Challenge})
-		if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
+		if !store.IsUniqueViolation(err) {
 			return updated, domainCheckError(err)
 		}
 		verr = errors.New("already verified by another project")
@@ -237,7 +213,7 @@ func (s *Service) RecheckAll(ctx context.Context) {
 			s.Log.Warn("domain check failed", "domain", d.Domain, "err", err)
 			continue
 		}
-		cutoff := s.now().Add(-s.Cfg.Domains.DetachAfter.D()).Unix()
+		cutoff := s.Now().Add(-s.Cfg.Domains.DetachAfter.D()).Unix()
 		if d.FailingSince != nil && *d.FailingSince <= cutoff {
 			s.Log.Warn("detaching custom domain: verification failing", "domain", d.Domain, "project", p.Name, "since", time.Unix(*d.FailingSince, 0).UTC())
 			_ = s.Store.DeleteDomain(ctx, db.DeleteDomainParams{Challenge: d.Challenge, FailingSince: &cutoff})

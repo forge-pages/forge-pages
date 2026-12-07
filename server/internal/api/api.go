@@ -17,10 +17,11 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/auth"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/deploy"
+	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
-	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/namespaces"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
+	"github.com/forge-pages/forge-pages/server/internal/projects"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 )
 
@@ -31,19 +32,13 @@ type API struct {
 	Auth       *auth.Authenticator
 	Accounts   *accounts.Service
 	Perms      *perms.Service
+	Observer   *projects.Observer
 	Namespaces *namespaces.Service
 	Deploy     *deploy.Service
 	Domains    *domains.Service
-	Forges     forge.Registry
+	Tokens     *deploytokens.Service
 	Log        *slog.Logger
 	Now        func() time.Time
-}
-
-func (a *API) now() time.Time {
-	if a.Now != nil {
-		return a.Now()
-	}
-	return time.Now()
 }
 
 // Handler returns the router for the API host.
@@ -212,16 +207,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	// An exceeded body limit wins over whatever error reading the truncated body caused.
+	var mbe *http.MaxBytesError
+	if errors.As(err, &mbe) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)})
+		return
+	}
 	if e, ok := apierr.As(err); ok {
 		writeJSON(w, e.Status, map[string]any{"error": e})
 		return
 	}
 	if errors.Is(err, context.Canceled) {
-		return
-	}
-	var mbe *http.MaxBytesError
-	if errors.As(err, &mbe) {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)})
 		return
 	}
 	a.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)

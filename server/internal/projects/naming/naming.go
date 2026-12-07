@@ -16,7 +16,7 @@ const MaxLen = 63
 var reserved = map[string]bool{
 	"api": true, "www": true, "admin": true, "auth": true, "login": true, "static": true,
 	"assets": true, "status": true, "mail": true, "smtp": true, "ftp": true, "localhost": true,
-	"forge-pages": true, "git-pages": true, "pages": true, "docs-forge-pages-internal": true, "docs-git-pages-internal": true, "metrics": true, "tls": true,
+	"forge-pages": true, "pages": true, "docs-forge-pages-internal": true, "metrics": true, "tls": true,
 }
 
 // Defaults returns the default project names for a repo, in order of preference: "<repo>", then

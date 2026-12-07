@@ -8,7 +8,7 @@ SELECT * FROM domains WHERE domain = ? AND verified = 1;
 INSERT INTO domains (project_id, domain, created_at, challenge) VALUES (?, ?, ?, ?)
 ON CONFLICT (project_id) DO UPDATE SET domain = excluded.domain, verified = 0, verified_at = NULL,
     last_checked_at = NULL, failing_since = NULL, last_error = '', created_at = excluded.created_at,
-    challenge = excluded.challenge, legacy_proof = 0
+    challenge = excluded.challenge
 RETURNING *;
 
 -- name: DeleteProjectDomain :exec

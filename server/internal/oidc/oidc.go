@@ -35,6 +35,17 @@ type Identity struct {
 	PRNumber       int    `json:"pr_number,omitempty"` // from the token; 0 if the token doesn't carry one
 	PipelineSource string `json:"pipeline_source,omitempty"`
 	EventName      string `json:"event_name,omitempty"`
+
+	// Forge-neutral pull request facts, derived from the forge-specific claims above.
+
+	// PullRequest is set when the run is for a pull/merge request (with or without PRNumber).
+	PullRequest bool `json:"pull_request,omitempty"`
+	// PRNumberFromRequest is set when the forge's tokens never carry the pull request number, so
+	// the deploy request names the preview (GitLab).
+	PRNumberFromRequest bool `json:"pr_number_from_request,omitempty"`
+	// MergeRequestPipeline is set for runs whose request may name a preview: merge request
+	// pipelines (not external pull request pipelines) on forges with PRNumberFromRequest.
+	MergeRequestPipeline bool `json:"merge_request_pipeline,omitempty"`
 	// ResolveByPath is set when the token has no repository/owner ID claims (Forgejo 15): the IDs
 	// must be looked up on the forge by RepoPath before the identity is used.
 	ResolveByPath bool `json:"-"`
@@ -60,16 +71,14 @@ type Verifier struct {
 	verifiers map[string]*gooidc.IDTokenVerifier
 }
 
-// NewVerifier creates a verifier for all forges with OIDC enabled.
-func NewVerifier(cfg *config.Server, client *http.Client) *Verifier {
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
+// NewVerifier creates a verifier for all forges with OIDC enabled. client is used for discovery
+// and JWKS requests, now is the clock for the token age checks.
+func NewVerifier(cfg *config.Server, client *http.Client, now func() time.Time) *Verifier {
 	v := &Verifier{
 		audience:  cfg.OIDC.Audience,
 		maxAge:    cfg.OIDC.MaxTokenAge.D(),
 		client:    client,
-		now:       time.Now,
+		now:       now,
 		byIssuer:  map[string]config.Forge{},
 		verifiers: map[string]*gooidc.IDTokenVerifier{},
 	}
@@ -80,9 +89,6 @@ func NewVerifier(cfg *config.Server, client *http.Client) *Verifier {
 	}
 	return v
 }
-
-// SetClock overrides the clock (tests).
-func (v *Verifier) SetClock(now func() time.Time) { v.now = now }
 
 // LooksLikeJWT reports whether a bearer token has JWT shape.
 func LooksLikeJWT(tok string) bool {
@@ -202,18 +208,4 @@ func unverifiedIssuer(raw string) (string, error) {
 		return "", fail("token has no issuer")
 	}
 	return c.Iss, nil
-}
-
-// UnverifiedClaims decodes a JWT payload without verifying it. Only for display in the CLI.
-func UnverifiedClaims(raw string) (map[string]any, error) {
-	parts := strings.Split(raw, ".")
-	if len(parts) != 3 {
-		return nil, errors.New("malformed token")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return nil, err
-	}
-	var m map[string]any
-	return m, json.Unmarshal(payload, &m)
 }

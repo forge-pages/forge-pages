@@ -1,14 +1,16 @@
 package api
 
 import (
-	"strings"
+	"net/http"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/namespaces"
+	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
@@ -84,7 +86,6 @@ func (a *API) unlinkIdentity(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.Perms.Invalidate(p.Account.ID)
 	return identityViewOf(ident), nil
 }
 
@@ -123,15 +124,19 @@ func (a *API) accountNames(r *request) (map[int64]string, error) {
 
 // namespaceView renders one namespace with its members.
 func (a *API) namespaceView(r *request, n db.Namespace) (apitypes.Namespace, error) {
-	names, err := a.accountNames(r)
+	names := map[int64]string{}
+	if n.EnabledBy != nil {
+		acc, err := a.Store.GetAccount(r.ctx(), *n.EnabledBy)
+		if err != nil && !store.IsNotFound(err) {
+			return apitypes.Namespace{}, err
+		}
+		names[acc.ID] = acc.Name
+	}
+	members, err := a.Namespaces.MembersOf(r.ctx(), n)
 	if err != nil {
 		return apitypes.Namespace{}, err
 	}
-	members, err := a.Namespaces.Members(r.ctx())
-	if err != nil {
-		return apitypes.Namespace{}, err
-	}
-	return namespaceViewOf(n, names, members[n.ID]), nil
+	return namespaceViewOf(n, names, members), nil
 }
 
 // GET /api/v1/namespaces
@@ -181,7 +186,7 @@ func (a *API) enableNamespace(r *request) (any, error) {
 	}
 	v.Result = res.Result
 	if res.Result == namespaces.Enabled {
-		r.status = 201
+		r.status = http.StatusCreated
 	}
 	return v, nil
 }
@@ -219,7 +224,7 @@ func (a *API) endMembership(r *request) (any, error) {
 	}
 	return apitypes.MembershipChange{
 		Namespace: res.Namespace.Forge + "/" + res.Namespace.Path, Members: res.Members,
-		Orphaned: res.Namespace.Kind != "user" && res.Members == 0, Disabled: res.Disabled,
+		Orphaned: res.Namespace.Kind != forge.KindUser && res.Members == 0, Disabled: res.Disabled,
 	}, nil
 }
 
@@ -245,7 +250,7 @@ func (a *API) inviteViewOf(i db.Invite, names map[int64]string) inviteView {
 	switch {
 	case i.RedeemedAt != nil:
 		status = "redeemed"
-	case i.ExpiresAt < a.now().Unix():
+	case i.ExpiresAt < a.Now().Unix():
 		status = "expired"
 	}
 	name := func(id *int64) string {
@@ -293,7 +298,7 @@ func (a *API) createInvite(r *request) (any, error) {
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	ttl := 7 * 24 * time.Hour
+	ttl := accounts.DefaultInviteTTL
 	if body.Expires != "" {
 		if ttl, err = config.ParseDuration(body.Expires); err != nil || ttl <= 0 {
 			return nil, apierr.BadRequest("invalid_expiry", "expires must be a duration like 7d")
@@ -309,7 +314,7 @@ func (a *API) createInvite(r *request) (any, error) {
 	}
 	v := a.inviteViewOf(inv, map[int64]string{p.Account.ID: p.Account.Name})
 	v.Code = code
-	r.status = 201
+	r.status = http.StatusCreated
 	return v, nil
 }
 
@@ -383,24 +388,9 @@ func (a *API) patchUser(r *request) (any, error) {
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	if body.Role == nil && body.Name == nil {
-		return nil, apierr.BadRequest("nothing_to_change", "set role, name or both")
-	}
-	if body.Name != nil { // check before changing anything
-		if _, err := accounts.CleanName(*body.Name); err != nil {
-			return nil, err
-		}
-	}
-	var acc db.Account
-	if body.Role != nil {
-		if acc, err = a.Accounts.SetRole(r.ctx(), id, strings.ToLower(*body.Role)); err != nil {
-			return nil, err
-		}
-	}
-	if body.Name != nil {
-		if acc, err = a.Accounts.SetName(r.ctx(), id, *body.Name); err != nil {
-			return nil, err
-		}
+	acc, err := a.Accounts.Update(r.ctx(), id, accounts.Patch{Role: body.Role, Name: body.Name})
+	if err != nil {
+		return nil, err
 	}
 	return accountViewOf(acc), nil
 }
@@ -415,9 +405,5 @@ func (a *API) removeUser(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := a.Accounts.Remove(r.ctx(), id); err != nil {
-		return nil, err
-	}
-	a.Perms.Invalidate(id)
-	return nil, nil
+	return nil, a.Accounts.Remove(r.ctx(), id)
 }
