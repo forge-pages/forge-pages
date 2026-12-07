@@ -112,7 +112,7 @@ func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64
 		if err != nil {
 			return err
 		}
-		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: p.ID, Environment: "production"})
+		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: p.ID, Environment: projects.Production})
 		if err != nil {
 			return err
 		}
@@ -144,13 +144,13 @@ func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64
 		if p.ActiveDeploymentID != nil && *p.ActiveDeploymentID == target.ID {
 			return apierr.Conflict("already_active", "deployment %d is already active", target.ID)
 		}
-		if err := q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{Status: "active", ID: target.ID}); err != nil {
+		if err := q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{Status: StatusActive, ID: target.ID}); err != nil {
 			return err
 		}
-		if err := q.DeactivateOtherDeployments(ctx, db.DeactivateOtherDeploymentsParams{ProjectID: p.ID, Environment: "production", ID: target.ID}); err != nil {
+		if err := q.DeactivateOtherDeployments(ctx, db.DeactivateOtherDeploymentsParams{ProjectID: p.ID, Environment: projects.Production, ID: target.ID}); err != nil {
 			return err
 		}
-		target.Status = "active"
+		target.Status = StatusActive
 		return q.SetProjectActiveDeployment(ctx, db.SetProjectActiveDeploymentParams{ActiveDeploymentID: &target.ID, UpdatedAt: s.Now().Unix(), ID: p.ID})
 	})
 	if err == nil {
@@ -186,10 +186,6 @@ func (s *Service) GC(ctx context.Context) {
 				s.Log.Error("gc: pruning production", "project", p.Name, "err", err)
 			}
 		}
-	}
-	// Staging rows abandoned by crashed deploys.
-	if err := s.Store.DeleteStaleStagingDeployments(ctx, now.Add(-time.Hour).Unix()); err != nil {
-		s.Log.Error("gc: pruning abandoned staging records", "err", err)
 	}
 	s.sweep(ctx, now)
 }

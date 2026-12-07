@@ -96,14 +96,9 @@ func (a *API) patchProject(r *request) (any, error) {
 		return nil, err
 	}
 	if body.ProductionBranch != nil {
-		b := strings.TrimPrefix(*body.ProductionBranch, "refs/heads/")
-		if err := projects.ValidBranch(b); err != nil {
+		if p, err = projects.SetProductionBranch(r.ctx(), a.Store.Queries, p, *body.ProductionBranch, a.Now()); err != nil {
 			return nil, err
 		}
-		if err := a.Store.SetProductionBranch(r.ctx(), db.SetProductionBranchParams{ProductionBranch: b, UpdatedAt: a.Now().Unix(), ID: p.ID}); err != nil {
-			return nil, err
-		}
-		p.ProductionBranch = b
 	}
 	return a.projectView(r, p, forge.Admin.String()), nil
 }
@@ -238,7 +233,7 @@ func (a *API) tokenRepo(r *request, issue bool) (forge.Repo, string, error) {
 			return forge.Repo{}, "", err
 		}
 		return forge.Repo{ID: p.ForgeRepoID, Path: p.RepoPath, NamespaceID: p.NamespaceID, NamespacePath: p.NamespacePath}, p.Forge, nil
-	} else if e, ok := apierr.As(err); !ok || e.Code != "project_not_found" {
+	} else if !errors.Is(err, projects.ErrNotFound) {
 		return forge.Repo{}, "", err
 	}
 	host, path, ok := strings.Cut(ref, "/")

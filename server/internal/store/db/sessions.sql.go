@@ -172,15 +172,6 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 	return i, err
 }
 
-const deleteAccountSessions = `-- name: DeleteAccountSessions :exec
-DELETE FROM sessions WHERE account_id = ?
-`
-
-func (q *Queries) DeleteAccountSessions(ctx context.Context, accountID int64) error {
-	_, err := q.db.ExecContext(ctx, deleteAccountSessions, accountID)
-	return err
-}
-
 const deleteExpiredLoginRequests = `-- name: DeleteExpiredLoginRequests :execrows
 DELETE FROM login_requests WHERE expires_at < ?
 `

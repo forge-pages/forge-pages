@@ -1,6 +1,11 @@
 -- name: ReserveDeploymentID :one
 UPDATE deployment_sequence SET last_id = last_id + 1 RETURNING last_id;
 
+-- Deployments are written already published ('active'), then become 'inactive' when replaced.
+-- The schema's CHECK constraint still allows a legacy 'staging' status that is never written:
+-- rebuilding the table in SQLite would need foreign keys off, which migrations can't do in their
+-- transaction, so the constraint stays.
+
 -- name: CreateDeployment :one
 INSERT INTO deployments (id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at)
 VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?) RETURNING *;
@@ -18,16 +23,10 @@ SELECT * FROM deployments WHERE id = ?;
 DELETE FROM deployments WHERE id = ?;
 
 -- name: ListProjectDeployments :many
-SELECT * FROM deployments WHERE project_id = ? AND status != 'staging' ORDER BY created_at DESC, id DESC;
+SELECT * FROM deployments WHERE project_id = ? ORDER BY created_at DESC, id DESC;
 
 -- name: ListEnvironmentDeployments :many
-SELECT * FROM deployments WHERE project_id = ? AND environment = ? AND status != 'staging' ORDER BY created_at DESC, id DESC;
-
--- name: ListPublishedDeploymentIDs :many
-SELECT id FROM deployments WHERE status != 'staging' ORDER BY id;
+SELECT * FROM deployments WHERE project_id = ? AND environment = ? ORDER BY created_at DESC, id DESC;
 
 -- name: ListDeploymentIDs :many
-SELECT id FROM deployments;
-
--- name: DeleteStaleStagingDeployments :exec
-DELETE FROM deployments WHERE status = 'staging' AND created_at < ?;
+SELECT id FROM deployments ORDER BY id;

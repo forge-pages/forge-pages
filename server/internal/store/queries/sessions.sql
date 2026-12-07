@@ -10,9 +10,6 @@ UPDATE sessions SET last_used_at = ? WHERE id = ?;
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE id = ?;
 
--- name: DeleteAccountSessions :exec
-DELETE FROM sessions WHERE account_id = ?;
-
 -- name: CountAccountSessions :one
 SELECT COUNT(*) FROM sessions WHERE account_id = ?;
 

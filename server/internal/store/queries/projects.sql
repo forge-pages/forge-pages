@@ -1,6 +1,6 @@
 -- name: CreateProject :one
 INSERT INTO projects (forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, 'main', ?, ?) RETURNING *;
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: GetProject :one
 SELECT * FROM projects WHERE id = ?;

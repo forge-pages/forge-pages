@@ -315,7 +315,7 @@ func Backup(ctx context.Context, cfg *config.Server, dir string) error {
 		if err := st.Backup(ctx, snapshot); err != nil {
 			return fmt.Errorf("snapshotting database: %w", err)
 		}
-		ids, err := q.ListPublishedDeploymentIDs(ctx)
+		ids, err := q.ListDeploymentIDs(ctx)
 		if err != nil {
 			return err
 		}

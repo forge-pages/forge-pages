@@ -14,9 +14,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/forge-pages/forge-pages/server/internal/store/db"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
-	_ "modernc.org/sqlite" // pure-Go SQLite driver
+	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
 //go:embed migrations/*.sql
@@ -36,6 +37,15 @@ var ErrNotFound = sql.ErrNoRows
 
 // IsNotFound reports whether err means "no rows".
 func IsNotFound(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+
+// IsUniqueViolation reports whether err is a UNIQUE (or primary key) constraint violation.
+func IsUniqueViolation(err error) bool {
+	var e *sqlite.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	return e.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE || e.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
+}
 
 // Open opens (creating if needed) the database in dataDir and applies migrations.
 func Open(ctx context.Context, dataDir string) (*Store, error) {

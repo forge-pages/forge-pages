@@ -10,6 +10,7 @@ import (
 )
 
 const createDeployment = `-- name: CreateDeployment :one
+
 INSERT INTO deployments (id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at)
 VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?) RETURNING id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at
 `
@@ -28,6 +29,10 @@ type CreateDeploymentParams struct {
 	CreatedAt     int64
 }
 
+// Deployments are written already published ('active'), then become 'inactive' when replaced.
+// The schema's CHECK constraint still allows a legacy 'staging' status that is never written:
+// rebuilding the table in SQLite would need foreign keys off, which migrations can't do in their
+// transaction, so the constraint stays.
 func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentParams) (Deployment, error) {
 	row := q.db.QueryRowContext(ctx, createDeployment,
 		arg.ID,
@@ -84,15 +89,6 @@ func (q *Queries) DeleteDeployment(ctx context.Context, id int64) error {
 	return err
 }
 
-const deleteStaleStagingDeployments = `-- name: DeleteStaleStagingDeployments :exec
-DELETE FROM deployments WHERE status = 'staging' AND created_at < ?
-`
-
-func (q *Queries) DeleteStaleStagingDeployments(ctx context.Context, createdAt int64) error {
-	_, err := q.db.ExecContext(ctx, deleteStaleStagingDeployments, createdAt)
-	return err
-}
-
 const getDeployment = `-- name: GetDeployment :one
 SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at FROM deployments WHERE id = ?
 `
@@ -118,7 +114,7 @@ func (q *Queries) GetDeployment(ctx context.Context, id int64) (Deployment, erro
 }
 
 const listDeploymentIDs = `-- name: ListDeploymentIDs :many
-SELECT id FROM deployments
+SELECT id FROM deployments ORDER BY id
 `
 
 func (q *Queries) ListDeploymentIDs(ctx context.Context) ([]int64, error) {
@@ -145,7 +141,7 @@ func (q *Queries) ListDeploymentIDs(ctx context.Context) ([]int64, error) {
 }
 
 const listEnvironmentDeployments = `-- name: ListEnvironmentDeployments :many
-SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at FROM deployments WHERE project_id = ? AND environment = ? AND status != 'staging' ORDER BY created_at DESC, id DESC
+SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at FROM deployments WHERE project_id = ? AND environment = ? ORDER BY created_at DESC, id DESC
 `
 
 type ListEnvironmentDeploymentsParams struct {
@@ -190,7 +186,7 @@ func (q *Queries) ListEnvironmentDeployments(ctx context.Context, arg ListEnviro
 }
 
 const listProjectDeployments = `-- name: ListProjectDeployments :many
-SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at FROM deployments WHERE project_id = ? AND status != 'staging' ORDER BY created_at DESC, id DESC
+SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at FROM deployments WHERE project_id = ? ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListProjectDeployments(ctx context.Context, projectID int64) ([]Deployment, error) {
@@ -219,33 +215,6 @@ func (q *Queries) ListProjectDeployments(ctx context.Context, projectID int64) (
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPublishedDeploymentIDs = `-- name: ListPublishedDeploymentIDs :many
-SELECT id FROM deployments WHERE status != 'staging' ORDER BY id
-`
-
-func (q *Queries) ListPublishedDeploymentIDs(ctx context.Context) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listPublishedDeploymentIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

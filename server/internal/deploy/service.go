@@ -23,6 +23,9 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
+// StatusActive is the status of the deployment an environment serves; replaced ones are "inactive".
+const StatusActive = "active"
+
 // NamespaceChecker decides whether a repo's namespace is enabled.
 type NamespaceChecker interface {
 	Allowed(ctx context.Context, forgeHost, nsID, nsPath string) (bool, error)
@@ -158,10 +161,9 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 
 	production := pr == 0
 	if production && c.CI != nil {
-		p, err := s.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: repo.Forge, ForgeRepoID: repo.RepoID})
-		if store.IsNotFound(err) {
-			p = db.Project{ProductionBranch: "main", Name: repo.Forge + "/" + repo.RepoPath}
-		} else if err != nil {
+		// Fail before reading the upload; publish checks again in its transaction.
+		p, err := projectOrDefault(ctx, s.Store.Queries, repo)
+		if err != nil {
 			return nil, err
 		}
 		if err := checkProductionBranch(c.CI, p); err != nil {
@@ -197,6 +199,16 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 	return &apitypes.DeployResult{URL: s.EnvironmentURL(p.Name, pr), Project: p.Name, Environment: d.Environment, DeploymentID: d.ID, Warnings: warnings}, nil
 }
 
+// projectOrDefault returns the repo's project, or what Ensure would create for it.
+func projectOrDefault(ctx context.Context, q *db.Queries, repo projects.RepoRef) (db.Project, error) {
+	p, err := q.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: repo.Forge, ForgeRepoID: repo.RepoID})
+	if store.IsNotFound(err) {
+		return db.Project{ProductionBranch: projects.DefaultProductionBranch, Name: repo.Forge + "/" + repo.RepoPath}, nil
+	}
+	return p, err
+}
+
+// checkProductionBranch allows production deploys from the project's production branch only.
 func checkProductionBranch(id *oidc.Identity, p db.Project) error {
 	if id.Ref != "refs/heads/"+p.ProductionBranch {
 		return apierr.Forbidden("not_production_branch", "production deploys are only allowed from branch %q; this run is for %s", p.ProductionBranch, id.Ref).
@@ -367,7 +379,7 @@ func (s *Service) PruneProduction(ctx context.Context, projectID int64) error {
 		if err != nil {
 			return err
 		}
-		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: projectID, Environment: "production"})
+		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: projectID, Environment: projects.Production})
 		if err != nil {
 			return err
 		}

@@ -170,7 +170,7 @@ func (s *Service) Check(ctx context.Context, p db.Project, d db.Domain) (db.Doma
 	}
 	if verr == nil {
 		updated, err := s.Store.MarkDomainOK(ctx, db.MarkDomainOKParams{VerifiedAt: &now, LastCheckedAt: &now, Challenge: d.Challenge})
-		if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
+		if !store.IsUniqueViolation(err) {
 			return updated, domainCheckError(err)
 		}
 		verr = errors.New("already verified by another project")
