@@ -76,7 +76,8 @@ release:
 dockers_v2:
   - id: server
     ids: [forge-pages-server]
-    dockerfile: server/Dockerfile.goreleaser
+    dockerfile: server/Dockerfile
+    build_args: { BINARY: prebuilt } # copy the release binary instead of compiling
     images:
       - ghcr.io/forge-pages/forge-pages
       - '{{ if eq (index .Env "PUBLISH_DOCKERHUB") "true" }}docker.io/gitpages/forge-pages{{ end }}'
@@ -96,7 +97,8 @@ dockers_v2:
 
   - id: cli
     ids: [forge-pages]
-    dockerfile: cli/Dockerfile.goreleaser
+    dockerfile: cli/Dockerfile
+    build_args: { BINARY: prebuilt }
     images:
       - ghcr.io/forge-pages/forge-pages-cli
       - '{{ if eq (index .Env "PUBLISH_DOCKERHUB") "true" }}docker.io/gitpages/forge-pages-cli{{ end }}'
