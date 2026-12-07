@@ -1,0 +1,137 @@
+package server_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/forge-pages/forge-pages/dev/fakeforge"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
+)
+
+// An enabled namespace exists once and is shared by its members: the identities that proved they
+// own it (ADR-0009).
+func TestNamespaceMembership(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	e.ff.UpdateState(func(st *fakeforge.State) { st.Orgs[0].Owners = []string{"alice", "dave"} })
+	session := map[string]string{}
+	for _, u := range []string{"carol", "dave"} {
+		var inv struct{ Code string }
+		e.must(e.call("POST", "/api/v1/invites", alice, map[string]any{}, &inv))
+		session[u] = e.mustLogin(u, inv.Code)
+	}
+	carol, dave := session["carol"], session["dave"]
+	acme := func(token string) apitypes.Namespace {
+		t.Helper()
+		var nss []apitypes.Namespace
+		e.must(e.call("GET", apitypes.NamespacesPath, token, nil, &nss))
+		for _, n := range nss {
+			if n.Namespace == "fakeforge/acme" {
+				return n
+			}
+		}
+		return apitypes.Namespace{}
+	}
+	enable := func(token, want string) apitypes.Namespace {
+		t.Helper()
+		var n apitypes.Namespace
+		e.must(e.call("POST", apitypes.NamespacesPath, token, map[string]string{"namespace": "fakeforge/acme"}, &n))
+		if n.Result != want {
+			t.Fatalf("enable result %q, want %q", n.Result, want)
+		}
+		return n
+	}
+
+	// The first owner enables it; another owner joins; enabling again changes nothing.
+	enable(alice, apitypes.NamespaceEnabled)
+	n := enable(dave, apitypes.NamespaceJoined)
+	if n.EnabledByName != "alice" || n.MembersLabel() != "alice (fakeforge/alice), dave (fakeforge/dave)" {
+		t.Fatalf("after join: enabled by %q, members %q", n.EnabledByName, n.MembersLabel())
+	}
+	enable(dave, apitypes.NamespaceAlreadyMember)
+	e.wantErr(e.call("POST", apitypes.NamespacesPath, carol, map[string]string{"namespace": "fakeforge/acme"}, nil), 403, "not_namespace_admin")
+
+	// A member who is no longer an owner on the forge is flagged once the cache expires.
+	e.ff.UpdateState(func(st *fakeforge.State) { st.Orgs[0].Owners = []string{"alice"} })
+	e.clock.Advance(61 * time.Second)
+	if got := acme(carol).MembersLabel(); got != "alice (fakeforge/alice), dave (fakeforge/dave) ⚠ no longer owner" {
+		t.Fatalf("members %q", got)
+	}
+
+	// Members leave; only admins remove other members.
+	leave := "/api/v1/memberships/fakeforge/acme"
+	var change apitypes.MembershipChange
+	e.must(e.call("DELETE", leave, dave, nil, &change))
+	if change.Members != 1 || change.Orphaned {
+		t.Fatalf("dave left: %+v", change)
+	}
+	e.wantErr(e.call("DELETE", leave, dave, nil, nil), 409, "not_member")
+	e.wantErr(e.call("DELETE", leave+"?identity=fakeforge/alice", dave, nil, nil), 403, "forbidden")
+	e.wantErr(e.call("DELETE", leave+"?identity=fakeforge/dave", alice, nil, nil), 404, "member_not_found")
+
+	// The last member can go: the namespace is orphaned but keeps deploying.
+	e.must(e.call("DELETE", leave+"?identity=FakeForge/Alice", alice, nil, &change))
+	if change.Members != 0 || !change.Orphaned {
+		t.Fatalf("last member removed: %+v", change)
+	}
+	if got := acme(alice).MembersLabel(); got != "⚠ no members" {
+		t.Fatalf("orphaned members %q", got)
+	}
+	e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"index.html": "x"})
+	enable(alice, apitypes.NamespaceJoined) // an owner can adopt it again
+
+	// Personal namespaces can't be left; they go with their identity.
+	e.wantErr(e.call("DELETE", "/api/v1/memberships/fakeforge/alice", alice, nil, nil), 409, "personal_namespace")
+	var users []struct {
+		Name               string
+		PersonalNamespaces []string `json:"personal_namespaces"`
+	}
+	e.must(e.call("GET", "/api/v1/users", alice, nil, &users))
+	if len(users) != 3 || len(users[2].PersonalNamespaces) != 1 || users[2].PersonalNamespaces[0] != "fakeforge/dave" {
+		t.Fatalf("users %+v", users)
+	}
+	e.must(e.call("DELETE", "/api/v1/memberships/fakeforge/carol?identity=fakeforge/carol", alice, nil, &change))
+	if !change.Disabled {
+		t.Fatalf("removing a personal namespace's member: %+v", change)
+	}
+	var me struct{ Account struct{ ID int64 } }
+	e.must(e.call("GET", "/api/v1/me", dave, nil, &me))
+	e.must(e.call("DELETE", fmt.Sprintf("/api/v1/users/%d", me.Account.ID), alice, nil, nil))
+	var nss []apitypes.Namespace
+	e.must(e.call("GET", apitypes.NamespacesPath, alice, nil, &nss))
+	if len(nss) != 2 || nss[0].Namespace != "fakeforge/acme" || nss[1].Namespace != "fakeforge/alice" {
+		t.Fatalf("namespaces after removals %+v", nss)
+	}
+
+	// The CLI shows members and what leaving did.
+	vars := e.loggedInVars(alice)
+	if out, errOut, err := e.runCLI(vars, "namespace", "list"); err != nil || !strings.Contains(out, "alice (fakeforge/alice)") {
+		t.Fatalf("namespace list: %v\n%s%s", err, out, errOut)
+	}
+	if out, errOut, err := e.runCLI(vars, "namespace", "leave", "fakeforge/acme"); err != nil || !strings.Contains(out, "no members left") {
+		t.Fatalf("namespace leave: %v\n%s%s", err, out, errOut)
+	}
+	if out, errOut, err := e.runCLI(vars, "namespace", "enable", "fakeforge/acme"); err != nil || !strings.Contains(out, "Joined fakeforge/acme") {
+		t.Fatalf("namespace enable: %v\n%s%s", err, out, errOut)
+	}
+}
+
+func TestNamespaceDisable(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	e.enable(alice, "fakeforge/acme")
+	e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"index.html": "x"})
+	e.must(e.call("DELETE", "/api/v1/namespaces/fakeforge/acme", alice, nil, nil))
+	_, err := e.deploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"index.html": "y"})
+	e.wantErr(err, 403, "namespace_not_enabled")
+	if code, _ := e.body(docs, "/"); code != 200 {
+		t.Fatalf("disabling should keep existing sites: %d", code)
+	}
+	e.enable(alice, "fakeforge/acme")
+	e.must(e.call("DELETE", "/api/v1/namespaces/fakeforge/acme?delete_projects=true", alice, nil, nil))
+	if code, _ := e.body(docs, "/"); code != 404 {
+		t.Fatalf("--delete-projects kept the site: %d", code)
+	}
+}
