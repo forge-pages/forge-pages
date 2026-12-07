@@ -1,5 +1,11 @@
 # forge-pages
 
+## 0.1.0-beta.4
+
+### Patch Changes
+
+- c3c4bdb: Re-release with no changes.
+
 ## 0.1.0-beta.3
 
 ### Minor Changes
