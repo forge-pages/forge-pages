@@ -2,6 +2,8 @@ package server_test
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"strings"
@@ -295,6 +297,18 @@ func TestRetentionGCAndRollback(t *testing.T) {
 	if code, _ := e.body(docs, "/"); code != 404 {
 		t.Fatalf("deleted project still serves: %d", code)
 	}
+}
+
+func TestUploadBodyLimit(t *testing.T) {
+	// The request body may exceed max_upload_size by 2 MiB of multipart overhead, so the archive must
+	// stay larger than that after compression.
+	e := newEnv(t, "limits:\n  max_upload_size: 1KiB\n")
+	alice := e.mustLogin("alice", "")
+	e.enable(alice, "fakeforge/acme")
+	noise := make([]byte, 4<<20)
+	_, _ = rand.Read(noise)
+	_, err := e.deploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"noise.bin": base64.StdEncoding.EncodeToString(noise)})
+	e.wantErr(err, http.StatusRequestEntityTooLarge, "upload_too_large")
 }
 
 func TestUploadLimits(t *testing.T) {

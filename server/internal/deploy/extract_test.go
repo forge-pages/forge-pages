@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 type entry struct {
@@ -100,6 +102,9 @@ func TestExtractRejects(t *testing.T) {
 			if !errors.As(err, &ee) {
 				t.Fatalf("expected ExtractError, got %v", err)
 			}
+			if wantLimit := strings.Contains(name, "too"); ee.TooLarge != wantLimit {
+				t.Fatalf("%s: TooLarge = %v", ee.Code, ee.TooLarge)
+			}
 			if _, err := os.Stat(filepath.Join(parent, "evil")); err == nil {
 				t.Fatal("file escaped the target directory")
 			}
@@ -122,6 +127,17 @@ func TestExtractCountsDirectories(t *testing.T) {
 	}
 	if _, err := Extract(bytes.NewReader(archive(t, entry{name: "a", typ: tar.TypeDir}, entry{name: "a/index.html"})), t.TempDir(), limit); err != nil {
 		t.Fatalf("a directory and one file fit the limit: %v", err)
+	}
+}
+
+func TestExtractKeepsStreamErrors(t *testing.T) {
+	cause := errors.New("connection reset")
+	data := archive(t, entry{name: "index.html", body: strings.Repeat("x", 4096)})
+	r := io.MultiReader(bytes.NewReader(data[:len(data)/2]), iotest.ErrReader(cause))
+	_, err := Extract(r, t.TempDir(), lim)
+	var ee *ExtractError
+	if !errors.As(err, &ee) || ee.Code != "invalid_archive" || !errors.Is(err, cause) {
+		t.Fatalf("want invalid_archive caused by the stream error, got %v", err)
 	}
 }
 

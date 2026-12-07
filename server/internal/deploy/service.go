@@ -13,6 +13,7 @@ import (
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/errs"
 	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
@@ -340,10 +341,11 @@ func (s *Service) extract(archive io.Reader, staging string) (Stats, error) {
 	if err != nil {
 		var ee *ExtractError
 		if errors.As(err, &ee) {
-			if ee.Code == "too_large" || ee.Code == "too_many_files" || ee.Code == "file_too_large" || ee.Code == "upload_too_large" {
-				return stats, apierr.TooLarge(ee.Code, "%s", ee.Msg)
+			// Tagging keeps the stream error reachable, e.g. an exceeded body limit for the HTTP layer.
+			if ee.TooLarge {
+				return stats, errs.Tag(apierr.TooLarge(ee.Code, "%s", ee.Msg), ee)
 			}
-			return stats, apierr.BadRequest(ee.Code, "%s", ee.Msg)
+			return stats, errs.Tag(apierr.BadRequest(ee.Code, "%s", ee.Msg), ee)
 		}
 		return stats, err
 	}

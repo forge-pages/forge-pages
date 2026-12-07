@@ -207,16 +207,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	// An exceeded body limit wins over whatever error reading the truncated body caused.
+	var mbe *http.MaxBytesError
+	if errors.As(err, &mbe) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)})
+		return
+	}
 	if e, ok := apierr.As(err); ok {
 		writeJSON(w, e.Status, map[string]any{"error": e})
 		return
 	}
 	if errors.Is(err, context.Canceled) {
-		return
-	}
-	var mbe *http.MaxBytesError
-	if errors.As(err, &mbe) {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)})
 		return
 	}
 	a.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
