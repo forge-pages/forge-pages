@@ -16,6 +16,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/fpenv"
+	"github.com/forge-pages/forge-pages/libs/version"
 )
 
 // Globals are the global flags.
@@ -86,6 +87,10 @@ or "forge-pages <command>". "git pages --help" opens the man page; "git pages he
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	// --version prints the same line as `version` (cobra only adds the flag when Version is set).
+	root.Version = versionLine(version.Get())
+	root.SetVersionTemplate("{{.Version}}\n")
+	root.Flags().BoolP("version", "v", false, "print version information")
 	root.PersistentFlags().StringVar(&g.Server, "server", "", "server URL (env FORGE_PAGES_SERVER; default: the server of the most recent login)")
 	root.PersistentFlags().BoolVar(&g.JSON, "json", false, "machine-readable JSON output")
 	root.PersistentFlags().BoolVarP(&g.Quiet, "quiet", "q", false, "only print errors (and the URL for deploy)")

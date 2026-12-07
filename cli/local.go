@@ -29,17 +29,22 @@ func versionCmd(g *Globals) *cobra.Command {
 				g.emitJSON(v)
 				return nil
 			}
-			fmt.Fprintf(g.Stdout, "forge-pages %s", v.Version)
-			if v.Commit != "" {
-				fmt.Fprintf(g.Stdout, " (%s)", short(v.Commit))
-			}
-			if v.Devseed {
-				fmt.Fprint(g.Stdout, " [devseed]")
-			}
-			fmt.Fprintln(g.Stdout)
+			fmt.Fprintln(g.Stdout, versionLine(v))
 			return nil
 		},
 	}
+}
+
+// versionLine is the human version output, shared by `version` and `--version`.
+func versionLine(v version.Info) string {
+	s := "forge-pages " + v.Version
+	if v.Commit != "" {
+		s += " (" + short(v.Commit) + ")"
+	}
+	if v.Devseed {
+		s += " [devseed]"
+	}
+	return s
 }
 
 func manCmd(root *cobra.Command) *cobra.Command {
