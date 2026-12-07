@@ -45,20 +45,3 @@ func (p Project) Warning() string {
 	}
 	return "⚠ " + p.Namespace + " not enabled"
 }
-
-// MembersSummary is a compact members column for narrow tables: account names only, flagged
-// members first so their warnings survive truncation.
-func (n Namespace) MembersSummary() string {
-	if len(n.Members) == 0 {
-		return "⚠ no members"
-	}
-	var flagged, fine []string
-	for _, m := range n.Members {
-		if f := m.Flag(); f != "" {
-			flagged = append(flagged, m.AccountName+" "+f)
-		} else {
-			fine = append(fine, m.AccountName)
-		}
-	}
-	return strings.Join(append(flagged, fine...), ", ")
-}

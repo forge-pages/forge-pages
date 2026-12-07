@@ -1,53 +1,75 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
-// fakeClient answers API calls from a table of canned responses and records every call.
+// fakeClient is an HTTP transport that answers API calls from a table of canned responses and
+// records every call with its JSON body.
 type fakeClient struct {
-	responses map[string]any // "METHOD /path" → response body (or error)
+	mu        sync.Mutex
+	responses map[string]any // "METHOD /path?query" → response body, func() any, or *apierr.Error
 	calls     []string
-	bodies    map[string]any
+	bodies    map[string]map[string]any
 }
 
-func (f *fakeClient) Do(_ context.Context, method, path string, in, out any) error {
-	k := method + " " + path
+func (f *fakeClient) RoundTrip(req *http.Request) (*http.Response, error) {
+	k := req.Method + " " + req.URL.RequestURI()
+	f.mu.Lock()
 	f.calls = append(f.calls, k)
-	if in != nil {
-		f.bodies[k] = in
+	if req.Body != nil {
+		var body map[string]any
+		if err := json.NewDecoder(req.Body).Decode(&body); err == nil {
+			f.bodies[k] = body
+		}
 	}
 	resp, ok := f.responses[k]
+	f.mu.Unlock()
 	if !ok {
-		return apierr.NotFound("not_found", "no fake response for %s", k)
+		resp = apierr.NotFound("not_found", "no fake response for %s", k)
 	}
 	if fn, ok := resp.(func() any); ok {
 		resp = fn()
 	}
-	if err, ok := resp.(error); ok {
-		return err
+	status := http.StatusOK
+	if e, ok := resp.(*apierr.Error); ok {
+		status, resp = e.Status, map[string]any{"error": e}
 	}
-	if out == nil {
-		return nil
+	if resp == nil {
+		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Request: req}, nil
 	}
 	b, err := json.Marshal(resp)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return json.Unmarshal(b, out)
+	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(b)), Header: http.Header{"Content-Type": {"application/json"}}, Request: req}, nil
+}
+
+func (f *fakeClient) body(k string) map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.bodies[k]
 }
 
 func (f *fakeClient) called(k string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, c := range f.calls {
 		if c == k {
 			return true
@@ -65,7 +87,7 @@ type harness struct {
 func newHarness(t *testing.T, role string) *harness {
 	t.Helper()
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	c := &fakeClient{bodies: map[string]any{}, responses: map[string]any{
+	c := &fakeClient{bodies: map[string]map[string]any{}, responses: map[string]any{
 		"GET /api/v1/projects": []map[string]any{
 			{"name": "docs-acme", "forge": "fakeforge", "repo": "acme/docs", "production_branch": "main", "url": "https://docs-acme.pages.test", "previews": 1, "permission": "admin"},
 			{"name": "spa-acme", "forge": "fakeforge", "repo": "globex/spa", "production_branch": "main", "url": "https://spa-acme.pages.test", "permission": "write", "namespace": "fakeforge/globex"},
@@ -111,8 +133,8 @@ func newHarness(t *testing.T, role string) *harness {
 			"request_id": "req1", "mode": "device", "verification_uri": "https://fakeforge/device", "user_code": "ABCD-1234", "interval": 1, "expires_in": 60,
 		},
 	}}
-	opts := Options{Client: c, Server: "https://pages.test"}
-	var me meInfo
+	opts := Options{Client: api.New("https://pages.test", api.WithToken("session"), api.WithTransport(c)), Poll: func(int) time.Duration { return 0 }}
+	var me apitypes.Me
 	me.Account.Name, me.Account.Role = "alice", role
 	h := &harness{t: t, m: newModel(context.Background(), opts, me), c: c}
 	h.m.width, h.m.height = 120, 30
@@ -139,7 +161,7 @@ func (h *harness) exec(cmd tea.Cmd) tea.Msg {
 		for _, c := range msg {
 			h.exec(c)
 		}
-	case loadedMsg, doneMsg:
+	case loadedMsg, doneMsg, forgesLoadedMsg:
 		_, next := h.m.Update(msg)
 		h.exec(next)
 	}
@@ -164,6 +186,19 @@ func (h *harness) press(keys ...string) tea.Msg {
 		last = h.exec(cmd)
 	}
 	return last
+}
+
+// input returns the open input dialog's field, after checking its initial value.
+func (h *harness) input(initial string) *textinput.Model {
+	h.t.Helper()
+	d, ok := h.m.dialog.(*inputDialog)
+	if !ok {
+		h.t.Fatalf("dialog %T, want an input", h.m.dialog)
+	}
+	if d.input.Value() != initial {
+		h.t.Fatalf("input starts with %q, want %q", d.input.Value(), initial)
+	}
+	return &d.input
 }
 
 func (h *harness) wantView(parts ...string) {
@@ -215,13 +250,10 @@ func TestAdminTabs(t *testing.T) {
 	h.press("4")
 	h.wantView("alice", "bob")
 	h.press("e")
-	if h.m.modal != modalInput || h.m.input.Value() != "alice" {
-		t.Fatalf("modal %v, input %q", h.m.modal, h.m.input.Value())
-	}
-	h.m.input.SetValue("Alice A")
+	h.input("alice").SetValue("Alice A")
 	h.press("enter")
-	if b, _ := h.c.bodies["PATCH /api/v1/users/1"].(map[string]string); b["name"] != "Alice A" {
-		t.Fatalf("patch body %+v", h.c.bodies)
+	if b := h.c.body("PATCH /api/v1/users/1"); b["name"] != "Alice A" || b["role"] != nil {
+		t.Fatalf("patch body %+v", b)
 	}
 }
 
@@ -232,13 +264,10 @@ func TestNamespaceActions(t *testing.T) {
 
 	// Enable: with one login forge, the input starts with its host.
 	h.press("n")
-	if h.m.modal != modalInput || h.m.input.Value() != "fakeforge/" {
-		t.Fatalf("modal %v, input %q", h.m.modal, h.m.input.Value())
-	}
-	h.m.input.SetValue("fakeforge/beta")
+	h.input("fakeforge/").SetValue("fakeforge/beta")
 	h.press("enter")
-	if b, _ := h.c.bodies["POST /api/v1/namespaces"].(map[string]string); b["namespace"] != "fakeforge/beta" {
-		t.Fatalf("enable body %+v", h.c.bodies)
+	if b := h.c.body("POST /api/v1/namespaces"); b["namespace"] != "fakeforge/beta" {
+		t.Fatalf("enable body %+v", b)
 	}
 	h.wantView("Enabled fakeforge/beta (org).")
 
@@ -265,7 +294,7 @@ func TestNamespaceMembers(t *testing.T) {
 	h.press("x")
 	h.wantView("Leave fakeforge/acme?")
 	h.press("y")
-	h.wantView("Left fakeforge/acme. It has no members left, but keeps deploying.")
+	h.wantView("Left fakeforge/acme. It has no members left: it keeps deploying, but nobody here vouches for it")
 
 	// Enter shows the members; admins can remove one.
 	h.press("enter")
@@ -277,9 +306,6 @@ func TestNamespaceMembers(t *testing.T) {
 }
 
 func TestAccountTab(t *testing.T) {
-	defer func(f func(int) time.Duration) { pollEvery = f }(pollEvery)
-	pollEvery = func(int) time.Duration { return 0 }
-
 	h := newHarness(t, "member")
 	var opened []string
 	h.m.opts.Open = func(u string) { opened = append(opened, u) }
@@ -299,8 +325,8 @@ func TestAccountTab(t *testing.T) {
 		return map[string]any{"status": "done", "linked": true, "account": map[string]any{"name": "alice"}}
 	}
 	h.press("n")
-	if b, _ := h.c.bodies["POST /api/v1/auth/device"].(map[string]string); b["forge"] != "fakeforge" {
-		t.Fatalf("link body %+v", h.c.bodies)
+	if b := h.c.body("POST /api/v1/auth/device"); b["forge"] != "fakeforge" {
+		t.Fatalf("link body %+v", b)
 	}
 	if !strings.Contains(during, "Link a fakeforge identity") || !strings.Contains(during, "ABCD-1234") {
 		t.Fatalf("wait dialog:\n%s", during)
@@ -309,8 +335,8 @@ func TestAccountTab(t *testing.T) {
 		t.Fatalf("opened %v", opened)
 	}
 	h.wantView("Linked the identity to alice.")
-	if h.m.modal != modalNone {
-		t.Fatalf("modal %v after linking", h.m.modal)
+	if h.m.dialog != nil {
+		t.Fatalf("dialog %T after linking", h.m.dialog)
 	}
 
 	// Unlinking asks first.
@@ -329,13 +355,10 @@ func TestProjectActions(t *testing.T) {
 
 	// Change the production branch: the input starts with the current value.
 	h.press("b")
-	if h.m.modal != modalInput || h.m.input.Value() != "main" {
-		t.Fatalf("modal %v, input %q", h.m.modal, h.m.input.Value())
-	}
-	h.m.input.SetValue("release")
+	h.input("main").SetValue("release")
 	h.press("enter")
-	if b, _ := h.c.bodies["PATCH /api/v1/projects/docs-acme"].(apitypes.ProjectPatch); b.ProductionBranch == nil || *b.ProductionBranch != "release" {
-		t.Fatalf("patch body %+v", h.c.bodies)
+	if b := h.c.body("PATCH /api/v1/projects/docs-acme"); b["production_branch"] != "release" {
+		t.Fatalf("patch body %+v", b)
 	}
 
 	// Delete a preview after confirming.
@@ -351,10 +374,10 @@ func TestProjectActions(t *testing.T) {
 
 	// A new token is revealed once. "4n" typed quickly arrives as one message.
 	h.press("4n")
-	h.m.input.SetValue("ci")
+	h.input("").SetValue("ci")
 	h.press("enter")
 	h.wantView("fp_secret_value", "shown only once")
-	if b, _ := h.c.bodies["POST /api/v1/projects/docs-acme/tokens"].(map[string]any); b["description"] != "ci" || b["allow_production"] != false {
+	if b := h.c.body("POST /api/v1/projects/docs-acme/tokens"); b["description"] != "ci" || b["allow_production"] != false || b["expires"] != "365d" {
 		t.Fatalf("token body %+v", b)
 	}
 	h.press("enter")

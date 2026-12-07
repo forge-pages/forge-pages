@@ -25,7 +25,6 @@ func tuiCmd(g *Globals) *cobra.Command {
 			ctx := cmd.Context()
 			return tui.Run(ctx, tui.Options{
 				Client: c,
-				Server: c.Server(),
 				Open:   func(u string) { openBrowser(ctx, u) },
 			})
 		},
