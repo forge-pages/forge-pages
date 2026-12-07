@@ -1,0 +1,8 @@
+{
+  "mode": "pre",
+  "tag": "beta",
+  "initialVersions": {
+    "forge-pages": "0.0.0"
+  },
+  "changesets": ["account-names", "initial-platform", "namespace-members", "split-server-cli"]
+}
