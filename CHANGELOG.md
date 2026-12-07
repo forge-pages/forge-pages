@@ -1,5 +1,11 @@
 # forge-pages
 
+## 0.1.0-beta.2
+
+### Patch Changes
+
+- a6e5066: Pin the Docker Compose configuration to the exact Forge Pages release image, including the version suffix for beta releases.
+
 ## 0.1.0-beta.1
 
 ### Minor Changes
