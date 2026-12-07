@@ -71,7 +71,7 @@ changelog:
 release:
   prerelease: auto
   extra_files:
-    - glob: cli/install.sh
+    - glob: cli/actions/deploy/install.sh # also used by the deploy action
 
 dockers_v2:
   - id: server

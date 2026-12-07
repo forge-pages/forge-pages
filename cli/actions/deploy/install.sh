@@ -1,6 +1,7 @@
 #!/bin/sh
 # Install forge-pages, the git-pages subcommand, the man pages, and the optional fp alias.
-# Run with --help for usage.
+# Run with --help for usage. The one installer for release binaries: published as a release asset
+# (install.sh) and used by the deploy action next to it.
 set -eu
 
 usage() {
@@ -10,7 +11,7 @@ Install forge-pages, the git-pages subcommand, the man pages, and the optional f
   curl -fsSL https://github.com/forge-pages/forge-pages/releases/latest/download/install.sh | sh
   curl -fsSL .../install.sh | sh -s -- [--version x.y.z] [--prefix DIR] [--no-fp]
 
-  --version   release to install (default: latest)
+  --version   release to install: x.y.z, x.y.z-beta.n or latest (default: latest)
   --prefix    install prefix (default: /usr/local if writable, else ~/.local)
   --no-fp     don't create the `fp` symlink
 USAGE
@@ -28,7 +29,7 @@ while [ $# -gt 0 ]; do
     --version=*) version=${1#*=}; shift ;;
     --prefix) prefix=$2; shift 2 ;;
     --prefix=*) prefix=${1#*=}; shift ;;
-    --no-fp|--no-gp) fp=false; shift ;;
+    --no-fp) fp=false; shift ;;
     -h | --help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -63,6 +64,9 @@ if [ "$version" = latest ]; then
   version=${version##*/}
 fi
 version=${version#v}
+# The version ends up in URLs and file names; accept release versions only.
+printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$' ||
+  die "invalid release version '$version' (expected x.y.z or x.y.z-beta.n)"
 tag=v$version # release tags are v-prefixed; archive names aren't
 
 tmp=$(mktemp -d)
@@ -71,10 +75,13 @@ archive=forge-pages_${version}_${os}_${arch}.tar.gz
 say "downloading forge-pages $version ($os/$arch)"
 curl -fsSL -o "$tmp/$archive" "$REPO_URL/releases/download/$tag/$archive"
 curl -fsSL -o "$tmp/checksums.txt" "$REPO_URL/releases/download/$tag/checksums.txt"
+# Exact file-name match (a grep pattern would treat the dots in the name as wildcards).
+awk -v file="$archive" '$2 == file' "$tmp/checksums.txt" >"$tmp/archive.sha256"
+[ -s "$tmp/archive.sha256" ] || die "checksums.txt has no entry for $archive"
 (
   cd "$tmp"
-  if command -v sha256sum >/dev/null 2>&1; then grep " $archive\$" checksums.txt | sha256sum -c - >/dev/null
-  else grep " $archive\$" checksums.txt | shasum -a 256 -c - >/dev/null
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum -c archive.sha256 >/dev/null
+  else shasum -a 256 -c archive.sha256 >/dev/null
   fi
 ) || die "checksum mismatch for $archive"
 tar -xzf "$tmp/$archive" -C "$tmp"
@@ -102,6 +109,7 @@ install_alias() {
   say "created $alias_path → forge-pages"
 }
 
+# git dispatches `git pages` to the git-pages executable.
 install_alias git-pages
 if $fp; then
   install_alias fp
