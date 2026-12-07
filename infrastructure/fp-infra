@@ -76,7 +76,7 @@ env_set() {
 }
 
 port_in_use() {
-  if command -v ss >/dev/null; then ss -ltnH "sport = :$1" | grep -q .
+  if command -v ss >/dev/null; then [[ -n $(ss -ltnH "sport = :$1") ]]
   elif command -v lsof >/dev/null; then lsof -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
   else return 1
   fi

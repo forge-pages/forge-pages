@@ -86,7 +86,9 @@ for (const doc of componentDocs) {
 }
 NODE
 
-pnpm -s prettier --write --log-level warn package.json $([[ -f .changeset/pre.json ]] && echo .changeset/pre.json)
+formatted=(package.json)
+if [[ -f .changeset/pre.json ]]; then formatted+=(.changeset/pre.json); fi
+pnpm -s prettier --write --log-level warn "${formatted[@]}"
 git add -A -- package.json CHANGELOG.md .changeset infrastructure/versions.env ${component_docs[@]+"${component_docs[@]}"}
 git commit --quiet -m "chore(release): $version"
 git tag -a "$tag" -m "forge-pages $version"
