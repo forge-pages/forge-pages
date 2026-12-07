@@ -15,12 +15,27 @@ import (
 	"time"
 
 	"github.com/forge-pages/forge-pages/cli/internal/cienv"
+	"github.com/forge-pages/forge-pages/cli/internal/format"
 )
 
 // Marker identifies forge-pages' own comment.
 const Marker = "<!-- forge-pages:preview -->"
 
 func isPreviewComment(body string) bool { return strings.Contains(body, Marker) }
+
+const (
+	// timeout bounds each request to the forge.
+	timeout = 30 * time.Second
+	// maxPages bounds the search for an existing comment: a PR with more comments than this many
+	// pages gets a new one.
+	maxPages = 20
+	// perPage is the page size asked of GitHub (per_page) and GitLab; GitHub and GitLab allow up
+	// to 100.
+	perPage = 100
+	// forgejoPerPage is the page size asked of Forgejo/Gitea (limit), whose default maximum is 50.
+	// The GitHub-shaped request sends both, so a page from either forge is full at this size.
+	forgejoPerPage = 50
+)
 
 // Info is what the comment shows.
 type Info struct {
@@ -45,11 +60,7 @@ func Body(i Info) string {
 	b.WriteString("| | |\n|---|---|\n")
 	fmt.Fprintf(&b, "| Project | `%s` |\n", i.Project)
 	if i.SHA != "" {
-		sha := i.SHA
-		if len(sha) > 12 {
-			sha = sha[:12]
-		}
-		fmt.Fprintf(&b, "| Commit | `%s` |\n", sha)
+		fmt.Fprintf(&b, "| Commit | `%s` |\n", format.ShortSHA(i.SHA))
 	}
 	fmt.Fprintf(&b, "| Deployed | %s |\n", i.Time.UTC().Format("2006-01-02 15:04 UTC"))
 	for _, n := range i.Notes {
@@ -62,13 +73,11 @@ func Body(i Info) string {
 var ErrNoToken = errors.New("no forge token available for the preview comment")
 
 // Upsert creates or updates the sticky comment for the PR/MR in env.
-func Upsert(ctx context.Context, env cienv.Env, client *http.Client, body string) error {
+func Upsert(ctx context.Context, env cienv.Env, body string) error {
 	if env.PRNumber <= 0 {
 		return errors.New("not a pull/merge request pipeline")
 	}
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
+	client := &http.Client{Timeout: timeout}
 	switch {
 	case env.IsActions():
 		tok := firstNonEmpty(env.Getenv("FORGE_PAGES_FORGE_TOKEN"), env.Getenv("GITHUB_TOKEN"), env.Getenv("GITEA_TOKEN"))
@@ -134,6 +143,40 @@ func (h httpDoer) do(ctx context.Context, method, u string, in, out any) error {
 	return nil
 }
 
+// thread is a PR/MR's comment list on one forge API.
+type thread struct {
+	h        httpDoer
+	listURL  func(page int) string
+	fullPage int // a page this long may have a next one
+	// updateURL is where an existing comment is updated with updateMethod.
+	updateURL    func(id int64) string
+	updateMethod string
+	createURL    string
+}
+
+// upsert updates the first comment carrying Marker, or creates one.
+func (t thread) upsert(ctx context.Context, body string) error {
+	in := map[string]string{"body": body}
+	for page := 1; page <= maxPages; page++ {
+		var list []struct {
+			ID   int64  `json:"id"`
+			Body string `json:"body"`
+		}
+		if err := t.h.do(ctx, http.MethodGet, t.listURL(page), nil, &list); err != nil {
+			return err
+		}
+		for _, c := range list {
+			if isPreviewComment(c.Body) {
+				return t.h.do(ctx, t.updateMethod, t.updateURL(c.ID), in, nil)
+			}
+		}
+		if len(list) < t.fullPage {
+			break
+		}
+	}
+	return t.h.do(ctx, http.MethodPost, t.createURL, in, nil)
+}
+
 // issueComments implements GitHub and Forgejo/Gitea (same REST shape).
 type issueComments struct {
 	client *http.Client
@@ -143,25 +186,16 @@ type issueComments struct {
 }
 
 func (c *issueComments) upsert(ctx context.Context, body string) error {
-	h := httpDoer{c.client, func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+c.token) }}
-	for page := 1; page <= 20; page++ {
-		var list []struct {
-			ID   int64  `json:"id"`
-			Body string `json:"body"`
-		}
-		if err := h.do(ctx, http.MethodGet, fmt.Sprintf("%s/%d/comments?per_page=100&limit=50&page=%d", c.base, c.number, page), nil, &list); err != nil {
-			return err
-		}
-		for _, cm := range list {
-			if isPreviewComment(cm.Body) {
-				return h.do(ctx, http.MethodPatch, fmt.Sprintf("%s/comments/%d", c.base, cm.ID), map[string]string{"body": body}, nil)
-			}
-		}
-		if len(list) < 50 {
-			break
-		}
-	}
-	return h.do(ctx, http.MethodPost, fmt.Sprintf("%s/%d/comments", c.base, c.number), map[string]string{"body": body}, nil)
+	return thread{
+		h: httpDoer{c.client, func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+c.token) }},
+		listURL: func(page int) string {
+			return fmt.Sprintf("%s/%d/comments?per_page=%d&limit=%d&page=%d", c.base, c.number, perPage, forgejoPerPage, page)
+		},
+		fullPage:     forgejoPerPage,
+		updateURL:    func(id int64) string { return fmt.Sprintf("%s/comments/%d", c.base, id) },
+		updateMethod: http.MethodPatch,
+		createURL:    fmt.Sprintf("%s/%d/comments", c.base, c.number),
+	}.upsert(ctx, body)
 }
 
 // gitlabNotes implements GitLab merge request notes.
@@ -172,23 +206,12 @@ type gitlabNotes struct {
 }
 
 func (c *gitlabNotes) upsert(ctx context.Context, body string) error {
-	h := httpDoer{c.client, func(r *http.Request) { r.Header.Set("PRIVATE-TOKEN", c.token) }}
-	for page := 1; page <= 20; page++ {
-		var list []struct {
-			ID   int64  `json:"id"`
-			Body string `json:"body"`
-		}
-		if err := h.do(ctx, http.MethodGet, fmt.Sprintf("%s?per_page=100&page=%d&sort=asc", c.base, page), nil, &list); err != nil {
-			return err
-		}
-		for _, n := range list {
-			if isPreviewComment(n.Body) {
-				return h.do(ctx, http.MethodPut, fmt.Sprintf("%s/%d", c.base, n.ID), map[string]string{"body": body}, nil)
-			}
-		}
-		if len(list) < 100 {
-			break
-		}
-	}
-	return h.do(ctx, http.MethodPost, c.base, map[string]string{"body": body}, nil)
+	return thread{
+		h:            httpDoer{c.client, func(r *http.Request) { r.Header.Set("PRIVATE-TOKEN", c.token) }},
+		listURL:      func(page int) string { return fmt.Sprintf("%s?per_page=%d&page=%d&sort=asc", c.base, perPage, page) },
+		fullPage:     perPage,
+		updateURL:    func(id int64) string { return fmt.Sprintf("%s/%d", c.base, id) },
+		updateMethod: http.MethodPut,
+		createURL:    c.base,
+	}.upsert(ctx, body)
 }

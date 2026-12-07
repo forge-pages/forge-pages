@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/cobra/doc"
 
+	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/libs/version"
 )
 
@@ -25,11 +25,7 @@ func versionCmd(g *Globals) *cobra.Command {
 		Use: "version", Short: "Print version information", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			v := version.Get()
-			if g.JSON {
-				g.emitJSON(v)
-				return nil
-			}
-			fmt.Fprintln(g.Stdout, versionLine(v))
+			g.emitResult(v, versionLine(v), func(w io.Writer) { fmt.Fprintln(w, versionLine(v)) })
 			return nil
 		},
 	}
@@ -39,7 +35,7 @@ func versionCmd(g *Globals) *cobra.Command {
 func versionLine(v version.Info) string {
 	s := "forge-pages " + v.Version
 	if v.Commit != "" {
-		s += " (" + short(v.Commit) + ")"
+		s += " (" + format.ShortSHA(v.Commit) + ")"
 	}
 	if v.Devseed {
 		s += " [devseed]"
@@ -87,6 +83,9 @@ func doctorCmd(g *Globals) *cobra.Command {
 	}
 }
 
+// doctorTimeout bounds each API call of doctor: an unreachable server should fail fast.
+const doctorTimeout = 10 * time.Second
+
 type doctor struct {
 	g      *Globals
 	failed bool
@@ -125,12 +124,14 @@ func (d *doctor) run(ctx context.Context) {
 		d.warn("no server configured (pass --server or log in)")
 		return
 	}
-	c := &Client{Server: srv, HTTP: &http.Client{Timeout: 10 * time.Second}}
-	var info struct {
-		Version   string `json:"version"`
-		Unclaimed bool   `json:"unclaimed"`
+	c, err := d.g.client(false)
+	if err != nil {
+		d.fail("%v", err)
+		return
 	}
-	if err := c.Do(ctx, http.MethodGet, "/api/v1/server", nil, &info); err != nil {
+	c = c.WithTimeout(doctorTimeout)
+	info, err := c.Anonymous().ServerInfo(ctx)
+	if err != nil {
 		d.fail("%s is not reachable: %v", srv, err)
 		return
 	}
@@ -139,20 +140,19 @@ func (d *doctor) run(ctx context.Context) {
 		d.warn("the server is unclaimed: the next login becomes admin. Run `git pages login --server %s` now", srv)
 	}
 	fmt.Fprintln(d.g.Stdout, "Login")
-	cl, err := d.g.client(true)
-	if err != nil {
+	if !c.HasToken() {
 		d.warn("not logged in to %s", srv)
 		return
 	}
-	var me meView
-	if err := cl.Do(ctx, http.MethodGet, "/api/v1/me", nil, &me); err != nil {
+	me, err := c.Me(ctx)
+	if err != nil {
 		d.fail("session rejected: %v (run `git pages login`)", err)
 		return
 	}
 	d.ok("logged in as %s (%s)", me.Account.Name, me.Account.Role)
 	for _, i := range me.Identities {
 		if !i.LoggedIn {
-			d.warn("no stored token for %s/%s: run `git pages login --forge %s`", i.Forge, i.Username, i.Forge)
+			d.warn("no stored token for %s: run `git pages login --forge %s`", i.Ref(), i.Forge)
 		}
 	}
 	if me.Admins != nil && *me.Admins == 1 {
@@ -178,7 +178,7 @@ func (d *doctor) checkExecutable(name, self string, required bool) {
 }
 
 func (d *doctor) checkShellAlias(ctx context.Context) {
-	shell := os.Getenv("SHELL")
+	shell := d.g.env("SHELL")
 	if shell == "" {
 		return
 	}

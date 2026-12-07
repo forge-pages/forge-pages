@@ -221,9 +221,8 @@ func (e *env) loggedInVars(session string) map[string]string {
 func (e *env) runPicking(vars map[string]string, pick func(prompt string, choices []cli.Choice) string, args ...string) (string, error) {
 	e.t.Helper()
 	var out bytes.Buffer
-	yes := true
 	g := &cli.Globals{
-		Stdout: &out, Stderr: &out, Getenv: func(k string) string { return vars[k] }, Interactive: &yes,
+		Stdout: &out, Stderr: &out, Getenv: func(k string) string { return vars[k] },
 		Choose: func(prompt string, choices []cli.Choice) (string, error) { return pick(prompt, choices), nil },
 	}
 	root := cli.NewRoot(g)

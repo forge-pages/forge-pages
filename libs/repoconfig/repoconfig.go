@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -70,18 +69,6 @@ func Parse(raw []byte) (*Repo, error) {
 		return nil, err
 	}
 	return &r, nil
-}
-
-// Load reads and parses a repo config file. A missing file yields an empty config.
-func Load(file string, mustExist bool) (*Repo, error) {
-	raw, err := os.ReadFile(file)
-	if errors.Is(err, os.ErrNotExist) && !mustExist {
-		return &Repo{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return Parse(raw)
 }
 
 // yamlErrorText words a decoding error for people. yaml.v3 reports unknown keys (KnownFields) as
