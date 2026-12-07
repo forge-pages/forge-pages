@@ -97,15 +97,16 @@ runs:
             echo "::error::invalid Forge Pages release version"
             exit 1
           fi
+          tag="v$VERSION" # release tags are v-prefixed; archive names aren't
           archive="forge-pages_${VERSION}_${os}_${arch}.tar.gz"
           downloads=$(mktemp -d "$RUNNER_TEMP/forge-pages-download.XXXXXX")
           trap 'rm -rf "$downloads"' EXIT
           if [ -n "$GH_TOKEN" ]; then
-            gh release download "$VERSION" --repo "$RELEASE_REPO" --dir "$downloads" \
+            gh release download "$tag" --repo "$RELEASE_REPO" --dir "$downloads" \
               --pattern "$archive" --pattern checksums.txt
           else
-            curl -fsSL -o "$downloads/$archive" "$repo_url/releases/download/$VERSION/$archive"
-            curl -fsSL -o "$downloads/checksums.txt" "$repo_url/releases/download/$VERSION/checksums.txt"
+            curl -fsSL -o "$downloads/$archive" "$repo_url/releases/download/$tag/$archive"
+            curl -fsSL -o "$downloads/checksums.txt" "$repo_url/releases/download/$tag/checksums.txt"
           fi
           (
             cd "$downloads"

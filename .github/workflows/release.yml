@@ -3,8 +3,8 @@ name: release
 on:
   push:
     tags:
-      - "[0-9]+.[0-9]+.[0-9]+"
-      - "[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
 
 permissions: {}
 
@@ -36,7 +36,7 @@ jobs:
           password: ${{ env.DOCKERHUB_TOKEN }}
       - name: release notes from the Changesets changelog
         run: |
-          version=${GITHUB_REF_NAME}
+          version=${GITHUB_REF_NAME#v}
           awk -v v="## ${version}" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > "$RUNNER_TEMP/notes.md" || true
           [ -s "$RUNNER_TEMP/notes.md" ] || echo "Release ${version}" > "$RUNNER_TEMP/notes.md"
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
@@ -48,16 +48,18 @@ jobs:
           PUBLISH_DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
       - name: release binaries have no devseed
         run: |
+          version=${GITHUB_REF_NAME#v}
           bin=$(find dist -path '*linux_amd64*' -name forge-pages-server -type f | head -1)
           "$bin" version --json | tee /dev/stderr | jq -e '.devseed == false'
-          docker run --rm --platform linux/amd64 "ghcr.io/forge-pages/forge-pages:${GITHUB_REF_NAME}" version --json | jq -e '.devseed == false'
+          docker run --rm --platform linux/amd64 "ghcr.io/forge-pages/forge-pages:${version}" version --json | jq -e '.devseed == false'
       - name: release image starts on a fresh volume
         run: |
           set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
           container=$(docker run -d --platform linux/amd64 --network none \
             -e FORGE_PAGES_PUBLIC_URL=http://localhost:8080 \
             -e FORGE_PAGES_BASE_DOMAIN=pages.localhost \
-            "ghcr.io/forge-pages/forge-pages:${GITHUB_REF_NAME}")
+            "ghcr.io/forge-pages/forge-pages:${version}")
           trap 'docker rm -fv "$container" >/dev/null' EXIT
           for _ in $(seq 30); do
             docker exec "$container" forge-pages-server healthcheck && exit 0

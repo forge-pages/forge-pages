@@ -63,16 +63,17 @@ if [ "$version" = latest ]; then
   fi
 fi
 version=${version#v}
+tag=v$version # release tags are v-prefixed; archive names aren't
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 archive=forge-pages_${version}_${os}_${arch}.tar.gz
 say "downloading forge-pages $version ($os/$arch)"
 if $github_cli; then
-  gh release download "$version" --repo "$RELEASE_REPO" --dir "$tmp" --pattern "$archive" --pattern checksums.txt
+  gh release download "$tag" --repo "$RELEASE_REPO" --dir "$tmp" --pattern "$archive" --pattern checksums.txt
 else
-  curl -fsSL -o "$tmp/$archive" "$REPO_URL/releases/download/$version/$archive"
-  curl -fsSL -o "$tmp/checksums.txt" "$REPO_URL/releases/download/$version/checksums.txt"
+  curl -fsSL -o "$tmp/$archive" "$REPO_URL/releases/download/$tag/$archive"
+  curl -fsSL -o "$tmp/checksums.txt" "$REPO_URL/releases/download/$tag/checksums.txt"
 fi
 (
   cd "$tmp"

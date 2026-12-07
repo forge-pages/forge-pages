@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Version, commit and tag a release from the pending changesets.
+#
+#   pnpm release:beta   x.y.z-beta.n (enters Changesets' beta pre mode if needed)
+#   pnpm release        x.y.z (leaves beta pre mode if it's active)
+#
+# Writes CHANGELOG.md and package.json, commits "chore(release): <version>" and creates the
+# annotated tag v<version>. Nothing is pushed; push the tag to run .github/workflows/release.yml:
+#
+#   git push --atomic origin main v<version>
+set -euo pipefail
+
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+case ${1:-} in
+  stable | beta) channel=$1 ;;
+  -h | --help) usage ;;
+  *) usage 2 ;;
+esac
+
+cd "$(dirname "$0")/.."
+
+[[ -z $(git status --porcelain) ]] || die "the working tree isn't clean; commit or stash your changes first"
+branch=$(git symbolic-ref --quiet --short HEAD || true)
+[[ $branch == main ]] || die "releases are cut from main, not ${branch:-a detached HEAD}"
+
+# The tree was clean, so a failed run can be rolled back completely.
+rollback() { git reset --quiet --hard HEAD && git clean -fdq -- .changeset CHANGELOG.md; }
+trap 'rollback' ERR
+
+pkg_version() { node -p 'require("./package.json").version'; }
+pre_tag() { node -p 'require("./.changeset/pre.json").tag'; }
+
+if [[ $channel == beta ]]; then
+  if [[ -f .changeset/pre.json ]]; then
+    [[ $(pre_tag) == beta ]] || die "Changesets is in '$(pre_tag)' pre mode, expected beta"
+  else
+    pnpm -s changeset pre enter beta
+  fi
+elif [[ -f .changeset/pre.json ]]; then
+  pnpm -s changeset pre exit
+fi
+
+before=$(pkg_version)
+pnpm -s changeset version
+version=$(pkg_version)
+if [[ $version == "$before" ]]; then
+  rollback
+  die "no unreleased changesets (still $version); add one with pnpm changeset"
+fi
+tag=v$version
+if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
+  rollback
+  die "tag $tag already exists"
+fi
+
+pnpm -s prettier --write --log-level warn package.json $([[ -f .changeset/pre.json ]] && echo .changeset/pre.json)
+git add -A -- package.json CHANGELOG.md .changeset
+git commit --quiet -m "chore(release): $version"
+git tag -a "$tag" -m "forge-pages $version"
+trap - ERR
+
+printf 'Committed and tagged %s. Push it to release:\n\n  git push --atomic origin main %s\n' "$tag" "$tag"

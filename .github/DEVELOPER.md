@@ -59,7 +59,7 @@ Integration tests use `httptest`, the fake forge as a library and a temp SQLite 
 ## Releases
 
 1. Every user-visible change ships with a changeset (`pnpm changeset`).
-2. To release, run `pnpm run version` (writes `CHANGELOG.md`, bumps `package.json`), commit, and tag `x.y.z` (or `x.y.z-beta.n`).
+2. To release from a clean `main`, run `pnpm release:beta` (`x.y.z-beta.n`) or `pnpm release` (`x.y.z`). Either one writes `CHANGELOG.md`, bumps `package.json`, commits `chore(release): <version>` and creates the tag `v<version>`; then push both with `git push --atomic origin main v<version>`. `release:beta` enters Changesets' beta pre mode (`.changeset/pre.json`, committed) and stays in it, so the next `release:beta` makes `beta.1`; `release` leaves it and releases everything since the last stable version.
 3. `release.yml` builds the archives and multi-architecture GHCR images, then checks that the server image starts. Docker Hub publishing requires both Docker Hub repository secrets.
 4. Configure `MIRROR_GITHUB_TOKEN` with Contents write access to `forge-pages/action` and `forge-pages/docker-compose`. `mirror.yml` updates their branches on pushes to `main` and tags them after a release. You can also run it manually from `main`.
 5. To enable external mirrors later, set `MIRROR_CODEBERG_REPOSITORY` and `MIRROR_CODEBERG_USERNAME` with the `MIRROR_CODEBERG_TOKEN` secret, or `MIRROR_GITLAB_PROJECT` with the `MIRROR_GITLAB_TOKEN` secret. Configure destinations you administer with the intended visibility.

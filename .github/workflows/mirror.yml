@@ -95,6 +95,8 @@ jobs:
             echo "::error::Branch mirrors must run from main"
             exit 1
           fi
+          # Release tags here are vX.Y.Z; mirrors keep X.Y.Z plus the moving vX major tag.
+          TAG=${TAG#v}
           git config user.name "forge-pages mirror"
           git config user.email "mirror@forge-pages.invalid"
           sha=$(git subtree split --prefix="$PREFIX")

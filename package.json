@@ -9,7 +9,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "changeset": "changeset",
-    "version": "changeset version"
+    "release": "dev/release.sh stable",
+    "release:beta": "dev/release.sh beta"
   },
   "devDependencies": {
     "@changesets/cli": "2.29.4",

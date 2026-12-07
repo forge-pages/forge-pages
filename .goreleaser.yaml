@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# Triggered by tags x.y.z / x.y.z-beta.n (release.yml). Never builds with the devseed tag.
+# Triggered by tags vx.y.z / vx.y.z-beta.n (release.yml); {{ .Version }} drops the v. Never builds with the devseed tag.
 version: 2
 project_name: forge-pages
 
