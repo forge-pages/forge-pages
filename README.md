@@ -1,5 +1,9 @@
 # forge-pages
 
+<p align="center">
+  <img src="docs/branding/logo.png" alt="forge-pages logo" width="144">
+</p>
+
 A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview environments for every pull request**.
 
 - **Works with GitHub, GitLab and Forgejo/Gitea.** That covers github.com and GitHub Enterprise Server, gitlab.com and self-managed GitLab, and Codeberg or your own Forgejo. Any other CI can use deploy tokens.
