@@ -4,6 +4,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -52,24 +53,45 @@ func Resolve(ctx context.Context, q *db.Queries, ref string) (db.Project, error)
 	return p, err
 }
 
-// Refresh records the repository's current path and namespace on its project (if any).
-// Deploy tokens follow path changes within their original namespace. Transfers require new tokens.
-func Refresh(ctx context.Context, q *db.Queries, r RepoRef, now time.Time) error {
+// Refresh records the repository's current path and namespace on its project, and returns the
+// project if there is one. Deploy tokens follow path changes within their original namespace.
+// Transfers require new tokens.
+func Refresh(ctx context.Context, q *db.Queries, r RepoRef, now time.Time) (p db.Project, found bool, err error) {
 	if r.RepoPath == "" || r.NamespaceID == "" || r.NamespacePath == "" {
-		return nil
+		return p, false, nil
 	}
-	p, err := q.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: r.Forge, ForgeRepoID: r.RepoID})
+	p, err = q.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: r.Forge, ForgeRepoID: r.RepoID})
 	switch {
 	case err == nil:
+		found = true
 		if err := syncRepo(ctx, q, &p, r, now); err != nil {
-			return err
+			return p, found, err
 		}
 	case !store.IsNotFound(err):
-		return err
+		return p, false, err
 	}
-	return q.UpdateRepoDeployTokens(ctx, db.UpdateRepoDeployTokensParams{
+	return p, found, q.UpdateRepoDeployTokens(ctx, db.UpdateRepoDeployTokensParams{
 		RepoPath: r.RepoPath, NamespaceID: r.NamespaceID, NamespacePath: r.NamespacePath, Forge: r.Forge, ForgeRepoID: r.RepoID,
 	})
+}
+
+// Observer records repositories as the forge returned them during permission checks, so projects
+// follow renames and transfers (spec 2.4).
+type Observer struct {
+	Store *store.Store
+	Log   *slog.Logger
+	Now   func() time.Time
+}
+
+// Observe refreshes the repository's project and deploy tokens and returns the project, if any.
+// Failures are logged: the caller's action doesn't depend on them.
+func (o *Observer) Observe(ctx context.Context, r RepoRef) (db.Project, bool) {
+	p, found, err := Refresh(ctx, o.Store.Queries, r, o.Now())
+	if err != nil {
+		o.Log.Warn("refreshing a project's repository", "forge", r.Forge, "repo", r.RepoPath, "err", err)
+		return p, false
+	}
+	return p, found
 }
 
 // syncRepo records the repository's current path and namespace on p if they changed.

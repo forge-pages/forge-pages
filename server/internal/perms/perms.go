@@ -5,13 +5,15 @@ package perms
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
+	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
+	"github.com/forge-pages/forge-pages/server/internal/projects"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
+	"github.com/forge-pages/forge-pages/server/internal/ttlcache"
 )
 
 // TTL of cached permission lookups.
@@ -30,118 +32,77 @@ type key struct {
 	repo    string
 }
 
-type entry struct {
-	perm    forge.Permission
-	expires time.Time
-}
-
 // Service checks and caches permissions.
 type Service struct {
-	Accounts *accounts.Service
-	Forges   forge.Registry
-	Now      func() time.Time
-	// OnRepo, if set, is called with the repository as the forge returned it on each live lookup,
-	// so projects follow renames and transfers (spec 2.4).
-	OnRepo func(ctx context.Context, forgeHost string, repo forge.Repo)
+	Creds *creds.Service
+	cache *ttlcache.Cache[key, forge.Permission]
+}
 
-	mu    sync.Mutex
-	cache map[key]entry
+// New returns a permission service; now is the clock of the cache.
+func New(c *creds.Service, now func() time.Time) *Service {
+	return &Service{Creds: c, cache: ttlcache.New[key, forge.Permission](TTL, now)}
+}
+
+// Result is an account's permission on a repository.
+type Result struct {
+	Permission forge.Permission
+	// Observed is the repository as the forge just returned it, when it was asked (not for cached
+	// results or server admins). Callers record it on the project, so projects follow renames and
+	// transfers (spec 2.4).
+	Observed *projects.RepoRef
 }
 
 // Of returns the account's permission on a repo (Admin for server admins): the most that any of
 // its identities on the forge may do. When some identities couldn't be asked (e.g. no stored
 // token), err says why, alongside the best permission the others gave.
-func (s *Service) Of(ctx context.Context, acc db.Account, r Repo) (forge.Permission, error) {
+func (s *Service) Of(ctx context.Context, acc db.Account, r Repo) (Result, error) {
 	if acc.Role == accounts.RoleAdmin {
-		return forge.Admin, nil
+		return Result{Permission: forge.Admin}, nil
 	}
-	return s.forgePermission(ctx, acc, r)
-}
-
-func (s *Service) forgePermission(ctx context.Context, acc db.Account, r Repo) (forge.Permission, error) {
 	k := key{acc.ID, r.Forge, r.RepoID}
-	s.mu.Lock()
-	if e, ok := s.cache[k]; ok && s.Now().Before(e.expires) {
-		s.mu.Unlock()
-		return e.perm, nil
+	if p, ok := s.cache.Get(k); ok {
+		return Result{Permission: p}, nil
 	}
-	s.mu.Unlock()
-
-	f, ok := s.Forges[r.Forge]
-	if !ok {
-		return forge.None, apierr.BadRequest("unknown_forge", "forge %q is no longer configured", r.Forge)
+	look, err := s.Creds.BestRepo(ctx, acc.ID, r.Forge, r.Path, func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error) {
+		return f.RepoByID(ctx, token, r.RepoID)
+	})
+	if errors.Is(err, creds.ErrNoForgeIdentity) {
+		return Result{Permission: forge.None}, nil
 	}
-	creds, credErr := s.Accounts.ForgeTokens(ctx, acc.ID, r.Forge)
-	if len(creds) == 0 {
-		if e, ok := apierr.As(credErr); ok && e.Code == "no_forge_identity" {
-			return forge.None, nil
-		}
-		return forge.None, credErr
+	if err != nil {
+		return Result{Permission: forge.None}, err
 	}
-	// With several identities on the forge, the account may do what any of them may do.
-	perm := forge.None
-	var firstErr error
-	var seen *forge.Repo
-	for _, c := range creds {
-		repo, err := f.RepoByID(ctx, c.Token, r.RepoID)
-		switch {
-		case errors.Is(err, forge.ErrNotFound):
-		case errors.Is(err, forge.ErrUnauthorized):
-			if firstErr == nil {
-				firstErr = apierr.Unauthorized("forge_token_invalid", "%s rejected the stored token for %s", r.Forge, c.User.Username).
-					WithHint("Log in again with: git pages login --forge %s", r.Forge)
-			}
-		case err != nil:
-			if firstErr == nil {
-				firstErr = apierr.BadGateway("forge_error", "checking your permission on %s/%s failed: %v", r.Forge, r.Path, err)
-			}
-		default:
-			perm = max(perm, repo.Permission)
-			if seen == nil {
-				seen = &repo
-			}
+	res := Result{Permission: forge.None}
+	if look.Found {
+		res.Permission = look.Repo.Permission
+		res.Observed = &projects.RepoRef{
+			Forge: r.Forge, RepoID: look.Repo.ID, RepoPath: look.Repo.Path,
+			NamespaceID: look.Repo.NamespaceID, NamespacePath: look.Repo.NamespacePath,
 		}
 	}
-	if seen != nil && s.OnRepo != nil {
-		s.OnRepo(ctx, r.Forge, *seen)
+	if look.Err != nil {
+		return res, look.Err // incomplete: not cached
 	}
-	if firstErr == nil {
-		firstErr = credErr
-	}
-	if firstErr != nil {
-		return perm, firstErr // incomplete: not cached
-	}
-	s.mu.Lock()
-	if s.cache == nil {
-		s.cache = map[key]entry{}
-	}
-	s.cache[k] = entry{perm, s.Now().Add(TTL)}
-	s.mu.Unlock()
-	return perm, nil
+	s.cache.Set(k, res.Permission)
+	return res, nil
 }
 
 // Require returns a 403/404 error unless the account has at least `need` on the repo.
-func (s *Service) Require(ctx context.Context, acc db.Account, r Repo, need forge.Permission) error {
-	p, err := s.Of(ctx, acc, r)
-	if p >= need {
-		return nil
+func (s *Service) Require(ctx context.Context, acc db.Account, r Repo, need forge.Permission) (Result, error) {
+	res, err := s.Of(ctx, acc, r)
+	if res.Permission >= need {
+		return res, nil
 	}
 	if err != nil {
-		return err // an identity we couldn't ask might have had enough
+		return res, err // an identity we couldn't ask might have had enough
 	}
-	if p == forge.None {
-		return apierr.NotFound("project_not_found", "project not found (or you can't read %s/%s)", r.Forge, r.Path)
+	if res.Permission == forge.None {
+		return res, apierr.NotFound("project_not_found", "project not found (or you can't read %s/%s)", r.Forge, r.Path)
 	}
-	return apierr.Forbidden("forbidden", "this needs %s permission on %s/%s; you have %s", need, r.Forge, r.Path, p)
+	return res, apierr.Forbidden("forbidden", "this needs %s permission on %s/%s; you have %s", need, r.Forge, r.Path, res.Permission)
 }
 
-// Invalidate drops cached entries for an account (e.g. after logout or removal).
+// Invalidate drops cached entries for an account (e.g. after logout, unlinking or removal).
 func (s *Service) Invalidate(accountID int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for k := range s.cache {
-		if k.account == accountID {
-			delete(s.cache, k)
-		}
-	}
+	s.cache.DeleteFunc(func(k key) bool { return k.account == accountID })
 }

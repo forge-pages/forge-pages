@@ -17,10 +17,11 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/auth"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/deploy"
+	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
-	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/namespaces"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
+	"github.com/forge-pages/forge-pages/server/internal/projects"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 )
 
@@ -31,10 +32,11 @@ type API struct {
 	Auth       *auth.Authenticator
 	Accounts   *accounts.Service
 	Perms      *perms.Service
+	Observer   *projects.Observer
 	Namespaces *namespaces.Service
 	Deploy     *deploy.Service
 	Domains    *domains.Service
-	Forges     forge.Registry
+	Tokens     *deploytokens.Service
 	Log        *slog.Logger
 	Now        func() time.Time
 }

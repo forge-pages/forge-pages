@@ -1,5 +1,5 @@
 // Package accounts manages accounts, forge identities, invites, sessions and the human login flows
-// (OAuth device flow, or browser + PKCE), and keeps the encrypted forge OAuth tokens fresh.
+// (OAuth device flow, or browser + PKCE). The creds package keeps the stored forge tokens fresh.
 package accounts
 
 import (
@@ -13,10 +13,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"golang.org/x/oauth2"
-
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
@@ -35,6 +34,9 @@ const (
 	RoleMember = "member"
 )
 
+// DefaultInviteTTL is how long an invite stays valid unless its creator chooses otherwise.
+const DefaultInviteTTL = 7 * 24 * time.Hour
+
 // NamespaceEnabler auto-enables personal namespaces on login (implemented by the namespaces service).
 type NamespaceEnabler interface {
 	EnablePersonal(ctx context.Context, f forge.Forge, token string, u forge.User, identityID, accountID int64) error
@@ -43,13 +45,16 @@ type NamespaceEnabler interface {
 // Service implements accounts and login.
 type Service struct {
 	Store      *store.Store
-	Forges     forge.Registry
-	Box        *secretbox.Box
+	Creds      *creds.Service
+	Box        *secretbox.Box // seals OAuth tokens of pending browser logins
 	Cfg        *config.Server
 	Namespaces NamespaceEnabler
-	Log        *slog.Logger
-	Now        func() time.Time
-	// HTTPClient is used for OAuth token exchanges.
+	// OnChange is called after an account's sessions or identities changed (logout, link, unlink,
+	// removal), e.g. to drop cached permissions.
+	OnChange func(accountID int64)
+	Log      *slog.Logger
+	Now      func() time.Time
+	// HTTPClient is used for OAuth requests the oauth2 package doesn't make (device polling).
 	HTTPClient *http.Client
 
 	loginStartMu     sync.Mutex
@@ -57,33 +62,22 @@ type Service struct {
 	loginStarts      int
 }
 
-func (s *Service) oauthCtx(ctx context.Context) context.Context {
-	return context.WithValue(ctx, oauth2.HTTPClient, s.HTTPClient)
+func (s *Service) changed(accountID int64) {
+	if s.OnChange != nil {
+		s.OnChange(accountID)
+	}
 }
 
-// CallbackURL is the OAuth redirect URI for a forge.
-func (s *Service) CallbackURL(forgeHost string) string {
-	return s.Cfg.PublicURL + "/auth/" + forgeHost + "/callback"
-}
-
-func (s *Service) forge(host string) (forge.Forge, error) {
-	f, ok := s.Forges[strings.ToLower(host)]
-	if !ok {
-		return nil, apierr.BadRequest("unknown_forge", "forge %q is not configured on this server", host).
-			WithHint("Configured forges: %s", strings.Join(s.forgeHosts(), ", "))
+// loginForge returns a forge that has login configured.
+func (s *Service) loginForge(host string) (forge.Forge, error) {
+	f, err := s.Creds.Forge(host)
+	if err != nil {
+		return nil, err
 	}
 	if !f.Config().LoginEnabled() {
 		return nil, apierr.BadRequest("login_disabled", "login with %s is not configured on this server (no OAuth app)", host)
 	}
 	return f, nil
-}
-
-func (s *Service) forgeHosts() []string {
-	var hosts []string
-	for _, f := range s.Cfg.Forges {
-		hosts = append(hosts, f.Host)
-	}
-	return hosts
 }
 
 // ---- sessions ----
@@ -120,6 +114,7 @@ func (s *Service) createSession(ctx context.Context, q *db.Queries, accountID in
 
 // Logout revokes a session. Forge tokens are discarded when the account has no sessions left.
 func (s *Service) Logout(ctx context.Context, sess db.Session) error {
+	defer s.changed(sess.AccountID)
 	return s.Store.Tx(ctx, func(q *db.Queries) error {
 		if err := q.DeleteSession(ctx, sess.ID); err != nil {
 			return err
@@ -135,108 +130,22 @@ func (s *Service) Logout(ctx context.Context, sess db.Session) error {
 	})
 }
 
-// ---- forge tokens ----
-
-// Cred is a usable forge token of one linked identity.
-type Cred struct {
-	Token      string
-	User       forge.User
-	IdentityID int64
-}
-
-// ForgeTokens returns a valid OAuth token for every identity the account has linked on a forge,
-// most recently used first, refreshing (and persisting) them as needed. An account may link several
-// users of the same forge; callers combine what each of them may do.
-//
-// Identities whose token is missing or can't be refreshed are skipped, and err reports the first
-// such problem, so err may be set alongside usable creds: callers use it as the explanation when
-// the remaining identities aren't enough. With no creds, err is always set (no_forge_identity when
-// nothing is linked on the forge).
-func (s *Service) ForgeTokens(ctx context.Context, accountID int64, forgeHost string) (creds []Cred, err error) {
-	idents, err := s.Store.ListAccountForgeIdentities(ctx, db.ListAccountForgeIdentitiesParams{AccountID: accountID, Forge: forgeHost})
-	if err != nil {
-		return nil, err
-	}
-	if len(idents) == 0 {
-		return nil, apierr.Forbidden("no_forge_identity", "your account has no linked identity on %s", forgeHost).
-			WithHint("Link one with: git pages link --forge %s", forgeHost)
-	}
-	var first error
-	for _, ident := range idents {
-		c, err := s.IdentityToken(ctx, ident)
-		if err != nil {
-			if first == nil {
-				first = err
-			}
-			continue
-		}
-		creds = append(creds, c)
-	}
-	return creds, first
-}
-
-// IdentityToken returns a valid token for one identity, refreshing (and persisting) it if needed.
-func (s *Service) IdentityToken(ctx context.Context, ident db.ForgeIdentity) (Cred, error) {
-	forgeHost := ident.Forge
-	user := forge.User{ID: ident.ForgeUserID, Username: ident.Username}
-	who := forgeHost + "/" + ident.Username
-	access, err := s.Box.Open(ident.AccessToken)
-	if err != nil {
-		return Cred{}, err
-	}
-	if access == "" {
-		return Cred{}, apierr.Unauthorized("forge_token_missing", "no stored token for %s", who).
-			WithHint("Log in again with: git pages login --forge %s", forgeHost)
-	}
-	tok := &oauth2.Token{AccessToken: access}
-	if ident.TokenExpiry != nil {
-		tok.Expiry = time.Unix(*ident.TokenExpiry, 0)
-	}
-	if tok.Expiry.IsZero() || tok.Expiry.After(s.Now().Add(time.Minute)) {
-		return Cred{Token: access, User: user, IdentityID: ident.ID}, nil
-	}
-	refresh, err := s.Box.Open(ident.RefreshToken)
-	if err != nil || refresh == "" {
-		return Cred{}, apierr.Unauthorized("forge_token_expired", "the token for %s expired", who).
-			WithHint("Log in again with: git pages login --forge %s", forgeHost)
-	}
-	f, ok := s.Forges[forgeHost]
-	if !ok {
-		return Cred{}, apierr.BadRequest("unknown_forge", "forge %q is no longer configured", forgeHost)
-	}
-	tok.RefreshToken = refresh
-	tok.Expiry = s.Now().Add(-time.Second) // force refresh
-	newTok, err := f.OAuthConfig(s.CallbackURL(forgeHost)).TokenSource(s.oauthCtx(ctx), tok).Token()
-	if err != nil {
-		return Cred{}, apierr.Unauthorized("forge_token_expired", "refreshing the token for %s failed: %v", who, err).
-			WithHint("Log in again with: git pages login --forge %s", forgeHost)
-	}
-	if err := s.Store.UpdateIdentityTokens(ctx, s.tokenParams(ident.ID, newTok)); err != nil {
-		return Cred{}, err
-	}
-	return Cred{Token: newTok.AccessToken, User: user, IdentityID: ident.ID}, nil
-}
-
-func (s *Service) tokenParams(identID int64, t *oauth2.Token) db.UpdateIdentityTokensParams {
-	p := db.UpdateIdentityTokensParams{
-		AccessToken: s.Box.Seal(t.AccessToken), RefreshToken: s.Box.Seal(t.RefreshToken),
-		UpdatedAt: s.Now().Unix(), ID: identID,
-	}
-	if !t.Expiry.IsZero() {
-		p.TokenExpiry = store.Ptr(t.Expiry.Unix())
-	}
-	return p
-}
-
 // ---- invites ----
 
-// CreateInvite creates an invite and returns its code (shown once).
-func (s *Service) CreateInvite(ctx context.Context, by db.Account, role string, ttl time.Duration) (db.Invite, string, error) {
+func validRole(role string) error {
 	if role != RoleAdmin && role != RoleMember {
-		return db.Invite{}, "", apierr.BadRequest("invalid_role", "role must be admin or member")
+		return apierr.BadRequest("invalid_role", "role must be admin or member")
+	}
+	return nil
+}
+
+// CreateInvite creates an invite and returns its code (shown once). ttl <= 0 means DefaultInviteTTL.
+func (s *Service) CreateInvite(ctx context.Context, by db.Account, role string, ttl time.Duration) (db.Invite, string, error) {
+	if err := validRole(role); err != nil {
+		return db.Invite{}, "", err
 	}
 	if ttl <= 0 {
-		ttl = 7 * 24 * time.Hour
+		ttl = DefaultInviteTTL
 	}
 	code := secretbox.NewToken(InvitePrefix)
 	now := s.Now()
@@ -258,29 +167,80 @@ func (s *Service) RevokeInvite(ctx context.Context, id int64) error {
 
 // ---- users ----
 
-// SetRole promotes or demotes an account. The last admin can't be demoted.
-func (s *Service) SetRole(ctx context.Context, id int64, role string) (db.Account, error) {
-	if role != RoleAdmin && role != RoleMember {
-		return db.Account{}, apierr.BadRequest("invalid_role", "role must be admin or member")
+func getAccount(ctx context.Context, q *db.Queries, id int64) (db.Account, error) {
+	acc, err := q.GetAccount(ctx, id)
+	if store.IsNotFound(err) {
+		return acc, apierr.NotFound("user_not_found", "account %d not found", id)
+	}
+	return acc, err
+}
+
+// ensureNotLastAdmin returns denied if acc is the only admin.
+func ensureNotLastAdmin(ctx context.Context, q *db.Queries, acc db.Account, denied *apierr.Error) error {
+	if acc.Role != RoleAdmin {
+		return nil
+	}
+	n, err := q.CountAdmins(ctx)
+	if err != nil {
+		return err
+	}
+	if n <= 1 {
+		return denied
+	}
+	return nil
+}
+
+// Patch changes an account. Nil fields stay as they are.
+type Patch struct {
+	Role *string // RoleAdmin or RoleMember (case-insensitive)
+	Name *string
+}
+
+// Update applies a patch in one transaction. The last admin can't be demoted. Names are display
+// names: they needn't be unique, and logins never overwrite them (a new account starts with its
+// forge username).
+func (s *Service) Update(ctx context.Context, id int64, p Patch) (db.Account, error) {
+	if p.Role == nil && p.Name == nil {
+		return db.Account{}, apierr.BadRequest("nothing_to_change", "set role, name or both")
+	}
+	var role, name string
+	if p.Name != nil {
+		var err error
+		if name, err = CleanName(*p.Name); err != nil {
+			return db.Account{}, err
+		}
+	}
+	if p.Role != nil {
+		role = strings.ToLower(*p.Role)
+		if err := validRole(role); err != nil {
+			return db.Account{}, err
+		}
 	}
 	var acc db.Account
 	err := s.Store.Tx(ctx, func(q *db.Queries) error {
 		var err error
-		if acc, err = q.GetAccount(ctx, id); err != nil {
-			if store.IsNotFound(err) {
-				return apierr.NotFound("user_not_found", "account %d not found", id)
-			}
+		if acc, err = getAccount(ctx, q, id); err != nil {
 			return err
 		}
-		if acc.Role == RoleAdmin && role == RoleMember {
-			if n, err := q.CountAdmins(ctx); err != nil {
-				return err
-			} else if n <= 1 {
-				return apierr.Conflict("last_admin", "the last admin can't be demoted").WithHint("Promote another account first.")
+		if p.Role != nil && role != acc.Role {
+			if role == RoleMember {
+				denied := apierr.Conflict("last_admin", "the last admin can't be demoted").WithHint("Promote another account first.")
+				if err := ensureNotLastAdmin(ctx, q, acc, denied); err != nil {
+					return err
+				}
 			}
+			if err := q.SetAccountRole(ctx, db.SetAccountRoleParams{Role: role, ID: id}); err != nil {
+				return err
+			}
+			acc.Role = role
 		}
-		acc.Role = role
-		return q.SetAccountRole(ctx, db.SetAccountRoleParams{Role: role, ID: id})
+		if p.Name != nil {
+			if err := q.SetAccountName(ctx, db.SetAccountNameParams{Name: name, ID: id}); err != nil {
+				return err
+			}
+			acc.Name = name
+		}
+		return nil
 	})
 	return acc, err
 }
@@ -302,52 +262,27 @@ func CleanName(name string) (string, error) {
 	return name, nil
 }
 
-// SetName renames an account. Names are display names: they needn't be unique, and logins never
-// overwrite them (a new account starts with its forge username).
-func (s *Service) SetName(ctx context.Context, id int64, name string) (db.Account, error) {
-	name, err := CleanName(name)
-	if err != nil {
-		return db.Account{}, err
-	}
-	var acc db.Account
-	err = s.Store.Tx(ctx, func(q *db.Queries) error {
-		var err error
-		if acc, err = q.GetAccount(ctx, id); err != nil {
-			if store.IsNotFound(err) {
-				return apierr.NotFound("user_not_found", "account %d not found", id)
-			}
-			return err
-		}
-		acc.Name = name
-		return q.SetAccountName(ctx, db.SetAccountNameParams{Name: name, ID: id})
-	})
-	return acc, err
-}
-
 // Remove deletes an account: identities, sessions, namespace memberships and the deploy tokens it
 // created go with it (foreign-key cascades). Its identities' personal namespaces are disabled; orgs
 // stay enabled, orphaned if it was their last member (ADR-0009).
 func (s *Service) Remove(ctx context.Context, id int64) error {
-	return s.Store.Tx(ctx, func(q *db.Queries) error {
-		acc, err := q.GetAccount(ctx, id)
-		if store.IsNotFound(err) {
-			return apierr.NotFound("user_not_found", "account %d not found", id)
-		}
+	err := s.Store.Tx(ctx, func(q *db.Queries) error {
+		acc, err := getAccount(ctx, q, id)
 		if err != nil {
 			return err
 		}
-		if acc.Role == RoleAdmin {
-			if n, err := q.CountAdmins(ctx); err != nil {
-				return err
-			} else if n <= 1 {
-				return apierr.Conflict("last_admin", "the last admin can't be removed")
-			}
+		if err := ensureNotLastAdmin(ctx, q, acc, apierr.Conflict("last_admin", "the last admin can't be removed")); err != nil {
+			return err
 		}
 		if err := q.DeleteAccount(ctx, id); err != nil {
 			return err
 		}
 		return s.disableMemberlessPersonal(ctx, q)
 	})
+	if err == nil {
+		s.changed(id)
+	}
+	return err
 }
 
 // disableMemberlessPersonal disables personal namespaces whose identity is gone.
@@ -388,6 +323,7 @@ func (s *Service) Unlink(ctx context.Context, accountID, identityID int64) (db.F
 		return s.disableMemberlessPersonal(ctx, q)
 	})
 	if err == nil {
+		s.changed(accountID)
 		s.Log.Info("identity unlinked", "account", accountID, "forge", ident.Forge, "user", ident.Username)
 	}
 	return ident, err

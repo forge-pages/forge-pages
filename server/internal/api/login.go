@@ -6,13 +6,14 @@ import (
 	"strings"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
 type loginStartReq struct {
 	Forge  string `json:"forge"`
 	Invite string `json:"invite"`
-	Mode   string `json:"mode"` // "" (auto) | device | browser
+	Mode   string `json:"mode"` // "" (auto), accounts.LoginDevice or accounts.LoginBrowser
 }
 
 const loginBodyLimit = 2048
@@ -69,7 +70,7 @@ func (a *API) loginPoll(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if res.Status != "done" {
+	if res.Status != accounts.PollDone {
 		return map[string]string{"status": res.Status}, nil
 	}
 	if res.LinkedTo != nil {
@@ -77,14 +78,13 @@ func (a *API) loginPoll(r *request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		a.Perms.Invalidate(acc.ID) // the new identity may grant more
-		return map[string]any{"status": "done", "linked": true, "account": accountViewOf(acc)}, nil
+		return map[string]any{"status": res.Status, "linked": true, "account": accountViewOf(acc)}, nil
 	}
 	acc, _, err := a.Accounts.Authenticate(r.ctx(), res.SessionToken)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": "done", "session_token": res.SessionToken, "account": accountViewOf(acc)}, nil
+	return map[string]any{"status": res.Status, "session_token": res.SessionToken, "account": accountViewOf(acc)}, nil
 }
 
 // POST /api/v1/auth/logout
@@ -93,7 +93,6 @@ func (a *API) logout(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.Perms.Invalidate(p.Account.ID)
 	return nil, a.Accounts.Logout(r.ctx(), *p.Session)
 }
 
@@ -117,15 +116,22 @@ func rejectBrowserHead(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusMethodNotAllowed)
 }
 
+// renderError shows a failed browser login. Only API errors are shown; others are logged.
+func (a *API) renderError(w http.ResponseWriter, r *http.Request, err error) {
+	status, msg := http.StatusInternalServerError, "internal error"
+	if e, ok := apierr.As(err); ok {
+		status, msg = e.Status, e.Error()
+	} else {
+		a.Log.Error("browser login", "path", r.URL.Path, "err", err)
+	}
+	renderResult(w, status, "", msg)
+}
+
 // GET /auth/{forge}/start?req=<id>
 func (a *API) browserStart(w http.ResponseWriter, r *http.Request) {
 	u, err := a.Accounts.BrowserStart(r.Context(), r.PathValue("forge"), r.URL.Query().Get("req"))
 	if err != nil {
-		status := http.StatusBadRequest
-		if e, ok := apierr.As(err); ok {
-			status = e.Status
-		}
-		renderResult(w, status, "", err.Error())
+		a.renderError(w, r, err)
 		return
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -137,14 +143,7 @@ func (a *API) browserCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	confirmation, err := a.Accounts.BrowserCallback(r.Context(), r.PathValue("forge"), q.Get("state"), q.Get("code"), q.Get("error"))
 	if err != nil {
-		status := http.StatusInternalServerError
-		msg := "internal error"
-		if e, ok := apierr.As(err); ok {
-			status, msg = e.Status, e.Error()
-		} else {
-			a.Log.Error("browser login callback", "err", err)
-		}
-		renderResult(w, status, "", msg)
+		a.renderError(w, r, err)
 		return
 	}
 	renderResult(w, http.StatusOK, confirmation, "")

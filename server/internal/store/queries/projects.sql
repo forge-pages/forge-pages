@@ -77,3 +77,6 @@ SELECT COUNT(*) FROM projects WHERE name = ?;
 
 -- name: PreviewExists :one
 SELECT COUNT(*) FROM previews v JOIN projects p ON p.id = v.project_id WHERE p.name = ? AND v.number = ?;
+
+-- name: CountPreviewsByProject :many
+SELECT project_id, COUNT(*) AS previews FROM previews GROUP BY project_id;

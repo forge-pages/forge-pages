@@ -1,18 +1,17 @@
 package api
 
 import (
-	"errors"
-	"strings"
+	"context"
+	"net/http"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
-	"github.com/forge-pages/forge-pages/server/internal/auth"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
+	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
-	"github.com/forge-pages/forge-pages/server/internal/perms"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
-	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
@@ -27,26 +26,75 @@ func tsp(v *int64) *time.Time {
 	return &t
 }
 
-func (a *API) projectView(r *request, p db.Project, perm string) apitypes.Project {
+// projectExtras are the per-project facts a project view shows besides the project row.
+type projectExtras struct {
+	previews map[int64]int64     // preview count by project ID
+	domains  map[int64]db.Domain // domain claim by project ID
+}
+
+// allExtras loads the extras of every project.
+func (a *API) allExtras(ctx context.Context) (projectExtras, error) {
+	x := projectExtras{previews: map[int64]int64{}, domains: map[int64]db.Domain{}}
+	counts, err := a.Store.CountPreviewsByProject(ctx)
+	if err != nil {
+		return x, err
+	}
+	for _, c := range counts {
+		x.previews[c.ProjectID] = c.Previews
+	}
+	ds, err := a.Store.ListDomains(ctx)
+	if err != nil {
+		return x, err
+	}
+	for _, d := range ds {
+		x.domains[d.ProjectID] = d
+	}
+	return x, nil
+}
+
+// extrasOf loads the extras of one project.
+func (a *API) extrasOf(ctx context.Context, p db.Project) (projectExtras, error) {
+	x := projectExtras{previews: map[int64]int64{}, domains: map[int64]db.Domain{}}
+	pvs, err := a.Store.ListPreviews(ctx, p.ID)
+	if err != nil {
+		return x, err
+	}
+	x.previews[p.ID] = int64(len(pvs))
+	d, err := a.Store.GetProjectDomain(ctx, p.ID)
+	if err == nil {
+		x.domains[p.ID] = d
+	} else if !store.IsNotFound(err) {
+		return x, err
+	}
+	return x, nil
+}
+
+func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permission, x projectExtras) (apitypes.Project, error) {
 	v := apitypes.Project{
 		Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, RepoID: p.ForgeRepoID, ProductionBranch: p.ProductionBranch,
-		URL: a.Deploy.EnvironmentURL(p.Name, 0), ActiveDeployment: p.ActiveDeploymentID, Permission: perm,
+		URL: a.Deploy.EnvironmentURL(p.Name, 0), ActiveDeployment: p.ActiveDeploymentID, Permission: perm.String(),
 		Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: ts(p.CreatedAt), UpdatedAt: ts(p.UpdatedAt),
+		Previews: int(x.previews[p.ID]),
 	}
-	if ok, err := a.Namespaces.Allowed(r.ctx(), p.Forge, p.NamespaceID, p.NamespacePath); err == nil {
-		v.NamespaceEnabled = ok
+	var err error
+	if v.NamespaceEnabled, err = a.Namespaces.Allowed(ctx, p.Forge, p.NamespaceID, p.NamespacePath); err != nil {
+		return v, err
 	}
-	if pvs, err := a.Store.ListPreviews(r.ctx(), p.ID); err == nil {
-		v.Previews = len(pvs)
+	if d, ok := x.domains[p.ID]; ok {
+		v.Domain = a.domainView(p, d)
 	}
-	if d, err := a.Store.GetProjectDomain(r.ctx(), p.ID); err == nil {
-		st := a.Domains.StatusOf(p, d)
-		v.Domain = &apitypes.Domain{
-			Domain: st.Domain, Verified: st.Verified, LastError: st.LastError, FailingSince: tsp(st.FailingSince),
-			CNAMETarget: st.CNAMETarget, TXTRecord: st.TXTRecord, TXTValue: st.TXTValue,
-		}
+	return v, nil
+}
+
+func (a *API) domainView(p db.Project, d db.Domain) *apitypes.Domain {
+	return domainStatusView(a.Domains.StatusOf(p, d))
+}
+
+func domainStatusView(st domains.Status) *apitypes.Domain {
+	return &apitypes.Domain{
+		Domain: st.Domain, Verified: st.Verified, LastError: st.LastError, FailingSince: tsp(st.FailingSince),
+		CNAMETarget: st.CNAMETarget, TXTRecord: st.TXTRecord, TXTValue: st.TXTValue,
 	}
-	return v
 }
 
 // GET /api/v1/projects: projects the caller can read.
@@ -59,12 +107,21 @@ func (a *API) listProjects(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	x, err := a.allExtras(r.ctx())
+	if err != nil {
+		return nil, err
+	}
 	out := []apitypes.Project{}
 	var lastErr error
 	for _, p := range ps {
-		perm, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
-		if perm >= forge.Read {
-			out = append(out, a.projectView(r, a.fresh(r, p), perm.String()))
+		res, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
+		p = a.observed(r, p, res)
+		if res.Permission >= forge.Read {
+			v, err := a.projectView(r.ctx(), p, res.Permission, x)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, v)
 		} else if err != nil {
 			lastErr = err
 		}
@@ -77,12 +134,19 @@ func (a *API) listProjects(r *request) (any, error) {
 
 // GET /api/v1/projects/{p}
 func (a *API) getProject(r *request) (any, error) {
-	p, err := a.project(r, forge.Read)
+	p, perm, err := a.projectWithPermission(r, forge.Read)
 	if err != nil {
 		return nil, err
 	}
-	perm, _ := a.Perms.Of(r.ctx(), *r.principal.Account, repoOf(p))
-	return a.projectView(r, p, perm.String()), nil
+	return a.fullProjectView(r, p, perm)
+}
+
+func (a *API) fullProjectView(r *request, p db.Project, perm forge.Permission) (apitypes.Project, error) {
+	x, err := a.extrasOf(r.ctx(), p)
+	if err != nil {
+		return apitypes.Project{}, err
+	}
+	return a.projectView(r.ctx(), p, perm, x)
 }
 
 // PATCH /api/v1/projects/{p} {"production_branch": "..."}
@@ -100,7 +164,7 @@ func (a *API) patchProject(r *request) (any, error) {
 			return nil, err
 		}
 	}
-	return a.projectView(r, p, forge.Admin.String()), nil
+	return a.fullProjectView(r, p, forge.Admin)
 }
 
 // DELETE /api/v1/projects/{p}
@@ -216,90 +280,13 @@ func tokenViewOf(t db.DeployToken) tokenView {
 	}
 }
 
-// tokenRepo resolves {p} to a repository and requires admin on it. Unlike other endpoints, {p} may
-// name a repository that has no project yet (tokens are created before the first deploy).
-func (a *API) tokenRepo(r *request, issue bool) (forge.Repo, string, error) {
-	pr, err := r.human()
-	if err != nil {
-		return forge.Repo{}, "", err
-	}
-	ref := strings.Trim(r.PathValue("p"), "/")
-	if p, err := projects.Resolve(r.ctx(), a.Store.Queries, ref); err == nil {
-		if issue {
-			// Check permissions and bind the token to the owner from the same live lookup.
-			return a.tokenRepoOnForge(r, *pr.Account, p.Forge, p.ForgeRepoID, p.RepoPath)
-		}
-		if err := a.Perms.Require(r.ctx(), *pr.Account, repoOf(p), forge.Admin); err != nil {
-			return forge.Repo{}, "", err
-		}
-		return forge.Repo{ID: p.ForgeRepoID, Path: p.RepoPath, NamespaceID: p.NamespaceID, NamespacePath: p.NamespacePath}, p.Forge, nil
-	} else if !errors.Is(err, projects.ErrNotFound) {
-		return forge.Repo{}, "", err
-	}
-	host, path, ok := strings.Cut(ref, "/")
-	if !ok {
-		return forge.Repo{}, "", apierr.NotFound("project_not_found", "project %q not found", ref).
-			WithHint("For a repo that hasn't deployed yet, use <forge host>/<owner>/<repo>.")
-	}
-	return a.tokenRepoOnForge(r, *pr.Account, strings.ToLower(host), "", path)
-}
-
-func (a *API) tokenRepoOnForge(r *request, account db.Account, host, id, path string) (forge.Repo, string, error) {
-	f, ok := a.Forges[host]
-	if !ok {
-		return forge.Repo{}, "", apierr.BadRequest("unknown_forge", "forge %q is not configured on this server", host)
-	}
-	if id != "" && account.Role == "admin" {
-		if repo, err := f.RepoByID(r.ctx(), "", id); err == nil && repo.ID == id && repo.NamespaceID != "" {
-			return repo, host, nil
-		}
-	}
-	creds, credErr := a.Accounts.ForgeTokens(r.ctx(), account.ID, host)
-	if len(creds) == 0 {
-		return forge.Repo{}, "", credErr
-	}
-	// Use whichever of the account's identities on the forge has the most access.
-	var repo forge.Repo
-	found := false
-	lookup, ref := f.RepoByPath, path
-	if id != "" {
-		lookup, ref = f.RepoByID, id
-	}
-	for _, c := range creds {
-		cur, err := lookup(r.ctx(), c.Token, ref)
-		if errors.Is(err, forge.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return forge.Repo{}, "", apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, path, err)
-		}
-		if cur.ID == "" || cur.NamespaceID == "" || (id != "" && cur.ID != id) {
-			continue
-		}
-		if !found || cur.Permission > repo.Permission {
-			repo, found = cur, true
-		}
-	}
-	enough := found && (repo.Permission >= forge.Admin || account.Role == "admin")
-	if !enough && credErr != nil {
-		return forge.Repo{}, "", credErr // an identity we couldn't use might have access
-	}
-	if !found {
-		return forge.Repo{}, "", apierr.NotFound("repo_not_found", "%s/%s doesn't exist (or you can't see it)", host, path)
-	}
-	if account.Role != "admin" && repo.Permission < forge.Admin {
-		return forge.Repo{}, "", apierr.Forbidden("forbidden", "creating deploy tokens needs admin permission on %s/%s", host, repo.Path)
-	}
-	return repo, host, nil
-}
-
-// GET /api/v1/projects/{p}/tokens
+// GET /api/v1/projects/{p}/tokens. {p} may name a repository that has no project yet.
 func (a *API) listTokens(r *request) (any, error) {
-	repo, host, err := a.tokenRepo(r, false)
+	pr, err := r.human()
 	if err != nil {
 		return nil, err
 	}
-	ts, err := a.Store.ListRepoDeployTokens(r.ctx(), db.ListRepoDeployTokensParams{Forge: host, ForgeRepoID: repo.ID})
+	ts, err := a.Tokens.List(r.ctx(), *pr.Account, r.PathValue("p"))
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +299,7 @@ func (a *API) listTokens(r *request) (any, error) {
 
 // POST /api/v1/projects/{p}/tokens {"allow_production": false, "expires": "365d", "description": ""}
 func (a *API) createToken(r *request) (any, error) {
-	repo, host, err := a.tokenRepo(r, true)
+	pr, err := r.human()
 	if err != nil {
 		return nil, err
 	}
@@ -324,30 +311,21 @@ func (a *API) createToken(r *request) (any, error) {
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	var expires *int64
+	opts := deploytokens.Options{AllowProduction: body.AllowProduction, Description: body.Description}
 	if body.Expires != "" && body.Expires != "never" {
 		d, err := config.ParseDuration(body.Expires)
 		if err != nil || d <= 0 {
 			return nil, apierr.BadRequest("invalid_expiry", "expires must be a duration like 90d, or \"never\"")
 		}
-		expires = store.Ptr(a.Now().Add(d).Unix())
+		opts.TTL = d
 	}
-	allow := int64(0)
-	if body.AllowProduction {
-		allow = 1
-	}
-	secret := secretbox.NewToken(auth.DeployTokenPrefix)
-	t, err := a.Store.CreateDeployToken(r.ctx(), db.CreateDeployTokenParams{
-		TokenHash: secretbox.Hash(secret), Forge: host, ForgeRepoID: repo.ID, RepoPath: repo.Path,
-		NamespaceID: repo.NamespaceID, NamespacePath: repo.NamespacePath, Description: body.Description,
-		AllowProduction: allow, CreatedBy: r.principal.Account.ID, CreatedAt: a.Now().Unix(), ExpiresAt: expires,
-	})
+	t, secret, err := a.Tokens.Issue(r.ctx(), *pr.Account, r.PathValue("p"), opts)
 	if err != nil {
 		return nil, err
 	}
 	v := tokenViewOf(t)
 	v.Token = secret
-	r.status = 201
+	r.status = http.StatusCreated
 	return v, nil
 }
 
@@ -361,21 +339,7 @@ func (a *API) revokeToken(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, err := a.Store.GetDeployToken(r.ctx(), id)
-	if store.IsNotFound(err) {
-		return nil, apierr.NotFound("token_not_found", "deploy token %d not found", id)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := a.Perms.Require(r.ctx(), *pr.Account, repoOfToken(t), forge.Admin); err != nil {
-		return nil, err
-	}
-	return nil, a.Store.DeleteDeployToken(r.ctx(), id)
-}
-
-func repoOfToken(t db.DeployToken) perms.Repo {
-	return perms.Repo{Forge: t.Forge, RepoID: t.ForgeRepoID, Path: t.RepoPath}
+	return nil, a.Tokens.Revoke(r.ctx(), *pr.Account, id)
 }
 
 // ---- domains ----
@@ -393,7 +357,7 @@ func (a *API) domainStatus(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"project": p.Name, "domain": a.projectView(r, p, "").Domain, "checked_at": tsp(d.LastCheckedAt)}, nil
+	return map[string]any{"project": p.Name, "domain": a.domainView(p, d), "checked_at": tsp(d.LastCheckedAt)}, nil
 }
 
 // POST /api/v1/projects/{p}/domain/recheck
@@ -410,5 +374,5 @@ func (a *API) domainRecheck(r *request) (any, error) {
 		return nil, apierr.NotFound("no_domain", "%s has no custom domain", p.Name).
 			WithHint("Set `domain:` in forge-pages.yml and deploy production.")
 	}
-	return map[string]any{"project": p.Name, "domain": a.projectView(r, p, "").Domain}, nil
+	return map[string]any{"project": p.Name, "domain": domainStatusView(*st)}, nil
 }

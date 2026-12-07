@@ -472,6 +472,11 @@ func defaultIssuer(f Forge) string {
 	}
 }
 
+// OAuthCallbackURL is the OAuth redirect URI for logins with a forge.
+func (c *Server) OAuthCallbackURL(forgeHost string) string {
+	return c.PublicURL + "/auth/" + forgeHost + "/callback"
+}
+
 // EncryptionKeyBytes returns the decoded 32-byte key, or nil if none is configured.
 func (c *Server) EncryptionKeyBytes() []byte { return c.encryptionKey }
 

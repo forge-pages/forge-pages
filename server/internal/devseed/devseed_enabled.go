@@ -11,6 +11,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/forge-pages/forge-pages/server/internal/accounts"
+	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -26,7 +28,7 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 	now := time.Now().Unix()
 	far := time.Now().AddDate(10, 0, 0).Unix()
 	return st.Tx(ctx, func(q *db.Queries) error {
-		accounts, err := q.ListAccounts(ctx)
+		existing, err := q.ListAccounts(ctx)
 		if err != nil {
 			return err
 		}
@@ -34,7 +36,7 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 		for _, a := range seed.Accounts {
 			role := a.Role
 			if role == "" {
-				role = "member"
+				role = accounts.RoleMember
 			}
 			var acc *db.Account
 			for _, id := range a.Identities {
@@ -47,9 +49,9 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 					break
 				}
 			}
-			for i := range accounts {
-				if acc == nil && strings.EqualFold(accounts[i].Name, a.Name) {
-					acc = &accounts[i]
+			for i := range existing {
+				if acc == nil && strings.EqualFold(existing[i].Name, a.Name) {
+					acc = &existing[i]
 				}
 			}
 			if acc == nil {
@@ -58,7 +60,7 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 					return err
 				}
 				acc = &created
-				accounts = append(accounts, created)
+				existing = append(existing, created)
 			} else if acc.Role != role {
 				if err := q.SetAccountRole(ctx, db.SetAccountRoleParams{Role: role, ID: acc.ID}); err != nil {
 					return err
@@ -89,7 +91,7 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 		for _, n := range seed.Namespaces {
 			kind := n.Kind
 			if kind == "" {
-				kind = "org"
+				kind = forge.KindOrg
 			}
 			ns, err := q.UpsertNamespace(ctx, db.UpsertNamespaceParams{
 				Forge: n.Forge, ForgeNamespaceID: n.ID, Path: n.Path, Kind: kind, EnabledAt: now,
@@ -110,7 +112,7 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 		for _, inv := range seed.Invites {
 			role := inv.Role
 			if role == "" {
-				role = "member"
+				role = accounts.RoleMember
 			}
 			if _, err := q.GetInviteByHash(ctx, secretbox.Hash(inv.Code)); store.IsNotFound(err) {
 				if _, err := q.CreateInvite(ctx, db.CreateInviteParams{CodeHash: secretbox.Hash(inv.Code), Role: role, CreatedAt: now, ExpiresAt: far}); err != nil {

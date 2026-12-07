@@ -9,6 +9,38 @@ import (
 	"context"
 )
 
+const countPreviewsByProject = `-- name: CountPreviewsByProject :many
+SELECT project_id, COUNT(*) AS previews FROM previews GROUP BY project_id
+`
+
+type CountPreviewsByProjectRow struct {
+	ProjectID int64
+	Previews  int64
+}
+
+func (q *Queries) CountPreviewsByProject(ctx context.Context) ([]CountPreviewsByProjectRow, error) {
+	rows, err := q.db.QueryContext(ctx, countPreviewsByProject)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountPreviewsByProjectRow{}
+	for rows.Next() {
+		var i CountPreviewsByProjectRow
+		if err := rows.Scan(&i.ProjectID, &i.Previews); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at

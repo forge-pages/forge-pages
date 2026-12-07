@@ -44,11 +44,17 @@ type User struct {
 	Username string
 }
 
+// Namespace kinds.
+const (
+	KindUser = "user" // a user's personal namespace
+	KindOrg  = "org"  // an organization or group
+)
+
 // Namespace is a forge user or organization/group.
 type Namespace struct {
 	ID   string
 	Path string
-	Kind string // user | org
+	Kind string // KindUser or KindOrg
 }
 
 // Repo is a repository with the caller's permission on it.

@@ -85,43 +85,55 @@ func ResolveTarget(c Caller, req apitypes.DeployRequest) (int, error) {
 	if req.Preview < 0 {
 		return 0, apierr.BadRequest("invalid_preview", "preview number must be positive")
 	}
+	wantPreview := want == apitypes.DeployTargetPreview || (want == apitypes.DeployTargetAuto && req.Preview > 0)
 	if c.Token != nil {
-		switch {
-		case want == apitypes.DeployTargetPreview || (want == apitypes.DeployTargetAuto && req.Preview > 0):
-			if req.Preview <= 0 {
-				return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs a PR number (--preview <n>)")
-			}
-			return req.Preview, nil
-		case c.Token.AllowProduction == 0:
-			return 0, apierr.Forbidden("production_not_allowed", "this deploy token may only deploy previews").
-				WithHint("Pass --preview <n>, or create a token with --allow-production.")
-		}
-		return 0, nil
+		return resolveTokenTarget(c.Token, wantPreview, req.Preview)
 	}
-	id := c.CI
+	return resolveCITarget(c.CI, want == apitypes.DeployTargetProduction, wantPreview, req.Preview)
+}
+
+// resolveTokenTarget: deploy tokens deploy the preview the request names, or production if the
+// token allows it.
+func resolveTokenTarget(t *db.DeployToken, wantPreview bool, preview int) (int, error) {
+	switch {
+	case wantPreview:
+		if preview <= 0 {
+			return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs a PR number (--preview <n>)")
+		}
+		return preview, nil
+	case t.AllowProduction == 0:
+		return 0, apierr.Forbidden("production_not_allowed", "this deploy token may only deploy previews").
+			WithHint("Pass --preview <n>, or create a token with --allow-production.")
+	}
+	return 0, nil
+}
+
+// resolveCITarget: CI identity tokens deploy the preview of the pull request they were issued
+// for, or production for runs that aren't for a pull request.
+func resolveCITarget(id *oidc.Identity, wantProduction, wantPreview bool, preview int) (int, error) {
 	if id.PRNumber > 0 {
 		// The PR number comes from the token; nothing in the request can change it.
-		if want == apitypes.DeployTargetProduction {
+		if wantProduction {
 			return 0, apierr.Forbidden("production_from_pr", "pull request runs (%s) can't deploy production", id.Ref)
 		}
-		if req.Preview > 0 && req.Preview != id.PRNumber {
-			return 0, apierr.Forbidden("preview_mismatch", "this token belongs to PR #%d, not #%d", id.PRNumber, req.Preview)
+		if preview > 0 && preview != id.PRNumber {
+			return 0, apierr.Forbidden("preview_mismatch", "this token belongs to PR #%d, not #%d", id.PRNumber, preview)
 		}
 		return id.PRNumber, nil
 	}
 	if id.EventName == "pull_request" || id.EventName == "pull_request_target" {
 		return 0, apierr.Forbidden("preview_not_allowed", "this pull request token does not identify a preview")
 	}
-	if want == apitypes.DeployTargetPreview || (want == apitypes.DeployTargetAuto && req.Preview > 0) {
+	if wantPreview {
 		// GitLab tokens don't carry the MR number: trust the CLI inside merge request pipelines (spec 9, Q4).
 		if id.ForgeType == config.ForgeGitLab || (id.ForgeType == config.ForgeFake && id.PipelineSource != "") {
 			if id.PipelineSource != "merge_request_event" {
 				return 0, apierr.Forbidden("preview_not_allowed", "previews need a merge request pipeline (pipeline_source is %q)", id.PipelineSource)
 			}
-			if req.Preview <= 0 {
+			if preview <= 0 {
 				return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs the merge request IID")
 			}
-			return req.Preview, nil
+			return preview, nil
 		}
 		return 0, apierr.Forbidden("preview_not_allowed", "this run is not for a pull request (ref %s), so it can't deploy a preview", id.Ref)
 	}
@@ -130,6 +142,32 @@ func ResolveTarget(c Caller, req apitypes.DeployRequest) (int, error) {
 		return 0, apierr.Forbidden("production_from_pr", "merge request pipelines can't deploy production")
 	}
 	return 0, nil
+}
+
+// AuthorizePreviewDelete resolves the project whose preview n a CI caller deletes: the project of
+// the caller's own repository, which ref must name unless it is "_". found is false when the
+// repository has no project. A CI identity token must be one that may deploy preview n.
+func (s *Service) AuthorizePreviewDelete(ctx context.Context, c Caller, ref string, n int) (p db.Project, found bool, err error) {
+	repo := c.Repo()
+	p, err = s.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: repo.Forge, ForgeRepoID: repo.RepoID})
+	if store.IsNotFound(err) {
+		return p, false, nil
+	}
+	if err != nil {
+		return p, false, err
+	}
+	if ref != "_" {
+		named, err := projects.Resolve(ctx, s.Store.Queries, ref)
+		if err != nil || named.ID != p.ID {
+			return p, false, apierr.Forbidden("forbidden", "this token may only manage %s/%s", repo.Forge, repo.RepoPath)
+		}
+	}
+	if c.CI != nil {
+		if _, err := resolveCITarget(c.CI, false, true, n); err != nil {
+			return p, false, err
+		}
+	}
+	return p, true, nil
 }
 
 // Deploy authorizes, extracts and activates a deployment.

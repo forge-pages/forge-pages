@@ -11,15 +11,14 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
+	"github.com/forge-pages/forge-pages/server/internal/creds"
+	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
-
-// DeployTokenPrefix marks deploy tokens.
-const DeployTokenPrefix = "fp_"
 
 // Principal is an authenticated caller.
 type Principal struct {
@@ -35,6 +34,7 @@ func (p *Principal) IsHuman() bool { return p != nil && p.Account != nil }
 // Authenticator dispatches bearer tokens.
 type Authenticator struct {
 	Accounts *accounts.Service
+	Creds    *creds.Service
 	Forges   forge.Registry
 	Verifier *oidc.Verifier
 	Store    *store.Store
@@ -62,7 +62,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 			return nil, err
 		}
 		return &Principal{Account: &acc, Session: &sess}, nil
-	case strings.HasPrefix(tok, DeployTokenPrefix):
+	case strings.HasPrefix(tok, deploytokens.Prefix):
 		t, err := a.Store.GetDeployTokenByHash(ctx, secretbox.Hash(tok))
 		if store.IsNotFound(err) || (err == nil && t.ExpiresAt != nil && *t.ExpiresAt < a.Now().Unix()) {
 			return nil, apierr.Unauthorized("invalid_token", "deploy token is invalid, revoked or expired")
@@ -103,7 +103,7 @@ func (a *Authenticator) refreshDeployRepo(ctx context.Context, t *db.DeployToken
 	}
 	r, err := f.RepoByID(ctx, "", t.ForgeRepoID)
 	if err != nil {
-		creds, _ := a.Accounts.ForgeTokens(ctx, t.CreatedBy, t.Forge)
+		creds, _ := a.Creds.ForgeTokens(ctx, t.CreatedBy, t.Forge)
 		for _, c := range creds {
 			r, err = f.RepoByID(ctx, c.Token, t.ForgeRepoID)
 			if err == nil {

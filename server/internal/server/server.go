@@ -19,7 +19,9 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/api"
 	"github.com/forge-pages/forge-pages/server/internal/auth"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/deploy"
+	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
 	"github.com/forge-pages/forge-pages/server/internal/devseed"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
@@ -115,30 +117,29 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 		_ = st.Close()
 		return nil, err
 	}
-	client := opts.HTTPClient
+	client, now := opts.HTTPClient, opts.Now
 	forges := forge.NewRegistry(cfg, client)
 
-	s := &Server{Cfg: cfg, Log: log, Store: st, now: opts.Now}
-	s.Accounts = &accounts.Service{Store: st, Forges: forges, Box: box, Cfg: cfg, Log: log, Now: opts.Now, HTTPClient: client}
-	s.Perms = &perms.Service{Accounts: s.Accounts, Forges: forges, Now: opts.Now}
-	s.Perms.OnRepo = func(ctx context.Context, forgeHost string, r forge.Repo) {
-		now := opts.Now()
-		ref := projects.RepoRef{Forge: forgeHost, RepoID: r.ID, RepoPath: r.Path, NamespaceID: r.NamespaceID, NamespacePath: r.NamespacePath}
-		if err := projects.Refresh(ctx, st.Queries, ref, now); err != nil {
-			log.Warn("refreshing a project's repository", "forge", forgeHost, "repo", r.Path, "err", err)
-		}
+	// Construction order follows the dependencies; nothing is patched in afterwards.
+	s := &Server{Cfg: cfg, Log: log, Store: st, now: now}
+	credentials := &creds.Service{Store: st, Cfg: cfg, Forges: forges, Box: box, HTTPClient: client, Now: now}
+	s.Perms = perms.New(credentials, now)
+	observer := &projects.Observer{Store: st, Log: log, Now: now}
+	allowlist := &namespaces.Allowlist{Store: st, Forges: forges}
+	s.Domains = &domains.Service{Store: st, Cfg: cfg, Resolver: opts.Resolver, Log: log, Now: now}
+	s.Deploy = &deploy.Service{Store: st, Sites: sites, Cfg: cfg, Namespaces: allowlist, Domains: s.Domains, Log: log, Now: now}
+	s.Namespaces = namespaces.New(allowlist, credentials, s.Deploy, log, now)
+	s.Accounts = &accounts.Service{
+		Store: st, Creds: credentials, Box: box, Cfg: cfg, Namespaces: s.Namespaces, OnChange: s.Perms.Invalidate,
+		Log: log, Now: now, HTTPClient: client,
 	}
-	s.Domains = &domains.Service{Store: st, Cfg: cfg, Resolver: opts.Resolver, Log: log, Now: opts.Now}
-	s.Namespaces = &namespaces.Service{Store: st, Forges: forges, Accounts: s.Accounts, Log: log, Now: opts.Now}
-	s.Deploy = &deploy.Service{Store: st, Sites: sites, Cfg: cfg, Namespaces: s.Namespaces, Domains: s.Domains, Log: log, Now: opts.Now}
-	s.Namespaces.Projects = s.Deploy
-	s.Accounts.Namespaces = s.Namespaces
-	s.Verifier = oidc.NewVerifier(cfg, client, opts.Now)
+	s.Verifier = oidc.NewVerifier(cfg, client, now)
 
 	a := &api.API{
-		Cfg: cfg, Store: st, Accounts: s.Accounts, Perms: s.Perms, Namespaces: s.Namespaces, Deploy: s.Deploy,
-		Domains: s.Domains, Forges: forges, Log: log, Now: opts.Now,
-		Auth: &auth.Authenticator{Accounts: s.Accounts, Forges: forges, Verifier: s.Verifier, Store: st, Now: opts.Now},
+		Cfg: cfg, Store: st, Accounts: s.Accounts, Perms: s.Perms, Observer: observer, Namespaces: s.Namespaces,
+		Deploy: s.Deploy, Domains: s.Domains, Log: log, Now: now,
+		Tokens: &deploytokens.Service{Store: st, Creds: credentials, Perms: s.Perms, Observer: observer, Now: now},
+		Auth:   &auth.Authenticator{Accounts: s.Accounts, Creds: credentials, Forges: forges, Verifier: s.Verifier, Store: st, Now: now},
 	}
 	apiHosts := map[string]bool{}
 	if h := hosts.Normalize(cfg.PublicHost()); h != "" {
