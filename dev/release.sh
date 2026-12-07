@@ -4,13 +4,14 @@
 #   pnpm release:beta   x.y.z-beta.n (enters Changesets' beta pre mode if needed)
 #   pnpm release        x.y.z (leaves beta pre mode if it's active)
 #
-# Writes CHANGELOG.md and package.json, commits "chore(release): <version>" and creates the
-# annotated tag v<version>. Nothing is pushed; push the tag to run .github/workflows/release.yml:
+# Writes CHANGELOG.md, package.json and infrastructure/versions.env, commits
+# "chore(release): <version>" and creates the annotated tag v<version>.
+# Push the tag to run .github/workflows/release.yml:
 #
 #   git push --atomic origin main v<version>
 set -euo pipefail
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 case ${1:-} in
@@ -55,8 +56,20 @@ if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
   die "tag $tag already exists"
 fi
 
+node - "$version" <<'NODE'
+const fs = require("node:fs");
+const path = "infrastructure/versions.env";
+const version = process.argv[2];
+const contents = fs.readFileSync(path, "utf8");
+const pin = /^FORGE_PAGES_VERSION=.*$/gm;
+if ([...contents.matchAll(pin)].length !== 1) {
+  throw new Error(`${path} must contain exactly one FORGE_PAGES_VERSION assignment`);
+}
+fs.writeFileSync(path, contents.replace(pin, `FORGE_PAGES_VERSION="${version}"`));
+NODE
+
 pnpm -s prettier --write --log-level warn package.json $([[ -f .changeset/pre.json ]] && echo .changeset/pre.json)
-git add -A -- package.json CHANGELOG.md .changeset
+git add -A -- package.json CHANGELOG.md .changeset infrastructure/versions.env
 git commit --quiet -m "chore(release): $version"
 git tag -a "$tag" -m "forge-pages $version"
 trap - ERR

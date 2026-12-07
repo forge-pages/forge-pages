@@ -7,7 +7,7 @@ Production setup for a [forge-pages](https://github.com/forge-pages/forge-pages)
 | `_base.yml`          | forge-pages server + Caddy on an internal network; only Caddy is published |
 | `prod.yml`           | Ports 80/443 and the production `Caddyfile`                                |
 | `local.yml`          | Same stack on `https://pages.localhost` with Caddy's local CA              |
-| `versions.env`       | Pinned image versions (updated by Renovate)                                |
+| `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                   |
 | `.env.example`       | Domains, ACME e-mail, encryption key, OAuth credentials                    |
 | `server.example.yml` | Server config (forges, limits); secrets come from `.env`                   |
 | `fp-infra`           | Helper script for setup, start/stop, update and backups                    |
