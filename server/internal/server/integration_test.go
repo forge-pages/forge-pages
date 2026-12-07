@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,9 +14,11 @@ import (
 	"time"
 
 	"github.com/forge-pages/forge-pages/dev/fakeforge"
+	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
 	"github.com/forge-pages/forge-pages/server/internal/server"
+	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
 const (
@@ -128,6 +131,12 @@ func TestGitLabAndForgejoTokens(t *testing.T) {
 			}
 			ref := pr(3)
 			if shape == "gitlab" {
+				mr := e.mint("acme/spa", main, func(o *fakeforge.MintOptions) {
+					o.Shape, o.PipelineSource = shape, "merge_request_event"
+				})
+				_, err := e.deploy(mr, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "mr"})
+				e.wantErr(err, 403, "production_from_pr")
+
 				ref = "refs/heads/feature" // GitLab MR pipelines run on the source branch
 			}
 			res = e.mustDeploy(e.mint("acme/spa", ref, func(o *fakeforge.MintOptions) {
@@ -286,23 +295,52 @@ func TestBrowserLogin(t *testing.T) {
 	if start.Mode != "browser" || !strings.HasPrefix(start.BrowserURL, e.url+"/auth/fakeforge/start") {
 		t.Fatalf("%+v", start)
 	}
+	head, err := http.Head(start.BrowserURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = head.Body.Close()
+	if head.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("HEAD login start = %d", head.StatusCode)
+	}
 	e.ff.AutoApprove = "carol"
 	resp, err := http.Get(start.BrowserURL) // follows: start → forge authorize → approve → callback
 	if err != nil {
 		t.Fatal(err)
 	}
+	page, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("callback = %d", resp.StatusCode)
 	}
 	var res struct {
-		Status  string
-		Account struct{ Name, Role string }
+		Status       string
+		SessionToken string `json:"session_token"`
+		Account      struct{ Name, Role string }
 	}
+	browserURL, err := url.Parse(start.BrowserURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wantErr(e.call("POST", "/api/v1/auth/poll", "", map[string]string{"request_id": browserURL.Query().Get("req")}, nil), 404, "login_expired")
 	e.must(e.call("POST", "/api/v1/auth/poll", "", map[string]string{"request_id": start.RequestID}, &res))
+	if res.Status != "confirmation_required" || res.SessionToken != "" {
+		t.Fatalf("login was completed before confirmation: %+v", res)
+	}
+	if count, err := e.srv.Store.CountAccounts(context.Background()); err != nil || count != 0 {
+		t.Fatalf("callback created an account before confirmation: count %d, err %v", count, err)
+	}
+	_, tail, _ := strings.Cut(string(page), "<code>")
+	code, _, _ := strings.Cut(tail, "</code>")
+	poll := map[string]string{"request_id": start.RequestID, "confirmation_code": code}
+	e.must(e.call("POST", "/api/v1/auth/poll", "", poll, &res))
 	if res.Status != "done" || res.Account.Name != "carol" || res.Account.Role != "admin" {
 		t.Fatalf("%+v", res)
 	}
+	e.wantErr(e.call("POST", "/api/v1/auth/poll", "", poll, nil), 404, "login_expired")
 
 	// A callback with a forged state is rejected.
 	resp, err = http.Get(e.url + "/auth/fakeforge/callback?code=x&state=forged")
@@ -312,6 +350,21 @@ func TestBrowserLogin(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode < 400 || resp.StatusCode >= 500 {
 		t.Fatalf("forged state = %d", resp.StatusCode)
+	}
+}
+
+func TestLoginRequestLimits(t *testing.T) {
+	e := newEnv(t, "")
+	for _, tc := range []struct {
+		length int
+		status int
+		code   string
+	}{{65, 400, "invite_invalid"}, {3000, 413, "request_too_large"}} {
+		e.wantErr(e.call("POST", "/api/v1/auth/device", "", map[string]string{"mode": "browser", "invite": strings.Repeat("a", tc.length)}, nil), tc.status, tc.code)
+	}
+	var rows int
+	if err := e.srv.Store.DB.QueryRow("SELECT COUNT(*) FROM login_requests").Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("rejected requests persisted: %d rows, err %v", rows, err)
 	}
 }
 
@@ -536,6 +589,18 @@ func TestDeployTokens(t *testing.T) {
 	e.wantErr(err, 401, "invalid_token")
 }
 
+func TestDeployTokenChecksPrivateRepoWithCreatorLogin(t *testing.T) {
+	e := newEnv(t, "")
+	bob := e.mustLogin("bob", "")
+	var tok struct{ Token string }
+	path := "/api/v1/projects/" + url.PathEscape("fakeforge/bob/notes") + "/tokens"
+	e.must(e.call("POST", path, bob, map[string]any{"allow_production": true}, &tok))
+	res := e.mustDeploy(tok.Token, apitypes.DeployRequest{}, site{"index.html": "notes"})
+	if res.Project != "notes-bob" {
+		t.Fatalf("unexpected project: %s", res.Project)
+	}
+}
+
 func TestNameBindingAndConflicts(t *testing.T) {
 	e := newEnv(t, "")
 	alice := e.mustLogin("alice", "")
@@ -626,9 +691,17 @@ func TestCustomDomains(t *testing.T) {
 		t.Fatal("tls ask approved an unverified domain")
 	}
 
-	// CNAME → verified on recheck.
+	// The CNAME routes the site but the claim still needs its own TXT challenge.
 	e.dns.setCNAME("docs.example.org", docs)
-	var st struct{ Domain struct{ Verified bool } }
+	var st struct{ Domain apitypes.Domain }
+	e.must(e.call("POST", "/api/v1/projects/docs-acme/domain/recheck", alice, nil, &st))
+	if st.Domain.Verified || st.Domain.TXTValue == "" {
+		t.Fatalf("claim with only a CNAME: %+v", st.Domain)
+	}
+	challenge := st.Domain.TXTValue
+	e.dns.mu.Lock()
+	e.dns.txt[st.Domain.TXTRecord] = []string{challenge}
+	e.dns.mu.Unlock()
 	e.must(e.call("POST", "/api/v1/projects/docs-acme/domain/recheck", alice, nil, &st))
 	if !st.Domain.Verified {
 		t.Fatal("domain not verified")
@@ -674,14 +747,50 @@ func TestCustomDomains(t *testing.T) {
 		t.Fatalf("domain still serves after detach: %d", code)
 	}
 
-	// TXT + A records also verify.
+	// TXT + A records also verify, but the prior claim's challenge cannot be reused.
 	e.dns.mu.Lock()
-	e.dns.txt["_forge-pages.docs.example.org"] = []string{"docs-acme"}
+	e.dns.txt["_forge-pages.docs.example.org"] = []string{challenge}
 	e.dns.ips["docs.example.org"] = []string{"203.0.113.10"}
 	e.dns.mu.Unlock()
 	e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{Config: cfg}, site{"index.html": "docs"})
+	e.must(e.call("GET", "/api/v1/projects/docs-acme/domain", alice, nil, &st))
+	if st.Domain.Verified || st.Domain.TXTValue == challenge {
+		t.Fatalf("reattached domain reused its old verification: %+v", st.Domain)
+	}
+	e.dns.mu.Lock()
+	e.dns.txt[st.Domain.TXTRecord] = []string{st.Domain.TXTValue}
+	e.dns.mu.Unlock()
+	e.must(e.call("POST", "/api/v1/projects/docs-acme/domain/recheck", alice, nil, &st))
 	if code, _ := e.body("docs.example.org", "/"); code != 200 {
 		t.Fatalf("TXT verification: %d", code)
+	}
+}
+
+func TestDomainCheckDoesNotUpdateReplacementClaim(t *testing.T) {
+	e := newEnv(t, "")
+	ctx := context.Background()
+	p, err := e.srv.Store.CreateProject(ctx, db.CreateProjectParams{Forge: "fakeforge", ForgeRepoID: "42", Name: "docs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := e.srv.Store.ClaimDomain(ctx, db.ClaimDomainParams{ProjectID: p.ID, Domain: "docs.example.org", Challenge: "first-claim"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.dns.setCNAME(old.Domain, "docs.pages.test")
+	e.dns.mu.Lock()
+	e.dns.txt["_forge-pages."+old.Domain] = []string{old.Challenge}
+	e.dns.mu.Unlock()
+	if _, err := e.srv.Store.ClaimDomain(ctx, db.ClaimDomainParams{ProjectID: p.ID, Domain: "new.example.org", Challenge: "replacement-claim"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.srv.Domains.Check(ctx, p, old); err == nil {
+		t.Fatal("an obsolete check should be rejected")
+	} else if apiErr, ok := apierr.As(err); !ok || apiErr.Code != "domain_claim_changed" {
+		t.Fatal(err)
+	}
+	if cur, err := e.srv.Store.GetProjectDomain(ctx, p.ID); err != nil || cur.Verified != 0 || cur.FailingSince != nil {
+		t.Fatalf("replacement claim was updated: %+v, %v", cur, err)
 	}
 }
 
@@ -890,6 +999,13 @@ func TestProjectFollowsRepoTransfer(t *testing.T) {
 			}
 		}
 	})
+	_, err := e.deploy(tok.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "y"})
+	e.wantErr(err, 403, "deploy_repo_transferred")
+	// An admin can issue a replacement by the project's existing name before a display refresh.
+	var replacement struct{ Token string }
+	e.must(e.call("POST", "/api/v1/projects/docs-acme/tokens", alice, map[string]any{"allow_production": true}, &replacement))
+	_, err = e.deploy(replacement.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "y"})
+	e.wantErr(err, 403, "namespace_not_enabled")
 	e.clock.Advance(61 * time.Second)
 	var p apitypes.Project
 	e.must(e.call("GET", "/api/v1/projects/docs-acme", bob, nil, &p))
@@ -899,9 +1015,9 @@ func TestProjectFollowsRepoTransfer(t *testing.T) {
 	if p.Warning() != "⚠ fakeforge/globex not enabled" {
 		t.Fatalf("warning %q", p.Warning())
 	}
-	// Deploy tokens follow too, so neither CI path deploys into a namespace that isn't enabled.
-	_, err := e.deploy(tok.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "y"})
-	e.wantErr(err, 403, "namespace_not_enabled")
+	// Refreshing display state does not rebind the token to the new owner.
+	_, err = e.deploy(tok.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "y"})
+	e.wantErr(err, 403, "deploy_repo_transferred")
 	_, err = e.deploy(e.mint("globex/docs", main), apitypes.DeployRequest{}, site{"index.html": "y"})
 	e.wantErr(err, 403, "namespace_not_enabled")
 	// Deleting acme's projects leaves the moved project alone; it keeps serving.

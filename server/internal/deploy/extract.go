@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path"
@@ -77,9 +78,21 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 		return st, extractErr("invalid_archive", "archive is not gzip-compressed: %v", err)
 	}
 	defer gz.Close()
-	tr := tar.NewReader(gz)
+	// Bound the tar stream as well as file contents. The allowance covers headers,
+	// extended names and padding, including records that archive/tar skips internally.
+	const tarOverhead = 256 << 20
+	budget := int64(math.MaxInt64)
+	if lim.MaxExtractedSize > 0 && lim.MaxExtractedSize < math.MaxInt64-tarOverhead {
+		budget = lim.MaxExtractedSize + tarOverhead + 1
+	}
+	stream := &io.LimitedReader{R: gz, N: budget}
+	tr := tar.NewReader(stream)
+	entries := archiveEntries{root: dir, max: lim.MaxFiles, dirs: make(map[string]bool)}
 	for {
 		hdr, err := tr.Next()
+		if stream.N == 0 {
+			return st, extractErr("too_large", "decompressed tar exceeds the archive size limit")
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
@@ -92,28 +105,31 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if name == "" {
-				continue
-			}
-			if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(name)), 0o750); err != nil {
-				return st, extractErr("invalid_archive", "creating directory %q: %v", name, err)
+			if err := entries.mkdir(name); err != nil {
+				return st, err
 			}
 		case tar.TypeReg:
 			if name == "" {
 				return st, extractErr("invalid_path", "archive contains a file with an empty name")
 			}
-			st.Files++
-			if lim.MaxFiles > 0 && st.Files > lim.MaxFiles {
-				return st, extractErr("too_many_files", "archive has more than %d files", lim.MaxFiles)
-			}
 			if lim.MaxFileSize > 0 && hdr.Size > lim.MaxFileSize {
 				return st, extractErr("file_too_large", "file %q is larger than %d bytes", name, lim.MaxFileSize)
 			}
-			if lim.MaxExtractedSize > 0 && st.Bytes+hdr.Size > lim.MaxExtractedSize {
+			if lim.MaxExtractedSize > 0 && hdr.Size > lim.MaxExtractedSize-st.Bytes {
 				return st, extractErr("too_large", "extracted site is larger than %d bytes", lim.MaxExtractedSize)
 			}
+			if err := entries.add(); err != nil {
+				return st, err
+			}
+			if err := entries.mkdir(path.Dir(name)); err != nil {
+				return st, err
+			}
+			st.Files++
 			n, err := writeFile(filepath.Join(dir, filepath.FromSlash(name)), tr, hdr.Size)
 			st.Bytes += n
+			if stream.N == 0 {
+				return st, extractErr("too_large", "decompressed tar exceeds the archive size limit")
+			}
 			if err != nil {
 				return st, err
 			}
@@ -140,10 +156,45 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 // maxTrailing is how much data may follow the tar end-of-archive marker (tar pads to 10 KiB records).
 const maxTrailing = 1 << 20
 
-func writeFile(dst string, r io.Reader, size int64) (int64, error) {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
-		return 0, extractErr("invalid_archive", "creating directory for %q: %v", filepath.Base(dst), err)
+type archiveEntries struct {
+	root  string
+	max   int
+	count int
+	dirs  map[string]bool
+}
+
+func (a *archiveEntries) add() error {
+	if a.max > 0 && a.count >= a.max {
+		return extractErr("too_many_files", "archive has more than %d files and directories", a.max)
 	}
+	a.count++
+	return nil
+}
+
+func (a *archiveEntries) mkdir(name string) error {
+	if name == "" || name == "." || a.dirs[name] {
+		return nil
+	}
+	end := 0
+	for segment := range strings.SplitSeq(name, "/") {
+		end += len(segment)
+		prefix := name[:end]
+		end++ // slash before the next component
+		if a.dirs[prefix] {
+			continue
+		}
+		if err := a.add(); err != nil {
+			return err
+		}
+		if err := os.Mkdir(filepath.Join(a.root, filepath.FromSlash(prefix)), 0o750); err != nil {
+			return extractErr("invalid_archive", "creating directory %q: %v", prefix, err)
+		}
+		a.dirs[prefix] = true
+	}
+	return nil
+}
+
+func writeFile(dst string, r io.Reader, size int64) (int64, error) {
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return 0, extractErr("invalid_archive", "creating file: %v", err)

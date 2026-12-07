@@ -131,6 +131,10 @@ func ResolveTarget(c Caller, req apitypes.DeployRequest) (int, error) {
 		}
 		return 0, apierr.Forbidden("preview_not_allowed", "this run is not for a pull request (ref %s), so it can't deploy a preview", id.Ref)
 	}
+	switch id.PipelineSource {
+	case "merge_request_event", "external_pull_request_event":
+		return 0, apierr.Forbidden("production_from_pr", "merge request pipelines can't deploy production")
+	}
 	return 0, nil
 }
 

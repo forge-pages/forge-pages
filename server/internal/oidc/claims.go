@@ -43,13 +43,19 @@ func Normalize(forgeType string, c map[string]any) (*Identity, error) {
 		id.NamespacePath = str(c, "namespace_path")
 		id.PipelineSource = str(c, "pipeline_source")
 		ref := str(c, "ref")
-		switch {
-		case strings.HasPrefix(ref, "refs/"):
-			id.Ref = ref
-		case str(c, "ref_type") == "tag":
-			id.Ref = "refs/tags/" + ref
-		case ref != "":
+		if ref == "" || id.PipelineSource == "" {
+			return nil, fail("GitLab token has no ref or pipeline source")
+		}
+		switch str(c, "ref_type") {
+		case "branch":
 			id.Ref = "refs/heads/" + ref
+		case "tag":
+			id.Ref = "refs/tags/" + ref
+		default:
+			return nil, fail("GitLab token has an invalid ref_type")
+		}
+		if fullRef := str(c, "ref_path"); fullRef != "" && fullRef != id.Ref {
+			return nil, fail("GitLab token has inconsistent ref claims")
 		}
 	case config.ForgeForgejo, config.ForgeGitea:
 		id.RepoID = str(c, "repository_id")

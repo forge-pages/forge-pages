@@ -256,7 +256,7 @@ func TestCustomDomainAndExists(t *testing.T) {
 	f.site(t, "docs", 2, repoconfig.Repo{}, map[string]string{"index.html": "pr2"})
 	ctx := context.Background()
 	p, _ := f.st.GetProjectByName(ctx, "docs")
-	d, err := f.st.ClaimDomain(ctx, db.ClaimDomainParams{ProjectID: p.ID, Domain: "docs.tool.com"})
+	d, err := f.st.ClaimDomain(ctx, db.ClaimDomainParams{ProjectID: p.ID, Domain: "docs.tool.com", Challenge: "docs-test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestCustomDomainAndExists(t *testing.T) {
 		t.Fatal("unverified domain approved for TLS")
 	}
 	now := int64(1)
-	if err := f.st.MarkDomainOK(ctx, db.MarkDomainOKParams{VerifiedAt: &now, LastCheckedAt: &now, ID: d.ID}); err != nil {
+	if _, err := f.st.MarkDomainOK(ctx, db.MarkDomainOKParams{VerifiedAt: &now, LastCheckedAt: &now, Challenge: d.Challenge}); err != nil {
 		t.Fatal(err)
 	}
 	if w := f.get(http.MethodGet, "Docs.Tool.Com:443", "/"); w.Code != 200 || w.Body.String() != "prod" {

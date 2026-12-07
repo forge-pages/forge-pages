@@ -35,7 +35,7 @@ If the server has no accounts, the first successful `git pages login` creates an
 `git pages login --server https://pages.example.com [--forge github.com] [--invite CODE]`
 
 - If the forge supports it, the server uses the **OAuth 2.0 device authorization grant**: the CLI prints a code and URL, and the user approves on the forge. Supported by GitHub (device flow must be enabled in the OAuth app) and GitLab ≥ 17.1.
-- Otherwise (Forgejo, Gitea, older GitLab) it falls back to **browser login**. The CLI opens `https://pages.example.com/auth/<forge>/start?req=<id>`, the server runs authorization code + PKCE with the forge, shows a minimal "you can close this tab" page, and the CLI polls the server until the request completes.
+- Otherwise (Forgejo, Gitea, older GitLab) it uses **browser login** with OAuth authorization code and PKCE. The browser shows a one-time confirmation code after forge authorization. Paste it into the terminal that started the login to create the session or link the identity. The browser URL and the CLI polling credential are separate.
 - The server then issues its own **session token** (opaque, revocable, default lifetime 90 days). The CLI stores it in `~/.config/forge-pages/credentials.json` (mode 0600), keyed by server URL.
 - The server stores the user's **forge OAuth token** (and refresh token), encrypted at rest, per identity. It uses it only for live permission checks and namespace verification, never to write to the forge. Logging out of an account's last session discards the tokens of all its identities; each identity gets a token back when you log in (or link) with it again. When an identity without a token might have granted an action, the action fails with `forge_token_missing` instead of `forbidden`.
 - OAuth scopes are minimal and read-only where the forge allows: user identity, org/group membership, repository permission lookup.
@@ -79,7 +79,9 @@ Projects have **no owner inside forge-pages**. Each human action is authorized b
 | `project delete`                                                           | admin                                                   |
 | any action                                                                 | server **admin** (override)                             |
 
-A project follows its repository. Its path and namespace, and those stored with its deploy tokens, are refreshed whenever the server talks to the forge about the repo: on every deploy and on every live permission lookup (server admins skip the forge, so their calls don't refresh). If the repo was transferred to a namespace that isn't enabled, deploys are rejected (by CI identity token and by deploy token), the project keeps serving, and project lists show `⚠ <host>/<path> not enabled`. Its project name stays bound and isn't renamed.
+A project follows its repository across renames and transfers. A deploy token can follow a rename within its original namespace. Each use checks current ownership by repository ID, and a transfer requires a new token. For private repositories the token creator needs a usable linked forge login with repository access. If the destination namespace is disabled, deploys are rejected and the existing site keeps serving at its current project name.
+
+Rotate old tokens for repositories transferred before these checks were introduced. Earlier releases could rewrite the stored owner, so the server cannot reconstruct the original binding during upgrade.
 
 Sharing between forge-pages accounts therefore needs no extra feature. If two people both have accounts and both have push access to `acme/docs` on the forge, both can manage it.
 

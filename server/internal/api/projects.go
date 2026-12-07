@@ -223,13 +223,17 @@ func tokenViewOf(t db.DeployToken) tokenView {
 
 // tokenRepo resolves {p} to a repository and requires admin on it. Unlike other endpoints, {p} may
 // name a repository that has no project yet (tokens are created before the first deploy).
-func (a *API) tokenRepo(r *request) (forge.Repo, string, error) {
+func (a *API) tokenRepo(r *request, issue bool) (forge.Repo, string, error) {
 	pr, err := r.human()
 	if err != nil {
 		return forge.Repo{}, "", err
 	}
 	ref := strings.Trim(r.PathValue("p"), "/")
 	if p, err := projects.Resolve(r.ctx(), a.Store.Queries, ref); err == nil {
+		if issue {
+			// Check permissions and bind the token to the owner from the same live lookup.
+			return a.tokenRepoOnForge(r, *pr.Account, p.Forge, p.ForgeRepoID, p.RepoPath)
+		}
 		if err := a.Perms.Require(r.ctx(), *pr.Account, repoOf(p), forge.Admin); err != nil {
 			return forge.Repo{}, "", err
 		}
@@ -242,38 +246,53 @@ func (a *API) tokenRepo(r *request) (forge.Repo, string, error) {
 		return forge.Repo{}, "", apierr.NotFound("project_not_found", "project %q not found", ref).
 			WithHint("For a repo that hasn't deployed yet, use <forge host>/<owner>/<repo>.")
 	}
-	host = strings.ToLower(host)
+	return a.tokenRepoOnForge(r, *pr.Account, strings.ToLower(host), "", path)
+}
+
+func (a *API) tokenRepoOnForge(r *request, account db.Account, host, id, path string) (forge.Repo, string, error) {
 	f, ok := a.Forges[host]
 	if !ok {
 		return forge.Repo{}, "", apierr.BadRequest("unknown_forge", "forge %q is not configured on this server", host)
 	}
-	creds, credErr := a.Accounts.ForgeTokens(r.ctx(), pr.Account.ID, host)
+	if id != "" && account.Role == "admin" {
+		if repo, err := f.RepoByID(r.ctx(), "", id); err == nil && repo.ID == id && repo.NamespaceID != "" {
+			return repo, host, nil
+		}
+	}
+	creds, credErr := a.Accounts.ForgeTokens(r.ctx(), account.ID, host)
 	if len(creds) == 0 {
 		return forge.Repo{}, "", credErr
 	}
 	// Use whichever of the account's identities on the forge has the most access.
 	var repo forge.Repo
 	found := false
+	lookup, ref := f.RepoByPath, path
+	if id != "" {
+		lookup, ref = f.RepoByID, id
+	}
 	for _, c := range creds {
-		cur, err := f.RepoByPath(r.ctx(), c.Token, path)
+		cur, err := lookup(r.ctx(), c.Token, ref)
 		if errors.Is(err, forge.ErrNotFound) {
 			continue
 		}
 		if err != nil {
 			return forge.Repo{}, "", apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, path, err)
 		}
+		if cur.ID == "" || cur.NamespaceID == "" || (id != "" && cur.ID != id) {
+			continue
+		}
 		if !found || cur.Permission > repo.Permission {
 			repo, found = cur, true
 		}
 	}
-	enough := found && (repo.Permission >= forge.Admin || pr.Account.Role == "admin")
+	enough := found && (repo.Permission >= forge.Admin || account.Role == "admin")
 	if !enough && credErr != nil {
 		return forge.Repo{}, "", credErr // an identity we couldn't use might have access
 	}
 	if !found {
 		return forge.Repo{}, "", apierr.NotFound("repo_not_found", "%s/%s doesn't exist (or you can't see it)", host, path)
 	}
-	if pr.Account.Role != "admin" && repo.Permission < forge.Admin {
+	if account.Role != "admin" && repo.Permission < forge.Admin {
 		return forge.Repo{}, "", apierr.Forbidden("forbidden", "creating deploy tokens needs admin permission on %s/%s", host, repo.Path)
 	}
 	return repo, host, nil
@@ -281,7 +300,7 @@ func (a *API) tokenRepo(r *request) (forge.Repo, string, error) {
 
 // GET /api/v1/projects/{p}/tokens
 func (a *API) listTokens(r *request) (any, error) {
-	repo, host, err := a.tokenRepo(r)
+	repo, host, err := a.tokenRepo(r, false)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +317,7 @@ func (a *API) listTokens(r *request) (any, error) {
 
 // POST /api/v1/projects/{p}/tokens {"allow_production": false, "expires": "365d", "description": ""}
 func (a *API) createToken(r *request) (any, error) {
-	repo, host, err := a.tokenRepo(r)
+	repo, host, err := a.tokenRepo(r, true)
 	if err != nil {
 		return nil, err
 	}

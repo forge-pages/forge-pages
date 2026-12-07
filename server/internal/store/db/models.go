@@ -56,6 +56,8 @@ type Domain struct {
 	FailingSince  *int64
 	LastError     string
 	CreatedAt     int64
+	Challenge     string
+	LegacyProof   int64
 }
 
 type ForgeIdentity struct {
@@ -83,22 +85,24 @@ type Invite struct {
 }
 
 type LoginRequest struct {
-	ID            string
-	Forge         string
-	Kind          string
-	InviteCode    *string
-	LinkAccountID *int64
-	DeviceCode    *string
-	PollInterval  int64
-	NextPollAt    int64
-	OauthState    *string
-	PkceVerifier  *string
-	Status        string
-	ErrorCode     *string
-	ErrorMessage  *string
-	SessionToken  []byte
-	CreatedAt     int64
-	ExpiresAt     int64
+	ID               string
+	Forge            string
+	Kind             string
+	InviteHash       *string
+	LinkAccountID    *int64
+	DeviceCode       *string
+	PollInterval     int64
+	NextPollAt       int64
+	OauthState       *string
+	PkceVerifier     *string
+	Status           string
+	ErrorCode        *string
+	ErrorMessage     *string
+	OauthToken       []byte
+	CreatedAt        int64
+	ExpiresAt        int64
+	BrowserHandle    *string
+	ConfirmationHash *string
 }
 
 type Namespace struct {

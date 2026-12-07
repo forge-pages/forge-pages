@@ -65,6 +65,7 @@ type result struct {
 	revealTitle string
 	pop         bool // leave the current view afterwards (e.g. the project was deleted)
 	wait        *wait
+	prompt      *action
 }
 
 // wait is a second, long-running step of an action (e.g. a login in the browser): its text is
@@ -394,6 +395,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if w := msg.res.wait; w != nil {
 			return m, m.startWait(msg.st, w)
 		}
+		if a := msg.res.prompt; a != nil {
+			return m, m.trigger(msg.st, *a)
+		}
 		m.setStatus(msg.res.status, false)
 		if msg.res.reveal != "" {
 			m.modal, m.reveal, m.revealTitle = modalReveal, msg.res.reveal, msg.res.revealTitle
@@ -443,6 +447,7 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "enter":
 			p := m.pending
 			p.input = strings.TrimSpace(m.input.Value())
+			m.input.SetValue("")
 			m.modal = modalNone
 			return m, m.proceed(p)
 		}

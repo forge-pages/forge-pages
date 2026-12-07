@@ -9,18 +9,85 @@ import (
 	"context"
 )
 
-const completeLoginRequest = `-- name: CompleteLoginRequest :exec
-UPDATE login_requests SET status = 'done', session_token = ?, device_code = NULL, pkce_verifier = NULL WHERE id = ?
+const claimDevicePoll = `-- name: ClaimDevicePoll :execrows
+UPDATE login_requests SET next_poll_at = ?1 + poll_interval
+WHERE id = ?2 AND kind = 'device' AND status = 'pending' AND expires_at > ?1
+    AND device_code IS NOT NULL AND next_poll_at <= ?1
 `
 
-type CompleteLoginRequestParams struct {
-	SessionToken []byte
-	ID           string
+type ClaimDevicePollParams struct {
+	Now int64
+	ID  string
 }
 
-func (q *Queries) CompleteLoginRequest(ctx context.Context, arg CompleteLoginRequestParams) error {
-	_, err := q.db.ExecContext(ctx, completeLoginRequest, arg.SessionToken, arg.ID)
-	return err
+func (q *Queries) ClaimDevicePoll(ctx context.Context, arg ClaimDevicePollParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimDevicePoll, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const completeBrowserLogin = `-- name: CompleteBrowserLogin :execrows
+UPDATE login_requests SET status = 'done', oauth_token = ?, confirmation_hash = ?, pkce_verifier = NULL
+WHERE oauth_state = ? AND status = 'pending' AND expires_at > ?4
+`
+
+type CompleteBrowserLoginParams struct {
+	OauthToken       []byte
+	ConfirmationHash *string
+	OauthState       *string
+	Now              int64
+}
+
+func (q *Queries) CompleteBrowserLogin(ctx context.Context, arg CompleteBrowserLoginParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, completeBrowserLogin,
+		arg.OauthToken,
+		arg.ConfirmationHash,
+		arg.OauthState,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const consumeBrowserLogin = `-- name: ConsumeBrowserLogin :one
+DELETE FROM login_requests WHERE id = ? AND kind = 'browser' AND status = 'done'
+    AND confirmation_hash = ? AND expires_at > ?3 RETURNING id, forge, kind, invite_hash, link_account_id, device_code, poll_interval, next_poll_at, oauth_state, pkce_verifier, status, error_code, error_message, oauth_token, created_at, expires_at, browser_handle, confirmation_hash
+`
+
+type ConsumeBrowserLoginParams struct {
+	ID               string
+	ConfirmationHash *string
+	Now              int64
+}
+
+func (q *Queries) ConsumeBrowserLogin(ctx context.Context, arg ConsumeBrowserLoginParams) (LoginRequest, error) {
+	row := q.db.QueryRowContext(ctx, consumeBrowserLogin, arg.ID, arg.ConfirmationHash, arg.Now)
+	var i LoginRequest
+	err := row.Scan(
+		&i.ID,
+		&i.Forge,
+		&i.Kind,
+		&i.InviteHash,
+		&i.LinkAccountID,
+		&i.DeviceCode,
+		&i.PollInterval,
+		&i.NextPollAt,
+		&i.OauthState,
+		&i.PkceVerifier,
+		&i.Status,
+		&i.ErrorCode,
+		&i.ErrorMessage,
+		&i.OauthToken,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.BrowserHandle,
+		&i.ConfirmationHash,
+	)
+	return i, err
 }
 
 const countAccountSessions = `-- name: CountAccountSessions :one
@@ -34,38 +101,43 @@ func (q *Queries) CountAccountSessions(ctx context.Context, accountID int64) (in
 	return count, err
 }
 
-const createLoginRequest = `-- name: CreateLoginRequest :exec
-INSERT INTO login_requests (id, forge, kind, invite_code, link_account_id, device_code, poll_interval, next_poll_at, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+const createLoginRequest = `-- name: CreateLoginRequest :execrows
+INSERT INTO login_requests (id, forge, kind, invite_hash, link_account_id, browser_handle, poll_interval, created_at, expires_at)
+SELECT ?1, ?2, ?3, ?4, ?5,
+    ?6, ?7, ?8, ?9
+WHERE (SELECT COUNT(*) FROM login_requests AS pending WHERE pending.expires_at > ?8) < ?10
 `
 
 type CreateLoginRequestParams struct {
 	ID            string
 	Forge         string
 	Kind          string
-	InviteCode    *string
+	InviteHash    *string
 	LinkAccountID *int64
-	DeviceCode    *string
+	BrowserHandle *string
 	PollInterval  int64
-	NextPollAt    int64
 	CreatedAt     int64
 	ExpiresAt     int64
+	MaxPending    int64
 }
 
-func (q *Queries) CreateLoginRequest(ctx context.Context, arg CreateLoginRequestParams) error {
-	_, err := q.db.ExecContext(ctx, createLoginRequest,
+func (q *Queries) CreateLoginRequest(ctx context.Context, arg CreateLoginRequestParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createLoginRequest,
 		arg.ID,
 		arg.Forge,
 		arg.Kind,
-		arg.InviteCode,
+		arg.InviteHash,
 		arg.LinkAccountID,
-		arg.DeviceCode,
+		arg.BrowserHandle,
 		arg.PollInterval,
-		arg.NextPollAt,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.MaxPending,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const createSession = `-- name: CreateSession :one
@@ -152,7 +224,8 @@ func (q *Queries) DeleteSession(ctx context.Context, id int64) error {
 }
 
 const failLoginRequest = `-- name: FailLoginRequest :exec
-UPDATE login_requests SET status = 'failed', error_code = ?, error_message = ?, device_code = NULL, pkce_verifier = NULL WHERE id = ?
+UPDATE login_requests SET status = 'failed', error_code = ?, error_message = ?, device_code = NULL, pkce_verifier = NULL
+WHERE id = ? AND status = 'pending'
 `
 
 type FailLoginRequestParams struct {
@@ -167,7 +240,7 @@ func (q *Queries) FailLoginRequest(ctx context.Context, arg FailLoginRequestPara
 }
 
 const getLoginRequest = `-- name: GetLoginRequest :one
-SELECT id, forge, kind, invite_code, link_account_id, device_code, poll_interval, next_poll_at, oauth_state, pkce_verifier, status, error_code, error_message, session_token, created_at, expires_at FROM login_requests WHERE id = ?
+SELECT id, forge, kind, invite_hash, link_account_id, device_code, poll_interval, next_poll_at, oauth_state, pkce_verifier, status, error_code, error_message, oauth_token, created_at, expires_at, browser_handle, confirmation_hash FROM login_requests WHERE id = ?
 `
 
 func (q *Queries) GetLoginRequest(ctx context.Context, id string) (LoginRequest, error) {
@@ -177,7 +250,7 @@ func (q *Queries) GetLoginRequest(ctx context.Context, id string) (LoginRequest,
 		&i.ID,
 		&i.Forge,
 		&i.Kind,
-		&i.InviteCode,
+		&i.InviteHash,
 		&i.LinkAccountID,
 		&i.DeviceCode,
 		&i.PollInterval,
@@ -187,15 +260,47 @@ func (q *Queries) GetLoginRequest(ctx context.Context, id string) (LoginRequest,
 		&i.Status,
 		&i.ErrorCode,
 		&i.ErrorMessage,
-		&i.SessionToken,
+		&i.OauthToken,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.BrowserHandle,
+		&i.ConfirmationHash,
+	)
+	return i, err
+}
+
+const getLoginRequestByBrowserHandle = `-- name: GetLoginRequestByBrowserHandle :one
+SELECT id, forge, kind, invite_hash, link_account_id, device_code, poll_interval, next_poll_at, oauth_state, pkce_verifier, status, error_code, error_message, oauth_token, created_at, expires_at, browser_handle, confirmation_hash FROM login_requests WHERE browser_handle = ?
+`
+
+func (q *Queries) GetLoginRequestByBrowserHandle(ctx context.Context, browserHandle *string) (LoginRequest, error) {
+	row := q.db.QueryRowContext(ctx, getLoginRequestByBrowserHandle, browserHandle)
+	var i LoginRequest
+	err := row.Scan(
+		&i.ID,
+		&i.Forge,
+		&i.Kind,
+		&i.InviteHash,
+		&i.LinkAccountID,
+		&i.DeviceCode,
+		&i.PollInterval,
+		&i.NextPollAt,
+		&i.OauthState,
+		&i.PkceVerifier,
+		&i.Status,
+		&i.ErrorCode,
+		&i.ErrorMessage,
+		&i.OauthToken,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.BrowserHandle,
+		&i.ConfirmationHash,
 	)
 	return i, err
 }
 
 const getLoginRequestByState = `-- name: GetLoginRequestByState :one
-SELECT id, forge, kind, invite_code, link_account_id, device_code, poll_interval, next_poll_at, oauth_state, pkce_verifier, status, error_code, error_message, session_token, created_at, expires_at FROM login_requests WHERE oauth_state = ?
+SELECT id, forge, kind, invite_hash, link_account_id, device_code, poll_interval, next_poll_at, oauth_state, pkce_verifier, status, error_code, error_message, oauth_token, created_at, expires_at, browser_handle, confirmation_hash FROM login_requests WHERE oauth_state = ?
 `
 
 func (q *Queries) GetLoginRequestByState(ctx context.Context, oauthState *string) (LoginRequest, error) {
@@ -205,7 +310,7 @@ func (q *Queries) GetLoginRequestByState(ctx context.Context, oauthState *string
 		&i.ID,
 		&i.Forge,
 		&i.Kind,
-		&i.InviteCode,
+		&i.InviteHash,
 		&i.LinkAccountID,
 		&i.DeviceCode,
 		&i.PollInterval,
@@ -215,9 +320,11 @@ func (q *Queries) GetLoginRequestByState(ctx context.Context, oauthState *string
 		&i.Status,
 		&i.ErrorCode,
 		&i.ErrorMessage,
-		&i.SessionToken,
+		&i.OauthToken,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.BrowserHandle,
+		&i.ConfirmationHash,
 	)
 	return i, err
 }
@@ -240,8 +347,29 @@ func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash string) (Sessi
 	return i, err
 }
 
-const setLoginRequestPKCE = `-- name: SetLoginRequestPKCE :exec
-UPDATE login_requests SET oauth_state = ?, pkce_verifier = ? WHERE id = ?
+const setLoginRequestDevice = `-- name: SetLoginRequestDevice :exec
+UPDATE login_requests SET device_code = ?, poll_interval = ?, expires_at = ? WHERE id = ?
+`
+
+type SetLoginRequestDeviceParams struct {
+	DeviceCode   *string
+	PollInterval int64
+	ExpiresAt    int64
+	ID           string
+}
+
+func (q *Queries) SetLoginRequestDevice(ctx context.Context, arg SetLoginRequestDeviceParams) error {
+	_, err := q.db.ExecContext(ctx, setLoginRequestDevice,
+		arg.DeviceCode,
+		arg.PollInterval,
+		arg.ExpiresAt,
+		arg.ID,
+	)
+	return err
+}
+
+const setLoginRequestPKCE = `-- name: SetLoginRequestPKCE :execrows
+UPDATE login_requests SET oauth_state = ?, pkce_verifier = ? WHERE id = ? AND oauth_state IS NULL AND status = 'pending'
 `
 
 type SetLoginRequestPKCEParams struct {
@@ -250,9 +378,12 @@ type SetLoginRequestPKCEParams struct {
 	ID           string
 }
 
-func (q *Queries) SetLoginRequestPKCE(ctx context.Context, arg SetLoginRequestPKCEParams) error {
-	_, err := q.db.ExecContext(ctx, setLoginRequestPKCE, arg.OauthState, arg.PkceVerifier, arg.ID)
-	return err
+func (q *Queries) SetLoginRequestPKCE(ctx context.Context, arg SetLoginRequestPKCEParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setLoginRequestPKCE, arg.OauthState, arg.PkceVerifier, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setLoginRequestPoll = `-- name: SetLoginRequestPoll :exec

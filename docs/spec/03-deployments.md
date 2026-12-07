@@ -43,13 +43,14 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 
 - Created by a repo admin: `git pages token create github.com/acme/docs [--allow-production] [--expires 365d]`. The token is shown once and stored hashed.
 - Scoped to **one repository**. **Previews only, unless `--allow-production`** is given.
+- Token requests check the repository's current owner by ID. After a transfer, create a token under the new owner. A private repository requires linked forge credentials from the account that created the token.
 - Sent as `Authorization: Bearer fp_…` (env `FORGE_PAGES_TOKEN`). The token can't prove a ref or PR, so the CLI-supplied target and PR number are trusted within the token's scope.
 - Repo admins can list and revoke tokens. Tokens are also revoked when their project is deleted, or when the account that created them is removed.
 
 ## 3.3 Authorization
 
 1. The repository's namespace must be an **enabled namespace**. For GitLab, an enabled ancestor group also counts, matched by `namespace_path` prefix.
-2. **Production** deploys require the token's `ref` to equal `refs/heads/<production branch>`. The production branch is stored server-side per project and defaults to `main` ([ADR-0007](../adr/0007-production-rules-enforced-server-side.md)). With deploy tokens, production requires `allow_production`.
+2. **Production** deploys require the signed branch ref to match `refs/heads/<production branch>`. Pull request and merge request tokens can only deploy previews. The production branch is stored server-side per project and defaults to `main` ([ADR-0007](../adr/0007-production-rules-enforced-server-side.md)). With deploy tokens, production requires `allow_production`.
 3. **Preview** deploys may only write `pr-<n>`, where `n` comes from the token when the forge provides it.
 4. No repo-config field can widen these rules.
 

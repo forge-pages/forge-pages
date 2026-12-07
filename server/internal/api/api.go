@@ -58,6 +58,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/auth/logout", a.wrap(a.logout))
 	m.HandleFunc("GET /auth/{forge}/start", a.browserStart)
 	m.HandleFunc("GET /auth/{forge}/callback", a.browserCallback)
+	m.HandleFunc("HEAD /auth/{forge}/start", rejectBrowserHead)
+	m.HandleFunc("HEAD /auth/{forge}/callback", rejectBrowserHead)
 	m.HandleFunc("GET /api/v1/forges", a.wrap(a.listForges))
 	m.HandleFunc("GET /api/v1/server", a.wrap(a.serverInfo))
 
@@ -155,6 +157,10 @@ func (r *request) decode(v any) error {
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return apierr.TooLarge("request_too_large", "request body is larger than %d bytes", tooLarge.Limit)
+		}
 		return apierr.BadRequest("invalid_request", "invalid JSON body: %v", err)
 	}
 	return nil

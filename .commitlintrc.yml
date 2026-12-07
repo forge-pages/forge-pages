@@ -1,4 +1,4 @@
-# Conventional commits, checked by dafnik/commitlint in ci.yml.
+# Conventional commits, checked by commitlint in ci.yml.
 extends:
   - "@commitlint/config-conventional"
 rules:

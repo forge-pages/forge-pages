@@ -169,6 +169,17 @@ func TestNormalizeFixtures(t *testing.T) {
 	if err != nil || id.Ref != "refs/heads/feature" || id.PRNumber != 0 || id.NamespacePath != "mygroup/sub" {
 		t.Fatalf("gitlab: %+v %v", id, err)
 	}
+	gl["ref"] = "refs/heads/feature"
+	gl["ref_type"] = "tag"
+	gl["ref_path"] = "refs/tags/refs/heads/feature"
+	id, err = oidc.Normalize(config.ForgeGitLab, gl)
+	if err != nil || id.Ref != "refs/tags/refs/heads/feature" {
+		t.Fatalf("gitlab tag normalization: %+v %v", id, err)
+	}
+	gl["ref_path"] = "refs/heads/feature"
+	if _, err := oidc.Normalize(config.ForgeGitLab, gl); err == nil {
+		t.Fatal("accepted inconsistent GitLab ref claims")
+	}
 	id, err = oidc.Normalize(config.ForgeForgejo, fj)
 	if err != nil || !id.ResolveByPath || id.RepoID != "" || id.NamespaceID != "" || id.RepoPath != "acme/docs" || id.NamespacePath != "acme" {
 		t.Fatalf("forgejo: %+v %v", id, err)

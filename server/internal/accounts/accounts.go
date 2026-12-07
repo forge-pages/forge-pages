@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -50,6 +51,10 @@ type Service struct {
 	Now        func() time.Time
 	// HTTPClient is used for OAuth token exchanges.
 	HTTPClient *http.Client
+
+	loginStartMu     sync.Mutex
+	loginStartSecond int64
+	loginStarts      int
 }
 
 func (s *Service) oauthCtx(ctx context.Context) context.Context {

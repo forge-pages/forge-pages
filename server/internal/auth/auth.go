@@ -77,6 +77,9 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 		if err != nil {
 			return nil, err
 		}
+		if err := a.refreshDeployRepo(ctx, &t); err != nil {
+			return nil, err
+		}
 		_ = a.Store.TouchDeployToken(ctx, db.TouchDeployTokenParams{LastUsedAt: store.Ptr(a.now().Unix()), ID: t.ID})
 		return &Principal{Token: &t}, nil
 	case oidc.LooksLikeJWT(tok):
@@ -96,6 +99,35 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 		return &Principal{CI: id}, nil
 	}
 	return nil, apierr.Unauthorized("invalid_token", "unrecognised bearer token")
+}
+
+// refreshDeployRepo checks the token's original owner against the forge, even if nobody
+// has viewed the project since a transfer. Private repos require the creator's linked OAuth access.
+func (a *Authenticator) refreshDeployRepo(ctx context.Context, t *db.DeployToken) error {
+	f, ok := a.Forges[t.Forge]
+	if !ok {
+		return apierr.Forbidden("deploy_repo_unverified", "forge %s is no longer configured", t.Forge)
+	}
+	r, err := f.RepoByID(ctx, "", t.ForgeRepoID)
+	if err != nil {
+		creds, _ := a.Accounts.ForgeTokens(ctx, t.CreatedBy, t.Forge)
+		for _, c := range creds {
+			r, err = f.RepoByID(ctx, c.Token, t.ForgeRepoID)
+			if err == nil {
+				break
+			}
+		}
+	}
+	if err != nil || r.ID != t.ForgeRepoID || r.NamespaceID == "" {
+		return apierr.Forbidden("deploy_repo_unverified", "could not verify the current owner of %s/%s", t.Forge, t.RepoPath).
+			WithHint("For private repositories, the token creator needs a usable linked forge login with repository access.")
+	}
+	if r.NamespaceID != t.NamespaceID {
+		return apierr.Forbidden("deploy_repo_transferred", "the repository changed owners after this deploy token was issued").
+			WithHint("Create a new deploy token under the repository's current owner.")
+	}
+	t.RepoPath, t.NamespacePath = r.Path, r.NamespacePath
+	return nil
 }
 
 // resolveRepo fills the repository and owner IDs of a CI identity whose token carries only paths

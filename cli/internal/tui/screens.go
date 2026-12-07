@@ -891,6 +891,20 @@ func (m *model) link(ctx context.Context, _ row, forgeHost string) (result, erro
 	if forgeHost != "" {
 		title = "Link a " + forgeHost + " identity"
 	}
+	poll := func(ctx context.Context, code string) (status, account string, err error) {
+		var res struct {
+			Status  string `json:"status"`
+			Account struct {
+				Name string `json:"name"`
+			} `json:"account"`
+		}
+		body := map[string]string{"request_id": start.RequestID}
+		if code != "" {
+			body["confirmation_code"] = code
+		}
+		err = m.do(ctx, http.MethodPost, "/api/v1/auth/poll", body, &res)
+		return res.Status, res.Account.Name, err
+	}
 	return result{wait: &wait{title: title, text: text, run: func(ctx context.Context) (result, error) {
 		deadline := time.Now().Add(time.Duration(max(start.ExpiresIn, 60)) * time.Second)
 		for time.Now().Before(deadline) {
@@ -899,17 +913,27 @@ func (m *model) link(ctx context.Context, _ row, forgeHost string) (result, erro
 				return result{}, ctx.Err()
 			case <-time.After(pollEvery(start.Interval)):
 			}
-			var res struct {
-				Status  string `json:"status"`
-				Account struct {
-					Name string `json:"name"`
-				} `json:"account"`
-			}
-			if err := m.do(ctx, http.MethodPost, "/api/v1/auth/poll", map[string]string{"request_id": start.RequestID}, &res); err != nil {
+			status, account, err := poll(ctx, "")
+			if err != nil {
 				return result{}, err
 			}
-			if res.Status == "done" {
-				return result{status: "Linked the identity to " + res.Account.Name + "."}, nil
+			switch status {
+			case "done":
+				return result{status: "Linked the identity to " + account + "."}, nil
+			case "confirmation_required":
+				return result{prompt: &action{
+					input: func(row) (string, string) { return "Paste the confirmation code from your browser", "" },
+					run: func(ctx context.Context, _ row, code string) (result, error) {
+						status, account, err := poll(ctx, code)
+						if err != nil {
+							return result{}, err
+						}
+						if status != "done" {
+							return result{}, fmt.Errorf("browser confirmation is required")
+						}
+						return result{status: "Linked the identity to " + account + "."}, nil
+					},
+				}}, nil
 			}
 		}
 		return result{}, fmt.Errorf("the login timed out; press n to try again")

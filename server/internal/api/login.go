@@ -15,9 +15,12 @@ type loginStartReq struct {
 	Mode   string `json:"mode"` // "" (auto) | device | browser
 }
 
+const loginBodyLimit = 2048
+
 // POST /api/v1/auth/device: start a login (device flow, or browser fallback).
 // With a session bearer token, the new identity is linked to that account.
 func (a *API) loginStart(r *request) (any, error) {
+	r.Body = http.MaxBytesReader(r.w, r.Body, loginBodyLimit)
 	var body loginStartReq
 	if err := r.decode(&body); err != nil {
 		return nil, err
@@ -52,15 +55,17 @@ func loginForges(a *API) []string {
 	return hosts
 }
 
-// POST /api/v1/auth/poll {request_id}
+// POST /api/v1/auth/poll {request_id, confirmation_code}
 func (a *API) loginPoll(r *request) (any, error) {
+	r.Body = http.MaxBytesReader(r.w, r.Body, loginBodyLimit)
 	var body struct {
-		RequestID string `json:"request_id"`
+		RequestID    string `json:"request_id"`
+		Confirmation string `json:"confirmation_code"`
 	}
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	res, err := a.Accounts.Poll(r.ctx(), body.RequestID)
+	res, err := a.Accounts.Poll(r.ctx(), body.RequestID, body.Confirmation)
 	if err != nil {
 		return nil, err
 	}
@@ -96,14 +101,20 @@ var resultPage = template.Must(template.New("r").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>forge-pages login</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#222}main{max-width:32rem;text-align:center;padding:1rem}</style>
-</head><body><main>{{if .OK}}<h1>Logged in</h1><p>You can close this tab and return to your terminal.</p>{{else}}<h1>Login failed</h1><p>{{.Msg}}</p>{{end}}</main></body></html>`))
+</head><body><main>{{if .Confirmation}}<h1>Confirm sign-in</h1><p>Paste this code into the terminal where you started this login. Keep the code private.</p><p><code>{{.Confirmation}}</code></p>{{else}}<h1>Login failed</h1><p>{{.Msg}}</p>{{end}}</main></body></html>`))
 
-func renderResult(w http.ResponseWriter, status int, ok bool, msg string) {
+func renderResult(w http.ResponseWriter, status int, confirmation, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
 	w.WriteHeader(status)
-	_ = resultPage.Execute(w, map[string]any{"OK": ok, "Msg": msg})
+	_ = resultPage.Execute(w, map[string]string{"Confirmation": confirmation, "Msg": msg})
+}
+
+func rejectBrowserHead(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Allow", http.MethodGet)
+	w.WriteHeader(http.StatusMethodNotAllowed)
 }
 
 // GET /auth/{forge}/start?req=<id>
@@ -114,7 +125,7 @@ func (a *API) browserStart(w http.ResponseWriter, r *http.Request) {
 		if e, ok := apierr.As(err); ok {
 			status = e.Status
 		}
-		renderResult(w, status, false, err.Error())
+		renderResult(w, status, "", err.Error())
 		return
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -124,7 +135,7 @@ func (a *API) browserStart(w http.ResponseWriter, r *http.Request) {
 // GET /auth/{forge}/callback?code=…&state=…
 func (a *API) browserCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	err := a.Accounts.BrowserCallback(r.Context(), r.PathValue("forge"), q.Get("state"), q.Get("code"), q.Get("error"))
+	confirmation, err := a.Accounts.BrowserCallback(r.Context(), r.PathValue("forge"), q.Get("state"), q.Get("code"), q.Get("error"))
 	if err != nil {
 		status := http.StatusInternalServerError
 		msg := "internal error"
@@ -133,8 +144,8 @@ func (a *API) browserCallback(w http.ResponseWriter, r *http.Request) {
 		} else {
 			a.Log.Error("browser login callback", "err", err)
 		}
-		renderResult(w, status, false, msg)
+		renderResult(w, status, "", msg)
 		return
 	}
-	renderResult(w, http.StatusOK, true, "")
+	renderResult(w, http.StatusOK, confirmation, "")
 }

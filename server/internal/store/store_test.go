@@ -36,6 +36,27 @@ func TestOpenMigrateIdempotent(t *testing.T) {
 	}
 }
 
+func TestLoginRequestCapacity(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	put := func(id string, at int64, want int64) {
+		t.Helper()
+		params := db.CreateLoginRequestParams{
+			ID: id, Forge: "forge.example", Kind: "browser", CreatedAt: at, ExpiresAt: at + 60, MaxPending: 1,
+		}
+		if n, err := s.CreateLoginRequest(ctx, params); err != nil || n != want {
+			t.Fatalf("insert %q: %d rows, want %d: %v", id, n, want, err)
+		}
+	}
+	put("first", 1, 1)
+	put("over capacity", 2, 0)
+	put("after expiry", 61, 1)
+}
+
 func TestDeploymentSequenceMigratesExistingData(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

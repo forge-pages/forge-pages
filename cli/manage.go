@@ -598,8 +598,8 @@ func domainCmd(g *Globals) *cobra.Command {
 			fmt.Fprintf(g.Stdout, "%s: %s is verified.\n", out.Project, d.Domain)
 			return nil
 		}
-		fmt.Fprintf(g.Stdout, "%s: %s is NOT verified: %s\n\nCreate either\n  CNAME %s → %s\nor\n  TXT   %s = %q\n  plus A/AAAA records for %s pointing at this server.\n",
-			out.Project, d.Domain, d.LastError, d.Domain, d.CNAMETarget, d.TXTRecord, d.TXTValue, d.Domain)
+		fmt.Fprintf(g.Stdout, "%s: %s is NOT verified: %s\n\nAdd the TXT record %s = %q.\nPoint %s to %s with a CNAME, or use A/AAAA records for this server.\n",
+			out.Project, d.Domain, d.LastError, d.TXTRecord, d.TXTValue, d.Domain, d.CNAMETarget)
 		return nil
 	}
 	cmd.AddCommand(&cobra.Command{

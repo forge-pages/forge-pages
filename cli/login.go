@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os/exec"
 	"runtime"
@@ -29,7 +31,7 @@ otherwise. While logged in, logging in again links the forge identity to your ac
   git pages login --forge codeberg.org`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runLogin(cmd.Context(), g, forge, invite, mode, noBrowser, false)
+			return runLogin(cmd.Context(), cmd.InOrStdin(), g, forge, invite, mode, noBrowser, false)
 		},
 	}
 	cmd.Flags().StringVar(&forge, "forge", "", "forge host to log in with (default: the only configured forge)")
@@ -54,7 +56,7 @@ the forge as the other user when the browser opens, or use a private window.`,
   git pages link --forge github.com --no-browser`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runLogin(cmd.Context(), g, forge, "", mode, noBrowser, true)
+			return runLogin(cmd.Context(), cmd.InOrStdin(), g, forge, "", mode, noBrowser, true)
 		},
 	}
 	cmd.Flags().StringVar(&forge, "forge", "", "forge host of the identity (default: the only configured forge)")
@@ -130,7 +132,7 @@ type loginDone struct {
 }
 
 // runLogin logs in, or with link, links an identity to the account that's logged in.
-func runLogin(ctx context.Context, g *Globals, forge, invite, mode string, noBrowser, link bool) error {
+func runLogin(ctx context.Context, in io.Reader, g *Globals, forge, invite, mode string, noBrowser, link bool) error {
 	c, err := g.client(link)
 	if err != nil {
 		return err
@@ -173,6 +175,8 @@ func runLogin(ctx context.Context, g *Globals, forge, invite, mode string, noBro
 	interval := time.Duration(max(start.Interval, 1)) * time.Second
 	deadline := time.Now().Add(time.Duration(max(start.ExpiresIn, 60)) * time.Second)
 	poll := &Client{Server: c.Server, HTTP: c.HTTP}
+	pollBody := map[string]string{"request_id": start.RequestID}
+	input := bufio.NewReader(in)
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
@@ -180,8 +184,17 @@ func runLogin(ctx context.Context, g *Globals, forge, invite, mode string, noBro
 		case <-time.After(interval):
 		}
 		var res loginDone
-		if err := poll.Do(ctx, http.MethodPost, "/api/v1/auth/poll", map[string]string{"request_id": start.RequestID}, &res); err != nil {
+		if err := poll.Do(ctx, http.MethodPost, "/api/v1/auth/poll", pollBody, &res); err != nil {
 			return err
+		}
+		if res.Status == "confirmation_required" {
+			fmt.Fprint(g.Stderr, "Paste the confirmation code shown in your browser: ")
+			var code string
+			if _, err := fmt.Fscan(input, &code); err != nil {
+				return fmt.Errorf("reading browser confirmation code: %w", err)
+			}
+			pollBody["confirmation_code"] = code
+			continue
 		}
 		if res.Status != "done" {
 			continue

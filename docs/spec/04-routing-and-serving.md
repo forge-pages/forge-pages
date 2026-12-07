@@ -37,8 +37,9 @@ error: project name "docs-acme" is already used by gitlab.com/acme/docs.
 
 - Declared in the repo config: `domain: docs.tool.com` (one per project in v1). Applied on **production deploys only**, so a PR can never claim a domain.
 - **Verification** (checked on deploy, then every 6 hours, and on `git pages domain recheck <project>`):
-  - Subdomain: `CNAME docs.tool.com → docs-acme.pages.example.com`, **or**
-  - Apex/other: `TXT _forge-pages.docs.tool.com = "docs-acme"`, plus A/AAAA records pointing at the server.
+  - Publish the TXT record shown by `git pages domain status <project>` at `_forge-pages.docs.tool.com`. Its value is unique to the claim.
+  - Route the hostname to the instance with `CNAME docs.tool.com → docs-acme.pages.example.com` or A/AAAA records pointing at the server.
+  - Previously verified domains can keep their existing records while the same claim remains attached. A new claim requires its own TXT value.
 - The first project to verify a domain owns it. A domain already verified by another project is rejected.
 - A domain that fails verification for 7 days in a row is detached (and its cert is no longer approved).
 - Custom domains serve **production only**. Previews always use the base domain.

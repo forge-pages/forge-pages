@@ -195,24 +195,24 @@ func (q *Queries) TouchDeployToken(ctx context.Context, arg TouchDeployTokenPara
 }
 
 const updateRepoDeployTokens = `-- name: UpdateRepoDeployTokens :exec
-UPDATE deploy_tokens SET repo_path = ?, namespace_id = ?, namespace_path = ? WHERE forge = ? AND forge_repo_id = ?
+UPDATE deploy_tokens SET repo_path = ?, namespace_path = ? WHERE forge = ? AND forge_repo_id = ? AND namespace_id = ?
 `
 
 type UpdateRepoDeployTokensParams struct {
 	RepoPath      string
-	NamespaceID   string
 	NamespacePath string
 	Forge         string
 	ForgeRepoID   string
+	NamespaceID   string
 }
 
 func (q *Queries) UpdateRepoDeployTokens(ctx context.Context, arg UpdateRepoDeployTokensParams) error {
 	_, err := q.db.ExecContext(ctx, updateRepoDeployTokens,
 		arg.RepoPath,
-		arg.NamespaceID,
 		arg.NamespacePath,
 		arg.Forge,
 		arg.ForgeRepoID,
+		arg.NamespaceID,
 	)
 	return err
 }

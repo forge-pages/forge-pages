@@ -107,6 +107,24 @@ func TestExtractRejects(t *testing.T) {
 	}
 }
 
+func TestExtractCountsDirectories(t *testing.T) {
+	limit := lim
+	limit.MaxFiles = 2
+	for _, entries := range [][]entry{
+		{{name: "a", typ: tar.TypeDir}, {name: "b", typ: tar.TypeDir}, {name: "c", typ: tar.TypeDir}},
+		{{name: "a/b/index.html", body: "nested file"}},
+	} {
+		_, err := Extract(bytes.NewReader(archive(t, entries...)), t.TempDir(), limit)
+		var ee *ExtractError
+		if !errors.As(err, &ee) || ee.Code != "too_many_files" {
+			t.Fatalf("expected the entry limit, got %v", err)
+		}
+	}
+	if _, err := Extract(bytes.NewReader(archive(t, entry{name: "a", typ: tar.TypeDir}, entry{name: "a/index.html"})), t.TempDir(), limit); err != nil {
+		t.Fatalf("a directory and one file fit the limit: %v", err)
+	}
+}
+
 func TestExtractNotGzip(t *testing.T) {
 	if _, err := Extract(strings.NewReader("plain"), t.TempDir(), lim); err == nil {
 		t.Fatal("expected error")

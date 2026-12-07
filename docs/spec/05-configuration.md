@@ -49,7 +49,7 @@ forges:
 limits:
   max_upload_size: 500MiB
   max_extracted_size: 2GiB
-  max_files: 50000
+  max_files: 50000 # regular file entries and directories, including implicit parents
   max_file_size: 100MiB
   max_path_length: 1024
 

@@ -38,10 +38,8 @@ func Resolve(ctx context.Context, q *db.Queries, ref string) (db.Project, error)
 	return p, err
 }
 
-// Refresh records a repository's current path and namespace, as the forge just reported them, on its
-// project (if any) and its deploy tokens. So a project follows its repo across renames and transfers
-// even between deploys (spec 2.4), and a deploy token's deploys are checked against the namespace
-// the repo is in now.
+// Refresh records the repository's current path and namespace on its project (if any).
+// Deploy tokens follow path changes within their original namespace. Transfers require new tokens.
 func Refresh(ctx context.Context, q *db.Queries, r RepoRef, now time.Time) error {
 	if r.RepoPath == "" || r.NamespaceID == "" || r.NamespacePath == "" {
 		return nil

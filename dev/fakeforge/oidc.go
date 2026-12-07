@@ -118,6 +118,7 @@ func (s *Server) Mint(o MintOptions) (string, error) {
 		c["namespace_path"] = owner
 		c["ref"] = ref
 		c["ref_type"] = refType
+		c["ref_path"] = o.Ref
 		c["pipeline_source"] = src
 	case "forgejo":
 		// Forgejo 15 (verified against a real token): GitHub-style claims without any IDs, so the

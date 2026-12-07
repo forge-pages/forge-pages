@@ -48,10 +48,10 @@ The comment is best effort and only produces a warning:
 
 ## Custom domain not working
 
-`git pages domain status <project>` shows the last check. Requirements:
+`git pages domain status <project>` shows the last check and the TXT record for the claim.
 
-- Subdomain: `CNAME docs.tool.com → docs-acme.pages.example.com`, or
-- Apex: `TXT _forge-pages.docs.tool.com "docs-acme"` plus A/AAAA records pointing at the server.
+- Publish that TXT value at `_forge-pages.docs.tool.com`.
+- For a subdomain, set `CNAME docs.tool.com → docs-acme.pages.example.com`. You can also use A/AAAA records pointing at the server, including for apex domains.
 
 Then `git pages domain recheck <project>`. Domains failing for 7 days in a row are detached. The domain is only claimed by production deploys.
 

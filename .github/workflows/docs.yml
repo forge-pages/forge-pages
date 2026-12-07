@@ -15,17 +15,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  render:
     if: vars.FORGE_PAGES_SERVER != '' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
-      pull-requests: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: render docs
         # Keeps the repository layout so relative links between Markdown files keep working.
         run: |
@@ -39,15 +40,44 @@ jobs:
               printf '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
               printf '<title>%s · forge-pages</title>' "$title"
               printf '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/water.css@2.1.1/out/water.min.css">'
-              sed -E 's/\.md(#[^)]*)?\)/.html\1)/g' "$f" | npx --yes marked@15.0.12 --gfm
+              sed -E 's/\.md(#[^)]*)?\)/.html\1)/g' "$f" | pnpm exec marked --gfm
             } > "$dest"
           done
           cp site/README.html site/index.html
-          printf 'headers:\n  - for: /*\n    set:\n      X-Frame-Options: DENY\n' > forge-pages.yml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: site/
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: render
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-site
+          path: ${{ runner.temp }}/forge-pages-docs
+      - run: |
+          printf 'headers:\n  - for: /*\n    set:\n      X-Frame-Options: DENY\n' > "$RUNNER_TEMP/forge-pages-docs.yml"
       - uses: ./cli/actions/deploy
         with:
           server: ${{ vars.FORGE_PAGES_SERVER }}
-          dir: site
+          dir: ${{ runner.temp }}/forge-pages-docs
+          config: ${{ runner.temp }}/forge-pages-docs.yml
+          version: local
 
   cleanup:
     if: >-
@@ -61,6 +91,8 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
       - uses: ./cli/actions/deploy
         if: env.FORGE_PAGES_TOKEN != ''
         env:
@@ -70,3 +102,4 @@ jobs:
           delete: "true"
           token: ${{ env.FORGE_PAGES_TOKEN }}
           comment: "false"
+          version: local
