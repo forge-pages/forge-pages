@@ -92,7 +92,7 @@ spa: true
 
 ## Documentation
 
-- Guides: [operator](docs/guides/operator.md) · [forge setup](docs/guides/forges.md) · [CI](docs/guides/ci.md) · [troubleshooting](docs/guides/troubleshooting.md)
+- Guides: [operator](docs/guides/operator.md) · [forge setup](docs/guides/forges.md) · [CI](docs/guides/ci.md) · [custom domains](docs/guides/custom-domains.md) · [troubleshooting](docs/guides/troubleshooting.md)
 - [Self-hosting with docker compose](infrastructure/README.md)
 - [Specification](docs/spec/README.md)
 - [Implementation plan](docs/IMPLEMENTATION-PLAN.md)

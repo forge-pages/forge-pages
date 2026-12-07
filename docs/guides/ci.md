@@ -56,6 +56,6 @@ The URL is printed to stdout (JSON with `--json`). The CI image `ghcr.io/forge-p
 
 ## Repo config
 
-An optional `forge-pages.yml` at the repository root configures serving (`spa`, `clean_urls`, `not_found`, `redirects`, `headers`) per deployment, so previews test changes. `name` and `domain` apply on production deploys only. Reference: [spec 5.2](../spec/05-configuration.md#52-repo-config-forge-pagesyml).
+An optional `forge-pages.yml` at the repository root configures serving (`spa`, `clean_urls`, `not_found`, `redirects`, `headers`) per deployment, so previews test changes. `name` and `domain` apply on production deploys only; see [custom domains](custom-domains.md) for the DNS setup. Reference: [spec 5.2](../spec/05-configuration.md#52-repo-config-forge-pagesyml).
 
 The CLI also reads `git-pages.yml` if `forge-pages.yml` is absent, and accepts old `GIT_PAGES_*` variables as a fallback for existing jobs.
