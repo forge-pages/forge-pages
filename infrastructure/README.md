@@ -2,15 +2,15 @@
 
 Production setup for a [forge-pages](https://github.com/forge-pages/forge-pages) server: the server container plus Caddy, which terminates TLS with on-demand certificates. Mirrored from `infrastructure/` in the main repository.
 
-| File                 | Purpose                                                                    |
-| -------------------- | -------------------------------------------------------------------------- |
-| `_base.yml`          | forge-pages server + Caddy on an internal network; only Caddy is published |
-| `prod.yml`           | Ports 80/443 and the production `Caddyfile`                                |
-| `local.yml`          | Same stack on `https://pages.localhost` with Caddy's local CA              |
-| `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                   |
-| `.env.example`       | Domains, ACME e-mail, encryption key, OAuth credentials                    |
-| `server.example.yml` | Server config (forges, limits); secrets come from `.env`                   |
-| `fp-infra`           | Helper script for setup, start/stop, update and backups                    |
+| File                 | Purpose                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------- |
+| `_base.yml`          | forge-pages server + Caddy on an internal network; only Caddy is published                |
+| `prod.yml`           | Ports 80/443 and the production `Caddyfile`                                               |
+| `local.yml`          | Same stack on `https://pages.localhost` with Caddy's local CA                             |
+| `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                                  |
+| `.env.example`       | Domains, ACME e-mail, encryption key, OAuth credentials (only `ACME_EMAIL` reaches Caddy) |
+| `server.example.yml` | Server config (forges, limits); secrets come from `.env`                                  |
+| `fp-infra`           | Helper script for setup, start/stop, update and backups                                   |
 
 ## Install
 
@@ -18,8 +18,7 @@ Requirements: a Linux host with Docker (Compose v2), ports 80 and 443 reachable,
 
 ```sh
 git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages
-tag=$(git tag --sort=-v:refname | grep -v -- -beta | head -1)   # newest stable release
-git checkout "${tag:-$(git -c versionsort.suffix=- tag --sort=-v:refname | head -1)}"   # else newest pre-release
+./fp-infra checkout  # newest stable release (else the newest pre-release), or ./fp-infra checkout <tag>
 ./fp-infra setup     # .env + server.yml, encryption key, base domain, ACME e-mail
 ./fp-infra start
 ```
@@ -51,19 +50,18 @@ git pages login --server https://pages.example.com
 
 ## Operations
 
-For an existing git-pages installation, stop the old stack and keep its `.env` and `server.yml`. To reuse the existing database and deployments, set `FORGE_PAGES_DATA_VOLUME=git-pages_git-pages-data` and `FORGE_PAGES_DATA_VOLUME_EXTERNAL=true` before starting the new stack. Use the actual volume name if the old stack used a custom Compose project name. You can also restore a git-pages backup into a fresh volume.
-
 | Command                                        | Does                                                                                         |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `./fp-infra start` / `stop` / `restart` / `ps` | Manage the stack                                                                             |
+| `./fp-infra start` / `stop` / `restart` / `ps` | Manage the stack (`start` waits until the server is healthy)                                 |
 | `./fp-infra logs [forge-pages\|caddy]`         | Follow logs                                                                                  |
-| `./fp-infra update [tag]`                      | Backup, check out the release tag (default: latest), pull, restart                           |
+| `./fp-infra checkout [tag]`                    | Check out a release tag (default: newest stable)                                             |
+| `./fp-infra update [tag]`                      | Backup, check out the release tag (default: newest stable), pull, restart                    |
 | `./fp-infra backup`                            | Consistent snapshot (SQLite `VACUUM INTO` + deployments), encrypted with gpg into `backups/` |
-| `./fp-infra backup-verify <file>`              | Decrypt and sanity-check a backup                                                            |
-| `./fp-infra backup-restore <file>`             | Stop the server, replace its data, start it                                                  |
+| `./fp-infra backup-verify <file>`              | Decrypt a backup and have the server check it (`forge-pages-server restore --check`)         |
+| `./fp-infra backup-restore <file>`             | Check, stop the server, replace its data (`forge-pages-server restore`), start it            |
 | `./fp-infra config` / `version`                | Effective compose config / versions                                                          |
 
-Global options: `--local` (use `local.yml`), `--dry-run` (print commands only).
+Global option: `--local` (use `local.yml`).
 
 Backups include a copy of `.env`, which holds the encryption key for stored forge tokens. Store them accordingly. Set `BACKUP_PASSPHRASE` in `.env` for unattended backups (e.g. from cron), otherwise gpg prompts.
 

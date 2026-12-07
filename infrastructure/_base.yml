@@ -6,6 +6,8 @@ services:
     image: ghcr.io/forge-pages/forge-pages:${FORGE_PAGES_VERSION:?set in versions.env}
     restart: unless-stopped
     env_file: .env
+    # The listeners and the data dir belong to this stack (Caddyfile upstreams, volume), so they are set
+    # here rather than in server.yml; FORGE_PAGES_* overrides win over the file.
     environment:
       FORGE_PAGES_CONFIG: /etc/forge-pages/server.yml
       FORGE_PAGES_LISTEN: ":8080"
@@ -25,7 +27,9 @@ services:
   caddy:
     image: ${CADDY_IMAGE:?set in versions.env}
     restart: unless-stopped
-    env_file: .env
+    # Only what the Caddyfile reads; .env also holds the encryption key and OAuth secrets.
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:-}
     volumes:
       - caddy-data:/data
       - caddy-config:/config
@@ -38,7 +42,5 @@ networks:
 
 volumes:
   forge-pages-data:
-    name: ${FORGE_PAGES_DATA_VOLUME:-${COMPOSE_PROJECT_NAME}_forge-pages-data}
-    external: ${FORGE_PAGES_DATA_VOLUME_EXTERNAL:-false}
   caddy-data:
   caddy-config:
