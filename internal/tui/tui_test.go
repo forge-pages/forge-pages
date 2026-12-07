@@ -68,7 +68,7 @@ func newHarness(t *testing.T, role string) *harness {
 	c := &fakeClient{bodies: map[string]any{}, responses: map[string]any{
 		"GET /api/v1/projects": []map[string]any{
 			{"name": "docs-acme", "forge": "fakeforge", "repo": "acme/docs", "production_branch": "main", "url": "https://docs-acme.pages.test", "previews": 1, "permission": "admin"},
-			{"name": "spa-acme", "forge": "fakeforge", "repo": "acme/spa", "production_branch": "main", "url": "https://spa-acme.pages.test", "permission": "write"},
+			{"name": "spa-acme", "forge": "fakeforge", "repo": "globex/spa", "production_branch": "main", "url": "https://spa-acme.pages.test", "permission": "write", "namespace": "fakeforge/globex"},
 		},
 		"GET /api/v1/projects/docs-acme": map[string]any{
 			"name": "docs-acme", "forge": "fakeforge", "repo": "acme/docs", "production_branch": "main", "url": "https://docs-acme.pages.test", "active_deployment": 7, "previews": 1, "permission": "admin", "created_at": now,
@@ -81,11 +81,17 @@ func newHarness(t *testing.T, role string) *harness {
 		"POST /api/v1/projects/docs-acme/tokens":       map[string]any{"id": 3, "repo": "fakeforge/acme/docs", "token": "fp_secret_value"},
 		"PATCH /api/v1/projects/docs-acme":             map[string]any{"name": "docs-acme", "production_branch": "release"},
 		"GET /api/v1/namespaces": []map[string]any{
-			{"namespace": "fakeforge/acme", "kind": "org", "id": "100", "enabled_by": 1, "enabled_by_name": "alice", "enabled_at": now},
+			{"namespace": "fakeforge/acme", "kind": "org", "id": "100", "enabled_by": 1, "enabled_by_name": "alice", "enabled_at": now, "members": []map[string]any{
+				{"identity": "fakeforge/alice", "account_id": 1, "account_name": "alice", "status": "owner", "joined_at": now},
+				{"identity": "fakeforge/dave", "account_id": 4, "account_name": "dave", "status": "not_owner", "joined_at": now},
+			}},
+			{"namespace": "fakeforge/beta", "kind": "org", "id": "101", "enabled_at": now, "members": []map[string]any{}},
 		},
-		"POST /api/v1/namespaces":                                       map[string]any{"namespace": "fakeforge/beta", "kind": "org"},
-		"DELETE /api/v1/namespaces/fakeforge/acme":                      map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 0},
-		"DELETE /api/v1/namespaces/fakeforge/acme?delete_projects=true": map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 2},
+		"POST /api/v1/namespaces":                                             map[string]any{"namespace": "fakeforge/beta", "kind": "org"},
+		"DELETE /api/v1/namespaces/fakeforge/acme":                            map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 0},
+		"DELETE /api/v1/namespaces/fakeforge/acme?delete_projects=true":       map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 2},
+		"DELETE /api/v1/memberships/fakeforge/acme":                           map[string]any{"namespace": "fakeforge/acme", "members": 0, "orphaned": true},
+		"DELETE /api/v1/memberships/fakeforge/acme?identity=fakeforge%2Fdave": map[string]any{"namespace": "fakeforge/acme", "members": 1},
 		"GET /api/v1/invites": []map[string]any{
 			{"id": 1, "role": "member", "status": "redeemed", "expires_at": now, "created_by": 1, "created_by_name": "alice", "redeemed_by": 2, "redeemed_by_name": "bob"},
 			{"id": 2, "role": "member", "status": "redeemed", "expires_at": now, "created_by": 1, "created_by_name": "alice", "redeemed_by": 9},
@@ -248,6 +254,26 @@ func TestNamespaceActions(t *testing.T) {
 		t.Fatalf("calls %v", h.c.calls)
 	}
 	h.wantView("Disabled fakeforge/acme and deleted 2 project(s).")
+}
+
+func TestNamespaceMembers(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.wantView("⚠ fakeforge/globex/spa (nam") // truncated at this width
+	h.press("2")
+	h.wantView("MEMBERS", "dave ⚠ no longer owner, alice", "⚠ no members")
+
+	h.press("x")
+	h.wantView("Leave fakeforge/acme?")
+	h.press("y")
+	h.wantView("Left fakeforge/acme. It has no members left, but keeps deploying.")
+
+	// Enter shows the members; admins can remove one.
+	h.press("enter")
+	h.wantView("IDENTITY", "fakeforge/dave", "⚠ no longer owner")
+	h.press("j", "D")
+	h.wantView("Remove fakeforge/dave from fakeforge/acme?")
+	h.press("y")
+	h.wantView("Removed fakeforge/dave from fakeforge/acme.")
 }
 
 func TestAccountTab(t *testing.T) {

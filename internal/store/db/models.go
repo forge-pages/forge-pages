@@ -112,6 +112,12 @@ type Namespace struct {
 	CheckedAt        *int64
 }
 
+type NamespaceMember struct {
+	NamespaceID int64
+	IdentityID  int64
+	JoinedAt    int64
+}
+
 type Preview struct {
 	ID                 int64
 	ProjectID          int64

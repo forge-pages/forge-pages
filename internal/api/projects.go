@@ -31,7 +31,10 @@ func (a *API) projectView(r *request, p db.Project, perm string) apitypes.Projec
 	v := apitypes.Project{
 		Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, RepoID: p.ForgeRepoID, ProductionBranch: p.ProductionBranch,
 		URL: a.Deploy.EnvironmentURL(p.Name, 0), ActiveDeployment: p.ActiveDeploymentID, Permission: perm,
-		CreatedAt: ts(p.CreatedAt), UpdatedAt: ts(p.UpdatedAt),
+		Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: ts(p.CreatedAt), UpdatedAt: ts(p.UpdatedAt),
+	}
+	if ok, err := a.Namespaces.Allowed(r.ctx(), p.Forge, p.NamespaceID, p.NamespacePath); err == nil {
+		v.NamespaceEnabled = ok
 	}
 	if pvs, err := a.Store.ListPreviews(r.ctx(), p.ID); err == nil {
 		v.Previews = len(pvs)
@@ -61,7 +64,7 @@ func (a *API) listProjects(r *request) (any, error) {
 	for _, p := range ps {
 		perm, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
 		if perm >= forge.Read {
-			out = append(out, a.projectView(r, p, perm.String()))
+			out = append(out, a.projectView(r, a.fresh(r, p), perm.String()))
 		} else if err != nil {
 			lastErr = err
 		}

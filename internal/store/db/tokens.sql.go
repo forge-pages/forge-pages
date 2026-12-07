@@ -193,3 +193,26 @@ func (q *Queries) TouchDeployToken(ctx context.Context, arg TouchDeployTokenPara
 	_, err := q.db.ExecContext(ctx, touchDeployToken, arg.LastUsedAt, arg.ID)
 	return err
 }
+
+const updateRepoDeployTokens = `-- name: UpdateRepoDeployTokens :exec
+UPDATE deploy_tokens SET repo_path = ?, namespace_id = ?, namespace_path = ? WHERE forge = ? AND forge_repo_id = ?
+`
+
+type UpdateRepoDeployTokensParams struct {
+	RepoPath      string
+	NamespaceID   string
+	NamespacePath string
+	Forge         string
+	ForgeRepoID   string
+}
+
+func (q *Queries) UpdateRepoDeployTokens(ctx context.Context, arg UpdateRepoDeployTokensParams) error {
+	_, err := q.db.ExecContext(ctx, updateRepoDeployTokens,
+		arg.RepoPath,
+		arg.NamespaceID,
+		arg.NamespacePath,
+		arg.Forge,
+		arg.ForgeRepoID,
+	)
+	return err
+}

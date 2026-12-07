@@ -133,7 +133,19 @@ func (a *API) project(r *request, need forge.Permission) (db.Project, error) {
 	if err != nil {
 		return p, err
 	}
-	return p, a.Perms.Require(r.ctx(), *pr.Account, repoOf(p), need)
+	if err := a.Perms.Require(r.ctx(), *pr.Account, repoOf(p), need); err != nil {
+		return p, err
+	}
+	return a.fresh(r, p), nil
+}
+
+// fresh re-reads a project after a permission lookup, which may have refreshed its repo path and
+// namespace from the forge.
+func (a *API) fresh(r *request, p db.Project) db.Project {
+	if cur, err := a.Store.GetProject(r.ctx(), p.ID); err == nil {
+		return cur
+	}
+	return p
 }
 
 func repoOf(p db.Project) perms.Repo {

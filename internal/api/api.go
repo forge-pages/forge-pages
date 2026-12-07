@@ -83,6 +83,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/v1/namespaces", a.wrap(a.listNamespaces))
 	m.HandleFunc("POST /api/v1/namespaces", a.wrap(a.enableNamespace))
 	m.HandleFunc("DELETE /api/v1/namespaces/{ns...}", a.wrap(a.disableNamespace))
+	m.HandleFunc("DELETE /api/v1/memberships/{ns...}", a.wrap(a.endMembership))
 	m.HandleFunc("GET /api/v1/invites", a.wrap(a.listInvites))
 	m.HandleFunc("POST /api/v1/invites", a.wrap(a.createInvite))
 	m.HandleFunc("DELETE /api/v1/invites/{id}", a.wrap(a.revokeInvite))

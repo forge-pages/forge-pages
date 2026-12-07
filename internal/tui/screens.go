@@ -87,8 +87,12 @@ func (m *model) projectsScreen() *screen {
 			}
 			rows := make([]row, 0, len(ps))
 			for _, p := range ps {
+				repo := p.Forge + "/" + p.Repo
+				if !p.NamespaceEnabled && p.Namespace != "" {
+					repo = "⚠ " + repo + " (namespace not enabled)" // flagged up front: it survives truncation
+				}
 				rows = append(rows, row{key: p.Name, url: p.URL, cells: []string{
-					p.Name, p.Forge + "/" + p.Repo, p.ProductionBranch, strconv.Itoa(p.Previews), p.Permission, p.URL,
+					p.Name, repo, p.ProductionBranch, strconv.Itoa(p.Previews), p.Permission, p.URL,
 				}})
 			}
 			return rows, nil
@@ -127,6 +131,7 @@ func (m *model) overviewScreen(name string) *screen {
 			kv := [][2]string{
 				{"Name", p.Name},
 				{"Repository", p.Forge + "/" + p.Repo},
+				{"Namespace", namespaceState(p)},
 				{"URL", p.URL},
 				{"Production branch", p.ProductionBranch},
 				{"Active deployment", active},
@@ -172,6 +177,14 @@ func (m *model) overviewScreen(name string) *screen {
 			},
 		},
 	}
+}
+
+// namespaceState shows the project's namespace, and whether it's enabled.
+func namespaceState(p apitypes.Project) string {
+	if p.NamespaceEnabled || p.Namespace == "" {
+		return p.Namespace
+	}
+	return p.Namespace + " (⚠ not enabled: deploys are rejected)"
 }
 
 func (m *model) deploymentsScreen(name string) *screen {
@@ -410,10 +423,32 @@ func (m *model) domainScreen(name string) *screen {
 
 // ---- namespaces ----
 
+// enableMessage describes what enabling a namespace did.
+func enableMessage(n apitypes.Namespace) string {
+	switch n.Result {
+	case apitypes.NamespaceJoined:
+		return fmt.Sprintf("Joined %s.", n.Namespace)
+	case apitypes.NamespaceAlreadyMember:
+		return fmt.Sprintf("You're already a member of %s.", n.Namespace)
+	}
+	return fmt.Sprintf("Enabled %s (%s). Its repositories can now deploy.", n.Namespace, n.Kind)
+}
+
+// membershipMessage adds what's left of a namespace after members left.
+func membershipMessage(done string, c apitypes.MembershipChange) string {
+	switch {
+	case c.Disabled:
+		return done + " It was a personal namespace, so it's disabled now."
+	case c.Orphaned:
+		return done + " It has no members left, but keeps deploying."
+	}
+	return done
+}
+
 func (m *model) namespacesScreen() *screen {
 	disable := func(deleteProjects bool) func(context.Context, row, string) (result, error) {
 		return func(ctx context.Context, r row, _ string) (result, error) {
-			path := "/api/v1/namespaces/" + escapeSegments(r.key)
+			path := apitypes.NamespacesPath + "/" + escapeSegments(r.key)
 			if deleteProjects {
 				path += "?delete_projects=true"
 			}
@@ -432,53 +467,57 @@ func (m *model) namespacesScreen() *screen {
 	return &screen{
 		title: "Namespaces",
 		columns: []col{
-			{title: "NAMESPACE", width: 24, flex: true}, {title: "KIND", width: 6}, {title: "ID", width: 10},
-			{title: "ENABLED BY", width: 16, flex: true}, {title: "ENABLED", width: 16},
+			{title: "NAMESPACE", width: 22, flex: true}, {title: "KIND", width: 5},
+			{title: "MEMBERS", width: 24, flex: true}, {title: "ENABLED BY", width: 12}, {title: "ENABLED", width: 16},
 		},
 		empty: "No enabled namespaces. Personal namespaces are enabled at login; press n to enable an org.",
 		load: func(ctx context.Context) ([]row, error) {
 			m.forges.load(ctx, m)
-			var ns []struct {
-				Namespace     string    `json:"namespace"`
-				Kind          string    `json:"kind"`
-				ID            string    `json:"id"`
-				EnabledBy     *int64    `json:"enabled_by"`
-				EnabledByName string    `json:"enabled_by_name"`
-				EnabledAt     time.Time `json:"enabled_at"`
-			}
-			if err := m.do(ctx, http.MethodGet, "/api/v1/namespaces", nil, &ns); err != nil {
+			var ns []apitypes.Namespace
+			if err := m.do(ctx, http.MethodGet, apitypes.NamespacesPath, nil, &ns); err != nil {
 				return nil, err
 			}
 			rows := make([]row, 0, len(ns))
 			for _, n := range ns {
 				rows = append(rows, row{key: n.Namespace, cells: []string{
-					n.Namespace, n.Kind, n.ID, accountLabel(n.EnabledBy, n.EnabledByName), date(n.EnabledAt),
+					n.Namespace, n.Kind, n.MembersSummary(), accountLabel(n.EnabledBy, n.EnabledByName), date(n.EnabledAt),
 				}})
 			}
 			return rows, nil
 		},
+		enter: func(r row) *group { return newGroup(r.key, m.membersScreen(r.key)) },
 		actions: []action{
 			{
-				key: "n", help: "enable",
+				key: "n", help: "enable or join",
 				input: func(row) (string, string) {
 					initial := ""
 					if hosts := m.forges.get(); len(hosts) == 1 {
 						initial = hosts[0] + "/"
 					}
-					return "Org/group to enable, as <forge host>/<path> (you must own or administer it):", initial
+					return "Org/group to enable or join, as <forge host>/<path> (you must own or administer it):", initial
 				},
 				run: func(ctx context.Context, _ row, ns string) (result, error) {
 					if ns == "" || strings.HasSuffix(ns, "/") {
 						return result{status: "Nothing enabled."}, nil
 					}
-					var out struct {
-						Namespace string `json:"namespace"`
-						Kind      string `json:"kind"`
-					}
-					if err := m.do(ctx, http.MethodPost, "/api/v1/namespaces", map[string]string{"namespace": ns}, &out); err != nil {
+					var out apitypes.Namespace
+					if err := m.do(ctx, http.MethodPost, apitypes.NamespacesPath, map[string]string{"namespace": ns}, &out); err != nil {
 						return result{}, err
 					}
-					return result{status: fmt.Sprintf("Enabled %s (%s). Its repositories can now deploy.", out.Namespace, out.Kind)}, nil
+					return result{status: enableMessage(out)}, nil
+				},
+			},
+			{
+				key: "x", help: "leave", needRow: true,
+				confirm: func(r row, _ string) string {
+					return fmt.Sprintf("Leave %s?\nIf you're its last member, it keeps deploying but is shown without members.", r.key)
+				},
+				run: func(ctx context.Context, r row, _ string) (result, error) {
+					var out apitypes.MembershipChange
+					if err := m.do(ctx, http.MethodDelete, apitypes.MembershipsPath+"/"+escapeSegments(r.key), nil, &out); err != nil {
+						return result{}, err
+					}
+					return result{status: membershipMessage("Left "+r.key+".", out)}, nil
 				},
 			},
 			{
@@ -495,6 +534,52 @@ func (m *model) namespacesScreen() *screen {
 			},
 		},
 	}
+}
+
+// membersScreen lists a namespace's members; admins can remove them.
+func (m *model) membersScreen(ns string) *screen {
+	s := &screen{
+		title: "Members",
+		columns: []col{
+			{title: "IDENTITY", width: 20, flex: true}, {title: "ACCOUNT", width: 14, flex: true},
+			{title: "STATUS", width: 18}, {title: "JOINED", width: 16},
+		},
+		empty: "No members: nobody here vouches for " + ns + " until an owner joins it (n on the Namespaces tab).",
+		load: func(ctx context.Context) ([]row, error) {
+			var nss []apitypes.Namespace
+			if err := m.do(ctx, http.MethodGet, apitypes.NamespacesPath, nil, &nss); err != nil {
+				return nil, err
+			}
+			var rows []row
+			for _, n := range nss {
+				if n.Namespace != ns {
+					continue
+				}
+				for _, mem := range n.Members {
+					status := cmp.Or(mem.Flag(), mem.Status)
+					rows = append(rows, row{key: mem.Identity, cells: []string{mem.Identity, mem.AccountName, status, date(mem.JoinedAt)}})
+				}
+			}
+			return rows, nil
+		},
+	}
+	if m.isAdmin() {
+		s.actions = append(s.actions, action{
+			key: "D", help: "remove member", needRow: true,
+			confirm: func(r row, _ string) string {
+				return fmt.Sprintf("Remove %s from %s?\nA personal namespace that loses its member is disabled.", r.key, ns)
+			},
+			run: func(ctx context.Context, r row, _ string) (result, error) {
+				path := apitypes.MembershipsPath + "/" + escapeSegments(ns) + "?identity=" + url.QueryEscape(r.key)
+				var out apitypes.MembershipChange
+				if err := m.do(ctx, http.MethodDelete, path, nil, &out); err != nil {
+					return result{}, err
+				}
+				return result{status: membershipMessage("Removed "+r.key+" from "+ns+".", out), pop: out.Disabled}, nil
+			},
+		})
+	}
+	return s
 }
 
 // forgeList holds the forges with login configured, as last loaded. Screens load it off the UI
@@ -629,8 +714,11 @@ func (m *model) usersScreen() *screen {
 		}
 	}
 	return &screen{
-		title:   "Users",
-		columns: []col{{title: "ID", width: 5}, {title: "NAME", width: 16}, {title: "ROLE", width: 7}, {title: "IDENTITIES", width: 20, flex: true}},
+		title: "Users",
+		columns: []col{
+			{title: "ID", width: 5}, {title: "NAME", width: 16}, {title: "ROLE", width: 7},
+			{title: "IDENTITIES", width: 20, flex: true}, {title: "PERSONAL NAMESPACES", width: 20, flex: true},
+		},
 		load: func(ctx context.Context) ([]row, error) {
 			var us []struct {
 				ID         int64  `json:"id"`
@@ -640,6 +728,7 @@ func (m *model) usersScreen() *screen {
 					Forge    string `json:"forge"`
 					Username string `json:"username"`
 				} `json:"identities"`
+				PersonalNamespaces []string `json:"personal_namespaces"`
 			}
 			if err := m.do(ctx, http.MethodGet, "/api/v1/users", nil, &us); err != nil {
 				return nil, err
@@ -651,7 +740,7 @@ func (m *model) usersScreen() *screen {
 					ids = append(ids, i.Forge+"/"+i.Username)
 				}
 				rows = append(rows, row{key: strconv.FormatInt(u.ID, 10), cells: []string{
-					strconv.FormatInt(u.ID, 10), u.Name, u.Role, strings.Join(ids, ", "),
+					strconv.FormatInt(u.ID, 10), u.Name, u.Role, strings.Join(ids, ", "), strings.Join(u.PersonalNamespaces, ", "),
 				}})
 			}
 			return rows, nil
@@ -681,7 +770,7 @@ func (m *model) usersScreen() *screen {
 			{
 				key: "D", help: "remove account", needRow: true,
 				confirm: func(r row, _ string) string {
-					return fmt.Sprintf("Remove %s?\nTheir sessions and the deploy tokens they created are revoked.", r.cells[1])
+					return fmt.Sprintf("Remove %s?\nTheir sessions and the deploy tokens they created are revoked, their personal namespaces disabled.", r.cells[1])
 				},
 				run: func(ctx context.Context, r row, _ string) (result, error) {
 					if err := m.do(ctx, http.MethodDelete, "/api/v1/users/"+r.key, nil, nil); err != nil {

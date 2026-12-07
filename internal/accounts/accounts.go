@@ -36,7 +36,7 @@ const (
 
 // NamespaceEnabler auto-enables personal namespaces on login (implemented by the namespaces service).
 type NamespaceEnabler interface {
-	EnablePersonal(ctx context.Context, f forge.Forge, token string, u forge.User, accountID int64) error
+	EnablePersonal(ctx context.Context, f forge.Forge, token string, u forge.User, identityID, accountID int64) error
 }
 
 // Service implements accounts and login.
@@ -144,8 +144,9 @@ func (s *Service) Logout(ctx context.Context, sess db.Session) error {
 
 // Cred is a usable forge token of one linked identity.
 type Cred struct {
-	Token string
-	User  forge.User
+	Token      string
+	User       forge.User
+	IdentityID int64
 }
 
 // ForgeTokens returns a valid OAuth token for every identity the account has linked on a forge,
@@ -167,7 +168,7 @@ func (s *Service) ForgeTokens(ctx context.Context, accountID int64, forgeHost st
 	}
 	var first error
 	for _, ident := range idents {
-		c, err := s.identityToken(ctx, ident)
+		c, err := s.IdentityToken(ctx, ident)
 		if err != nil {
 			if first == nil {
 				first = err
@@ -179,8 +180,8 @@ func (s *Service) ForgeTokens(ctx context.Context, accountID int64, forgeHost st
 	return creds, first
 }
 
-// identityToken returns a valid token for one identity, refreshing it if needed.
-func (s *Service) identityToken(ctx context.Context, ident db.ForgeIdentity) (Cred, error) {
+// IdentityToken returns a valid token for one identity, refreshing (and persisting) it if needed.
+func (s *Service) IdentityToken(ctx context.Context, ident db.ForgeIdentity) (Cred, error) {
 	forgeHost := ident.Forge
 	user := forge.User{ID: ident.ForgeUserID, Username: ident.Username}
 	who := forgeHost + "/" + ident.Username
@@ -197,7 +198,7 @@ func (s *Service) identityToken(ctx context.Context, ident db.ForgeIdentity) (Cr
 		tok.Expiry = time.Unix(*ident.TokenExpiry, 0)
 	}
 	if tok.Expiry.IsZero() || tok.Expiry.After(s.now().Add(time.Minute)) {
-		return Cred{Token: access, User: user}, nil
+		return Cred{Token: access, User: user, IdentityID: ident.ID}, nil
 	}
 	refresh, err := s.Box.Open(ident.RefreshToken)
 	if err != nil || refresh == "" {
@@ -218,7 +219,7 @@ func (s *Service) identityToken(ctx context.Context, ident db.ForgeIdentity) (Cr
 	if err := s.Store.UpdateIdentityTokens(ctx, s.tokenParams(ident.ID, newTok)); err != nil {
 		return Cred{}, err
 	}
-	return Cred{Token: newTok.AccessToken, User: user}, nil
+	return Cred{Token: newTok.AccessToken, User: user, IdentityID: ident.ID}, nil
 }
 
 func (s *Service) tokenParams(identID int64, t *oauth2.Token) db.UpdateIdentityTokensParams {
@@ -328,8 +329,9 @@ func (s *Service) SetName(ctx context.Context, id int64, name string) (db.Accoun
 	return acc, err
 }
 
-// Remove deletes an account: identities, sessions and the deploy tokens it created go with it
-// (foreign-key cascades). Namespaces it enabled stay enabled.
+// Remove deletes an account: identities, sessions, namespace memberships and the deploy tokens it
+// created go with it (foreign-key cascades). Its identities' personal namespaces are disabled; orgs
+// stay enabled, orphaned if it was their last member (ADR-0009).
 func (s *Service) Remove(ctx context.Context, id int64) error {
 	return s.Store.Tx(ctx, func(q *db.Queries) error {
 		acc, err := q.GetAccount(ctx, id)
@@ -346,12 +348,25 @@ func (s *Service) Remove(ctx context.Context, id int64) error {
 				return apierr.Conflict("last_admin", "the last admin can't be removed")
 			}
 		}
-		return q.DeleteAccount(ctx, id)
+		if err := q.DeleteAccount(ctx, id); err != nil {
+			return err
+		}
+		return s.disableMemberlessPersonal(ctx, q)
 	})
 }
 
+// disableMemberlessPersonal disables personal namespaces whose identity is gone.
+func (s *Service) disableMemberlessPersonal(ctx context.Context, q *db.Queries) error {
+	n, err := q.DeleteMemberlessPersonalNamespaces(ctx)
+	if n > 0 {
+		s.Log.Info("personal namespaces disabled: their identity was unlinked", "count", n)
+	}
+	return err
+}
+
 // Unlink removes one of the account's own forge identities. The last one can't go: without it,
-// nobody could log in to the account.
+// nobody could log in to the account. The identity's memberships end and its personal namespace is
+// disabled; an org it was the last member of is orphaned (ADR-0009).
 func (s *Service) Unlink(ctx context.Context, accountID, identityID int64) (db.ForgeIdentity, error) {
 	var ident db.ForgeIdentity
 	err := s.Store.Tx(ctx, func(q *db.Queries) error {
@@ -372,8 +387,10 @@ func (s *Service) Unlink(ctx context.Context, accountID, identityID int64) (db.F
 			return apierr.Conflict("last_identity", "%s/%s is your only linked identity; without it you couldn't log in", ident.Forge, ident.Username).
 				WithHint("Link another one first with: git pages link")
 		}
-		_, err = q.DeleteAccountIdentity(ctx, db.DeleteAccountIdentityParams{ID: identityID, AccountID: accountID})
-		return err
+		if _, err := q.DeleteAccountIdentity(ctx, db.DeleteAccountIdentityParams{ID: identityID, AccountID: accountID}); err != nil {
+			return err
+		}
+		return s.disableMemberlessPersonal(ctx, q)
 	})
 	if err == nil {
 		s.Log.Info("identity unlinked", "account", accountID, "forge", ident.Forge, "user", ident.Username)

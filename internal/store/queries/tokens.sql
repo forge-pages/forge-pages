@@ -19,3 +19,6 @@ DELETE FROM deploy_tokens WHERE id = ?;
 
 -- name: DeleteRepoDeployTokens :exec
 DELETE FROM deploy_tokens WHERE forge = ? AND forge_repo_id = ?;
+
+-- name: UpdateRepoDeployTokens :exec
+UPDATE deploy_tokens SET repo_path = ?, namespace_id = ?, namespace_path = ? WHERE forge = ? AND forge_repo_id = ?;

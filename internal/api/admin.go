@@ -6,7 +6,9 @@ import (
 
 	"github.com/forge-pages/forge-pages/internal/accounts"
 	"github.com/forge-pages/forge-pages/internal/apierr"
+	"github.com/forge-pages/forge-pages/internal/apitypes"
 	"github.com/forge-pages/forge-pages/internal/config"
+	"github.com/forge-pages/forge-pages/internal/namespaces"
 	"github.com/forge-pages/forge-pages/internal/store/db"
 )
 
@@ -32,6 +34,8 @@ type identityView struct {
 type userView struct {
 	accountView
 	Identities []identityView `json:"identities"`
+	// PersonalNamespaces are the enabled personal namespaces of its identities.
+	PersonalNamespaces []string `json:"personal_namespaces"`
 }
 
 func identityViewOf(i db.ForgeIdentity) identityView {
@@ -86,26 +90,20 @@ func (a *API) unlinkIdentity(r *request) (any, error) {
 
 // ---- namespaces ----
 
-type namespaceView struct {
-	Namespace string `json:"namespace"`
-	Forge     string `json:"forge"`
-	Path      string `json:"path"`
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	EnabledBy *int64 `json:"enabled_by,omitempty"`
-	// EnabledByName is empty when that account was removed since.
-	EnabledByName string    `json:"enabled_by_name,omitempty"`
-	EnabledAt     time.Time `json:"enabled_at"`
-}
-
 // namespaceViewOf renders a namespace; names maps account IDs to names.
-func namespaceViewOf(n db.Namespace, names map[int64]string) namespaceView {
-	v := namespaceView{
+func namespaceViewOf(n db.Namespace, names map[int64]string, members []namespaces.Member) apitypes.Namespace {
+	v := apitypes.Namespace{
 		Namespace: n.Forge + "/" + n.Path, Forge: n.Forge, Path: n.Path, ID: n.ForgeNamespaceID, Kind: n.Kind,
-		EnabledBy: n.EnabledBy, EnabledAt: ts(n.EnabledAt),
+		EnabledBy: n.EnabledBy, EnabledAt: ts(n.EnabledAt), Members: []apitypes.NamespaceMember{},
 	}
 	if n.EnabledBy != nil {
 		v.EnabledByName = names[*n.EnabledBy]
+	}
+	for _, m := range members {
+		v.Members = append(v.Members, apitypes.NamespaceMember{
+			Identity: m.Forge + "/" + m.Username, AccountID: m.AccountID, AccountName: m.AccountName,
+			Status: m.Status, JoinedAt: ts(m.JoinedAt),
+		})
 	}
 	return v
 }
@@ -123,6 +121,19 @@ func (a *API) accountNames(r *request) (map[int64]string, error) {
 	return names, nil
 }
 
+// namespaceView renders one namespace with its members.
+func (a *API) namespaceView(r *request, n db.Namespace) (apitypes.Namespace, error) {
+	names, err := a.accountNames(r)
+	if err != nil {
+		return apitypes.Namespace{}, err
+	}
+	members, err := a.Namespaces.Members(r.ctx())
+	if err != nil {
+		return apitypes.Namespace{}, err
+	}
+	return namespaceViewOf(n, names, members[n.ID]), nil
+}
+
 // GET /api/v1/namespaces
 func (a *API) listNamespaces(r *request) (any, error) {
 	if _, err := r.human(); err != nil {
@@ -136,14 +147,19 @@ func (a *API) listNamespaces(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []namespaceView{}
+	members, err := a.Namespaces.Members(r.ctx())
+	if err != nil {
+		return nil, err
+	}
+	out := []apitypes.Namespace{}
 	for _, n := range nss {
-		out = append(out, namespaceViewOf(n, names))
+		out = append(out, namespaceViewOf(n, names, members[n.ID]))
 	}
 	return out, nil
 }
 
-// POST /api/v1/namespaces {"namespace": "github.com/acme"}
+// POST /api/v1/namespaces {"namespace": "github.com/acme"}: enables it, or joins it when it's
+// enabled already.
 func (a *API) enableNamespace(r *request) (any, error) {
 	p, err := r.human()
 	if err != nil {
@@ -155,12 +171,19 @@ func (a *API) enableNamespace(r *request) (any, error) {
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	ns, err := a.Namespaces.Enable(r.ctx(), *p.Account, body.Namespace)
+	res, err := a.Namespaces.Enable(r.ctx(), *p.Account, body.Namespace)
 	if err != nil {
 		return nil, err
 	}
-	r.status = 201
-	return namespaceViewOf(ns, map[int64]string{p.Account.ID: p.Account.Name}), nil
+	v, err := a.namespaceView(r, res.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	v.Result = res.Result
+	if res.Result == namespaces.Enabled {
+		r.status = 201
+	}
+	return v, nil
 }
 
 // DELETE /api/v1/namespaces/{host}/{path...}?delete_projects=true
@@ -175,6 +198,29 @@ func (a *API) disableNamespace(r *request) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"disabled": r.PathValue("ns"), "deleted_projects": n}, nil
+}
+
+// DELETE /api/v1/memberships/{host}/{path...}: leave a namespace. With ?identity=<host>/<username>,
+// an admin removes that member instead.
+func (a *API) endMembership(r *request) (any, error) {
+	p, err := r.human()
+	if err != nil {
+		return nil, err
+	}
+	ref := r.PathValue("ns")
+	var res namespaces.MembershipChange
+	if identity := r.URL.Query().Get("identity"); identity != "" {
+		res, err = a.Namespaces.RemoveMember(r.ctx(), *p.Account, ref, identity)
+	} else {
+		res, err = a.Namespaces.Leave(r.ctx(), *p.Account, ref)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return apitypes.MembershipChange{
+		Namespace: res.Namespace.Forge + "/" + res.Namespace.Path, Members: res.Members,
+		Orphaned: res.Namespace.Kind != "user" && res.Members == 0, Disabled: res.Disabled,
+	}, nil
 }
 
 // ---- invites ----
@@ -298,13 +344,25 @@ func (a *API) listUsers(r *request) (any, error) {
 	for _, i := range ids {
 		byAcc[i.AccountID] = append(byAcc[i.AccountID], identityViewOf(i))
 	}
+	personal, err := a.Store.ListPersonalNamespaces(r.ctx())
+	if err != nil {
+		return nil, err
+	}
+	nsByAcc := map[int64][]string{}
+	for _, n := range personal {
+		nsByAcc[n.AccountID] = append(nsByAcc[n.AccountID], n.Forge+"/"+n.Path)
+	}
 	out := []userView{}
 	for _, acc := range accs {
 		iv := byAcc[acc.ID]
 		if iv == nil {
 			iv = []identityView{}
 		}
-		out = append(out, userView{accountViewOf(acc), iv})
+		ns := nsByAcc[acc.ID]
+		if ns == nil {
+			ns = []string{}
+		}
+		out = append(out, userView{accountViewOf(acc), iv, ns})
 	}
 	return out, nil
 }
@@ -347,7 +405,8 @@ func (a *API) patchUser(r *request) (any, error) {
 	return accountViewOf(acc), nil
 }
 
-// DELETE /api/v1/users/{id}: revokes its sessions and the deploy tokens it created.
+// DELETE /api/v1/users/{id}: revokes its sessions and the deploy tokens it created, disables its
+// personal namespaces and ends its namespace memberships.
 func (a *API) removeUser(r *request) (any, error) {
 	if _, err := r.admin(); err != nil {
 		return nil, err

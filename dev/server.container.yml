@@ -27,5 +27,5 @@ devseed:
       identities:
         - { forge: fakeforge, user_id: "1", username: alice }
   namespaces:
-    - { forge: fakeforge, id: "100", path: acme, kind: org }
-    - { forge: fakeforge, id: "1", path: alice, kind: user }
+    - { forge: fakeforge, id: "100", path: acme, kind: org, members: [fakeforge/alice] }
+    - { forge: fakeforge, id: "1", path: alice, kind: user, members: [fakeforge/alice] }

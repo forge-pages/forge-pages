@@ -275,7 +275,7 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 	}
 	access, refresh := s.Box.Seal(tok.AccessToken), s.Box.Seal(tok.RefreshToken)
 	var session string
-	var accountID int64
+	var accountID, identityID int64
 	err = s.Store.Tx(ctx, func(q *db.Queries) error {
 		ident, err := q.GetIdentity(ctx, db.GetIdentityParams{Forge: f.Host(), ForgeUserID: user.ID})
 		switch {
@@ -283,7 +283,7 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 			if req.LinkAccountID != nil && *req.LinkAccountID != ident.AccountID {
 				return apierr.Conflict("identity_linked", "%s user %q is already linked to another account", f.Host(), user.Username)
 			}
-			accountID = ident.AccountID
+			accountID, identityID = ident.AccountID, ident.ID
 			if err := q.UpdateIdentityLogin(ctx, db.UpdateIdentityLoginParams{
 				Username: user.Username, AccessToken: access, RefreshToken: refresh, TokenExpiry: expiry, UpdatedAt: now.Unix(), ID: ident.ID,
 			}); err != nil {
@@ -328,12 +328,14 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 			}
 		}
 		if ident.ID == 0 || ident.AccountID != accountID {
-			if _, err := q.CreateIdentity(ctx, db.CreateIdentityParams{
+			created, err := q.CreateIdentity(ctx, db.CreateIdentityParams{
 				AccountID: accountID, Forge: f.Host(), ForgeUserID: user.ID, Username: user.Username,
 				AccessToken: access, RefreshToken: refresh, TokenExpiry: expiry, CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
-			}); err != nil {
+			})
+			if err != nil {
 				return err
 			}
+			identityID = created.ID
 		}
 		if req.LinkAccountID != nil {
 			return nil
@@ -345,7 +347,7 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 		return "", err
 	}
 	if s.Namespaces != nil {
-		if err := s.Namespaces.EnablePersonal(ctx, f, tok.AccessToken, user, accountID); err != nil {
+		if err := s.Namespaces.EnablePersonal(ctx, f, tok.AccessToken, user, identityID, accountID); err != nil {
 			s.Log.Warn("auto-enabling personal namespace failed", "forge", f.Host(), "user", user.Username, "err", err)
 		}
 	}

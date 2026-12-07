@@ -14,18 +14,30 @@ func ProjectPath(ref string) string { return ProjectsPath + "/" + url.PathEscape
 
 // Project is the project response returned by the API.
 type Project struct {
-	Name             string    `json:"name"`
-	Forge            string    `json:"forge"`
-	Repo             string    `json:"repo"`
-	RepoID           string    `json:"repo_id"`
-	ProductionBranch string    `json:"production_branch"`
-	URL              string    `json:"url"`
-	ActiveDeployment *int64    `json:"active_deployment,omitempty"`
-	Previews         int       `json:"previews"`
-	Domain           *Domain   `json:"domain,omitempty"`
-	Permission       string    `json:"permission,omitempty"`
+	Name             string  `json:"name"`
+	Forge            string  `json:"forge"`
+	Repo             string  `json:"repo"`
+	RepoID           string  `json:"repo_id"`
+	ProductionBranch string  `json:"production_branch"`
+	URL              string  `json:"url"`
+	ActiveDeployment *int64  `json:"active_deployment,omitempty"`
+	Previews         int     `json:"previews"`
+	Domain           *Domain `json:"domain,omitempty"`
+	Permission       string  `json:"permission,omitempty"`
+	// Namespace is the forge user or org the repo is in now; NamespaceEnabled is false when it
+	// isn't enabled (e.g. the repo was transferred), so deploys are rejected.
+	Namespace        string    `json:"namespace"`
+	NamespaceEnabled bool      `json:"namespace_enabled"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// Warning is the project's warning for lists, or "".
+func (p Project) Warning() string {
+	if p.Namespace == "" || p.NamespaceEnabled {
+		return ""
+	}
+	return "⚠ " + p.Namespace + " not enabled"
 }
 
 // Domain is a project's custom domain and its verification state.

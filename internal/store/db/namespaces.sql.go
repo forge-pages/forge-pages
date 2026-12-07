@@ -9,6 +9,56 @@ import (
 	"context"
 )
 
+const addNamespaceMember = `-- name: AddNamespaceMember :execrows
+INSERT INTO namespace_members (namespace_id, identity_id, joined_at) VALUES (?, ?, ?)
+ON CONFLICT (namespace_id, identity_id) DO NOTHING
+`
+
+type AddNamespaceMemberParams struct {
+	NamespaceID int64
+	IdentityID  int64
+	JoinedAt    int64
+}
+
+func (q *Queries) AddNamespaceMember(ctx context.Context, arg AddNamespaceMemberParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addNamespaceMember, arg.NamespaceID, arg.IdentityID, arg.JoinedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteAccountNamespaceMembers = `-- name: DeleteAccountNamespaceMembers :execrows
+DELETE FROM namespace_members
+WHERE namespace_id = ? AND identity_id IN (SELECT id FROM forge_identities WHERE account_id = ?)
+`
+
+type DeleteAccountNamespaceMembersParams struct {
+	NamespaceID int64
+	AccountID   int64
+}
+
+func (q *Queries) DeleteAccountNamespaceMembers(ctx context.Context, arg DeleteAccountNamespaceMembersParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAccountNamespaceMembers, arg.NamespaceID, arg.AccountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteMemberlessPersonalNamespaces = `-- name: DeleteMemberlessPersonalNamespaces :execrows
+DELETE FROM namespaces
+WHERE kind = 'user' AND NOT EXISTS (SELECT 1 FROM namespace_members m WHERE m.namespace_id = namespaces.id)
+`
+
+func (q *Queries) DeleteMemberlessPersonalNamespaces(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteMemberlessPersonalNamespaces)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteNamespace = `-- name: DeleteNamespace :exec
 DELETE FROM namespaces WHERE id = ?
 `
@@ -16,6 +66,23 @@ DELETE FROM namespaces WHERE id = ?
 func (q *Queries) DeleteNamespace(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deleteNamespace, id)
 	return err
+}
+
+const deleteNamespaceMember = `-- name: DeleteNamespaceMember :execrows
+DELETE FROM namespace_members WHERE namespace_id = ? AND identity_id = ?
+`
+
+type DeleteNamespaceMemberParams struct {
+	NamespaceID int64
+	IdentityID  int64
+}
+
+func (q *Queries) DeleteNamespaceMember(ctx context.Context, arg DeleteNamespaceMemberParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteNamespaceMember, arg.NamespaceID, arg.IdentityID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getNamespace = `-- name: GetNamespace :one
@@ -104,6 +171,95 @@ func (q *Queries) ListForgeNamespaces(ctx context.Context, forge string) ([]Name
 	return items, nil
 }
 
+const listNamespaceMemberIdentities = `-- name: ListNamespaceMemberIdentities :many
+SELECT i.id, i.account_id, i.forge, i.forge_user_id, i.username, i.access_token, i.refresh_token, i.token_expiry, i.created_at, i.updated_at FROM forge_identities i
+JOIN namespace_members m ON m.identity_id = i.id
+WHERE m.namespace_id = ? ORDER BY m.joined_at, i.id
+`
+
+func (q *Queries) ListNamespaceMemberIdentities(ctx context.Context, namespaceID int64) ([]ForgeIdentity, error) {
+	rows, err := q.db.QueryContext(ctx, listNamespaceMemberIdentities, namespaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ForgeIdentity{}
+	for rows.Next() {
+		var i ForgeIdentity
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Forge,
+			&i.ForgeUserID,
+			&i.Username,
+			&i.AccessToken,
+			&i.RefreshToken,
+			&i.TokenExpiry,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNamespaceMembers = `-- name: ListNamespaceMembers :many
+SELECT m.namespace_id, m.joined_at, i.id AS identity_id, i.forge, i.username, i.account_id, a.name AS account_name
+FROM namespace_members m
+JOIN forge_identities i ON i.id = m.identity_id
+JOIN accounts a ON a.id = i.account_id
+ORDER BY m.namespace_id, m.joined_at, i.id
+`
+
+type ListNamespaceMembersRow struct {
+	NamespaceID int64
+	JoinedAt    int64
+	IdentityID  int64
+	Forge       string
+	Username    string
+	AccountID   int64
+	AccountName string
+}
+
+func (q *Queries) ListNamespaceMembers(ctx context.Context) ([]ListNamespaceMembersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNamespaceMembers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNamespaceMembersRow{}
+	for rows.Next() {
+		var i ListNamespaceMembersRow
+		if err := rows.Scan(
+			&i.NamespaceID,
+			&i.JoinedAt,
+			&i.IdentityID,
+			&i.Forge,
+			&i.Username,
+			&i.AccountID,
+			&i.AccountName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNamespaces = `-- name: ListNamespaces :many
 SELECT id, forge, forge_namespace_id, path, kind, enabled_by, enabled_at, checked_at FROM namespaces ORDER BY forge, path
 `
@@ -140,6 +296,58 @@ func (q *Queries) ListNamespaces(ctx context.Context) ([]Namespace, error) {
 	return items, nil
 }
 
+const listPersonalNamespaces = `-- name: ListPersonalNamespaces :many
+SELECT n.id, n.forge, n.forge_namespace_id, n.path, n.kind, n.enabled_by, n.enabled_at, n.checked_at, i.account_id FROM namespaces n
+JOIN namespace_members m ON m.namespace_id = n.id
+JOIN forge_identities i ON i.id = m.identity_id
+WHERE n.kind = 'user' ORDER BY n.forge, n.path
+`
+
+type ListPersonalNamespacesRow struct {
+	ID               int64
+	Forge            string
+	ForgeNamespaceID string
+	Path             string
+	Kind             string
+	EnabledBy        *int64
+	EnabledAt        int64
+	CheckedAt        *int64
+	AccountID        int64
+}
+
+func (q *Queries) ListPersonalNamespaces(ctx context.Context) ([]ListPersonalNamespacesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPersonalNamespaces)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPersonalNamespacesRow{}
+	for rows.Next() {
+		var i ListPersonalNamespacesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Forge,
+			&i.ForgeNamespaceID,
+			&i.Path,
+			&i.Kind,
+			&i.EnabledBy,
+			&i.EnabledAt,
+			&i.CheckedAt,
+			&i.AccountID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setNamespaceChecked = `-- name: SetNamespaceChecked :exec
 UPDATE namespaces SET checked_at = ? WHERE id = ? AND path = ?
 `
@@ -159,7 +367,7 @@ const upsertNamespace = `-- name: UpsertNamespace :one
 INSERT INTO namespaces (forge, forge_namespace_id, path, kind, enabled_by, enabled_at, checked_at)
 VALUES (?, ?, ?, ?, ?, ?6, ?6)
 ON CONFLICT (forge, forge_namespace_id) DO UPDATE
-SET path = excluded.path, enabled_by = COALESCE(excluded.enabled_by, namespaces.enabled_by), checked_at = excluded.checked_at
+SET path = excluded.path, checked_at = excluded.checked_at
 RETURNING id, forge, forge_namespace_id, path, kind, enabled_by, enabled_at, checked_at
 `
 

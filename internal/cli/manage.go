@@ -73,45 +73,51 @@ func intArg(s, what string) (int64, error) {
 
 // ---- namespaces ----
 
-type nsView struct {
-	Namespace     string    `json:"namespace"`
-	Kind          string    `json:"kind"`
-	ID            string    `json:"id"`
-	EnabledBy     *int64    `json:"enabled_by"`
-	EnabledByName string    `json:"enabled_by_name"`
-	EnabledAt     time.Time `json:"enabled_at"`
-}
-
 func namespaceCmd(g *Globals) *cobra.Command {
-	cmd := &cobra.Command{Use: "namespace", Short: "List, enable and disable namespaces (forge users, orgs, groups)", Aliases: []string{"ns"}}
+	cmd := &cobra.Command{Use: "namespace", Short: "List, enable, join, leave and disable namespaces (forge users, orgs, groups)", Aliases: []string{"ns"}}
 	cmd.AddCommand(&cobra.Command{
-		Use: "list", Short: "List enabled namespaces", Args: cobra.NoArgs,
+		Use: "list", Short: "List enabled namespaces and their members", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var out []nsView
-			if err := call(cmd.Context(), g, http.MethodGet, "/api/v1/namespaces", nil, &out); err != nil || g.JSON {
+			var out []apitypes.Namespace
+			if err := call(cmd.Context(), g, http.MethodGet, apitypes.NamespacesPath, nil, &out); err != nil || g.JSON {
 				return err
 			}
 			var rows [][]string
 			for _, n := range out {
-				rows = append(rows, []string{n.Namespace, n.Kind, n.ID, accountLabel(n.EnabledBy, n.EnabledByName), date(n.EnabledAt)})
+				rows = append(rows, []string{n.Namespace, n.Kind, n.MembersLabel(), accountLabel(n.EnabledBy, n.EnabledByName), date(n.EnabledAt)})
 			}
-			g.table("NAMESPACE\tKIND\tID\tENABLED BY\tENABLED", rows)
+			g.table("NAMESPACE\tKIND\tMEMBERS\tENABLED BY\tENABLED", rows)
 			return nil
 		},
 	})
 	cmd.AddCommand(&cobra.Command{
-		Use: "enable <host>/<path>", Short: "Enable an org/group you own or administer on the forge", Args: cobra.MaximumNArgs(1),
+		Use: "enable <host>/<path>", Short: "Enable an org/group you own or administer on the forge, or join it if it's enabled already", Args: cobra.MaximumNArgs(1),
 		Example: "  git pages namespace enable github.com/acme\n  git pages namespace enable gitlab.com/acme/web",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := g.resolveArgs(cmd, args, argPick{Name: "namespace", Hint: "Pass the forge org/group, e.g. github.com/acme (personal namespaces are enabled when you log in)"})
 			if err != nil {
 				return err
 			}
-			var n nsView
-			if err := call(cmd.Context(), g, http.MethodPost, "/api/v1/namespaces", map[string]string{"namespace": args[0]}, &n); err != nil {
+			var n apitypes.Namespace
+			if err := call(cmd.Context(), g, http.MethodPost, apitypes.NamespacesPath, map[string]string{"namespace": args[0]}, &n); err != nil || g.JSON {
 				return err
 			}
-			g.printf("Enabled %s (%s). Its repositories can now deploy.\n", n.Namespace, n.Kind)
+			g.printf("%s\n", enableMessage(n))
+			return nil
+		},
+	})
+	cmd.AddCommand(&cobra.Command{
+		Use: "leave <host>/<path>", Short: "End your identities' membership of an org/group (the last member leaving orphans it)", Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			args, err := g.resolveArgs(cmd, args, g.namespaceArg())
+			if err != nil {
+				return err
+			}
+			var out apitypes.MembershipChange
+			if err := call(cmd.Context(), g, http.MethodDelete, apitypes.MembershipsPath+"/"+escapeSegments(args[0]), nil, &out); err != nil || g.JSON {
+				return err
+			}
+			g.printf("%s\n", membershipMessage("Left "+out.Namespace+".", out))
 			return nil
 		},
 	})
@@ -126,7 +132,7 @@ func namespaceCmd(g *Globals) *cobra.Command {
 			if del && !confirm(g, yes, fmt.Sprintf("Delete every project of %s?", args[0])) {
 				return fmt.Errorf("aborted")
 			}
-			path := "/api/v1/namespaces/" + escapeSegments(args[0])
+			path := apitypes.NamespacesPath + "/" + escapeSegments(args[0])
 			if del {
 				path += "?delete_projects=true"
 			}
@@ -147,7 +153,52 @@ func namespaceCmd(g *Globals) *cobra.Command {
 	disable.Flags().BoolVar(&del, "delete-projects", false, "also delete the namespace's projects")
 	disable.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
 	cmd.AddCommand(disable)
+	cmd.AddCommand(namespaceMemberCmd(g))
 	return cmd
+}
+
+func namespaceMemberCmd(g *Globals) *cobra.Command {
+	cmd := &cobra.Command{Use: "member", Short: "Manage namespace members (admins)", Aliases: []string{"members"}}
+	cmd.AddCommand(&cobra.Command{
+		Use: "remove <host>/<path> <host>/<username>", Short: "Remove a member identity from a namespace (admins)", Args: cobra.MaximumNArgs(2),
+		Example: "  git pages namespace member remove github.com/acme github.com/alice-work",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			args, err := g.resolveArgs(cmd, args, g.namespaceArg(), g.memberArg())
+			if err != nil {
+				return err
+			}
+			path := apitypes.MembershipsPath + "/" + escapeSegments(args[0]) + "?identity=" + url.QueryEscape(args[1])
+			var out apitypes.MembershipChange
+			if err := call(cmd.Context(), g, http.MethodDelete, path, nil, &out); err != nil || g.JSON {
+				return err
+			}
+			g.printf("%s\n", membershipMessage("Removed "+args[1]+" from "+out.Namespace+".", out))
+			return nil
+		},
+	})
+	return cmd
+}
+
+// enableMessage describes what enabling a namespace did.
+func enableMessage(n apitypes.Namespace) string {
+	switch n.Result {
+	case apitypes.NamespaceJoined:
+		return fmt.Sprintf("Joined %s. Members: %s.", n.Namespace, n.MembersLabel())
+	case apitypes.NamespaceAlreadyMember:
+		return fmt.Sprintf("You're already a member of %s.", n.Namespace)
+	}
+	return fmt.Sprintf("Enabled %s (%s). Its repositories can now deploy.", n.Namespace, n.Kind)
+}
+
+// membershipMessage adds what's left of a namespace after members left.
+func membershipMessage(done string, c apitypes.MembershipChange) string {
+	switch {
+	case c.Disabled:
+		return done + " It was a personal namespace, so it's disabled now."
+	case c.Orphaned:
+		return done + " It has no members left: it keeps deploying, but nobody here vouches for it until an owner joins."
+	}
+	return done
 }
 
 func escapeSegments(p string) string {
@@ -171,7 +222,11 @@ func projectCmd(g *Globals) *cobra.Command {
 			}
 			var rows [][]string
 			for _, p := range out {
-				rows = append(rows, []string{p.Name, p.Forge + "/" + p.Repo, p.ProductionBranch, strconv.Itoa(p.Previews), p.Permission, p.URL})
+				row := []string{p.Name, p.Forge + "/" + p.Repo, p.ProductionBranch, strconv.Itoa(p.Previews), p.Permission, p.URL}
+				if w := p.Warning(); w != "" {
+					row = append(row, w)
+				}
+				rows = append(rows, row)
 			}
 			g.table("NAME\tREPO\tBRANCH\tPREVIEWS\tACCESS\tURL", rows)
 			return nil
@@ -240,6 +295,13 @@ func printProject(g *Globals, p apitypes.Project) {
 	w := g.Stdout
 	fmt.Fprintf(w, "Name:               %s\n", p.Name)
 	fmt.Fprintf(w, "Repository:         %s/%s\n", p.Forge, p.Repo)
+	if p.Namespace != "" {
+		state := ""
+		if !p.NamespaceEnabled {
+			state = " (⚠ not enabled: deploys are rejected)"
+		}
+		fmt.Fprintf(w, "Namespace:          %s%s\n", p.Namespace, state)
+	}
 	fmt.Fprintf(w, "URL:                %s\n", p.URL)
 	fmt.Fprintf(w, "Production branch:  %s\n", p.ProductionBranch)
 	if p.ActiveDeployment != nil {
@@ -681,6 +743,7 @@ func userCmd(g *Globals) *cobra.Command {
 					Forge    string `json:"forge"`
 					Username string `json:"username"`
 				} `json:"identities"`
+				PersonalNamespaces []string `json:"personal_namespaces"`
 			}
 			if err := call(cmd.Context(), g, http.MethodGet, "/api/v1/users", nil, &out); err != nil || g.JSON {
 				return err
@@ -691,9 +754,9 @@ func userCmd(g *Globals) *cobra.Command {
 				for _, i := range u.Identities {
 					ids = append(ids, i.Forge+"/"+i.Username)
 				}
-				rows = append(rows, []string{strconv.FormatInt(u.ID, 10), u.Name, u.Role, strings.Join(ids, ", ")})
+				rows = append(rows, []string{strconv.FormatInt(u.ID, 10), u.Name, u.Role, strings.Join(ids, ", "), strings.Join(u.PersonalNamespaces, ", ")})
 			}
-			g.table("ID\tNAME\tROLE\tIDENTITIES", rows)
+			g.table("ID\tNAME\tROLE\tIDENTITIES\tPERSONAL NAMESPACES", rows)
 			return nil
 		},
 	})
@@ -752,7 +815,7 @@ func userCmd(g *Globals) *cobra.Command {
 	})
 	var yes bool
 	rm := &cobra.Command{
-		Use: "remove <id>", Short: "Remove an account (revokes its sessions and the deploy tokens it created)", Args: cobra.MaximumNArgs(1),
+		Use: "remove <id>", Short: "Remove an account (revokes its sessions and deploy tokens, disables its personal namespaces)", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := g.resolveArgs(cmd, args, g.userArg(""))
 			if err != nil {

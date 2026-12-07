@@ -33,6 +33,8 @@ type Seed struct {
 		ID    string `yaml:"id"`
 		Path  string `yaml:"path"`
 		Kind  string `yaml:"kind"`
+		// Members are seeded identities, as <forge>/<username>.
+		Members []string `yaml:"members"`
 	} `yaml:"namespaces"`
 	Invites []struct {
 		Code string `yaml:"code"`

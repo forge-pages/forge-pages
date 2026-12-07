@@ -30,6 +30,7 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 		if err != nil {
 			return err
 		}
+		identities := map[string]int64{} // <forge>/<username> → seeded identity
 		for _, a := range seed.Accounts {
 			role := a.Role
 			if role == "" {
@@ -64,13 +65,16 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 				}
 			}
 			for _, id := range a.Identities {
-				if _, err := q.GetIdentity(ctx, db.GetIdentityParams{Forge: id.Forge, ForgeUserID: id.UserID}); store.IsNotFound(err) {
-					if _, err := q.CreateIdentity(ctx, db.CreateIdentityParams{
+				ident, err := q.GetIdentity(ctx, db.GetIdentityParams{Forge: id.Forge, ForgeUserID: id.UserID})
+				if store.IsNotFound(err) {
+					ident, err = q.CreateIdentity(ctx, db.CreateIdentityParams{
 						AccountID: acc.ID, Forge: id.Forge, ForgeUserID: id.UserID, Username: id.Username, CreatedAt: now, UpdatedAt: now,
-					}); err != nil {
-						return err
-					}
+					})
 				}
+				if err != nil {
+					return err
+				}
+				identities[strings.ToLower(id.Forge+"/"+id.Username)] = ident.ID
 			}
 			for _, tok := range a.Sessions {
 				if _, err := q.GetSessionByHash(ctx, secretbox.Hash(tok)); store.IsNotFound(err) {
@@ -87,10 +91,20 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 			if kind == "" {
 				kind = "org"
 			}
-			if _, err := q.UpsertNamespace(ctx, db.UpsertNamespaceParams{
+			ns, err := q.UpsertNamespace(ctx, db.UpsertNamespaceParams{
 				Forge: n.Forge, ForgeNamespaceID: n.ID, Path: n.Path, Kind: kind, EnabledAt: now,
-			}); err != nil {
+			})
+			if err != nil {
 				return err
+			}
+			for _, member := range n.Members {
+				id, ok := identities[strings.ToLower(member)]
+				if !ok {
+					return fmt.Errorf("devseed: namespace %s/%s: member %q is not a seeded identity", n.Forge, n.Path, member)
+				}
+				if _, err := q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: ns.ID, IdentityID: id, JoinedAt: now}); err != nil {
+					return err
+				}
 			}
 		}
 		for _, inv := range seed.Invites {

@@ -27,6 +27,7 @@ import (
 	"github.com/forge-pages/forge-pages/internal/namespaces"
 	"github.com/forge-pages/forge-pages/internal/oidc"
 	"github.com/forge-pages/forge-pages/internal/perms"
+	"github.com/forge-pages/forge-pages/internal/projects"
 	"github.com/forge-pages/forge-pages/internal/secretbox"
 	"github.com/forge-pages/forge-pages/internal/serve"
 	"github.com/forge-pages/forge-pages/internal/store"
@@ -109,6 +110,16 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	s := &Server{Cfg: cfg, Log: log, Store: st}
 	s.Accounts = &accounts.Service{Store: st, Forges: forges, Box: box, Cfg: cfg, Log: log, Now: opts.Now, HTTPClient: client}
 	s.Perms = &perms.Service{Accounts: s.Accounts, Forges: forges, Now: opts.Now}
+	s.Perms.OnRepo = func(ctx context.Context, forgeHost string, r forge.Repo) {
+		now := time.Now()
+		if opts.Now != nil {
+			now = opts.Now()
+		}
+		ref := projects.RepoRef{Forge: forgeHost, RepoID: r.ID, RepoPath: r.Path, NamespaceID: r.NamespaceID, NamespacePath: r.NamespacePath}
+		if err := projects.Refresh(ctx, st.Queries, ref, now); err != nil {
+			log.Warn("refreshing a project's repository", "forge", forgeHost, "repo", r.Path, "err", err)
+		}
+	}
 	s.Domains = &domains.Service{Store: st, Cfg: cfg, Resolver: opts.Resolver, Log: log, Now: opts.Now}
 	s.Namespaces = &namespaces.Service{Store: st, Forges: forges, Accounts: s.Accounts, Log: log, Now: opts.Now}
 	s.Deploy = &deploy.Service{Store: st, Cfg: cfg, Namespaces: s.Namespaces, Domains: s.Domains, Log: log, Now: opts.Now}

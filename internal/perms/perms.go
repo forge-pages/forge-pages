@@ -40,6 +40,9 @@ type Service struct {
 	Accounts *accounts.Service
 	Forges   forge.Registry
 	Now      func() time.Time
+	// OnRepo, if set, is called with the repository as the forge returned it on each live lookup,
+	// so projects follow renames and transfers (spec 2.4).
+	OnRepo func(ctx context.Context, forgeHost string, repo forge.Repo)
 
 	mu    sync.Mutex
 	cache map[key]entry
@@ -85,6 +88,7 @@ func (s *Service) forgePermission(ctx context.Context, acc db.Account, r Repo) (
 	// With several identities on the forge, the account may do what any of them may do.
 	perm := forge.None
 	var firstErr error
+	var seen *forge.Repo
 	for _, c := range creds {
 		repo, err := f.RepoByID(ctx, c.Token, r.RepoID)
 		switch {
@@ -100,7 +104,13 @@ func (s *Service) forgePermission(ctx context.Context, acc db.Account, r Repo) (
 			}
 		default:
 			perm = max(perm, repo.Permission)
+			if seen == nil {
+				seen = &repo
+			}
 		}
+	}
+	if seen != nil && s.OnRepo != nil {
+		s.OnRepo(ctx, r.Forge, *seen)
 	}
 	if firstErr == nil {
 		firstErr = credErr

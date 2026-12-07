@@ -43,7 +43,7 @@ devseed:
       identities:
         - { forge: fakeforge, user_id: "1", username: alice }
   namespaces:
-    - { forge: fakeforge, id: "100", path: acme, kind: org } # acme/docs, acme/spa
-    - { forge: fakeforge, id: "1", path: alice, kind: user } # alice/blog
+    - { forge: fakeforge, id: "100", path: acme, kind: org, members: [fakeforge/alice] } # acme/docs, acme/spa
+    - { forge: fakeforge, id: "1", path: alice, kind: user, members: [fakeforge/alice] } # alice/blog
   invites:
     - { code: fpi_dev_invite_bob, role: member }

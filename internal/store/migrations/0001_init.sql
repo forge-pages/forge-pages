@@ -75,6 +75,15 @@ CREATE TABLE namespaces (
     UNIQUE (forge, forge_namespace_id)
 );
 
+-- Forge identities that proved they own/administer an enabled namespace (ADR-0009).
+CREATE TABLE namespace_members (
+    namespace_id INTEGER NOT NULL REFERENCES namespaces (id) ON DELETE CASCADE,
+    identity_id  INTEGER NOT NULL REFERENCES forge_identities (id) ON DELETE CASCADE,
+    joined_at    INTEGER NOT NULL,
+    PRIMARY KEY (namespace_id, identity_id)
+);
+CREATE INDEX namespace_members_identity ON namespace_members (identity_id);
+
 CREATE TABLE projects (
     id                   INTEGER PRIMARY KEY,
     forge                TEXT    NOT NULL,

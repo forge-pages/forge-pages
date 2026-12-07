@@ -53,13 +53,13 @@ A namespace is a forge user or organization/group, stored as `(forge host, immut
 
 - `namespace enable` on a namespace that's already enabled **joins** it, after the same owner/admin check. Each of your identities on that forge that passes the check becomes a member. There's no admin override: nobody, the operator included, enables or joins an org without proving ownership on the forge.
 - Membership grants **no power over projects**. Those are authorized per repo by the forge (2.4). Members are who can vouch for the namespace on this server, and their tokens are used for background checks such as the daily GitLab path check.
-- Every namespace list shows the members by account name and identity, e.g. `alice (github.com/alice-work)`. A member that no longer verifies as owner/admin on the forge is flagged `⚠ no longer owner` (live check, cached 60 seconds). A member whose token is missing is flagged `⚠ unverified`.
-- `git pages namespace leave <ns>` ends your identities' memberships. Admins can remove any member: `git pages namespace member remove <ns> <host>/<username>`.
+- Every namespace list shows the members by account name and identity, e.g. `alice (github.com/alice-work)`. A member that no longer verifies as owner/admin on the forge is flagged `⚠ no longer owner` (live check, cached 60 seconds). A member whose token is missing, or whose check failed, is flagged `⚠ unverified`.
+- `git pages namespace leave <ns>` ends your identities' memberships (`not_member` if none of them is one). Personal namespaces can't be left (`personal_namespace`); disable them instead. Admins can remove any member: `git pages namespace member remove <ns> <host>/<username>`.
 - `enabled_by` records the first account that enabled the namespace, for display only. Joining doesn't change it.
 
 ### Losing members
 
-- A **personal** namespace that loses its member (its identity is unlinked, or its account removed) is **disabled**.
+- A **personal** namespace that loses its member (its identity is unlinked, its account removed, or an admin removes the member) is **disabled**.
 - An **org/group** that loses its last member, by `leave`, unlink, `member remove` or account removal, becomes **orphaned**. It stays enabled and keeps deploying, it belongs to the server rather than to an account, and namespace lists show `⚠ no members`. Background checks fall back to anonymous access, which suspends path matching for private GitLab groups until an owner joins. An admin decides whether to disable it.
 
 ### Disabling
@@ -79,7 +79,7 @@ Projects have **no owner inside forge-pages**. Each human action is authorized b
 | `project delete`                                                           | admin                                                   |
 | any action                                                                 | server **admin** (override)                             |
 
-A project follows its repository. Its namespace is refreshed whenever the server talks to the forge about the repo: on every deploy and on every management call's permission lookup. If the repo was transferred to a namespace that isn't enabled, deploys are rejected, the project keeps serving, and project lists show `⚠ moved to <host>/<path> (not enabled)`. Its project name stays bound and isn't renamed.
+A project follows its repository. Its path and namespace, and those stored with its deploy tokens, are refreshed whenever the server talks to the forge about the repo: on every deploy and on every live permission lookup (server admins skip the forge, so their calls don't refresh). If the repo was transferred to a namespace that isn't enabled, deploys are rejected (by CI identity token and by deploy token), the project keeps serving, and project lists show `⚠ <host>/<path> not enabled`. Its project name stays bound and isn't renamed.
 
 Sharing between forge-pages accounts therefore needs no extra feature. If two people both have accounts and both have push access to `acme/docs` on the forge, both can manage it.
 

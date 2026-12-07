@@ -124,13 +124,41 @@ func (g *Globals) namespaceArg() argPick {
 		Name: "namespace",
 		Hint: "List namespaces with: git pages namespace list",
 		Choices: func(cmd *cobra.Command, _ []string) ([]Choice, error) {
-			var ns []nsView
-			if err := g.fetch(cmd, "/api/v1/namespaces", &ns); err != nil {
+			var ns []apitypes.Namespace
+			if err := g.fetch(cmd, apitypes.NamespacesPath, &ns); err != nil {
 				return nil, err
 			}
 			var out []Choice
 			for _, n := range ns {
-				out = append(out, Choice{Value: n.Namespace, Label: n.Kind + ", enabled " + date(n.EnabledAt)})
+				out = append(out, Choice{Value: n.Namespace, Label: n.Kind + ", " + n.MembersLabel()})
+			}
+			return out, nil
+		},
+	}
+}
+
+// memberArg picks a member identity of the namespace in args[0].
+func (g *Globals) memberArg() argPick {
+	return argPick{
+		Name: "member",
+		Hint: "Pass the member identity as <forge host>/<username>; list members with: git pages namespace list",
+		Choices: func(cmd *cobra.Command, args []string) ([]Choice, error) {
+			var ns []apitypes.Namespace
+			if err := g.fetch(cmd, apitypes.NamespacesPath, &ns); err != nil {
+				return nil, err
+			}
+			var out []Choice
+			for _, n := range ns {
+				if len(args) == 0 || !strings.EqualFold(n.Namespace, strings.Trim(args[0], "/")) {
+					continue
+				}
+				for _, m := range n.Members {
+					label := m.AccountName
+					if f := m.Flag(); f != "" {
+						label += "  " + f
+					}
+					out = append(out, Choice{Value: m.Identity, Label: label})
+				}
 			}
 			return out, nil
 		},

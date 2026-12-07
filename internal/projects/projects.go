@@ -38,6 +38,30 @@ func Resolve(ctx context.Context, q *db.Queries, ref string) (db.Project, error)
 	return p, err
 }
 
+// Refresh records a repository's current path and namespace, as the forge just reported them, on its
+// project (if any) and its deploy tokens. So a project follows its repo across renames and transfers
+// even between deploys (spec 2.4), and a deploy token's deploys are checked against the namespace
+// the repo is in now.
+func Refresh(ctx context.Context, q *db.Queries, r RepoRef, now time.Time) error {
+	if r.RepoPath == "" || r.NamespaceID == "" || r.NamespacePath == "" {
+		return nil
+	}
+	p, err := q.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: r.Forge, ForgeRepoID: r.RepoID})
+	switch {
+	case err == nil && (p.RepoPath != r.RepoPath || p.NamespacePath != r.NamespacePath || p.NamespaceID != r.NamespaceID):
+		if err := q.UpdateProjectRepo(ctx, db.UpdateProjectRepoParams{
+			RepoPath: r.RepoPath, NamespaceID: r.NamespaceID, NamespacePath: r.NamespacePath, UpdatedAt: now.Unix(), ID: p.ID,
+		}); err != nil {
+			return err
+		}
+	case err != nil && !store.IsNotFound(err):
+		return err
+	}
+	return q.UpdateRepoDeployTokens(ctx, db.UpdateRepoDeployTokensParams{
+		RepoPath: r.RepoPath, NamespaceID: r.NamespaceID, NamespacePath: r.NamespacePath, Forge: r.Forge, ForgeRepoID: r.RepoID,
+	})
+}
+
 // NameTakenError builds the error from spec 4.2.
 func NameTakenError(name string, other db.Project) *apierr.Error {
 	return apierr.Conflict("name_taken", "project name %q is already used by %s/%s.", name, other.Forge, other.RepoPath).
