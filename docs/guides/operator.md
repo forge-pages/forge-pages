@@ -72,7 +72,7 @@ Forge Pages can open an existing `git-pages.db` in the same data directory and r
 
 ```sh
 ./fp-infra update            # latest stable release
-./fp-infra update 1.2.3      # a specific release
+./fp-infra update v1.2.3     # a specific release
 ```
 
 `update` takes a backup, checks out the release tag of the compose repo (which pins the image in `versions.env`), pulls and restarts. Database migrations run automatically on startup. Read the changelog for breaking changes before major upgrades.

@@ -253,7 +253,12 @@ cmd_update() {
   cmd_backup
   if [[ -d .git ]]; then
     run git fetch --tags --quiet
-    [[ -n $tag ]] || tag=$(git tag --list --sort=-v:refname | grep -Ev -- '-beta' | head -1)
+    # Release tags are vX.Y.Z; accept X.Y.Z too.
+    if [[ -n $tag && $tag != v* ]] && ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+      tag=v$tag
+    fi
+    # `|| true`: with pipefail, grep finding no stable tag would otherwise exit the script silently.
+    [[ -n $tag ]] || tag=$(git tag --list --sort=-v:refname | { grep -Ev -- '-beta' || true; } | head -1)
     [[ -n $tag ]] || tag=$(git -c versionsort.suffix=- tag --list --sort=-v:refname | head -1)
     [[ -n $tag ]] || die "no release tag found"
     info "checking out $tag"

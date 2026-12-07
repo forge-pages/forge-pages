@@ -64,6 +64,7 @@ jobs:
             repository: ${{ vars.MIRROR_GITLAB_PROJECT }}
             username: oauth2
             credential: MIRROR_GITLAB_TOKEN
+            plain_semver: true # the CI/CD catalog wants X.Y.Z, not vX.Y.Z
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +79,7 @@ jobs:
           MIRROR_USERNAME: ${{ matrix.username }}
           MIRROR_TOKEN: ${{ secrets[matrix.credential] }}
           MAJOR_TAG: ${{ matrix.major_tag && 'true' || 'false' }}
+          PLAIN_SEMVER: ${{ matrix.plain_semver && 'true' || 'false' }}
           PRERELEASE: ${{ inputs.prerelease || github.event.release.prerelease || false }}
           TAG: ${{ inputs.tag || github.event.release.tag_name }}
           GIT_TERMINAL_PROMPT: "0"
@@ -95,8 +97,14 @@ jobs:
             echo "::error::Branch mirrors must run from main"
             exit 1
           fi
-          # Release tags here are vX.Y.Z; mirrors keep X.Y.Z plus the moving vX major tag.
-          TAG=${TAG#v}
+          # Release tags here are vX.Y.Z. Mirrors keep vX.Y.Z (GitLab: X.Y.Z) plus, where enabled,
+          # the moving vX major tag.
+          version=${TAG#v}
+          if [[ -n $TAG && $PLAIN_SEMVER = true ]]; then
+            TAG=$version
+          elif [[ -n $TAG ]]; then
+            TAG=v$version
+          fi
           git config user.name "forge-pages mirror"
           git config user.email "mirror@forge-pages.invalid"
           sha=$(git subtree split --prefix="$PREFIX")
@@ -104,7 +112,7 @@ jobs:
           if [[ -n $TAG ]]; then
             refs=("$sha:refs/tags/$TAG")
             if [[ $MAJOR_TAG = true && $PRERELEASE != true ]]; then
-              refs+=("$sha:refs/tags/v${TAG%%.*}")
+              refs+=("$sha:refs/tags/v${version%%.*}")
             fi
           else
             refs=("$sha:refs/heads/main")
