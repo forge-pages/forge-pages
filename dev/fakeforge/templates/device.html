@@ -1,0 +1,14 @@
+{{define "device.html"}}{{template "header"}}
+    <p>Pending device logins:</p>
+    {{range .Codes}}
+    <form method="post">
+      <p>
+        Code <code>{{.}}</code> — approve as
+        <input type="hidden" name="user_code" value="{{.}}" />
+        {{range $.Users}}<button name="user" value="{{.Login}}">{{.Login}}</button>{{end}}
+      </p>
+    </form>
+    {{else}}
+    <p><em>none</em></p>
+    {{end}}
+{{template "footer"}}{{end}}
