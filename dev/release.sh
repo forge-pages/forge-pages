@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Version, commit and tag a release from the pending changesets.
-#
-#   pnpm release:beta   x.y.z-beta.n (enters Changesets' beta pre mode if needed)
-#   pnpm release        x.y.z (leaves beta pre mode if it's active)
-#
-# Writes CHANGELOG.md, package.json and infrastructure/versions.env, commits
-# "chore(release): <version>" and creates the annotated tag v<version>.
-# Push the tag to run .github/workflows/release.yml:
-#
-#   git push --atomic origin main v<version>
+# Version, commit and tag a release from the pending changesets. Run with --help for usage.
 set -euo pipefail
 
-usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() {
+  cat <<'USAGE'
+Version, commit and tag a release from the pending changesets.
+
+  pnpm release:beta   x.y.z-beta.n (enters Changesets' beta pre mode if needed)
+  pnpm release        x.y.z (leaves beta pre mode if it's active)
+
+Writes CHANGELOG.md, package.json and infrastructure/versions.env (and, for stable releases, the
+GitLab component version in the docs and examples), commits "chore(release): <version>" and creates
+the annotated tag v<version>. Push the tag to run .github/workflows/release.yml:
+
+  git push --atomic origin main v<version>
+USAGE
+  exit "${1:-0}"
+}
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 case ${1:-} in
@@ -56,20 +61,33 @@ if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
   die "tag $tag already exists"
 fi
 
-node - "$version" <<'NODE'
+# Docs and examples that pin the GitLab CI/CD component; they follow stable releases only.
+component_docs=(README.md docs/spec/07-ci-integrations.md cli/ci/gitlab/README.md examples/workflows/gitlab-ci.yml)
+[[ $channel == stable ]] || component_docs=()
+
+# ${arr[@]+…}: an empty array under `set -u` breaks bash 3.2 (macOS).
+node - "$version" ${component_docs[@]+"${component_docs[@]}"} <<'NODE'
 const fs = require("node:fs");
+const [version, ...componentDocs] = process.argv.slice(2);
+
 const path = "infrastructure/versions.env";
-const version = process.argv[2];
 const contents = fs.readFileSync(path, "utf8");
 const pin = /^FORGE_PAGES_VERSION=.*$/gm;
 if ([...contents.matchAll(pin)].length !== 1) {
   throw new Error(`${path} must contain exactly one FORGE_PAGES_VERSION assignment`);
 }
 fs.writeFileSync(path, contents.replace(pin, `FORGE_PAGES_VERSION="${version}"`));
+
+const component = /(\/forge-pages-ci\/deploy@)\d+\.\d+\.\d+(?:-beta\.\d+)?/g;
+for (const doc of componentDocs) {
+  const text = fs.readFileSync(doc, "utf8");
+  if (text.search(component) === -1) throw new Error(`${doc} has no forge-pages-ci/deploy@<version> reference`);
+  fs.writeFileSync(doc, text.replace(component, `$1${version}`));
+}
 NODE
 
 pnpm -s prettier --write --log-level warn package.json $([[ -f .changeset/pre.json ]] && echo .changeset/pre.json)
-git add -A -- package.json CHANGELOG.md .changeset infrastructure/versions.env
+git add -A -- package.json CHANGELOG.md .changeset infrastructure/versions.env ${component_docs[@]+"${component_docs[@]}"}
 git commit --quiet -m "chore(release): $version"
 git tag -a "$tag" -m "forge-pages $version"
 trap - ERR
