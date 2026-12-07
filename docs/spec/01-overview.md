@@ -9,7 +9,7 @@ GitHub Pages is tied to GitHub, has no pull-request previews, and can't be self-
 1. **Self-hosted static hosting** for sites built in a forge's CI.
 2. **Preview environments for every PR/MR**, announced by a comment on the PR, and removed when it closes.
 3. **Forge-agnostic.** GitHub (.com + GHES), GitLab (.com + self-managed) and Forgejo/Gitea are first-class in v1.
-4. **OIDC for deployments** where the forge supports it. Repo-scoped deploy tokens cover forges without OIDC and GitHub preview cleanup.
+4. **OIDC for deployments** where the forge supports it. Repo-scoped deploy tokens cover forges without OIDC.
 5. **Really simple to operate.** One binary, one config file, one data directory, and one reverse proxy.
 6. **No web UI required.** CI uses the CLI, humans use the same CLI, and the PR comment / MR widget acts as the UI.
 
@@ -52,4 +52,4 @@ browser ── docs.tool.com (custom) ──────┘
 3. Users enable org/group namespaces they administer on the forge.
 4. Any repo in an enabled namespace can deploy from CI without anything set up first. The first successful deploy creates the **project**.
 5. Pushes to the **production branch** update production. PRs create or update `pr-<n>` previews and the **preview comment**.
-6. When a PR closes, CI deletes its preview. A TTL garbage collector catches anything missed.
+6. Previews expire through a TTL garbage collector. Humans can delete them earlier, and GitLab deletes them when the MR closes.

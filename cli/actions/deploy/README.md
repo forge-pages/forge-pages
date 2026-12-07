@@ -12,7 +12,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -25,7 +25,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -34,24 +33,9 @@ jobs:
         with:
           server: https://pages.example.com
           dir: dist
-
-  cleanup:
-    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - uses: forge-pages/action@v0
-        if: env.PREVIEW_TOKEN != '' # secrets can't be used in if:
-        env:
-          PREVIEW_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
-        with:
-          server: https://pages.example.com
-          delete: 'true'
-          token: ${{ env.PREVIEW_TOKEN }}
-          comment: 'false'
 ```
 
-For GitHub cleanup, create a preview-only deploy token with `git pages token create github.com/<owner>/<repo>` and store it as the `FORGE_PAGES_PREVIEW_TOKEN` repository secret. GitHub uses the base branch ref on merge, so the cleanup job uses the deploy token to authorize the PR number from the event payload. Previews expire on schedule if the cleanup token is unavailable.
+The action doesn't delete previews: they expire after the server's preview TTL (default 14 days without an update), or a human deletes them with `git pages preview delete <project> <n>`.
 
 ## Forgejo (≥ 15)
 
@@ -79,7 +63,6 @@ Forgejo 15 tokens carry no repository IDs, so the server looks the repository up
 | ------------- | ----------------- | --------------------------------------------------------------------------- |
 | `server`      | — (required)      | forge-pages server URL                                                      |
 | `dir`         | `.`               | Directory with the built site                                               |
-| `delete`      | `false`           | Delete this PR's preview (for `pull_request: closed`)                       |
 | `config`      | `forge-pages.yml` | Repo config path                                                            |
 | `comment`     | `true`            | Upsert the sticky preview comment                                           |
 | `token`       | —                 | Deploy token fallback (`fp_…`)                                              |

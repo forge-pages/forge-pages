@@ -10,13 +10,9 @@ inputs:
     description: forge-pages server URL, e.g. https://pages.example.com
     required: true
   dir:
-    description: Directory with the built site. Not needed with `delete`.
+    description: Directory with the built site.
     required: false
     default: "."
-  delete:
-    description: "Delete this pull request's preview instead of deploying (use on `pull_request: closed`)."
-    required: false
-    default: "false"
   config:
     description: Path to the repo config. Defaults to forge-pages.yml at the repository root.
     required: false
@@ -117,7 +113,6 @@ runs:
         FORGE_PAGES_TOKEN: ${{ inputs.token }}
         FORGE_PAGES_FORGE_TOKEN: ${{ inputs.forge-token }}
         IN_DIR: ${{ inputs.dir }}
-        IN_DELETE: ${{ inputs.delete }}
         IN_CONFIG: ${{ inputs.config }}
         IN_COMMENT: ${{ inputs.comment }}
         IN_PRODUCTION: ${{ inputs.production }}
@@ -125,14 +120,9 @@ runs:
         IN_AUDIENCE: ${{ inputs.audience }}
       run: |
         set -euo pipefail
-        args=(deploy)
-        if [ "$IN_DELETE" = true ]; then
-          args+=(--delete)
-        else
-          args+=("$IN_DIR")
-          [ "$IN_PRODUCTION" = true ] && args+=(--production)
-          [ -n "$IN_PREVIEW" ] && args+=(--preview "$IN_PREVIEW")
-        fi
+        args=(deploy "$IN_DIR")
+        [ "$IN_PRODUCTION" = true ] && args+=(--production)
+        [ -n "$IN_PREVIEW" ] && args+=(--preview "$IN_PREVIEW")
         [ -n "$IN_CONFIG" ] && args+=(--config "$IN_CONFIG")
         [ -n "$IN_AUDIENCE" ] && args+=(--audience "$IN_AUDIENCE")
         if [ "$IN_COMMENT" = true ]; then args+=(--comment); else args+=(--no-comment); fi

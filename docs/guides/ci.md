@@ -8,7 +8,7 @@ The first deploy creates the project, named after the repository (e.g. `docs.pag
 
 See [`examples/workflows/github.yml`](../../examples/workflows/github.yml) and the [action README](../../cli/actions/deploy/README.md). Required permissions: `id-token: write` (CI identity token) and `pull-requests: write` (preview comment).
 
-For cleanup on merge or close, create a preview-only deploy token with `git pages token create github.com/<owner>/<repo>` and save it as the `FORGE_PAGES_PREVIEW_TOKEN` repository secret. GitHub's token uses the base branch ref on merge, so the cleanup job uses the deploy token to authorize the PR number from the event payload. The server's preview TTL covers skipped cleanup.
+The action doesn't delete previews when a pull request closes. They expire after the server's preview TTL, or a human deletes them with `git pages preview delete <project> <n>`.
 
 > ⚠️ **Never deploy from `pull_request_target` workflows.** They run with the base repository's credentials and secrets, and would let untrusted PR code deploy. Fork PRs get no CI identity token under `pull_request`, so they get no preview; that's intended.
 

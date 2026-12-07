@@ -164,14 +164,6 @@ jobs:
           curl -fsS -H "Host: $host" http://localhost:8080/ | grep -q 'forge-pages example site'
           curl -fsS -H "Host: $host" http://localhost:8080/about | grep -q 'About this example'
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" http://localhost:8080/nope)" = 404
-      - name: preview cleanup
-        if: github.event_name == 'pull_request'
-        uses: ./cli/actions/deploy
-        with:
-          server: http://localhost:8080
-          delete: "true"
-          comment: "false"
-          version: local
       - name: server logs
         if: always()
         run: docker logs forge-pages

@@ -7,7 +7,7 @@
 A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview environments for every pull request**.
 
 - **Works with GitHub, GitLab and Forgejo/Gitea.** That covers github.com and GitHub Enterprise Server, gitlab.com and self-managed GitLab, and Codeberg or your own Forgejo. Any other CI can use deploy tokens.
-- **OIDC for deployments.** Pipelines can authenticate with CI identity tokens. A repo-scoped deploy token is available for GitHub preview cleanup and forges without OIDC.
+- **OIDC for deployments.** Pipelines can authenticate with CI identity tokens. A repo-scoped deploy token is available for forges without OIDC.
 - **Previews per PR/MR.** For example `pr-42.docs.pages.example.com`. The URL is posted as a sticky comment on the PR (and shown in the GitLab MR widget). Previews are cleaned up when the PR closes.
 - **Your CI builds, forge-pages serves.** The server never clones repos or runs builds. It receives a tarball and serves it.
 - **Simple to run.** One Go binary, one SQLite file and one data directory, behind Caddy.

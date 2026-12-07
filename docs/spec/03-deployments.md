@@ -70,7 +70,7 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 
 ## 3.6 Preview cleanup
 
-1. **Explicit**: CI runs `git pages deploy --delete` (alias `git pages preview delete`) on PR close. The GitHub template uses a preview-only deploy token for `pull_request: closed`. Forgejo uses the close event, and GitLab uses environment `on_stop`.
+1. **Explicit**: GitLab runs `git pages deploy --delete` from the environment's `on_stop` job, and generic CI can do the same on PR close. The GitHub/Forgejo action doesn't delete previews, so it needs no extra token.
 2. **TTL garbage collector**: previews not updated for **14 days** (configurable) are deleted. This catches failed jobs, missing workflows and fork edge cases.
 3. Humans can delete previews: `git pages preview delete <project> <n>`.
 

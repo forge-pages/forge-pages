@@ -23,7 +23,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -36,7 +36,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -45,26 +44,11 @@ jobs:
         with:
           server: https://pages.example.com
           dir: dist
-
-  cleanup:
-    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - uses: forge-pages/action@v0
-        if: env.PREVIEW_TOKEN != '' # secrets can't be used in if:
-        env:
-          PREVIEW_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
-        with:
-          server: https://pages.example.com
-          delete: 'true'
-          token: ${{ env.PREVIEW_TOKEN }}
-          comment: 'false'
 ```
 
-For GitHub cleanup, create a preview-only deploy token with `git pages token create github.com/<owner>/<repo>` and store it as the `FORGE_PAGES_PREVIEW_TOKEN` repository secret. GitHub uses the base branch ref on merge, so the cleanup job uses the deploy token to authorize the PR number from the event payload. Previews expire on schedule if the cleanup token is unavailable.
+The action doesn't delete previews: they expire after the server's preview TTL (default 14 days without an update), or a human deletes them with `git pages preview delete <project> <n>`.
 
-Action inputs include `server` (required), `dir`, `delete`, `config`, `comment` (default `true`), `token` (deploy token fallback), and `version` (CLI version). Outputs are `url`, `project`, and `environment`.
+Action inputs include `server` (required), `dir`, `config`, `comment` (default `true`), `token` (deploy token fallback), and `version` (CLI version). Outputs are `url`, `project`, and `environment`.
 
 ## 7.3 Forgejo / Gitea Actions
 
@@ -73,10 +57,9 @@ Same as GitHub, with `runs-on` adjusted to the instance's runner labels, with on
 ```yaml
 on:
   push: { branches: [main] }
-  pull_request: { types: [opened, synchronize, reopened, closed] }
+  pull_request: { types: [opened, synchronize, reopened] }
 jobs:
   deploy:
-    if: github.event.action != 'closed' # Forgejo supports the github.* context
     runs-on: docker
     enable-openid-connect: true # Forgejo ≥ 15 with forgejo-runner ≥ 12.5
     steps:

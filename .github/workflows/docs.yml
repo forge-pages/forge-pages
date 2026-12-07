@@ -1,12 +1,12 @@
 # Dogfooding: deploy the rendered docs/ to a real forge-pages instance, with PR previews.
-# Set the FORGE_PAGES_SERVER variable to deploy and the FORGE_PAGES_PREVIEW_TOKEN secret for cleanup.
+# Set the FORGE_PAGES_SERVER variable to deploy. Previews expire after the server's preview TTL.
 name: docs
 
 on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
 
 permissions: {}
 
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   render:
-    if: vars.FORGE_PAGES_SERVER != '' && github.event.action != 'closed'
+    if: vars.FORGE_PAGES_SERVER != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -77,29 +77,4 @@ jobs:
           server: ${{ vars.FORGE_PAGES_SERVER }}
           dir: ${{ runner.temp }}/forge-pages-docs
           config: ${{ runner.temp }}/forge-pages-docs.yml
-          version: local
-
-  cleanup:
-    if: >-
-      vars.FORGE_PAGES_SERVER != '' && github.event.action == 'closed' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod }
-      - uses: ./cli/actions/deploy
-        if: env.PREVIEW_TOKEN != '' # secrets can't be used in if:
-        env:
-          PREVIEW_TOKEN: ${{ secrets.FORGE_PAGES_PREVIEW_TOKEN }}
-        with:
-          server: ${{ vars.FORGE_PAGES_SERVER }}
-          delete: "true"
-          token: ${{ env.PREVIEW_TOKEN }}
-          comment: "false"
           version: local

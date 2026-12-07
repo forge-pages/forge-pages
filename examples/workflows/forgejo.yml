@@ -5,11 +5,10 @@ on:
   push:
     branches: [main]
   pull_request: # never pull_request_target: it runs PR code with base-repo credentials
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
 
 jobs:
   deploy:
-    if: github.event.action != 'closed'
     runs-on: docker
     enable-openid-connect: true # Forgejo's switch for CI identity tokens (per job)
     steps:
@@ -23,13 +22,3 @@ jobs:
           dir: dist
           # Private repos on Forgejo 15, or instances without CI identity tokens:
           # token: ${{ secrets.FORGE_PAGES_TOKEN }}
-
-  cleanup:
-    if: github.event.action == 'closed'
-    runs-on: docker
-    enable-openid-connect: true
-    steps:
-      - uses: https://forgejo.example.com/acme/forge-pages-action@v0
-        with:
-          server: https://pages.example.com
-          delete: true

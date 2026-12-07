@@ -7,26 +7,15 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
 
 jobs:
   deploy:
-    if: github.event.action != 'closed'
     runs-on: docker
     enable-openid-connect: true # job-level; Forgejo rejects it at workflow level
     steps:
       - uses: actions/checkout@v4
       - run: /opt/forge-pages-bin/forge-pages deploy .
-        env:
-          FORGE_PAGES_SERVER: http://forge-pages:8080 # the host, see setup.sh
-          FORGE_PAGES_FORGE_TOKEN: ${{ github.token }}
-
-  cleanup:
-    if: github.event.action == 'closed'
-    runs-on: docker
-    enable-openid-connect: true
-    steps:
-      - run: /opt/forge-pages-bin/forge-pages deploy --delete
         env:
           FORGE_PAGES_SERVER: http://forge-pages:8080 # the host, see setup.sh
           FORGE_PAGES_FORGE_TOKEN: ${{ github.token }}
