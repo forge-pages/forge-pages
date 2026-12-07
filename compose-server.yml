@@ -18,8 +18,10 @@ services:
 
   forge-pages-fakeforge:
     # The server reaches the issuer by service name, so tokens must carry that issuer.
+    # Login pages stay on localhost:9000, which the browser on the host can open.
     environment:
       FAKEFORGE_ISSUER: http://forge-pages-fakeforge:9000
+      FAKEFORGE_WEB_URL: http://localhost:9000
 
   forge-pages-caddy:
     # In containerised mode Caddy talks to the server over the compose network.

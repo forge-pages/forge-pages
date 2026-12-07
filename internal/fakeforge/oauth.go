@@ -99,8 +99,8 @@ func (s *Server) handleDeviceCode(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"device_code":               dc,
 		"user_code":                 uc,
-		"verification_uri":          s.Issuer + "/login/device",
-		"verification_uri_complete": s.Issuer + "/login/device?user_code=" + uc,
+		"verification_uri":          s.web() + "/login/device",
+		"verification_uri_complete": s.web() + "/login/device?user_code=" + uc,
 		"expires_in":                900,
 		"interval":                  s.DeviceInterval,
 	})

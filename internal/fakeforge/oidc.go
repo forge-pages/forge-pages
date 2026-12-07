@@ -16,7 +16,7 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                s.Issuer,
 		"jwks_uri":                              s.Issuer + "/jwks",
-		"authorization_endpoint":                s.Issuer + "/login/oauth/authorize",
+		"authorization_endpoint":                s.web() + "/login/oauth/authorize",
 		"token_endpoint":                        s.Issuer + "/login/oauth/access_token",
 		"device_authorization_endpoint":         s.Issuer + "/login/device/code",
 		"response_types_supported":              []string{"id_token"},

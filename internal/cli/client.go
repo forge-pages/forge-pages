@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -93,7 +94,11 @@ func normalizeServer(s string) (string, error) {
 		return "", nil
 	}
 	if !strings.Contains(s, "://") {
-		s = "https://" + s
+		scheme := "https://"
+		if isLoopback(s) {
+			scheme = "http://" // local dev servers don't serve TLS
+		}
+		s = scheme + s
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" {
@@ -101,6 +106,20 @@ func normalizeServer(s string) (string, error) {
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/")
 	return u.String(), nil
+}
+
+// isLoopback reports whether a scheme-less server address names this machine.
+func isLoopback(hostport string) bool {
+	host, _, _ := strings.Cut(hostport, "/")
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // serverURL resolves --server, FORGE_PAGES_SERVER, or the most recent login.

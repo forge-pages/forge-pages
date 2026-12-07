@@ -20,6 +20,11 @@ forges:
   - host: fakeforge
     type: fake
     url: http://forge-pages-fakeforge:9000
+    # Device login (the default). `login --mode browser` doesn't work here: the server sends the
+    # browser to the url above, which only resolves inside the compose network.
+    oauth:
+      client_id: forge-pages
+      client_secret: dev-secret
 
 devseed:
   accounts:

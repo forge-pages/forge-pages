@@ -113,8 +113,11 @@ type pendingAuth struct {
 
 // Server is a running fake forge.
 type Server struct {
-	// Issuer is the external base URL, used as OIDC issuer and in OAuth URLs.
+	// Issuer is the base URL servers use: the OIDC issuer, and where the JWKS is fetched.
 	Issuer string
+	// WebURL is the base URL browsers use for login pages. Empty means Issuer. It differs when
+	// the server reaches the fake forge by a container name the browser can't resolve.
+	WebURL string
 	// AutoApprove, if set, approves browser logins as this user without showing a page.
 	AutoApprove string
 	// DeviceInterval is the polling interval returned for device codes.
@@ -135,6 +138,14 @@ type Server struct {
 	comments    []*Comment
 	nextComment int64
 	mux         *http.ServeMux
+}
+
+// web returns the browser-facing base URL.
+func (s *Server) web() string {
+	if s.WebURL != "" {
+		return strings.TrimSuffix(s.WebURL, "/")
+	}
+	return s.Issuer
 }
 
 // New creates a fake forge with the given issuer URL and state.

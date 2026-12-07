@@ -21,6 +21,7 @@ func env(k, def string) string {
 func main() {
 	addr := flag.String("addr", env("FAKEFORGE_ADDR", ":9000"), "listen address")
 	issuer := flag.String("issuer", env("FAKEFORGE_ISSUER", "http://localhost:9000"), "external base URL (OIDC issuer)")
+	webURL := flag.String("web-url", env("FAKEFORGE_WEB_URL", ""), "base URL for browser login pages (default: the issuer)")
 	cfg := flag.String("config", env("FAKEFORGE_CONFIG", ""), "seed file (users, orgs, repos)")
 	auto := flag.String("auto-approve", env("FAKEFORGE_AUTO_APPROVE", ""), "approve browser logins as this user without asking")
 	flag.Parse()
@@ -39,6 +40,7 @@ func main() {
 		os.Exit(1)
 	}
 	s.AutoApprove = *auto
+	s.WebURL = *webURL
 	slog.Info("fakeforge listening", "addr", *addr, "issuer", *issuer)
 	srv := &http.Server{Addr: *addr, Handler: s, ReadHeaderTimeout: 10 * time.Second}
 	if err := srv.ListenAndServe(); err != nil {
