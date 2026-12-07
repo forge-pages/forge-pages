@@ -80,7 +80,7 @@ func drain(p *multipart.Part) error { _, err := io.Copy(io.Discard, p); return e
 
 // DELETE /api/v1/projects/{p}/previews/{n}. {p} may be "_" for "the repo of this CI/deploy token".
 func (a *API) deletePreview(r *request) (any, error) {
-	n, err := r.intPath("n")
+	n, err := r.previewPath("n")
 	if err != nil {
 		return nil, err
 	}
@@ -95,18 +95,18 @@ func (a *API) deletePreview(r *request) (any, error) {
 			return nil, err
 		}
 		var found bool
-		if p, found, err = a.Deploy.AuthorizePreviewDelete(r.ctx(), caller, r.PathValue("p"), int(n)); err != nil {
+		if p, found, err = a.Deploy.AuthorizePreviewDelete(r.ctx(), caller, r.PathValue("p"), n); err != nil {
 			return nil, err
 		}
 		if !found {
 			return apitypes.PreviewDeleted{}, nil
 		}
 	}
-	deleted, err := a.Deploy.DeletePreview(r.ctx(), p, int(n))
+	deleted, err := a.Deploy.DeletePreview(r.ctx(), p, n)
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.PreviewDeleted{Deleted: deleted, Project: p.Name, Environment: projects.EnvironmentName(int(n))}, nil
+	return apitypes.PreviewDeleted{Deleted: deleted, Project: p.Name, Environment: projects.EnvironmentName(n)}, nil
 }
 
 // project resolves {p} for a human and requires a permission.

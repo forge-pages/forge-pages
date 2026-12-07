@@ -162,6 +162,15 @@ func (r *request) decode(v any) error {
 	return nil
 }
 
+// previewPath parses the pull/merge request number {name} of a preview.
+func (r *request) previewPath(name string) (int, error) {
+	n, err := strconv.Atoi(r.PathValue(name))
+	if err != nil || n <= 0 {
+		return 0, apierr.BadRequest("invalid_request", "%s must be a positive number", name)
+	}
+	return n, nil
+}
+
 func (r *request) intPath(name string) (int64, error) {
 	n, err := strconv.ParseInt(r.PathValue(name), 10, 64)
 	if err != nil || n <= 0 {

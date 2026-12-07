@@ -81,6 +81,13 @@ func CleanEntryName(name string, maxLen int) (string, error) {
 // enforcing limits while streaming. Only regular files and directories are allowed.
 func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 	var st Stats
+	// Every write goes through root, which confines it to dir even if an entry name slipped past
+	// CleanEntryName.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return st, err
+	}
+	defer root.Close()
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return st, streamErr(err, "archive is not gzip-compressed: %v", err)
@@ -95,7 +102,7 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 	}
 	stream := &io.LimitedReader{R: gz, N: budget}
 	tr := tar.NewReader(stream)
-	entries := archiveEntries{root: dir, max: lim.MaxFiles, dirs: make(map[string]bool)}
+	entries := archiveEntries{root: root, max: lim.MaxFiles, dirs: make(map[string]bool)}
 	for {
 		hdr, err := tr.Next()
 		if stream.N == 0 {
@@ -133,7 +140,7 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 				return st, err
 			}
 			st.Files++
-			n, err := writeFile(filepath.Join(dir, filepath.FromSlash(name)), tr, hdr.Size)
+			n, err := writeFile(root, name, tr, hdr.Size)
 			st.Bytes += n
 			if stream.N == 0 {
 				return st, limitErr("too_large", "decompressed tar exceeds the archive size limit")
@@ -165,7 +172,7 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 const maxTrailing = 1 << 20
 
 type archiveEntries struct {
-	root  string
+	root  *os.Root
 	max   int
 	count int
 	dirs  map[string]bool
@@ -194,7 +201,7 @@ func (a *archiveEntries) mkdir(name string) error {
 		if err := a.add(); err != nil {
 			return err
 		}
-		if err := os.Mkdir(filepath.Join(a.root, filepath.FromSlash(prefix)), 0o750); err != nil {
+		if err := a.root.Mkdir(filepath.FromSlash(prefix), 0o750); err != nil {
 			return extractErr("invalid_archive", "creating directory %q: %v", prefix, err)
 		}
 		a.dirs[prefix] = true
@@ -202,8 +209,9 @@ func (a *archiveEntries) mkdir(name string) error {
 	return nil
 }
 
-func writeFile(dst string, r io.Reader, size int64) (int64, error) {
-	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+// writeFile creates the file name (slash-separated) inside root from at most size bytes of r.
+func writeFile(root *os.Root, name string, r io.Reader, size int64) (int64, error) {
+	f, err := root.OpenFile(filepath.FromSlash(name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return 0, extractErr("invalid_archive", "creating file: %v", err)
 	}

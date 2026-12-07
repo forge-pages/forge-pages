@@ -67,7 +67,7 @@ func AccountLabel(id *int64, name string) string {
 }
 
 // PreviewName is how a preview is shown: "pr-<n>".
-func PreviewName(n int64) string { return apitypes.PreviewEnvironment(int(n)) }
+func PreviewName(n int64) string { return apitypes.PreviewEnvironment(n) }
 
 // TokenScope is a deploy token's scope for tables.
 func TokenScope(allowProduction bool) string {

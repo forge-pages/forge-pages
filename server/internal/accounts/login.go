@@ -311,22 +311,32 @@ func (s *Service) BrowserStart(ctx context.Context, forgeHost, handle string) (s
 	if err != nil {
 		return "", err
 	}
-	state, verifier := deref(req.OauthState), deref(req.PkceVerifier)
-	if state == "" {
-		state, verifier = secretbox.RandomID(loginIDLength/2), oauth2.GenerateVerifier()
-		n, err := s.Store.SetLoginRequestPKCE(ctx, db.SetLoginRequestPKCEParams{OauthState: &state, PkceVerifier: &verifier, ID: req.ID})
-		if err != nil {
-			return "", err
-		}
-		if n == 0 {
-			req, err = s.Store.GetLoginRequest(ctx, req.ID)
-			if err != nil || req.Status != loginPending || req.PkceVerifier == nil {
-				return "", expiredLogin()
-			}
-			state, verifier = deref(req.OauthState), *req.PkceVerifier
-		}
+	state, verifier, err := s.browserPKCE(ctx, req)
+	if err != nil {
+		return "", err
 	}
 	return f.OAuthConfig(s.Cfg.OAuthCallbackURL(f.Host())).AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), nil
+}
+
+// browserPKCE returns the login's random OAuth state and PKCE verifier, creating them on the
+// first visit of the browser link. Concurrent first visits agree on the pair that was stored.
+func (s *Service) browserPKCE(ctx context.Context, req db.LoginRequest) (state, verifier string, err error) {
+	if req.OauthState != nil && req.PkceVerifier != nil {
+		return *req.OauthState, *req.PkceVerifier, nil
+	}
+	state, verifier = secretbox.RandomID(loginIDLength/2), oauth2.GenerateVerifier()
+	n, err := s.Store.SetLoginRequestPKCE(ctx, db.SetLoginRequestPKCEParams{OauthState: &state, PkceVerifier: &verifier, ID: req.ID})
+	if err != nil {
+		return "", "", err
+	}
+	if n > 0 {
+		return state, verifier, nil
+	}
+	req, err = s.Store.GetLoginRequest(ctx, req.ID)
+	if err != nil || req.Status != loginPending || req.OauthState == nil || req.PkceVerifier == nil {
+		return "", "", expiredLogin()
+	}
+	return *req.OauthState, *req.PkceVerifier, nil
 }
 
 // BrowserCallback exchanges the OAuth code and returns a separate confirmation for the CLI.

@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -205,11 +204,19 @@ func (h *Handler) ServeSite(w http.ResponseWriter, r *http.Request, s *Site) {
 		}
 	}
 
-	root := h.Sites.Dir(s.DeploymentID)
+	// Every file access goes through root, which confines it to the deployment directory
+	// (symlinks included) whatever the request path.
+	root, err := os.OpenRoot(h.Sites.Dir(s.DeploymentID))
+	if err != nil {
+		h.Log.Error("opening deployment", "deployment", s.DeploymentID, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	defer root.Close()
 	clean := path.Clean(reqPath)
 
 	// 2. Exact file, or directory (slash redirect / index.html).
-	if fi, err := os.Lstat(fsPath(root, clean)); err == nil {
+	if fi, err := root.Lstat(rootName(clean)); err == nil {
 		switch {
 		case fi.IsDir():
 			if !strings.HasSuffix(reqPath, "/") {
@@ -253,8 +260,12 @@ func (h *Handler) ServeSite(w http.ResponseWriter, r *http.Request, s *Site) {
 	builtin404(w, r)
 }
 
-func fsPath(root, cleanURLPath string) string {
-	return filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(cleanURLPath, "/")))
+// rootName turns a cleaned URL path into a name inside the deployment's root.
+func rootName(cleanURLPath string) string {
+	if name := strings.TrimPrefix(cleanURLPath, "/"); name != "" {
+		return name
+	}
+	return "."
 }
 
 // applyHeaders sets defaults, then repo header rules (later rules win), then forced headers.
@@ -275,13 +286,13 @@ func (h *Handler) applyHeaders(w http.ResponseWriter, s *Site, reqPath string) {
 }
 
 // serveFile serves a regular file from the deployment. It returns false if the file doesn't exist.
-func serveFile(w http.ResponseWriter, r *http.Request, s *Site, root, urlPath string, status int) bool {
-	p := fsPath(root, path.Clean(urlPath))
-	fi, err := os.Lstat(p)
+func serveFile(w http.ResponseWriter, r *http.Request, s *Site, root *os.Root, urlPath string, status int) bool {
+	p := rootName(path.Clean(urlPath))
+	fi, err := root.Lstat(p)
 	if err != nil || !fi.Mode().IsRegular() {
 		return false
 	}
-	f, err := os.Open(p)
+	f, err := root.Open(p)
 	if err != nil {
 		return false
 	}

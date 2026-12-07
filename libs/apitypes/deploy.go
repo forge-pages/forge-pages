@@ -42,7 +42,9 @@ const EnvironmentProduction = "production"
 const previewEnvironmentPrefix = "pr-"
 
 // PreviewEnvironment is the environment name of pull/merge request n's preview.
-func PreviewEnvironment(n int) string { return fmt.Sprintf("%s%d", previewEnvironmentPrefix, n) }
+func PreviewEnvironment[N int | int64](n N) string {
+	return fmt.Sprintf("%s%d", previewEnvironmentPrefix, n)
+}
 
 // ParsePreviewEnvironment returns the pull/merge request number of a preview environment name
 // ("pr-42"), or false for anything else.
