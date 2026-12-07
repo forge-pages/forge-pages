@@ -467,8 +467,11 @@ func (m *model) namespacesScreen() *screen {
 	return &screen{
 		title: "Namespaces",
 		columns: []col{
-			{title: "NAMESPACE", width: 22, flex: true}, {title: "KIND", width: 5},
-			{title: "MEMBERS", width: 24, flex: true}, {title: "ENABLED BY", width: 12}, {title: "ENABLED", width: 16},
+			{title: "NAMESPACE", width: 22, flex: true},
+			{title: "KIND", width: 5},
+			{title: "MEMBERS", width: 24, flex: true},
+			{title: "ENABLED BY", width: 12},
+			{title: "ENABLED", width: 16},
 		},
 		empty: "No enabled namespaces. Personal namespaces are enabled at login; press n to enable an org.",
 		load: func(ctx context.Context) ([]row, error) {
@@ -541,8 +544,10 @@ func (m *model) membersScreen(ns string) *screen {
 	s := &screen{
 		title: "Members",
 		columns: []col{
-			{title: "IDENTITY", width: 20, flex: true}, {title: "ACCOUNT", width: 14, flex: true},
-			{title: "STATUS", width: 18}, {title: "JOINED", width: 16},
+			{title: "IDENTITY", width: 20, flex: true},
+			{title: "ACCOUNT", width: 14, flex: true},
+			{title: "STATUS", width: 18},
+			{title: "JOINED", width: 16},
 		},
 		empty: "No members: nobody here vouches for " + ns + " until an owner joins it (n on the Namespaces tab).",
 		load: func(ctx context.Context) ([]row, error) {
@@ -646,8 +651,12 @@ func (m *model) invitesScreen() *screen {
 	return &screen{
 		title: "Invites",
 		columns: []col{
-			{title: "ID", width: 5}, {title: "ROLE", width: 7}, {title: "STATUS", width: 9}, {title: "EXPIRES", width: 16},
-			{title: "CREATED BY", width: 16}, {title: "REDEEMED BY", width: 16, flex: true},
+			{title: "ID", width: 5},
+			{title: "ROLE", width: 7},
+			{title: "STATUS", width: 9},
+			{title: "EXPIRES", width: 16},
+			{title: "CREATED BY", width: 16},
+			{title: "REDEEMED BY", width: 16, flex: true},
 		},
 		empty: "No invites. Press n to invite someone.",
 		load: func(ctx context.Context) ([]row, error) {
@@ -716,8 +725,11 @@ func (m *model) usersScreen() *screen {
 	return &screen{
 		title: "Users",
 		columns: []col{
-			{title: "ID", width: 5}, {title: "NAME", width: 16}, {title: "ROLE", width: 7},
-			{title: "IDENTITIES", width: 20, flex: true}, {title: "PERSONAL NAMESPACES", width: 20, flex: true},
+			{title: "ID", width: 5},
+			{title: "NAME", width: 16},
+			{title: "ROLE", width: 7},
+			{title: "IDENTITIES", width: 20, flex: true},
+			{title: "PERSONAL NAMESPACES", width: 20, flex: true},
 		},
 		load: func(ctx context.Context) ([]row, error) {
 			var us []struct {
