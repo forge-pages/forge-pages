@@ -1,6 +1,9 @@
 package hosts
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParse(t *testing.T) {
 	for _, tt := range []struct {
@@ -45,4 +48,38 @@ func TestBuildRoundTrips(t *testing.T) {
 	if !UnderBase("pages.test", "pages.test") || !UnderBase("a.pages.test", "pages.test") || UnderBase("xpages.test", "pages.test") {
 		t.Error("UnderBase")
 	}
+}
+
+func FuzzParseHost(f *testing.F) {
+	const base = "pages.test"
+	for _, host := range []string{
+		"pages.test", "Docs.Pages.Test.:8080", "PR-42.Docs.Pages.Test:443", "pr-0.docs.pages.test",
+		"pr-2147483647.docs.pages.test", "pr-12345678901.docs.pages.test", "evilpages.test", "docs.tool.com",
+		".pages.test", "a.b.c.pages.test", "bad_label.pages.test", "[::1]:8080", "",
+	} {
+		f.Add(host)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		host := Normalize(raw)
+		kind, name, pr := Parse(host, base)
+		if (kind == Base) != (host == base) {
+			t.Fatalf("Parse(%q) classified the base incorrectly: %v", host, kind)
+		}
+		switch kind {
+		case Production, Preview:
+			if !UnderBase(host, base) || name == "" || (pr > 0) != (kind == Preview) {
+				t.Fatalf("Parse(%q) = %v %q %d", host, kind, name, pr)
+			}
+			site := strings.ToUpper(Site(name, pr, base)) + ".:8080"
+			if k, n, p := Parse(Normalize(site), base); k != kind || n != name || p != pr {
+				t.Fatalf("Parse(Normalize(%q)) = %v %q %d, want %v %q %d", site, k, n, p, kind, name, pr)
+			}
+		case Base, Other, Invalid:
+			if name != "" || pr != 0 {
+				t.Fatalf("Parse(%q) returned a project or preview for %v: %q %d", host, kind, name, pr)
+			}
+		default:
+			t.Fatalf("Parse(%q) returned unknown kind %v", host, kind)
+		}
+	})
 }

@@ -143,7 +143,7 @@ func Restore(ctx context.Context, cfg *config.Server, dir string) (SnapshotInfo,
 		return info, err
 	}
 	snap, live := sitestore.New(dir), sitestore.New(cfg.DataDir)
-	if err := live.Init(); err != nil {
+	if err := os.MkdirAll(live.Root(), 0o750); err != nil {
 		return info, err
 	}
 	// Copy into the data dir first, so the swap below is renames on one file system.
@@ -151,7 +151,12 @@ func Restore(ctx context.Context, cfg *config.Server, dir string) (SnapshotInfo,
 	if err != nil {
 		return info, err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
+	keepTemporary := false
+	defer func() {
+		if !keepTemporary {
+			_ = os.RemoveAll(tmp)
+		}
+	}()
 	staged := sitestore.New(tmp)
 	if err := copyFile(snap.DatabasePath(), staged.DatabasePath()); err != nil {
 		return info, fmt.Errorf("copying the database: %w", err)
@@ -163,24 +168,55 @@ func Restore(ctx context.Context, cfg *config.Server, dir string) (SnapshotInfo,
 	if err := copyDeployments(snap, staged, ids); err != nil {
 		return info, err
 	}
+	if err := os.Mkdir(staged.StagingDir(), 0o750); err != nil {
+		return info, err
+	}
 
-	// A stale WAL would be replayed into the restored database.
-	for _, suffix := range []string{"-wal", "-shm"} {
-		if err := os.Remove(live.DatabasePath() + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return info, err
+	keepTemporary, err = installSnapshot(live, staged, os.Rename)
+	return info, err
+}
+
+// installSnapshot moves the current state aside before installing the staged snapshot. It rolls
+// back completed moves on error and reports whether the temporary directory holds originals that
+// could not be put back.
+func installSnapshot(live, staged *sitestore.Store, rename func(string, string) error) (keepTemporary bool, err error) {
+	originals := filepath.Join(staged.Root(), "originals")
+	if err := os.Mkdir(originals, 0o750); err != nil {
+		return false, err
+	}
+	type move struct{ from, to string }
+	var moves []move
+	database := live.DatabasePath()
+	// Park the WAL and SHM with the original database. The snapshot database has neither.
+	for _, path := range []string{live.DeploymentsDir(), live.StagingDir(), database, database + "-wal", database + "-shm"} {
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return false, err
+		}
+		moves = append(moves, move{from: path, to: filepath.Join(originals, filepath.Base(path))})
+	}
+	moves = append(moves,
+		move{from: staged.DeploymentsDir(), to: live.DeploymentsDir()},
+		move{from: staged.StagingDir(), to: live.StagingDir()},
+		move{from: staged.DatabasePath(), to: database},
+	)
+	for i, m := range moves {
+		if err := rename(m.from, m.to); err != nil {
+			var rollbackErrors []error
+			for j := i - 1; j >= 0; j-- {
+				completed := moves[j]
+				if err := rename(completed.to, completed.from); err != nil {
+					rollbackErrors = append(rollbackErrors, err)
+				}
+			}
+			if len(rollbackErrors) > 0 {
+				return true, errors.Join(err, fmt.Errorf("restore rollback failed, original files remain at %s: %w", originals, errors.Join(rollbackErrors...)))
+			}
+			return false, err
 		}
 	}
-	if err := os.Rename(staged.DatabasePath(), live.DatabasePath()); err != nil {
-		return info, err
-	}
-	old := filepath.Join(tmp, "old-deployments")
-	if err := os.Rename(live.DeploymentsDir(), old); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return info, err
-	}
-	if err := os.Rename(staged.DeploymentsDir(), live.DeploymentsDir()); err != nil {
-		return info, err
-	}
-	return info, live.ClearStaging()
+	return false, nil
 }
 
 // copyDeployments copies the given deployments' directories from one layout to another.

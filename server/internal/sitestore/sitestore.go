@@ -151,11 +151,3 @@ func (s *Store) SweepStaging(cutoff time.Time) error {
 	}
 	return errors.Join(errs...)
 }
-
-// ClearStaging removes everything under staging/ (restores; the server must be stopped).
-func (s *Store) ClearStaging() error {
-	if err := os.RemoveAll(s.StagingDir()); err != nil {
-		return err
-	}
-	return os.MkdirAll(s.StagingDir(), 0o750)
-}

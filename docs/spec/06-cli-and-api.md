@@ -22,7 +22,14 @@ Distribution:
 - OCI image `ghcr.io/<org>/forge-pages-cli`: a CI image (Alpine with `sh`, `git`, CA certs, and `forge-pages` on `PATH`). GitLab CI jobs need a shell to run `script:`, so the distroless image can't be used there.
 - an install script for Linux and macOS with `--no-fp` to skip the short name
 
-The server is its own binary, `forge-pages-server`; the CLI contains no server code. `forge-pages-server` runs the server. `forge-pages-server backup <dir>` writes a consistent snapshot (SQLite `VACUUM INTO` + deployments). It runs inside the server container and is called by the infrastructure script `./fp-infra backup`. All _administration_ (invites, users, namespaces, projects) goes through the CLI on the admin's machine via the API; there are no server-local admin commands. `forge-pages-server healthcheck` probes `/healthz`, for container `HEALTHCHECK` in images without curl. Everything else is the CLI (`forge-pages`). All examples in this spec use `git pages …`, except CI scripts, which call `forge-pages …` directly.
+The server has its own binary, `forge-pages-server`. Invoke it without a subcommand to start the server.
+
+- `forge-pages-server backup <dir>` writes a consistent snapshot of SQLite and the deployment files. The infrastructure script `./fp-infra backup` runs it in a server container.
+- `forge-pages-server restore --check <snapshot-dir>` verifies a snapshot without writing anything and works while the server is running.
+- `forge-pages-server restore <snapshot-dir>` replaces the database and deployment files and clears upload staging. Stop the server before restoring.
+- `forge-pages-server healthcheck` probes `/healthz` for the container health check.
+
+Admins manage accounts, invites, namespaces and projects through the CLI on their machines via the API. Examples in this spec use `git pages …`, except CI scripts, which call `forge-pages …` directly.
 
 Global flags: `--server <url>` (env `FORGE_PAGES_SERVER`; defaults to the server of the most recent login), `--json` (machine-readable output), `-q/--quiet`.
 

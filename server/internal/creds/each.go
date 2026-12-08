@@ -102,6 +102,26 @@ type NamespaceCheck struct {
 func (s *Service) NamespaceAdmins(ctx context.Context, accountID int64, host, ref string,
 	lookup func(ctx context.Context, f forge.Forge, token string) (forge.Namespace, error),
 ) (NamespaceCheck, error) {
+	return s.namespaceAdmins(ctx, accountID, host, ref, lookup, false)
+}
+
+// HasNamespaceAdmin reports whether any identity administers a known namespace.
+func (s *Service) HasNamespaceAdmin(ctx context.Context, accountID int64, host, ref string, ns forge.Namespace) (bool, error) {
+	check, err := s.namespaceAdmins(ctx, accountID, host, ref, func(context.Context, forge.Forge, string) (forge.Namespace, error) {
+		return ns, nil
+	}, true)
+	if err != nil {
+		return false, err
+	}
+	if len(check.Admins) > 0 {
+		return true, nil
+	}
+	return false, check.Unusable
+}
+
+func (s *Service) namespaceAdmins(ctx context.Context, accountID int64, host, ref string,
+	lookup func(ctx context.Context, f forge.Forge, token string) (forge.Namespace, error), firstOnly bool,
+) (NamespaceCheck, error) {
 	ids, err := s.Identities(ctx, accountID, host)
 	if err != nil {
 		return NamespaceCheck{}, err
@@ -122,6 +142,9 @@ func (s *Service) NamespaceAdmins(ctx context.Context, accountID int64, host, re
 		}
 		if admin {
 			res.Admins = append(res.Admins, c.IdentityID)
+			if firstOnly {
+				return res, nil
+			}
 		}
 	}
 	return res, nil

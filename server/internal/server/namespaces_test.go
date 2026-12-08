@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/dev/fakeforge"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
 // An enabled namespace exists once and is shared by its members: the identities that proved they
@@ -134,6 +136,32 @@ func TestNamespaceDisable(t *testing.T) {
 	if code, _ := e.body(docs, "/"); code != 404 {
 		t.Fatalf("--delete-projects kept the site: %d", code)
 	}
+}
+
+func TestNamespaceDisableStopsAtVerifiedOwner(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	e.ff.UpdateState(func(st *fakeforge.State) { st.Orgs[0].Owners = []string{"alice", "dave"} })
+	e.enable(alice, "fakeforge/acme")
+	var invite apitypes.Invite
+	e.must(e.call("POST", apitypes.InvitesPath, alice, map[string]any{}, &invite))
+	carol := e.mustLogin("carol", invite.Code)
+	_, linkErr := e.loginAs("dave", "", carol)
+	e.must(linkErr)
+
+	// Dave's identity was linked most recently, so the server checks it first. Carol still has a
+	// stored token, but the fake forge rejects it.
+	var me apitypes.Me
+	e.must(e.call("GET", apitypes.MePath, carol, nil, &me))
+	if len(me.Identities) != 2 || me.Identities[0].Username != "carol" || me.Identities[1].Username != "dave" {
+		t.Fatalf("expected Carol and Dave's identities, got %+v", me.Identities)
+	}
+	if err := e.srv.Store.UpdateIdentityTokens(context.Background(), db.UpdateIdentityTokensParams{
+		ID: me.Identities[0].ID, AccessToken: e.srv.Accounts.Box.Seal("revoked-fake-forge-token"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.must(e.call("DELETE", "/api/v1/namespaces/fakeforge/acme", carol, nil, nil))
 }
 
 // members summarizes a namespace's members as "<account> <identity> <status>, …".

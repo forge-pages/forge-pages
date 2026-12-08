@@ -361,16 +361,12 @@ func (s *Service) Disable(ctx context.Context, acc db.Account, ref string, delet
 		if _, ok := s.Forges[ns.Forge]; !ok {
 			return 0, apierr.Forbidden("forbidden", "only server admins can disable namespaces of unconfigured forges")
 		}
-		check, err := s.Creds.NamespaceAdmins(ctx, acc.ID, ns.Forge, ref, func(context.Context, forge.Forge, string) (forge.Namespace, error) {
-			return forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind}, nil
-		})
+		isAdmin, err := s.Creds.HasNamespaceAdmin(ctx, acc.ID, ns.Forge, ref,
+			forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
 		if err != nil {
 			return 0, err
 		}
-		if len(check.Admins) == 0 {
-			if check.Unusable != nil {
-				return 0, check.Unusable
-			}
+		if !isAdmin {
 			return 0, apierr.Forbidden("not_namespace_admin", "only server admins and current owners/admins of %s can disable it", ref)
 		}
 	}
