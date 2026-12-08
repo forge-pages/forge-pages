@@ -88,7 +88,7 @@ func isSiteRelative(s string) bool {
 // target stays on the site: captured values can't turn it into "//other.host/…".
 func Expand(to string, params map[string]string) string {
 	out := expand(to, params)
-	if strings.HasPrefix(to, "/") && !isSiteRelative(out) {
+	if isSiteRelative(to) {
 		out = "/" + strings.TrimLeft(out, "/\\")
 	}
 	return out
