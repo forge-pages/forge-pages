@@ -8,16 +8,18 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
+	"github.com/forge-pages/forge-pages/server/internal/ttlcache"
 )
 
 // ProjectDeleter deletes a project and its files (implemented by the deploy service).
@@ -27,22 +29,21 @@ type ProjectDeleter interface {
 
 // Service manages namespaces.
 type Service struct {
-	Store    *store.Store
-	Forges   forge.Registry
-	Accounts *accounts.Service
+	*Allowlist
+	Creds    *creds.Service
 	Projects ProjectDeleter
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	mu       sync.Mutex
-	statuses map[memberKey]memberEntry
+	statuses *ttlcache.Cache[memberKey, string]
 }
 
-func (s *Service) now() time.Time {
-	if s.Now != nil {
-		return s.Now()
+// New returns the namespace service.
+func New(a *Allowlist, c *creds.Service, projects ProjectDeleter, log *slog.Logger, now func() time.Time) *Service {
+	return &Service{
+		Allowlist: a, Creds: c, Projects: projects, Log: log, Now: now,
+		statuses: ttlcache.New[memberKey, string](memberTTL, now),
 	}
-	return time.Now()
 }
 
 // ParseRef splits "github.com/acme" or "gitlab.com/acme/web" into forge host and path.
@@ -62,21 +63,21 @@ func (s *Service) EnablePersonal(ctx context.Context, f forge.Forge, token strin
 	}
 	return s.Store.Tx(ctx, func(q *db.Queries) error {
 		row, err := q.UpsertNamespace(ctx, db.UpsertNamespaceParams{
-			Forge: f.Host(), ForgeNamespaceID: ns.ID, Path: ns.Path, Kind: "user", EnabledBy: &accountID, EnabledAt: s.now().Unix(),
+			Forge: f.Host(), ForgeNamespaceID: ns.ID, Path: ns.Path, Kind: forge.KindUser, EnabledBy: &accountID, EnabledAt: s.Now().Unix(),
 		})
 		if err != nil {
 			return err
 		}
-		_, err = q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: row.ID, IdentityID: identityID, JoinedAt: s.now().Unix()})
+		_, err = q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: row.ID, IdentityID: identityID, JoinedAt: s.Now().Unix()})
 		return err
 	})
 }
 
 // Results of Enable.
 const (
-	Enabled       = "enabled"        // the namespace is new on this server
-	Joined        = "joined"         // it was enabled already; the caller's identities joined it
-	AlreadyMember = "already_member" // nothing changed
+	Enabled       = apitypes.NamespaceEnabled       // the namespace is new on this server
+	Joined        = apitypes.NamespaceJoined        // it was enabled already; the caller's identities joined it
+	AlreadyMember = apitypes.NamespaceAlreadyMember // nothing changed
 )
 
 // EnableResult is what Enable did.
@@ -93,43 +94,22 @@ func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (Enabl
 	if err != nil {
 		return EnableResult{}, err
 	}
-	f, ok := s.Forges[host]
-	if !ok {
-		return EnableResult{}, apierr.BadRequest("unknown_forge", "forge %q is not configured on this server", host)
+	check, err := s.Creds.NamespaceAdmins(ctx, acc.ID, host, host+"/"+path, func(ctx context.Context, f forge.Forge, token string) (forge.Namespace, error) {
+		return f.Namespace(ctx, token, path)
+	})
+	if err != nil {
+		return EnableResult{}, err
 	}
-	creds, credErr := s.Accounts.ForgeTokens(ctx, acc.ID, host)
-	if len(creds) == 0 {
-		return EnableResult{}, credErr
+	ns, admins := check.Namespace, check.Admins
+	if len(admins) == 0 && check.Unusable != nil {
+		return EnableResult{}, check.Unusable // an identity we couldn't use might be the admin
 	}
-	var ns forge.Namespace
-	found := false
-	var admins []int64 // identities that proved they're an owner/admin
-	for _, c := range creds {
-		cur, err := f.Namespace(ctx, c.Token, path)
-		if errors.Is(err, forge.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return EnableResult{}, apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, path, err)
-		}
-		ns, found = cur, true
-		ok, err := f.IsNamespaceAdmin(ctx, c.Token, c.User, cur)
-		if err != nil {
-			return EnableResult{}, apierr.BadGateway("forge_error", "checking your role in %s/%s failed: %v", host, path, err)
-		}
-		if ok {
-			admins = append(admins, c.IdentityID)
-		}
-	}
-	if len(admins) == 0 && credErr != nil {
-		return EnableResult{}, credErr // an identity we couldn't use might be the admin
-	}
-	if !found {
+	if !check.Found {
 		return EnableResult{}, apierr.NotFound("namespace_not_found", "%s/%s doesn't exist (or you can't see it)", host, path)
 	}
 	if len(admins) == 0 {
 		return EnableResult{}, apierr.Forbidden("not_namespace_admin", "you must be an owner/admin of %s/%s on %s to enable it", host, ns.Path, host).
-			WithHint("%s", adminHint(f.Type()))
+			WithHint("%s", adminHint(s.Forges[host].Type()))
 	}
 	var res EnableResult
 	err = s.Store.Tx(ctx, func(q *db.Queries) error {
@@ -140,13 +120,13 @@ func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (Enabl
 		}
 		// On conflict the upsert keeps enabled_by: it records the first enabler only.
 		if res.Namespace, err = q.UpsertNamespace(ctx, db.UpsertNamespaceParams{
-			Forge: host, ForgeNamespaceID: ns.ID, Path: ns.Path, Kind: ns.Kind, EnabledBy: &acc.ID, EnabledAt: s.now().Unix(),
+			Forge: host, ForgeNamespaceID: ns.ID, Path: ns.Path, Kind: ns.Kind, EnabledBy: &acc.ID, EnabledAt: s.Now().Unix(),
 		}); err != nil {
 			return err
 		}
 		var added int64
 		for _, id := range admins {
-			n, err := q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: res.Namespace.ID, IdentityID: id, JoinedAt: s.now().Unix()})
+			n, err := q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: res.Namespace.ID, IdentityID: id, JoinedAt: s.Now().Unix()})
 			if err != nil {
 				return err
 			}
@@ -193,7 +173,7 @@ func (s *Service) Leave(ctx context.Context, acc db.Account, ref string) (Member
 	if err != nil {
 		return MembershipChange{}, err
 	}
-	if ns.Kind == "user" {
+	if ns.Kind == forge.KindUser {
 		return MembershipChange{}, apierr.Conflict("personal_namespace", "%s/%s is a personal namespace; it can't be left", ns.Forge, ns.Path).
 			WithHint("Disable it with: git pages namespace disable %s/%s (or unlink the identity)", ns.Forge, ns.Path)
 	}
@@ -248,7 +228,7 @@ func (s *Service) RemoveMember(ctx context.Context, acc db.Account, ref, identit
 			}
 			res.Members = len(members) - 1
 			n, err := q.DeleteMemberlessPersonalNamespaces(ctx)
-			res.Disabled = n > 0 && ns.Kind == "user"
+			res.Disabled = n > 0 && ns.Kind == forge.KindUser
 			return err
 		}
 		e := apierr.NotFound("member_not_found", "%s is not a member of %s/%s", identity, ns.Forge, ns.Path)
@@ -265,9 +245,9 @@ func (s *Service) RemoveMember(ctx context.Context, acc db.Account, ref, identit
 
 // Member statuses: does the identity still verify as an owner/admin of the namespace on the forge?
 const (
-	MemberOwner      = "owner"
-	MemberNotOwner   = "not_owner"
-	MemberUnverified = "unverified" // no usable token, or the forge couldn't be asked
+	MemberOwner      = apitypes.MemberOwner
+	MemberNotOwner   = apitypes.MemberNotOwner
+	MemberUnverified = apitypes.MemberUnverified // no usable token, or the forge couldn't be asked
 )
 
 // memberTTL is how long a member's verified status is cached.
@@ -286,11 +266,6 @@ type Member struct {
 
 type memberKey struct{ namespace, identity int64 }
 
-type memberEntry struct {
-	status  string
-	expires time.Time
-}
-
 // Members returns every namespace's members by namespace row ID, each checked live on the forge.
 func (s *Service) Members(ctx context.Context) (map[int64][]Member, error) {
 	nss, err := s.Store.ListNamespaces(ctx)
@@ -307,25 +282,37 @@ func (s *Service) Members(ctx context.Context) (map[int64][]Member, error) {
 	}
 	out := map[int64][]Member{}
 	for _, r := range rows {
-		m := Member{
-			IdentityID: r.IdentityID, Forge: r.Forge, Username: r.Username, AccountID: r.AccountID,
-			AccountName: r.AccountName, JoinedAt: r.JoinedAt,
-		}
-		m.Status = s.memberStatus(ctx, byID[r.NamespaceID], r.IdentityID)
-		out[r.NamespaceID] = append(out[r.NamespaceID], m)
+		out[r.NamespaceID] = append(out[r.NamespaceID], s.member(ctx, byID[r.NamespaceID], db.ListNamespaceMembersOfRow(r)))
 	}
 	return out, nil
+}
+
+// MembersOf returns one namespace's members, each checked live on the forge.
+func (s *Service) MembersOf(ctx context.Context, ns db.Namespace) ([]Member, error) {
+	rows, err := s.Store.ListNamespaceMembersOf(ctx, ns.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Member, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, s.member(ctx, ns, r))
+	}
+	return out, nil
+}
+
+func (s *Service) member(ctx context.Context, ns db.Namespace, r db.ListNamespaceMembersOfRow) Member {
+	return Member{
+		IdentityID: r.IdentityID, Forge: r.Forge, Username: r.Username, AccountID: r.AccountID,
+		AccountName: r.AccountName, JoinedAt: r.JoinedAt, Status: s.memberStatus(ctx, ns, r.IdentityID),
+	}
 }
 
 // memberStatus checks, live and cached, whether a member identity still owns/administers the namespace.
 func (s *Service) memberStatus(ctx context.Context, ns db.Namespace, identityID int64) string {
 	k := memberKey{ns.ID, identityID}
-	s.mu.Lock()
-	if e, ok := s.statuses[k]; ok && s.now().Before(e.expires) {
-		s.mu.Unlock()
-		return e.status
+	if status, ok := s.statuses.Get(k); ok {
+		return status
 	}
-	s.mu.Unlock()
 	f, ok := s.Forges[ns.Forge]
 	if !ok {
 		return MemberUnverified
@@ -334,7 +321,7 @@ func (s *Service) memberStatus(ctx context.Context, ns db.Namespace, identityID 
 	if err != nil {
 		return MemberUnverified
 	}
-	c, err := s.Accounts.IdentityToken(ctx, ident)
+	c, err := s.Creds.IdentityToken(ctx, ident)
 	if err != nil {
 		return MemberUnverified
 	}
@@ -349,12 +336,7 @@ func (s *Service) memberStatus(ctx context.Context, ns db.Namespace, identityID 
 	if isAdmin {
 		status = MemberOwner
 	}
-	s.mu.Lock()
-	if s.statuses == nil {
-		s.statuses = map[memberKey]memberEntry{}
-	}
-	s.statuses[k] = memberEntry{status, s.now().Add(memberTTL)}
-	s.mu.Unlock()
+	s.statuses.Set(k, status)
 	return status
 }
 
@@ -371,41 +353,20 @@ func adminHint(forgeType string) string {
 
 // Disable disables a namespace. Allowed for server admins and current forge owners/admins.
 func (s *Service) Disable(ctx context.Context, acc db.Account, ref string, deleteProjects bool) (int, error) {
-	host, path, err := ParseRef(ref)
-	if err != nil {
-		return 0, err
-	}
-	ns, err := s.Store.GetNamespaceByPath(ctx, db.GetNamespaceByPathParams{Forge: host, Path: path})
-	if store.IsNotFound(err) {
-		return 0, apierr.NotFound("namespace_not_found", "%s/%s is not enabled", host, path)
-	}
+	ns, err := s.enabled(ctx, ref)
 	if err != nil {
 		return 0, err
 	}
 	if acc.Role != accounts.RoleAdmin {
-		f, ok := s.Forges[host]
-		if !ok {
+		if _, ok := s.Forges[ns.Forge]; !ok {
 			return 0, apierr.Forbidden("forbidden", "only server admins can disable namespaces of unconfigured forges")
 		}
-		creds, credErr := s.Accounts.ForgeTokens(ctx, acc.ID, host)
-		if len(creds) == 0 {
-			return 0, credErr
-		}
-		isAdmin := false
-		for _, c := range creds {
-			ok, err := f.IsNamespaceAdmin(ctx, c.Token, c.User, forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
-			if err != nil {
-				return 0, apierr.BadGateway("forge_error", "checking your role in %s failed: %v", ref, err)
-			}
-			if ok {
-				isAdmin = true
-				break
-			}
+		isAdmin, err := s.Creds.HasNamespaceAdmin(ctx, acc.ID, ns.Forge, ref,
+			forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
+		if err != nil {
+			return 0, err
 		}
 		if !isAdmin {
-			if credErr != nil {
-				return 0, credErr
-			}
 			return 0, apierr.Forbidden("not_namespace_admin", "only server admins and current owners/admins of %s can disable it", ref)
 		}
 	}
@@ -425,8 +386,14 @@ func (s *Service) Disable(ctx context.Context, acc db.Account, ref string, delet
 	return deleted, s.Store.DeleteNamespace(ctx, ns.ID)
 }
 
+// Allowlist answers whether a repository's namespace is enabled.
+type Allowlist struct {
+	Store  *store.Store
+	Forges forge.Registry
+}
+
 // ProjectsIn lists the projects belonging to a namespace (including GitLab subgroups).
-func (s *Service) ProjectsIn(ctx context.Context, ns db.Namespace) ([]db.Project, error) {
+func (s *Allowlist) ProjectsIn(ctx context.Context, ns db.Namespace) ([]db.Project, error) {
 	all, err := s.Store.ListForgeProjects(ctx, ns.Forge)
 	if err != nil {
 		return nil, err
@@ -441,14 +408,14 @@ func (s *Service) ProjectsIn(ctx context.Context, ns db.Namespace) ([]db.Project
 	return out, nil
 }
 
-func (s *Service) isGitLab(host string) bool {
+func (s *Allowlist) isGitLab(host string) bool {
 	f, ok := s.Forges[host]
 	return ok && f.Type() == config.ForgeGitLab
 }
 
 // Allowed reports whether a repository's namespace is enabled (spec 3.3 rule 1). Namespaces are
 // matched by immutable ID, except on GitLab where an enabled group also covers its subgroups by path.
-func (s *Service) Allowed(ctx context.Context, forgeHost, nsID, nsPath string) (bool, error) {
+func (s *Allowlist) Allowed(ctx context.Context, forgeHost, nsID, nsPath string) (bool, error) {
 	if s.isGitLab(forgeHost) {
 		nss, err := s.Store.ListForgeNamespaces(ctx, forgeHost)
 		if err != nil {
@@ -480,7 +447,7 @@ func (s *Service) namespaceByID(ctx context.Context, f forge.Forge, ns db.Namesp
 	var tokens []string
 	if members, err := s.Store.ListNamespaceMemberIdentities(ctx, ns.ID); err == nil {
 		for _, m := range members {
-			if c, err := s.Accounts.IdentityToken(ctx, m); err == nil {
+			if c, err := s.Creds.IdentityToken(ctx, m); err == nil {
 				tokens = append(tokens, c.Token)
 			}
 		}
@@ -523,7 +490,7 @@ func (s *Service) RefreshGitLab(ctx context.Context) {
 				"forge", ns.Forge, "old_path", ns.Path, "new_path", cur.Path, "id", ns.ForgeNamespaceID)
 			_ = s.Store.DeleteNamespace(ctx, ns.ID)
 		default:
-			_ = s.Store.SetNamespaceChecked(ctx, db.SetNamespaceCheckedParams{Path: ns.Path, CheckedAt: store.Ptr(s.now().Unix()), ID: ns.ID})
+			_ = s.Store.SetNamespaceChecked(ctx, db.SetNamespaceCheckedParams{Path: ns.Path, CheckedAt: store.Ptr(s.Now().Unix()), ID: ns.ID})
 		}
 	}
 }

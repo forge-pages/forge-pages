@@ -1,0 +1,89 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/table"
+)
+
+// keyMap holds every global key binding; the footer and the help dialog are generated from it.
+// Screens add their actions' keys (action.binding).
+type keyMap struct {
+	table table.KeyMap
+
+	enter, browse, refresh, filter key.Binding
+	nextTab, prevTab, tabN, back   key.Binding
+	help, quit, forceQuit          key.Binding
+}
+
+var keys = keyMap{
+	table: table.KeyMap{
+		LineUp:       key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
+		LineDown:     key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+		PageUp:       key.NewBinding(key.WithKeys("pgup"), key.WithHelp("pgup", "page up")),
+		PageDown:     key.NewBinding(key.WithKeys("pgdown"), key.WithHelp("pgdn", "page down")),
+		HalfPageUp:   key.NewBinding(key.WithKeys("ctrl+u"), key.WithHelp("ctrl+u", "half page up")),
+		HalfPageDown: key.NewBinding(key.WithKeys("ctrl+d"), key.WithHelp("ctrl+d", "half page down")),
+		GotoTop:      key.NewBinding(key.WithKeys("home"), key.WithHelp("home", "first row")),
+		GotoBottom:   key.NewBinding(key.WithKeys("end"), key.WithHelp("end", "last row")),
+	},
+	enter:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+	browse:    key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in browser")),
+	refresh:   key.NewBinding(key.WithKeys("r", "ctrl+r"), key.WithHelp("r", "refresh")),
+	filter:    key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
+	nextTab:   key.NewBinding(key.WithKeys("tab", "right", "l"), key.WithHelp("tab →/l", "next")),
+	prevTab:   key.NewBinding(key.WithKeys("shift+tab", "left", "h"), key.WithHelp("⇧tab ←/h", "previous tab")),
+	tabN:      key.NewBinding(key.WithKeys("1", "2", "3", "4", "5", "6", "7", "8", "9"), key.WithHelp("1-9", "go to tab")),
+	back:      key.NewBinding(key.WithKeys("esc", "backspace"), key.WithHelp("esc", "back")),
+	help:      key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
+	quit:      key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
+	forceQuit: key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
+}
+
+// global lists the bindings the help dialog explains, in order.
+func (k keyMap) global() []key.Binding {
+	return []key.Binding{
+		k.table.LineUp, k.table.LineDown, k.table.PageUp, k.table.PageDown,
+		k.nextTab, k.prevTab, k.tabN, k.enter,
+		k.back, k.filter, k.browse, k.refresh,
+		k.quit, k.forceQuit,
+	}
+}
+
+// shortKey is the key shown for a binding in the footer: its first key.
+func shortKey(b key.Binding) string { return b.Keys()[0] }
+
+// shortHelp is what a binding does, for the footer.
+func shortHelp(b key.Binding) string { return b.Help().Desc }
+
+// helpText is the help dialog: the global keys, then the current screen's actions.
+func helpText(actions []action) string {
+	lines := []string{sTitle.Render("Keys"), ""}
+	lines = append(lines, helpColumns(keys.global())...)
+	if len(actions) > 0 {
+		bs := make([]key.Binding, len(actions))
+		for i, a := range actions {
+			bs[i] = a.binding()
+		}
+		lines = append(lines, "", sTitle.Render("On this screen"), "")
+		for _, b := range bs {
+			lines = append(lines, fmt.Sprintf("%-10s %s", b.Help().Key, b.Help().Desc))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// helpColumns lays bindings out two per line.
+func helpColumns(bs []key.Binding) []string {
+	var lines []string
+	for i := 0; i < len(bs); i += 2 {
+		l := fmt.Sprintf("%-10s %-16s", bs[i].Help().Key, bs[i].Help().Desc)
+		if i+1 < len(bs) {
+			l += fmt.Sprintf(" %-10s %s", bs[i+1].Help().Key, bs[i+1].Help().Desc)
+		}
+		lines = append(lines, strings.TrimRight(l, " "))
+	}
+	return lines
+}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ forges:
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ff, oidc.NewVerifier(cfg, nil)
+	return ff, oidc.NewVerifier(cfg, http.DefaultClient, time.Now)
 }
 
 func TestVerifyShapes(t *testing.T) {
@@ -162,11 +163,12 @@ func TestNormalizeFixtures(t *testing.T) {
 		"workflow_ref": "acme/docs/.forgejo/workflows/claims.yml@refs/heads/main",
 	}
 	id, err := oidc.Normalize(config.ForgeGitHub, gh)
-	if err != nil || id.PRNumber != 12 || id.NamespaceID != "65" {
+	if err != nil || id.PRNumber != 12 || id.NamespaceID != "65" || !id.PullRequest || id.PRNumberFromRequest {
 		t.Fatalf("github: %+v %v", id, err)
 	}
 	id, err = oidc.Normalize(config.ForgeGitLab, gl)
-	if err != nil || id.Ref != "refs/heads/feature" || id.PRNumber != 0 || id.NamespacePath != "mygroup/sub" {
+	if err != nil || id.Ref != "refs/heads/feature" || id.PRNumber != 0 || id.NamespacePath != "mygroup/sub" ||
+		!id.PullRequest || !id.PRNumberFromRequest || !id.MergeRequestPipeline {
 		t.Fatalf("gitlab: %+v %v", id, err)
 	}
 	gl["ref"] = "refs/heads/feature"
@@ -195,6 +197,48 @@ func TestNormalizeFixtures(t *testing.T) {
 		t.Fatalf("forgejo with ID claims: %+v", id)
 	}
 }
+
+func TestNormalizePullRequestFacts(t *testing.T) {
+	for _, tt := range []struct {
+		name, forgeType string
+		claims          map[string]any
+		pr, fromRequest bool
+		mrPipeline      bool
+		number          int
+	}{
+		{"github push", config.ForgeGitHub, map[string]any{"ref": "refs/heads/main", "event_name": "push"}, false, false, false, 0},
+		{"github pr", config.ForgeGitHub, map[string]any{"ref": "refs/pull/3/merge", "event_name": "pull_request"}, true, false, false, 3},
+		{"github pr without number", config.ForgeGitHub, map[string]any{"ref": "refs/heads/feature", "event_name": "pull_request_target"}, true, false, false, 0},
+		{"gitlab push", config.ForgeGitLab, map[string]any{"pipeline_source": "push"}, false, true, false, 0},
+		{"gitlab mr", config.ForgeGitLab, map[string]any{"pipeline_source": "merge_request_event"}, true, true, true, 0},
+		{"gitlab external pr", config.ForgeGitLab, map[string]any{"pipeline_source": "external_pull_request_event"}, true, true, false, 0},
+		{"fake gitlab-shaped mr", config.ForgeFake, map[string]any{"fakeforge_shape": "gitlab", "project_id": "1", "pipeline_source": "merge_request_event"}, true, true, true, 0},
+		{"fake github-shaped pr", config.ForgeFake, map[string]any{"fakeforge_shape": "github", "repository_owner_id": "1", "ref": "refs/pull/5/head"}, true, false, false, 5},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := map[string]any{
+				"repository": "acme/docs", "repository_id": "1", "repository_owner": "acme", "repository_owner_id": "1",
+				"project_id": "1", "project_path": "acme/docs", "namespace_id": "1", "namespace_path": "acme",
+				"ref": "main", "ref_type": "branch",
+			}
+			if tt.forgeType == config.ForgeFake && !has(tt.claims, "project_id") {
+				delete(c, "project_id")
+			}
+			for k, v := range tt.claims {
+				c[k] = v
+			}
+			id, err := oidc.Normalize(tt.forgeType, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if id.PullRequest != tt.pr || id.PRNumberFromRequest != tt.fromRequest || id.MergeRequestPipeline != tt.mrPipeline || id.PRNumber != tt.number {
+				t.Fatalf("got %+v", id)
+			}
+		})
+	}
+}
+
+func has(m map[string]any, k string) bool { _, ok := m[k]; return ok }
 
 func TestMatchesGitLabNamespace(t *testing.T) {
 	for _, c := range []struct {

@@ -30,12 +30,16 @@ func (s *Server) handleJWKS(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{s.jwk()}})
 }
 
+// ShapeClaim names the real forge (github, gitlab or forgejo) whose claim layout a minted token
+// follows. The server reads it for tokens from a fake forge instead of guessing from the claims.
+const ShapeClaim = "fakeforge_shape"
+
 // MintOptions describes a CI identity token to mint.
 type MintOptions struct {
 	Repo           string // owner/name; must exist unless RepoID/OwnerID are given
 	Ref            string // full ref, e.g. refs/heads/main or refs/pull/3/merge
 	Audience       string
-	Shape          string // github (default) | gitlab | forgejo
+	Shape          string // github (default) | gitlab | forgejo; sent as the ShapeClaim claim
 	SHA            string
 	PipelineSource string // gitlab only
 	Age            time.Duration
@@ -89,9 +93,14 @@ func (s *Server) Mint(o MintOptions) (string, error) {
 		"jti": randHex(8),
 		"sha": o.SHA,
 	}
+	if o.Shape == "" {
+		o.Shape = "github"
+	}
+	// One issuer mints all three claim layouts, so each token names the forge it imitates.
+	c[ShapeClaim] = o.Shape
 	repoID, ownerID := strconv.FormatInt(o.RepoID, 10), strconv.FormatInt(o.OwnerID, 10)
 	switch o.Shape {
-	case "", "github":
+	case "github":
 		c["sub"] = "repo:" + o.Repo + ":ref:" + o.Ref
 		c["repository"] = o.Repo
 		c["repository_id"] = repoID

@@ -13,10 +13,31 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
+)
+
+// Login kinds (login_requests.kind) and modes a client may ask for.
+const (
+	LoginDevice  = apitypes.LoginModeDevice  // OAuth device authorization grant
+	LoginBrowser = apitypes.LoginModeBrowser // browser redirect with PKCE
+)
+
+// Login request statuses (login_requests.status).
+const (
+	loginPending = "pending"
+	loginDone    = "done" // browser login: OAuth finished, awaiting the CLI's confirmation
+	loginFailed  = "failed"
+)
+
+// Poll statuses reported to the client.
+const (
+	PollPending              = apitypes.LoginPending
+	PollConfirmationRequired = apitypes.LoginConfirmationRequired
+	PollDone                 = apitypes.LoginDone
 )
 
 const (
@@ -26,51 +47,39 @@ const (
 	loginIDLength      = 32 // 16 random bytes, hex encoded
 )
 
-// LoginStart tells the CLI how to continue a login.
-type LoginStart struct {
-	RequestID               string `json:"request_id"`
-	Mode                    string `json:"mode"` // device | browser
-	VerificationURI         string `json:"verification_uri,omitempty"`
-	VerificationURIComplete string `json:"verification_uri_complete,omitempty"`
-	UserCode                string `json:"user_code,omitempty"`
-	BrowserURL              string `json:"browser_url,omitempty"`
-	Interval                int    `json:"interval"`
-	ExpiresIn               int    `json:"expires_in"`
-}
+// LoginStart tells the client how to continue a login.
+type LoginStart = apitypes.LoginStart
 
 // PollResult is the state of a login request.
 type PollResult struct {
-	Status       string `json:"status"` // pending | confirmation_required | done
-	SessionToken string `json:"session_token,omitempty"`
+	Status       string // PollPending, PollConfirmationRequired or PollDone
+	SessionToken string
 	// LinkedTo is set instead of SessionToken when the login linked an identity to an account
 	// that was already logged in: the caller keeps its session.
-	LinkedTo *int64        `json:"-"`
-	Account  *db.Account   `json:"-"`
-	Identity *forge.User   `json:"-"`
-	Error    *apierr.Error `json:"-"`
+	LinkedTo *int64
 }
 
 // StartLogin begins a login on a forge. linkTo is set when a logged-in account links another identity.
 func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, linkTo *db.Account, mode string) (*LoginStart, error) {
-	f, err := s.forge(forgeHost)
+	f, err := s.loginForge(forgeHost)
 	if err != nil {
 		return nil, err
 	}
 	if len(invite) > 64 {
 		return nil, apierr.BadRequest("invite_invalid", "the invite code is too long")
 	}
-	useDevice := f.DeviceFlow() && mode != "browser"
-	if mode == "device" && !useDevice {
+	useDevice := f.DeviceFlow() && mode != LoginBrowser
+	if mode == LoginDevice && !useDevice {
 		return nil, apierr.BadRequest("device_flow_unsupported", "%s doesn't support the device flow on this server", f.Host())
 	}
 	if !s.allowLoginStart() {
 		return nil, loginBusy()
 	}
 	id := secretbox.RandomID(loginIDLength / 2)
-	now := s.now()
+	now := s.Now()
 	params := db.CreateLoginRequestParams{
 		ID: secretbox.Hash(id), Forge: f.Host(), CreatedAt: now.Unix(), ExpiresAt: now.Add(loginTTL).Unix(),
-		Kind: "device", PollInterval: 2, MaxPending: maxPendingLogins,
+		Kind: LoginDevice, PollInterval: 2, MaxPending: maxPendingLogins,
 	}
 	if invite != "" {
 		params.InviteHash = store.Ptr(secretbox.Hash(invite))
@@ -80,7 +89,7 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 	}
 	var browserHandle string
 	if !useDevice {
-		params.Kind = "browser"
+		params.Kind = LoginBrowser
 		browserHandle = secretbox.RandomID(loginIDLength / 2)
 		params.BrowserHandle = store.Ptr(secretbox.Hash(browserHandle))
 	}
@@ -93,11 +102,11 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 	}
 	if !useDevice {
 		return &LoginStart{
-			RequestID: id, Mode: "browser", Interval: 2, ExpiresIn: int(loginTTL.Seconds()),
+			RequestID: id, Mode: LoginBrowser, Interval: 2, ExpiresIn: int(loginTTL.Seconds()),
 			BrowserURL: s.Cfg.PublicURL + "/auth/" + f.Host() + "/start?req=" + browserHandle,
 		}, nil
 	}
-	da, err := f.OAuthConfig(s.CallbackURL(f.Host())).DeviceAuth(s.oauthCtx(ctx))
+	da, err := f.OAuthConfig(s.Cfg.OAuthCallbackURL(f.Host())).DeviceAuth(s.Creds.OAuthContext(ctx))
 	if err != nil {
 		_ = s.Store.DeleteLoginRequest(context.WithoutCancel(ctx), params.ID)
 		return nil, apierr.BadGateway("forge_error", "starting device login on %s failed: %v", f.Host(), err).
@@ -117,13 +126,13 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 		return nil, err
 	}
 	return &LoginStart{
-		RequestID: id, Mode: "device", VerificationURI: da.VerificationURI, VerificationURIComplete: da.VerificationURIComplete,
+		RequestID: id, Mode: LoginDevice, VerificationURI: da.VerificationURI, VerificationURIComplete: da.VerificationURIComplete,
 		UserCode: da.UserCode, Interval: interval, ExpiresIn: int(time.Unix(params.ExpiresAt, 0).Sub(now).Seconds()),
 	}, nil
 }
 
 func (s *Service) allowLoginStart() bool {
-	second := time.Now().Unix()
+	second := s.Now().Unix()
 	s.loginStartMu.Lock()
 	defer s.loginStartMu.Unlock()
 	if second != s.loginStartSecond {
@@ -148,16 +157,16 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 	}
 	id = secretbox.Hash(id)
 	req, err := s.Store.GetLoginRequest(ctx, id)
-	if store.IsNotFound(err) || (err == nil && req.ExpiresAt <= s.now().Unix()) {
+	if store.IsNotFound(err) || (err == nil && req.ExpiresAt <= s.Now().Unix()) {
 		return nil, expiredLogin()
 	}
 	if err != nil {
 		return nil, err
 	}
 	switch req.Status {
-	case "done":
+	case loginDone:
 		return s.finishBrowserLogin(ctx, req.ID, confirmation)
-	case "failed":
+	case loginFailed:
 		_ = s.Store.DeleteLoginRequest(ctx, id)
 		e := &apierr.Error{Status: http.StatusForbidden, Code: deref(req.ErrorCode), Message: deref(req.ErrorMessage)}
 		if e.Code == "" {
@@ -165,17 +174,17 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 		}
 		return nil, e
 	}
-	if req.Kind != "device" || req.NextPollAt > s.now().Unix() || req.DeviceCode == nil {
-		return &PollResult{Status: "pending"}, nil
+	if req.Kind != LoginDevice || req.NextPollAt > s.Now().Unix() || req.DeviceCode == nil {
+		return &PollResult{Status: PollPending}, nil
 	}
-	n, err := s.Store.ClaimDevicePoll(ctx, db.ClaimDevicePollParams{ID: id, Now: s.now().Unix()})
+	n, err := s.Store.ClaimDevicePoll(ctx, db.ClaimDevicePollParams{ID: id, Now: s.Now().Unix()})
 	if err != nil {
 		return nil, err
 	}
 	if n == 0 {
-		return &PollResult{Status: "pending"}, nil
+		return &PollResult{Status: PollPending}, nil
 	}
-	f, err := s.forge(req.Forge)
+	f, err := s.loginForge(req.Forge)
 	if err != nil {
 		return nil, err
 	}
@@ -186,11 +195,11 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 	switch oerr {
 	case "":
 	case "authorization_pending":
-		return &PollResult{Status: "pending"}, nil
+		return &PollResult{Status: PollPending}, nil
 	case "slow_down":
 		iv := req.PollInterval + 5
-		_ = s.Store.SetLoginRequestPoll(ctx, db.SetLoginRequestPollParams{PollInterval: iv, NextPollAt: s.now().Unix() + iv, ID: id})
-		return &PollResult{Status: "pending"}, nil
+		_ = s.Store.SetLoginRequestPoll(ctx, db.SetLoginRequestPollParams{PollInterval: iv, NextPollAt: s.Now().Unix() + iv, ID: id})
+		return &PollResult{Status: PollPending}, nil
 	default:
 		_ = s.Store.DeleteLoginRequest(ctx, id)
 		return nil, apierr.Forbidden("login_failed", "%s rejected the login: %s", f.Host(), oerr)
@@ -201,7 +210,7 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 		return nil, err
 	}
 	_ = s.Store.DeleteLoginRequest(ctx, id)
-	return &PollResult{Status: "done", SessionToken: session, LinkedTo: req.LinkAccountID}, nil
+	return &PollResult{Status: PollDone, SessionToken: session, LinkedTo: req.LinkAccountID}, nil
 }
 
 func expiredLogin() *apierr.Error {
@@ -210,13 +219,13 @@ func expiredLogin() *apierr.Error {
 
 func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation string) (*PollResult, error) {
 	if confirmation == "" {
-		return &PollResult{Status: "confirmation_required"}, nil
+		return &PollResult{Status: PollConfirmationRequired}, nil
 	}
 	if len(confirmation) != loginIDLength {
 		return nil, apierr.BadRequest("invalid_login_confirmation", "the browser confirmation code is invalid")
 	}
 	req, err := s.Store.ConsumeBrowserLogin(ctx, db.ConsumeBrowserLoginParams{
-		ID: id, ConfirmationHash: store.Ptr(secretbox.Hash(confirmation)), Now: s.now().Unix(),
+		ID: id, ConfirmationHash: store.Ptr(secretbox.Hash(confirmation)), Now: s.Now().Unix(),
 	})
 	if store.IsNotFound(err) {
 		return nil, apierr.BadRequest("invalid_login_confirmation", "the browser confirmation code is invalid or expired")
@@ -224,7 +233,7 @@ func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation strin
 	if err != nil {
 		return nil, err
 	}
-	f, err := s.forge(req.Forge)
+	f, err := s.loginForge(req.Forge)
 	if err != nil {
 		return nil, err
 	}
@@ -240,13 +249,13 @@ func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation strin
 	if err != nil {
 		return nil, err
 	}
-	return &PollResult{Status: "done", SessionToken: session, LinkedTo: req.LinkAccountID}, nil
+	return &PollResult{Status: PollDone, SessionToken: session, LinkedTo: req.LinkAccountID}, nil
 }
 
 // pollDevice performs one device-code token request (RFC 8628 §3.4). It returns the OAuth error code
 // for pending/denied states instead of failing.
 func (s *Service) pollDevice(ctx context.Context, f forge.Forge, deviceCode string) (*oauth2.Token, string, error) {
-	conf := f.OAuthConfig(s.CallbackURL(f.Host()))
+	conf := f.OAuthConfig(s.Cfg.OAuthCallbackURL(f.Host()))
 	form := url.Values{
 		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
 		"device_code": {deviceCode},
@@ -261,11 +270,7 @@ func (s *Service) pollDevice(ctx context.Context, f forge.Forge, deviceCode stri
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	client := s.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
-	resp, err := client.Do(req)
+	resp, err := s.HTTPClient.Do(req)
 	if err != nil {
 		return nil, "", err
 	}
@@ -288,7 +293,7 @@ func (s *Service) pollDevice(ctx context.Context, f forge.Forge, deviceCode stri
 	}
 	t := &oauth2.Token{AccessToken: r.AccessToken, RefreshToken: r.RefreshToken}
 	if r.ExpiresIn > 0 {
-		t.Expiry = s.now().Add(time.Duration(r.ExpiresIn) * time.Second)
+		t.Expiry = s.Now().Add(time.Duration(r.ExpiresIn) * time.Second)
 	}
 	return t, "", nil
 }
@@ -299,29 +304,39 @@ func (s *Service) BrowserStart(ctx context.Context, forgeHost, handle string) (s
 		return "", expiredLogin()
 	}
 	req, err := s.Store.GetLoginRequestByBrowserHandle(ctx, store.Ptr(secretbox.Hash(handle)))
-	if err != nil || req.Kind != "browser" || req.Status != "pending" || req.ExpiresAt <= s.now().Unix() || !strings.EqualFold(req.Forge, forgeHost) {
+	if err != nil || req.Kind != LoginBrowser || req.Status != loginPending || req.ExpiresAt <= s.Now().Unix() || !strings.EqualFold(req.Forge, forgeHost) {
 		return "", apierr.NotFound("login_expired", "this login link is invalid or expired").WithHint("Start again with: git pages login")
 	}
-	f, err := s.forge(req.Forge)
+	f, err := s.loginForge(req.Forge)
 	if err != nil {
 		return "", err
 	}
-	state, verifier := deref(req.OauthState), deref(req.PkceVerifier)
-	if state == "" {
-		state, verifier = secretbox.RandomID(loginIDLength/2), oauth2.GenerateVerifier()
-		n, err := s.Store.SetLoginRequestPKCE(ctx, db.SetLoginRequestPKCEParams{OauthState: &state, PkceVerifier: &verifier, ID: req.ID})
-		if err != nil {
-			return "", err
-		}
-		if n == 0 {
-			req, err = s.Store.GetLoginRequest(ctx, req.ID)
-			if err != nil || req.Status != "pending" || req.PkceVerifier == nil {
-				return "", expiredLogin()
-			}
-			state, verifier = deref(req.OauthState), *req.PkceVerifier
-		}
+	state, verifier, err := s.browserPKCE(ctx, req)
+	if err != nil {
+		return "", err
 	}
-	return f.OAuthConfig(s.CallbackURL(f.Host())).AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), nil
+	return f.OAuthConfig(s.Cfg.OAuthCallbackURL(f.Host())).AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), nil
+}
+
+// browserPKCE returns the login's random OAuth state and PKCE verifier, creating them on the
+// first visit of the browser link. Concurrent first visits agree on the pair that was stored.
+func (s *Service) browserPKCE(ctx context.Context, req db.LoginRequest) (state, verifier string, err error) {
+	if req.OauthState != nil && req.PkceVerifier != nil {
+		return *req.OauthState, *req.PkceVerifier, nil
+	}
+	state, verifier = secretbox.RandomID(loginIDLength/2), oauth2.GenerateVerifier()
+	n, err := s.Store.SetLoginRequestPKCE(ctx, db.SetLoginRequestPKCEParams{OauthState: &state, PkceVerifier: &verifier, ID: req.ID})
+	if err != nil {
+		return "", "", err
+	}
+	if n > 0 {
+		return state, verifier, nil
+	}
+	req, err = s.Store.GetLoginRequest(ctx, req.ID)
+	if err != nil || req.Status != loginPending || req.OauthState == nil || req.PkceVerifier == nil {
+		return "", "", expiredLogin()
+	}
+	return *req.OauthState, *req.PkceVerifier, nil
 }
 
 // BrowserCallback exchanges the OAuth code and returns a separate confirmation for the CLI.
@@ -330,7 +345,7 @@ func (s *Service) BrowserCallback(ctx context.Context, forgeHost, state, code, o
 		return "", apierr.BadRequest("invalid_state", "invalid state parameter")
 	}
 	req, err := s.Store.GetLoginRequestByState(ctx, &state)
-	if err != nil || req.Status != "pending" || req.ExpiresAt <= s.now().Unix() || !strings.EqualFold(req.Forge, forgeHost) {
+	if err != nil || req.Status != loginPending || req.ExpiresAt <= s.Now().Unix() || !strings.EqualFold(req.Forge, forgeHost) {
 		return "", expiredLogin()
 	}
 	fail := func(e *apierr.Error) error {
@@ -340,11 +355,11 @@ func (s *Service) BrowserCallback(ctx context.Context, forgeHost, state, code, o
 	if oauthErr != "" {
 		return "", fail(apierr.Forbidden("login_failed", "%s rejected the login", req.Forge))
 	}
-	f, err := s.forge(req.Forge)
+	f, err := s.loginForge(req.Forge)
 	if err != nil {
 		return "", err
 	}
-	tok, err := f.OAuthConfig(s.CallbackURL(f.Host())).Exchange(s.oauthCtx(ctx), code, oauth2.VerifierOption(deref(req.PkceVerifier)))
+	tok, err := f.OAuthConfig(s.Cfg.OAuthCallbackURL(f.Host())).Exchange(s.Creds.OAuthContext(ctx), code, oauth2.VerifierOption(deref(req.PkceVerifier)))
 	if err != nil {
 		return "", fail(apierr.BadGateway("forge_error", "exchanging the authorization code with %s failed", f.Host()))
 	}
@@ -355,7 +370,7 @@ func (s *Service) BrowserCallback(ctx context.Context, forgeHost, state, code, o
 	confirmation := secretbox.RandomID(loginIDLength / 2)
 	n, err := s.Store.CompleteBrowserLogin(ctx, db.CompleteBrowserLoginParams{
 		OauthToken: s.Box.Seal(string(raw)), ConfirmationHash: store.Ptr(secretbox.Hash(confirmation)),
-		OauthState: &state, Now: s.now().Unix(),
+		OauthState: &state, Now: s.Now().Unix(),
 	})
 	if err != nil {
 		return "", err
@@ -373,7 +388,7 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 	if err != nil {
 		return "", apierr.BadGateway("forge_error", "reading your %s user failed: %v", f.Host(), err)
 	}
-	now := s.now()
+	now := s.Now()
 	var expiry *int64
 	if !tok.Expiry.IsZero() {
 		expiry = store.Ptr(tok.Expiry.Unix())
@@ -382,56 +397,19 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 	var session string
 	var accountID, identityID int64
 	err = s.Store.Tx(ctx, func(q *db.Queries) error {
-		ident, err := q.GetIdentity(ctx, db.GetIdentityParams{Forge: f.Host(), ForgeUserID: user.ID})
-		switch {
-		case err == nil:
-			if req.LinkAccountID != nil && *req.LinkAccountID != ident.AccountID {
-				return apierr.Conflict("identity_linked", "%s user %q is already linked to another account", f.Host(), user.Username)
-			}
-			accountID, identityID = ident.AccountID, ident.ID
+		ident, found, err := s.resolveAccount(ctx, q, req, f, user)
+		if err != nil {
+			return err
+		}
+		accountID = ident.AccountID
+		if found {
+			identityID = ident.ID
 			if err := q.UpdateIdentityLogin(ctx, db.UpdateIdentityLoginParams{
 				Username: user.Username, AccessToken: access, RefreshToken: refresh, TokenExpiry: expiry, UpdatedAt: now.Unix(), ID: ident.ID,
 			}); err != nil {
 				return err
 			}
-		case !store.IsNotFound(err):
-			return err
-		case req.LinkAccountID != nil:
-			accountID = *req.LinkAccountID
-		default:
-			n, err := q.CountAccounts(ctx)
-			if err != nil {
-				return err
-			}
-			role := RoleAdmin // first login wins (ADR-0008)
-			var invite *db.Invite
-			if n > 0 {
-				if req.InviteHash == nil {
-					return apierr.Forbidden("not_invited", "%s user %q has no account on this server", f.Host(), user.Username).
-						WithHint("Ask an admin for an invite, then run: git pages login --invite <code>")
-				}
-				inv, err := q.GetInviteByHash(ctx, *req.InviteHash)
-				if err != nil || inv.RedeemedAt != nil || inv.ExpiresAt <= now.Unix() {
-					return apierr.Forbidden("invite_invalid", "the invite code is invalid, expired or already used")
-				}
-				role, invite = inv.Role, &inv
-			}
-			acc, err := q.CreateAccount(ctx, db.CreateAccountParams{Name: user.Username, Role: role, CreatedAt: now.Unix()})
-			if err != nil {
-				return err
-			}
-			accountID = acc.ID
-			if invite != nil {
-				n, err := q.RedeemInvite(ctx, db.RedeemInviteParams{RedeemedAt: store.Ptr(now.Unix()), RedeemedBy: &acc.ID, ID: invite.ID, ExpiresAt: now.Unix()})
-				if err != nil {
-					return err
-				}
-				if n != 1 {
-					return apierr.Forbidden("invite_invalid", "the invite code was just used by someone else")
-				}
-			}
-		}
-		if ident.ID == 0 || ident.AccountID != accountID {
+		} else {
 			created, err := q.CreateIdentity(ctx, db.CreateIdentityParams{
 				AccountID: accountID, Forge: f.Host(), ForgeUserID: user.ID, Username: user.Username,
 				AccessToken: access, RefreshToken: refresh, TokenExpiry: expiry, CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
@@ -450,6 +428,9 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 	if err != nil {
 		return "", err
 	}
+	if req.LinkAccountID != nil {
+		s.changed(accountID) // the new identity may grant more
+	}
 	if s.Namespaces != nil {
 		if err := s.Namespaces.EnablePersonal(ctx, f, tok.AccessToken, user, identityID, accountID); err != nil {
 			s.Log.Warn("auto-enabling personal namespace failed", "forge", f.Host(), "user", user.Username, "err", err)
@@ -457,6 +438,64 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 	}
 	s.Log.Info("login", "forge", f.Host(), "user", user.Username, "account", accountID)
 	return session, nil
+}
+
+// resolveAccount finds the account a forge user logs in to. found reports an identity that is
+// already linked (to that account); otherwise ident only carries the AccountID to link the user
+// to: the account being linked, or a new one (the server's first, or from an invite).
+func (s *Service) resolveAccount(ctx context.Context, q *db.Queries, req db.LoginRequest, f forge.Forge, user forge.User) (ident db.ForgeIdentity, found bool, err error) {
+	ident, err = q.GetIdentity(ctx, db.GetIdentityParams{Forge: f.Host(), ForgeUserID: user.ID})
+	switch {
+	case err == nil:
+		if req.LinkAccountID != nil && *req.LinkAccountID != ident.AccountID {
+			return ident, false, apierr.Conflict("identity_linked", "%s user %q is already linked to another account", f.Host(), user.Username)
+		}
+		return ident, true, nil
+	case !store.IsNotFound(err):
+		return ident, false, err
+	case req.LinkAccountID != nil:
+		return db.ForgeIdentity{AccountID: *req.LinkAccountID}, false, nil
+	}
+	acc, err := s.newAccount(ctx, q, req, f, user)
+	return db.ForgeIdentity{AccountID: acc.ID}, false, err
+}
+
+// newAccount creates the account of a forge user without one: the very first login becomes admin
+// (ADR-0008), everyone else needs an invite.
+func (s *Service) newAccount(ctx context.Context, q *db.Queries, req db.LoginRequest, f forge.Forge, user forge.User) (db.Account, error) {
+	n, err := q.CountAccounts(ctx)
+	if err != nil {
+		return db.Account{}, err
+	}
+	now := s.Now().Unix()
+	if n == 0 {
+		return q.CreateAccount(ctx, db.CreateAccountParams{Name: user.Username, Role: RoleAdmin, CreatedAt: now})
+	}
+	if req.InviteHash == nil {
+		return db.Account{}, apierr.Forbidden("not_invited", "%s user %q has no account on this server", f.Host(), user.Username).
+			WithHint("Ask an admin for an invite, then run: git pages login --invite <code>")
+	}
+	inv, err := q.GetInviteByHash(ctx, *req.InviteHash)
+	if err != nil || inv.RedeemedAt != nil || inv.ExpiresAt <= now {
+		return db.Account{}, apierr.Forbidden("invite_invalid", "the invite code is invalid, expired or already used")
+	}
+	acc, err := q.CreateAccount(ctx, db.CreateAccountParams{Name: user.Username, Role: inv.Role, CreatedAt: now})
+	if err != nil {
+		return acc, err
+	}
+	return acc, redeemInvite(ctx, q, inv, acc, now)
+}
+
+// redeemInvite marks an invite used by a new account, unless someone else just used it.
+func redeemInvite(ctx context.Context, q *db.Queries, inv db.Invite, acc db.Account, now int64) error {
+	n, err := q.RedeemInvite(ctx, db.RedeemInviteParams{RedeemedAt: &now, RedeemedBy: &acc.ID, ID: inv.ID, ExpiresAt: now})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return apierr.Forbidden("invite_invalid", "the invite code was just used by someone else")
+	}
+	return nil
 }
 
 func deref(p *string) string {

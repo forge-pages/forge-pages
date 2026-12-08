@@ -7,7 +7,7 @@ GitHub Pages is tied to GitHub, has no pull-request previews, and can't be self-
 ## Goals
 
 1. **Self-hosted static hosting** for sites built in a forge's CI.
-2. **Preview environments for every PR/MR**, announced by a comment on the PR, and removed when it closes.
+2. **Preview environments for every PR/MR**, announced by a comment and removed after the configured TTL or by an explicit cleanup. GitLab CI cleans up previews when the MR closes.
 3. **Forge-agnostic.** GitHub (.com + GHES), GitLab (.com + self-managed) and Forgejo/Gitea are first-class in v1.
 4. **OIDC for deployments** where the forge supports it. Repo-scoped deploy tokens cover forges without OIDC.
 5. **Really simple to operate.** One binary, one config file, one data directory, and one reverse proxy.

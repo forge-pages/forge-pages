@@ -58,7 +58,7 @@ There are no server-local admin commands. If every admin loses access to their f
 ./fp-infra backup-restore backups/…gpg
 ```
 
-A backup captures SQLite and its published deployment files together inside the server container. The server can continue serving sites while the snapshot runs. The snapshot holds a SQLite write lock until it finishes copying files, so database writes can time out during large backups. `fp-infra` adds `.env` and `server.yml` to the archive and encrypts it with `gpg --symmetric`. Set `BACKUP_PASSPHRASE` in `.env` for cron:
+A backup captures SQLite and its published deployment files together, in a one-off container of the server image on the same data volume. The server can continue serving sites while the snapshot runs. The snapshot holds a SQLite write lock until it finishes copying files, so database writes can time out during large backups. `fp-infra` adds `.env` and `server.yml` to the archive and encrypts it with `gpg --symmetric`. Set `BACKUP_PASSPHRASE` in `.env` for cron:
 
 ```cron
 17 3 * * * cd /opt/forge-pages && ./fp-infra backup >> backups/backup.log 2>&1
@@ -66,7 +66,7 @@ A backup captures SQLite and its published deployment files together inside the 
 
 The encryption key in `.env` protects stored forge OAuth tokens. Without it, restored servers still work, but users have to log in again.
 
-Forge Pages can open an existing `git-pages.db` in the same data directory and restore backups made with the old name. The new defaults are `forge-pages.db`, `/etc/forge-pages/server.yml`, and `FORGE_PAGES_*` environment variables. The server still accepts the old config path and environment variables.
+`backup-verify` and `backup-restore` hand the decrypted snapshot to `forge-pages-server restore [--check]`, so the server itself validates the backup and lays out its data directory.
 
 ## 6. Upgrades
 

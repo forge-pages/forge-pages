@@ -1,17 +1,22 @@
 # Overlay: run the forge-pages server (and, on demand, the CLI) in containers.
-#   docker compose -f compose-dev.yml -f compose-server.yml up --build
-#   docker compose -f compose-dev.yml -f compose-server.yml run --rm cli deploy /work/examples/static-site
+#   docker compose -f compose-dev.yml -f compose-server.yml up --build      (make run-container)
+#   docker compose -f compose-dev.yml -f compose-server.yml run --rm cli deploy examples/static-site
 services:
   forge-pages:
     build:
       context: .
       dockerfile: server/Dockerfile
-      args: { TAGS: devseed, VERSION: dev }
+      args: { TAGS: devseed }
     environment:
       FORGE_PAGES_CONFIG: /etc/forge-pages/server.yml
+      # dev/server.yml is shared with the host server; these adapt it to the compose network.
+      FORGE_PAGES_DATA_DIR: /data
+      # The CLI container reaches the server as http://forge-pages:8080, so CI tokens carry that audience.
+      FORGE_PAGES_OIDC_AUDIENCE: http://forge-pages:8080
+      FAKEFORGE_URL: http://forge-pages-fakeforge:9000
     volumes:
-      - ./dev/server.container.yml:/etc/forge-pages/server.yml:ro
-      # Same data dir as `make run` (dev/server.dev.yml), so both share one database.
+      - ./dev/server.yml:/etc/forge-pages/server.yml:ro
+      # Same data dir as `make run`, so both share one database. Run only one server at a time.
       - ./.data:/data
     ports: ["8080:8080"]
     depends_on: [forge-pages-fakeforge]
@@ -24,21 +29,20 @@ services:
       FAKEFORGE_WEB_URL: http://localhost:9000
 
   forge-pages-caddy:
-    # In containerised mode Caddy talks to the server over the compose network.
-    volumes:
-      - ./dev/Caddyfile.container:/etc/caddy/Caddyfile:ro
+    # In containerised mode Caddy talks to the server over the compose network (see dev/Caddyfile).
+    environment:
+      FP_UPSTREAM: forge-pages
 
   cli:
     profiles: [cli]
     build:
       context: .
       dockerfile: cli/Dockerfile
-      args: { VERSION: dev }
     entrypoint: ["forge-pages"]
     working_dir: /work
     environment:
       FORGE_PAGES_SERVER: http://forge-pages:8080
-      FORGE_PAGES_ID_TOKEN: ${FORGE_PAGES_ID_TOKEN:-${GIT_PAGES_ID_TOKEN:-}}
-      FORGE_PAGES_TOKEN: ${FORGE_PAGES_TOKEN:-${GIT_PAGES_TOKEN:-}}
+      FORGE_PAGES_ID_TOKEN: ${FORGE_PAGES_ID_TOKEN:-}
+      FORGE_PAGES_TOKEN: ${FORGE_PAGES_TOKEN:-}
     volumes: [".:/work:ro"]
     depends_on: [forge-pages]

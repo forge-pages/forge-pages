@@ -4,9 +4,7 @@
 
 public_url: ${PUBLIC_URL}
 base_domain: ${BASE_DOMAIN}
-listen: ":8080"
-internal_listen: ":8081" # /tls/ask for Caddy; only on the internal compose network
-data_dir: /data
+# listen, internal_listen and data_dir are set by the compose stack (_base.yml).
 # encryption key: FORGE_PAGES_ENCRYPTION_KEY in .env (or encryption_key_file: /run/secrets/key)
 
 log:

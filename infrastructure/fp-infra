@@ -1,37 +1,41 @@
 #!/usr/bin/env bash
 # fp-infra: manage the forge-pages docker compose stack (forge-pages server + Caddy).
-#
-# It only manages containers. Administration (invites, users, namespaces, projects)
-# happens with `git pages …` on your own machine, through the API.
-#
-# Usage: ./fp-infra [--local] [--dry-run] <command> [args]
-#
-# Commands:
-#   setup                 create .env and server.yml, generate the encryption key, check ports
-#   start | stop | restart | ps
-#   logs [service]        follow logs (default: all)
-#   pull                  pull the images pinned in versions.env
-#   update [tag]          backup → checkout tag (default: latest) → pull → up
-#   backup                consistent snapshot → backups/forge-pages-<ts>.tar.gz.gpg
-#   backup-verify <file>  decrypt and check a backup archive
-#   backup-restore <file> stop the server, replace its data with the backup, start it
-#   config                print the effective compose config
-#   version               print pinned and running versions
-#
-# Options:
-#   --local               use local.yml (https://pages.localhost, Caddy local CA) instead of prod.yml
-#   --dry-run             print the commands instead of running them
+# It only manages containers. Administration (invites, users, namespaces, projects) happens with
+# `git pages …` on your own machine, through the API. Run with --help for usage.
 set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Manage the forge-pages docker compose stack (forge-pages server + Caddy).
+
+Usage: ./fp-infra [--local] <command> [args]
+
+Commands:
+  setup                 create .env and server.yml, generate the encryption key, check ports
+  checkout [tag]        check out a release tag (default: newest stable, else newest pre-release)
+  start | stop | restart | ps
+  logs [service]        follow logs (default: all)
+  pull                  pull the images pinned in versions.env
+  update [tag]          backup → checkout tag → pull → up
+  backup                consistent snapshot → backups/forge-pages-<ts>.tar.gz.gpg
+  backup-verify <file>  decrypt a backup and let the server check it
+  backup-restore <file> stop the server, replace its data with the backup, start it
+  config                print the effective compose config
+  version               print pinned and running versions
+
+Options:
+  --local               use local.yml (https://pages.localhost, Caddy local CA) instead of prod.yml
+USAGE
+}
 
 cd "$(dirname "$(readlink -f "$0")")"
 
 LOCAL=false
-DRY_RUN=false
 while [[ $# -gt 0 ]]; do
   case $1 in
     --local) LOCAL=true; shift ;;
-    --dry-run) DRY_RUN=true; shift ;;
-    -h | --help | help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help | help) usage; exit 0 ;;
+    -*) printf 'unknown option: %s\n\n' "$1" >&2; usage >&2; exit 2 ;;
     *) break ;;
   esac
 done
@@ -39,43 +43,31 @@ CMD=${1:-help}
 shift || true
 
 BACKUP_DIR=${BACKUP_DIR:-./backups}
+WAIT_TIMEOUT=120 # seconds for `up --wait`
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
-run() {
-  if $DRY_RUN; then
-    printf '+'; printf ' %q' "$@"; printf '\n'
-  else
-    "$@"
-  fi
-}
-
-compose_files() {
-  local overlay=prod.yml
-  $LOCAL && overlay=local.yml
-  echo "-f _base.yml -f $overlay"
-}
-
 dc() {
   [[ -f .env ]] || die ".env is missing; run ./fp-infra setup first"
-  # shellcheck disable=SC2046
-  run docker compose --env-file versions.env --env-file .env $(compose_files) "$@"
+  local overlay=prod.yml
+  if $LOCAL; then overlay=local.yml; fi
+  docker compose --env-file versions.env --env-file .env -f _base.yml -f "$overlay" "$@"
 }
 
-project_name() { $LOCAL && echo forge-pages-local || echo forge-pages; }
-data_volume() {
-  local configured
-  configured=${FORGE_PAGES_DATA_VOLUME:-$(env_get FORGE_PAGES_DATA_VOLUME || true)}
-  printf '%s\n' "${configured:-${COMPOSE_PROJECT_NAME:-$(project_name)}_forge-pages-data}"
+# up starts (or updates) services and waits until they are running and healthy.
+up() {
+  dc up -d --wait --wait-timeout "$WAIT_TIMEOUT" "$@" ||
+    die "the stack didn't become healthy within ${WAIT_TIMEOUT}s; check ./fp-infra logs forge-pages"
 }
 
 env_get() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
 env_set() {
   local key=$1 value=$2
   if grep -qE "^$key=" .env; then
-    local tmp; tmp=$(mktemp)
+    local tmp
+    tmp=$(mktemp)
     awk -v k="$key" -v v="$value" 'BEGIN{FS=OFS="="} $1==k{print k "=" v; next} {print}' .env >"$tmp"
     cat "$tmp" >.env && rm -f "$tmp"
   else
@@ -84,14 +76,15 @@ env_set() {
 }
 
 port_in_use() {
-  if command -v ss >/dev/null; then ss -ltnH "sport = :$1" | grep -q .
+  if command -v ss >/dev/null; then [[ -n $(ss -ltnH "sport = :$1") ]]
   elif command -v lsof >/dev/null; then lsof -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
   else return 1
   fi
 }
 
 gpg_() { # gpg with BACKUP_PASSPHRASE from .env if set, else interactive
-  local pass; pass=$(env_get BACKUP_PASSPHRASE)
+  local pass
+  pass=$(env_get BACKUP_PASSPHRASE)
   if [[ -n $pass ]]; then
     gpg --batch --pinentry-mode loopback --passphrase-fd 3 "$@" 3<<<"$pass"
   else
@@ -101,187 +94,161 @@ gpg_() { # gpg with BACKUP_PASSPHRASE from .env if set, else interactive
 
 cmd_setup() {
   if [[ ! -f .env ]]; then
-    run cp .env.example .env
-    run chmod 600 .env
+    cp .env.example .env
+    chmod 600 .env
     info "created .env"
   fi
-  if ! $DRY_RUN && [[ -z $(env_get FORGE_PAGES_ENCRYPTION_KEY) && -z $(env_get GIT_PAGES_ENCRYPTION_KEY) ]]; then
+  if [[ -z $(env_get FORGE_PAGES_ENCRYPTION_KEY) ]]; then
     env_set FORGE_PAGES_ENCRYPTION_KEY "$(openssl rand -base64 32)"
     info "generated FORGE_PAGES_ENCRYPTION_KEY (keep a copy with your backups)"
   fi
-  if ! $DRY_RUN && ! $LOCAL; then
-    local base; base=$(env_get BASE_DOMAIN)
+  if ! $LOCAL; then
+    local base email answer
+    base=$(env_get BASE_DOMAIN)
     read -r -p "Base domain [${base:-pages.example.com}]: " answer
     base=${answer:-${base:-pages.example.com}}
     env_set BASE_DOMAIN "$base"
     env_set PUBLIC_URL "https://$base"
-    local email; email=$(env_get ACME_EMAIL)
+    email=$(env_get ACME_EMAIL)
     read -r -p "ACME e-mail [${email}]: " answer
     env_set ACME_EMAIL "${answer:-$email}"
   fi
   if [[ ! -f server.yml ]]; then
-    run cp server.example.yml server.yml
+    cp server.example.yml server.yml
     info "created server.yml"
   fi
-  if ! $DRY_RUN && [[ -t 0 ]]; then
+  if [[ -t 0 ]]; then
     "${EDITOR:-vi}" .env
     "${EDITOR:-vi}" server.yml
   fi
   for port in 80 443; do
-    port_in_use "$port" && warn "port $port is already in use; Caddy needs it"
+    if port_in_use "$port"; then warn "port $port is already in use; Caddy needs it"; fi
   done
   info "next: point DNS for <base domain> and *.<base domain> at this host, then ./fp-infra start"
 }
 
-wait_healthy() {
-  $DRY_RUN && return 0
-  local id; id=$(dc ps -q forge-pages)
-  for _ in $(seq 60); do
-    [[ $(docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null) == healthy ]] && return 0
-    sleep 2
-  done
-  warn "forge-pages did not become healthy; check ./fp-infra logs forge-pages"
-  return 1
+cmd_start() {
+  local since
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  up
+  # The server logs this at startup while nobody has logged in, with the login command for its public URL.
+  local logs hint
+  logs=$(dc logs --no-color --since "$since" forge-pages 2>/dev/null || true)
+  if grep -q 'server is unclaimed' <<<"$logs"; then
+    hint=$(sed -n 's/.*\(git pages login --server [^`"]*\).*/\1/p' <<<"$logs" | tail -1)
+    echo
+    printf '\033[1;33m%s\033[0m\n' "Server is unclaimed. Run \`${hint:-git pages login --server <PUBLIC_URL>}\` from your machine now to become admin."
+  fi
 }
 
-cmd_start() {
-  dc up -d
-  wait_healthy || true
-  if ! $DRY_RUN && dc logs --no-color forge-pages 2>/dev/null | grep -q 'server is unclaimed'; then
-    local url; url=$(env_get PUBLIC_URL)
-    $LOCAL && url=https://pages.localhost
-    echo
-    printf '\033[1;33m%s\033[0m\n' "Server is unclaimed. Run \`git pages login --server ${url}\` from your machine now to become admin."
+cmd_checkout() {
+  local tag=${1:-}
+  [[ -d .git ]] || die "not a git checkout of forge-pages/docker-compose"
+  git fetch --tags --quiet
+  # Release tags are vX.Y.Z; accept X.Y.Z too.
+  if [[ -n $tag && $tag != v* ]] && ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+    tag=v$tag
   fi
+  # `|| true`: with pipefail, grep finding no stable tag would otherwise exit the script silently.
+  [[ -n $tag ]] || tag=$(git tag --list --sort=-v:refname | { grep -Ev -- '-beta' || true; } | head -1)
+  [[ -n $tag ]] || tag=$(git -c versionsort.suffix=- tag --list --sort=-v:refname | head -1)
+  [[ -n $tag ]] || die "no release tag found"
+  info "checking out $tag"
+  git checkout --quiet "$tag"
 }
 
 cmd_backup() {
-  local ts; ts=$(date -u +%Y%m%dT%H%M%SZ)
-  local name="forge-pages-$ts"
-  local inner="/data/backups/$name"
-  run mkdir -p "$BACKUP_DIR"
-  info "snapshotting (SQLite VACUUM INTO + deployments)"
-  dc exec -T forge-pages forge-pages-server backup "$inner"
-  local tmp; tmp=$(mktemp -d)
+  local ts name tmp container
+  ts=$(date -u +%Y%m%dT%H%M%SZ)
+  name="forge-pages-$ts"
+  container="forge-pages-backup-$ts"
+  mkdir -p "$BACKUP_DIR"
+  tmp=$(mktemp -d)
   # shellcheck disable=SC2064
-  trap "rm -rf '$tmp'" RETURN
-  dc cp "forge-pages:$inner" "$tmp/$name"
-  run cp .env "$tmp/$name/env.backup"
-  run cp server.yml "$tmp/$name/server.yml"
+  trap "rm -rf '$tmp'; docker rm -f '$container' >/dev/null 2>&1 || true; trap - RETURN" RETURN
+  info "snapshotting (SQLite VACUUM INTO + deployments)"
+  # A one-off container on the same volume writes the snapshot into its own filesystem; copying it out
+  # and removing the container leaves nothing behind in the data volume.
+  dc run --no-deps -T --name "$container" forge-pages backup "/tmp/$name"
+  docker cp "$container:/tmp/$name" "$tmp/$name"
+  cp .env "$tmp/$name/env.backup"
+  cp server.yml "$tmp/$name/server.yml"
   info "encrypting → $BACKUP_DIR/$name.tar.gz.gpg"
-  if $DRY_RUN; then
-    echo "+ tar -C $tmp -czf - $name | gpg --symmetric --cipher-algo AES256 -o $BACKUP_DIR/$name.tar.gz.gpg"
-  else
-    tar -C "$tmp" -czf - "$name" | gpg_ --symmetric --cipher-algo AES256 -o "$BACKUP_DIR/$name.tar.gz.gpg"
-  fi
-  # The server image has no shell: clean up the in-volume snapshot with a throwaway container.
-  run docker run --rm -v "$(data_volume):/data" busybox:1.37 rm -rf "$inner"
+  tar -C "$tmp" -czf - "$name" | gpg_ --symmetric --cipher-algo AES256 -o "$BACKUP_DIR/$name.tar.gz.gpg"
   info "done: $BACKUP_DIR/$name.tar.gz.gpg"
 }
 
-extract_backup() { # extract_backup <file> <dir> → prints the snapshot dir
-  local file=$1 dir=$2
+# extract_backup <file> <dir> → prints the snapshot dir, readable by the server's (non-root) user.
+extract_backup() {
+  local file=$1 dir=$2 snap
   [[ -f $file ]] || die "no such file: $file"
   gpg_ --decrypt --quiet "$file" | tar -C "$dir" -xzf -
-  local snap; snap=$(find "$dir" -mindepth 1 -maxdepth 1 -type d | head -1)
+  snap=$(find "$dir" -mindepth 1 -maxdepth 1 -type d | head -1)
   [[ -n $snap ]] || die "backup contains no snapshot directory"
+  chmod -R a+rX "$snap" # $dir itself stays private (mktemp -d)
   echo "$snap"
 }
 
-snapshot_db() {
-  if [[ -f $1/forge-pages.db ]]; then
-    printf '%s\n' "$1/forge-pages.db"
-  elif [[ -f $1/git-pages.db ]]; then
-    printf '%s\n' "$1/git-pages.db"
-  else
-    die "backup has no Forge Pages database"
-  fi
-}
-
-verify_snapshot() {
-  local snap=$1 db
-  db=$(snapshot_db "$snap") || return
-  [[ $(head -c 15 "$db") == "SQLite format 3" ]] || die "$db is not an SQLite database"
-  [[ -d $snap/deployments ]] || die "backup has no deployments/ directory"
-  if command -v sqlite3 >/dev/null; then
-    [[ $(sqlite3 "$db" 'PRAGMA integrity_check;') == ok ]] || die "SQLite integrity check failed"
-  fi
-  info "ok: $(find "$snap/deployments" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ') deployments, db $(du -h "$db" | cut -f1)"
+# server_restore <snapshot-dir> [--check]: the server validates (and without --check, replaces) its
+# data. Run while the server is stopped, unless checking.
+server_restore() {
+  local snap=$1
+  shift
+  dc run --rm --no-deps -T -v "$snap:/restore:ro" forge-pages restore "$@" /restore
 }
 
 cmd_backup_verify() {
-  local file=${1:?usage: fp-infra backup-verify <file>}
-  $DRY_RUN && { echo "+ gpg --decrypt $file | tar -xz; check forge-pages.db + deployments/"; return; }
-  local tmp; tmp=$(mktemp -d)
+  local file=${1:?usage: fp-infra backup-verify <file>} tmp snap
+  tmp=$(mktemp -d)
   # shellcheck disable=SC2064
-  trap "rm -rf '$tmp'" RETURN
-  verify_snapshot "$(extract_backup "$file" "$tmp")"
+  trap "rm -rf '$tmp'; trap - RETURN" RETURN
+  snap=$(extract_backup "$file" "$tmp")
+  server_restore "$snap" --check
+  info "ok: $file"
 }
 
 cmd_backup_restore() {
-  local file=${1:?usage: fp-infra backup-restore <file>}
-  local tmp snap db
-  if $DRY_RUN; then
-    tmp=/tmp/restore snap=$tmp/forge-pages-snapshot
-    db=$snap/forge-pages.db
-  else
-    tmp=$(mktemp -d)
-    # shellcheck disable=SC2064
-    trap "rm -rf '$tmp'" RETURN
-    snap=$(extract_backup "$file" "$tmp")
-    verify_snapshot "$snap"
-    db=$(snapshot_db "$snap")
-    read -r -p "This replaces all data of the running server. Continue? [y/N] " answer
-    [[ $answer == [yY]* ]] || die "aborted"
-  fi
+  local file=${1:?usage: fp-infra backup-restore <file>} tmp snap answer
+  tmp=$(mktemp -d)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'; trap - RETURN" RETURN
+  snap=$(extract_backup "$file" "$tmp")
+  server_restore "$snap" --check
+  read -r -p "This replaces all data of the running server. Continue? [y/N] " answer
+  [[ $answer == [yY]* ]] || die "aborted"
   dc stop forge-pages
-  run docker run --rm -v "$(data_volume):/data" -v "$snap:/restore:ro" busybox:1.37 sh -euc '
-    rm -rf /data/forge-pages.db /data/forge-pages.db-wal /data/forge-pages.db-shm /data/deployments /data/staging
-    rm -f /data/git-pages.db /data/git-pages.db-wal /data/git-pages.db-shm
-    cp "/restore/$1" /data/forge-pages.db
-    cp -a /restore/deployments /data/deployments
-    chown -R 65532:65532 /data' sh "${db##*/}"
-  [[ -f $snap/env.backup ]] && info "the backup's .env is at $snap/env.backup (encryption key!); not applied automatically"
-  dc start forge-pages
-  wait_healthy || true
+  server_restore "$snap"
+  if [[ -f $snap/env.backup ]]; then
+    info "the backup's .env is at $snap/env.backup (encryption key!); not applied automatically"
+  fi
+  up forge-pages
   info "restored from $file"
 }
 
 cmd_update() {
-  local tag=${1:-}
   info "backing up first"
   cmd_backup
   if [[ -d .git ]]; then
-    run git fetch --tags --quiet
-    # Release tags are vX.Y.Z; accept X.Y.Z too.
-    if [[ -n $tag && $tag != v* ]] && ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-      tag=v$tag
-    fi
-    # `|| true`: with pipefail, grep finding no stable tag would otherwise exit the script silently.
-    [[ -n $tag ]] || tag=$(git tag --list --sort=-v:refname | { grep -Ev -- '-beta' || true; } | head -1)
-    [[ -n $tag ]] || tag=$(git -c versionsort.suffix=- tag --list --sort=-v:refname | head -1)
-    [[ -n $tag ]] || die "no release tag found"
-    info "checking out $tag"
-    run git checkout --quiet "$tag"
+    cmd_checkout "${1:-}"
   else
     warn "not a git checkout; only pulling images pinned in versions.env"
   fi
   dc pull
-  dc up -d
-  wait_healthy || true
+  up
 }
 
 cmd_version() {
   # shellcheck disable=SC1091
-  ( set -a; . ./versions.env; echo "pinned: forge-pages $FORGE_PAGES_VERSION, $CADDY_IMAGE" )
+  (set -a; . ./versions.env; echo "pinned: forge-pages $FORGE_PAGES_VERSION, $CADDY_IMAGE")
   dc exec -T forge-pages forge-pages-server version 2>/dev/null || echo "running: (server not running)"
 }
 
 case $CMD in
   setup) cmd_setup ;;
+  checkout) cmd_checkout "$@" ;;
   start) cmd_start ;;
   stop) dc stop ;;
-  restart) dc restart; wait_healthy || true ;;
+  restart) dc restart && up ;;
   ps) dc ps ;;
   logs) dc logs -f --tail 200 "$@" ;;
   pull) dc pull ;;

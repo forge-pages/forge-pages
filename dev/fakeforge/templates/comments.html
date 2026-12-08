@@ -1,0 +1,9 @@
+{{define "comments.html"}}{{template "header"}}
+    {{range .}}
+    <h3>{{.Repo}} #{{.Number}} — comment {{.ID}} by {{.User.Login}}</h3>
+    <pre>{{.Body}}</pre>
+    <hr />
+    {{else}}
+    <p><em>No comments yet.</em></p>
+    {{end}}
+{{template "footer"}}{{end}}

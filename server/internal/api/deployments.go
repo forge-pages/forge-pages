@@ -14,7 +14,6 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
-	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
@@ -81,69 +80,64 @@ func drain(p *multipart.Part) error { _, err := io.Copy(io.Discard, p); return e
 
 // DELETE /api/v1/projects/{p}/previews/{n}. {p} may be "_" for "the repo of this CI/deploy token".
 func (a *API) deletePreview(r *request) (any, error) {
-	n, err := r.intPath("n")
+	n, err := r.previewPath("n")
 	if err != nil {
 		return nil, err
 	}
-	pr := r.principal
-	if pr == nil {
-		return nil, apierr.Unauthorized("unauthenticated", "you are not logged in").WithHint("Run: git pages login")
-	}
 	var p db.Project
-	if pr.IsHuman() {
+	if r.principal == nil || r.principal.IsHuman() {
 		if p, err = a.project(r, forge.Write); err != nil {
 			return nil, err
 		}
 	} else {
-		caller := deploy.Caller{CI: pr.CI, Token: pr.Token}
-		repo := caller.Repo()
-		p, err = a.Store.GetProjectByRepo(r.ctx(), db.GetProjectByRepoParams{Forge: repo.Forge, ForgeRepoID: repo.RepoID})
-		if store.IsNotFound(err) {
-			return map[string]any{"deleted": false}, nil
-		}
+		caller, err := ciCaller(r.principal)
 		if err != nil {
 			return nil, err
 		}
-		if ref := r.PathValue("p"); ref != "_" {
-			named, err := projects.Resolve(r.ctx(), a.Store.Queries, ref)
-			if err != nil || named.ID != p.ID {
-				return nil, apierr.Forbidden("forbidden", "this token may only manage %s/%s", repo.Forge, repo.RepoPath)
-			}
+		var found bool
+		if p, found, err = a.Deploy.AuthorizePreviewDelete(r.ctx(), caller, r.PathValue("p"), n); err != nil {
+			return nil, err
 		}
-		if ci := pr.CI; ci != nil {
-			_, err := deploy.ResolveTarget(caller, apitypes.DeployRequest{Target: apitypes.DeployTargetPreview, Preview: int(n)})
-			if err != nil {
-				return nil, err
-			}
+		if !found {
+			return apitypes.PreviewDeleted{}, nil
 		}
 	}
-	deleted, err := a.Deploy.DeletePreview(r.ctx(), p, int(n))
+	deleted, err := a.Deploy.DeletePreview(r.ctx(), p, n)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"deleted": deleted, "project": p.Name, "environment": projects.EnvironmentName(int(n))}, nil
+	return apitypes.PreviewDeleted{Deleted: deleted, Project: p.Name, Environment: projects.EnvironmentName(n)}, nil
 }
 
 // project resolves {p} for a human and requires a permission.
 func (a *API) project(r *request, need forge.Permission) (db.Project, error) {
+	p, _, err := a.projectWithPermission(r, need)
+	return p, err
+}
+
+// projectWithPermission resolves {p} for a human, requires a permission and returns the
+// caller's permission.
+func (a *API) projectWithPermission(r *request, need forge.Permission) (db.Project, forge.Permission, error) {
 	pr, err := r.human()
 	if err != nil {
-		return db.Project{}, err
+		return db.Project{}, forge.None, err
 	}
 	p, err := projects.Resolve(r.ctx(), a.Store.Queries, r.PathValue("p"))
 	if err != nil {
-		return p, err
+		return p, forge.None, err
 	}
-	if err := a.Perms.Require(r.ctx(), *pr.Account, repoOf(p), need); err != nil {
-		return p, err
-	}
-	return a.fresh(r, p), nil
+	res, err := a.Perms.Require(r.ctx(), *pr.Account, repoOf(p), need)
+	p = a.observed(r, p, res)
+	return p, res.Permission, err
 }
 
-// fresh re-reads a project after a permission lookup, which may have refreshed its repo path and
-// namespace from the forge.
-func (a *API) fresh(r *request, p db.Project) db.Project {
-	if cur, err := a.Store.GetProject(r.ctx(), p.ID); err == nil {
+// observed records the repository a permission check saw on its project and returns the
+// project as refreshed.
+func (a *API) observed(r *request, p db.Project, res perms.Result) db.Project {
+	if res.Observed == nil {
+		return p
+	}
+	if cur, ok := a.Observer.Observe(r.ctx(), *res.Observed); ok && cur.ID == p.ID {
 		return cur
 	}
 	return p

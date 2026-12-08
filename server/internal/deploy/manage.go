@@ -2,15 +2,10 @@ package deploy
 
 import (
 	"context"
-	"errors"
-	"os"
-	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
-	"github.com/forge-pages/forge-pages/server/internal/serve"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
@@ -94,8 +89,8 @@ func (s *Service) DeleteProject(ctx context.Context, p db.Project) error {
 }
 
 func (s *Service) removeDirs(ids []int64) {
-	for _, id := range ids {
-		_ = os.RemoveAll(serve.DeploymentDir(s.Cfg.DataDir, id))
+	if err := s.Sites.Remove(ids...); err != nil {
+		s.Log.Warn("removing deployment files; GC retries", "err", err)
 	}
 }
 
@@ -112,7 +107,7 @@ func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64
 		if err != nil {
 			return err
 		}
-		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: p.ID, Environment: "production"})
+		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: p.ID, Environment: projects.Production})
 		if err != nil {
 			return err
 		}
@@ -144,14 +139,14 @@ func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64
 		if p.ActiveDeploymentID != nil && *p.ActiveDeploymentID == target.ID {
 			return apierr.Conflict("already_active", "deployment %d is already active", target.ID)
 		}
-		if err := q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{Status: "active", ID: target.ID}); err != nil {
+		if err := q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{Status: StatusActive, ID: target.ID}); err != nil {
 			return err
 		}
-		if err := q.DeactivateOtherDeployments(ctx, db.DeactivateOtherDeploymentsParams{ProjectID: p.ID, Environment: "production", ID: target.ID}); err != nil {
+		if err := q.DeactivateOtherDeployments(ctx, db.DeactivateOtherDeploymentsParams{ProjectID: p.ID, Environment: projects.Production, ID: target.ID}); err != nil {
 			return err
 		}
-		target.Status = "active"
-		return q.SetProjectActiveDeployment(ctx, db.SetProjectActiveDeploymentParams{ActiveDeploymentID: &target.ID, UpdatedAt: s.now().Unix(), ID: p.ID})
+		target.Status = StatusActive
+		return q.SetProjectActiveDeployment(ctx, db.SetProjectActiveDeploymentParams{ActiveDeploymentID: &target.ID, UpdatedAt: s.Now().Unix(), ID: p.ID})
 	})
 	if err == nil {
 		s.Log.Info("rolled back", "project", p.Name, "deployment", target.ID)
@@ -161,7 +156,7 @@ func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64
 
 // GC runs one garbage-collection pass: preview TTL, production retention, stale staging and orphan directories.
 func (s *Service) GC(ctx context.Context) {
-	now := s.now()
+	now := s.Now()
 	// Preview TTL.
 	expiresBefore := now.Add(-s.Cfg.Previews.TTL.D()).Unix()
 	stale, err := s.Store.ListStalePreviews(ctx, expiresBefore)
@@ -187,10 +182,6 @@ func (s *Service) GC(ctx context.Context) {
 			}
 		}
 	}
-	// Staging rows abandoned by crashed deploys.
-	if err := s.Store.DeleteStaleStagingDeployments(ctx, now.Add(-time.Hour).Unix()); err != nil {
-		s.Log.Error("gc: pruning abandoned staging records", "err", err)
-	}
 	s.sweep(ctx, now)
 }
 
@@ -205,38 +196,30 @@ func (s *Service) sweep(ctx context.Context, now time.Time) {
 	for _, id := range ids {
 		known[id] = true
 	}
-	depDir := filepath.Join(s.Cfg.DataDir, "deployments")
-	entries, _ := os.ReadDir(depDir)
-	for _, e := range entries {
-		id, err := strconv.ParseInt(e.Name(), 10, 64)
-		if err != nil || known[id] {
+	dirs, err := s.Sites.DeploymentIDs()
+	if err != nil {
+		s.Log.Error("gc: listing deployment directories", "err", err)
+	}
+	for _, id := range dirs {
+		if known[id] {
 			continue
 		}
-		if err := s.removeOrphan(ctx, id, filepath.Join(depDir, e.Name())); err != nil {
-			s.Log.Error("gc: checking orphan deployment directory", "dir", e.Name(), "err", err)
+		if err := s.removeOrphan(ctx, id); err != nil {
+			s.Log.Error("gc: checking orphan deployment directory", "deployment", id, "err", err)
 		}
 	}
-	if !s.staging.TryLock() {
-		return
-	}
-	defer s.staging.Unlock()
-	stagingDir := filepath.Join(s.Cfg.DataDir, "staging")
-	entries, _ = os.ReadDir(stagingDir)
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > time.Hour {
-			if err := os.RemoveAll(filepath.Join(stagingDir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
-				s.Log.Error("gc: removing staging directory", "dir", e.Name(), "err", err)
-			}
-		}
+	if err := s.Sites.SweepStaging(now.Add(-time.Hour)); err != nil {
+		s.Log.Error("gc: removing staging directories", "err", err)
 	}
 }
 
-// Recheck under the same SQLite write lock held while a deployment is moved into place.
-func (s *Service) removeOrphan(ctx context.Context, id int64, path string) error {
+// removeOrphan removes a deployment's directory if it has no row. It rechecks under the same
+// SQLite write lock that is held while a deployment is moved into place.
+func (s *Service) removeOrphan(ctx context.Context, id int64) error {
 	return s.Store.Tx(ctx, func(q *db.Queries) error {
 		_, err := q.GetDeployment(ctx, id)
 		if store.IsNotFound(err) {
-			return os.RemoveAll(path)
+			return s.Sites.Remove(id)
 		}
 		return err
 	})

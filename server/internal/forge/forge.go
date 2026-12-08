@@ -10,10 +10,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"golang.org/x/oauth2"
 
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 )
 
@@ -45,11 +45,17 @@ type User struct {
 	Username string
 }
 
+// Namespace kinds.
+const (
+	KindUser = apitypes.NamespaceUser // a user's personal namespace
+	KindOrg  = apitypes.NamespaceOrg  // an organization or group
+)
+
 // Namespace is a forge user or organization/group.
 type Namespace struct {
 	ID   string
 	Path string
-	Kind string // user | org
+	Kind string // KindUser or KindOrg
 }
 
 // Repo is a repository with the caller's permission on it.
@@ -88,9 +94,6 @@ type Forge interface {
 
 // New creates the client for a forge config.
 func New(cfg config.Forge, client *http.Client) Forge {
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
 	b := base{cfg: cfg, client: client}
 	switch cfg.Type {
 	case config.ForgeGitLab:

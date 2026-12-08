@@ -77,7 +77,8 @@ jobs:
           MIRROR_HOST: ${{ matrix.host }}
           MIRROR_REPOSITORY: ${{ matrix.repository }}
           MIRROR_USERNAME: ${{ matrix.username }}
-          MIRROR_TOKEN: ${{ secrets[matrix.credential] }}
+          # Name each secret explicitly: a dynamic secrets[...] lookup hands every secret to the runner.
+          MIRROR_TOKEN: ${{ matrix.credential == 'MIRROR_GITHUB_TOKEN' && secrets.MIRROR_GITHUB_TOKEN || matrix.credential == 'MIRROR_CODEBERG_TOKEN' && secrets.MIRROR_CODEBERG_TOKEN || matrix.credential == 'MIRROR_GITLAB_TOKEN' && secrets.MIRROR_GITLAB_TOKEN || '' }}
           MAJOR_TAG: ${{ matrix.major_tag && 'true' || 'false' }}
           PLAIN_SEMVER: ${{ matrix.plain_semver && 'true' || 'false' }}
           PRERELEASE: ${{ inputs.prerelease || github.event.release.prerelease || false }}

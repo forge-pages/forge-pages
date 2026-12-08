@@ -22,7 +22,7 @@ func main() {
 	addr := flag.String("addr", env("FAKEFORGE_ADDR", ":9000"), "listen address")
 	issuer := flag.String("issuer", env("FAKEFORGE_ISSUER", "http://localhost:9000"), "external base URL (OIDC issuer)")
 	webURL := flag.String("web-url", env("FAKEFORGE_WEB_URL", ""), "base URL for browser login pages (default: the issuer)")
-	cfg := flag.String("config", env("FAKEFORGE_CONFIG", ""), "seed file (users, orgs, repos)")
+	cfg := flag.String("config", env("FAKEFORGE_CONFIG", ""), "seed file (users, orgs, repos); default: the embedded dev/fakeforge/seed.yml")
 	auto := flag.String("auto-approve", env("FAKEFORGE_AUTO_APPROVE", ""), "approve browser logins as this user without asking")
 	flag.Parse()
 

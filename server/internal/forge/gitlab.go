@@ -45,9 +45,9 @@ type glNamespace struct {
 }
 
 func (n glNamespace) ns() Namespace {
-	kind := "org"
+	kind := KindOrg
 	if n.Kind == "user" {
-		kind = "user"
+		kind = KindUser
 	}
 	return Namespace{ID: string(n.ID), Path: n.FullPath, Kind: kind}
 }
@@ -81,11 +81,11 @@ func (g *gitlab) NamespaceByID(ctx context.Context, token, id string) (Namespace
 	if err := g.get(ctx, "", g.api("/groups/"+url.PathEscape(id)+"?with_projects=false"), &grp); err != nil {
 		return Namespace{}, err
 	}
-	return Namespace{ID: string(grp.ID), Path: grp.FullPath, Kind: "org"}, nil
+	return Namespace{ID: string(grp.ID), Path: grp.FullPath, Kind: KindOrg}, nil
 }
 
 func (g *gitlab) IsNamespaceAdmin(ctx context.Context, token string, u User, ns Namespace) (bool, error) {
-	if ns.Kind == "user" {
+	if ns.Kind == KindUser {
 		return strings.EqualFold(ns.Path, u.Username), nil
 	}
 	var m struct {

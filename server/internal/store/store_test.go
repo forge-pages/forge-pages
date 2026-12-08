@@ -103,3 +103,24 @@ func TestDeploymentSequenceMigratesExistingData(t *testing.T) {
 		}
 	}
 }
+
+func TestIsUniqueViolation(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p := db.CreateProjectParams{Forge: "f", ForgeRepoID: "1", RepoPath: "a/b", NamespaceID: "1", NamespacePath: "a", Name: "b", ProductionBranch: "main"}
+	if _, err := s.CreateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	p.ForgeRepoID = "2"
+	_, err = s.CreateProject(ctx, p)
+	if !IsUniqueViolation(err) {
+		t.Fatalf("duplicate name: IsUniqueViolation(%v) = false", err)
+	}
+	if _, err := s.CreateIdentity(ctx, db.CreateIdentityParams{AccountID: 999, Forge: "x", ForgeUserID: "1", Username: "u"}); err == nil || IsUniqueViolation(err) {
+		t.Fatalf("foreign key violation: IsUniqueViolation(%v) = true", err)
+	}
+}

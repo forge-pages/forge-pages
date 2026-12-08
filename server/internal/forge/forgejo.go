@@ -46,14 +46,14 @@ func (f *forgejo) CurrentUser(ctx context.Context, token string) (User, error) {
 }
 
 func (f *forgejo) PersonalNamespace(_ context.Context, _ string, u User) (Namespace, error) {
-	return Namespace{ID: u.ID, Path: u.Username, Kind: "user"}, nil
+	return Namespace{ID: u.ID, Path: u.Username, Kind: KindUser}, nil
 }
 
 func (f *forgejo) Namespace(ctx context.Context, token, path string) (Namespace, error) {
 	var a fjAccount
 	err := f.get(ctx, token, f.api("/orgs/"+url.PathEscape(path)), &a)
 	if err == nil {
-		return Namespace{ID: string(a.ID), Path: a.login(), Kind: "org"}, nil
+		return Namespace{ID: string(a.ID), Path: a.login(), Kind: KindOrg}, nil
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return Namespace{}, err
@@ -61,7 +61,7 @@ func (f *forgejo) Namespace(ctx context.Context, token, path string) (Namespace,
 	if err := f.get(ctx, token, f.api("/users/"+url.PathEscape(path)), &a); err != nil {
 		return Namespace{}, err
 	}
-	return Namespace{ID: string(a.ID), Path: a.login(), Kind: "user"}, nil
+	return Namespace{ID: string(a.ID), Path: a.login(), Kind: KindUser}, nil
 }
 
 func (f *forgejo) NamespaceByID(context.Context, string, string) (Namespace, error) {
@@ -69,7 +69,7 @@ func (f *forgejo) NamespaceByID(context.Context, string, string) (Namespace, err
 }
 
 func (f *forgejo) IsNamespaceAdmin(ctx context.Context, token string, u User, ns Namespace) (bool, error) {
-	if ns.Kind == "user" {
+	if ns.Kind == KindUser {
 		return ns.ID == u.ID, nil
 	}
 	var p struct {

@@ -1,9 +1,10 @@
-# Local Caddy for the server running on the host (run config "Server").
+# Local Caddy (compose-dev.yml). Upstream: the server on the host by default ("Server", `make run`);
+# compose-server.yml sets FP_UPSTREAM=forge-pages for the containerised server.
 # Run `caddy trust` once (or accept the browser warning) for https://*.pages.localhost.
 {
 	local_certs
 	on_demand_tls {
-		ask http://host.docker.internal:8081/tls/ask
+		ask http://{$FP_UPSTREAM:host.docker.internal}:8081/tls/ask
 	}
 }
 
@@ -11,9 +12,11 @@ https:// {
 	tls {
 		on_demand
 	}
-	reverse_proxy host.docker.internal:8080
+	encode zstd gzip
+	reverse_proxy {$FP_UPSTREAM:host.docker.internal}:8080
 }
 
 http:// {
-	reverse_proxy host.docker.internal:8080
+	encode zstd gzip
+	reverse_proxy {$FP_UPSTREAM:host.docker.internal}:8080
 }

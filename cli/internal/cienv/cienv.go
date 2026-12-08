@@ -113,9 +113,12 @@ func (e Env) Getenv(k string) string {
 // IsActions reports whether this is GitHub or Forgejo/Gitea Actions.
 func (e Env) IsActions() bool { return e.Name == GitHub || e.Name == Forgejo }
 
+// idTokenTimeout bounds the request for an Actions identity token.
+const idTokenTimeout = 30 * time.Second
+
 // IDToken returns a CI identity token for the audience: FORGE_PAGES_ID_TOKEN if set, otherwise
 // requested from the Actions runtime (GitHub, Forgejo ≥ 15).
-func (e Env) IDToken(ctx context.Context, audience string, client *http.Client) (string, error) {
+func (e Env) IDToken(ctx context.Context, audience string) (string, error) {
 	if t := strings.TrimSpace(e.Getenv("FORGE_PAGES_ID_TOKEN")); t != "" {
 		return t, nil
 	}
@@ -144,10 +147,7 @@ func (e Env) IDToken(ctx context.Context, audience string, client *http.Client) 
 	}
 	req.Header.Set("Authorization", "Bearer "+reqTok)
 	req.Header.Set("Accept", "application/json")
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
-	resp, err := client.Do(req)
+	resp, err := (&http.Client{Timeout: idTokenTimeout}).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("requesting CI identity token: %w", err)
 	}
@@ -174,6 +174,9 @@ type Outputs struct {
 	Warnings    []string
 }
 
+// dotenvFile is the GitLab dotenv report written for later jobs (FORGE_PAGES_URL, …).
+const dotenvFile = "forge-pages.env"
+
 // WriteOutputs writes $GITHUB_OUTPUT and the job summary (Actions) or forge-pages.env (GitLab dotenv).
 func (e Env) WriteOutputs(o Outputs) error {
 	switch {
@@ -187,16 +190,13 @@ func (e Env) WriteOutputs(o Outputs) error {
 			return appendFile(p, summary(o))
 		}
 	case e.Name == GitLab:
-		return errors.Join(
-			writeDotenv("forge-pages.env", "FORGE_PAGES", o),
-			writeDotenv("git-pages.env", "GIT_PAGES", o),
-		)
+		return writeDotenv(dotenvFile, o)
 	}
 	return nil
 }
 
-func writeDotenv(path, prefix string, o Outputs) error {
-	body := fmt.Sprintf("%[1]s_URL=%[2]s\n%[1]s_PROJECT=%[3]s\n%[1]s_ENVIRONMENT=%[4]s\n", prefix, o.URL, o.Project, o.Environment)
+func writeDotenv(path string, o Outputs) error {
+	body := fmt.Sprintf("FORGE_PAGES_URL=%s\nFORGE_PAGES_PROJECT=%s\nFORGE_PAGES_ENVIRONMENT=%s\n", o.URL, o.Project, o.Environment)
 	return os.WriteFile(path, []byte(body), 0o600)
 }
 

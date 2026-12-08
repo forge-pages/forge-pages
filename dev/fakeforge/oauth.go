@@ -1,34 +1,18 @@
 package fakeforge
 
 import (
-	"fmt"
-	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
 
-var page = template.Must(template.New("page").Parse(`<!doctype html>
-<html><head><meta charset="utf-8"><title>fakeforge</title>
-<style>body{font:15px system-ui;max-width:40rem;margin:3rem auto;padding:0 1rem}button{font:inherit;margin:.2rem;padding:.4rem .8rem}code{background:#eee;padding:.1rem .3rem}</style>
-</head><body><h1>fakeforge</h1>{{.}}</body></html>`))
-
-func render(w http.ResponseWriter, body template.HTML) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = page.Execute(w, body)
-}
-
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
-	render(w, template.HTML(`<p>Fake forge for forge-pages development.</p><ul>
-<li><a href="/.well-known/openid-configuration">OIDC discovery</a></li>
-<li><a href="/mint?repo=acme/docs">/mint?repo=acme/docs&amp;ref=refs/heads/main&amp;aud=…&amp;shape=github|gitlab|forgejo</a></li>
-<li><a href="/login/device">Device login approvals</a></li>
-<li><a href="/comments">PR comments</a></li></ul>`))
+	render(w, "index.html", nil)
 }
 
 // GET /login/oauth/authorize — shows a user picker (or auto-approves).
@@ -51,12 +35,10 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login/oauth/approve?req="+id+"&user="+url.QueryEscape(s.AutoApprove), http.StatusFound)
 		return
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "<p>Application <code>%s</code> wants to sign you in. Continue as:</p>", template.HTMLEscapeString(p.clientID))
-	for _, u := range users {
-		fmt.Fprintf(&b, `<a href="/login/oauth/approve?req=%s&user=%s"><button>%s</button></a>`, id, url.QueryEscape(u.Login), template.HTMLEscapeString(u.Login))
-	}
-	render(w, template.HTML(b.String()))
+	render(w, "authorize.html", struct {
+		ClientID, Request string
+		Users             []User
+	}{p.clientID, id, users})
 }
 
 // GET /login/oauth/approve?req=…&user=… — issues a code and redirects back.
@@ -108,29 +90,22 @@ func (s *Server) handleDeviceCode(w http.ResponseWriter, _ *http.Request) {
 
 // GET /login/device — lists pending device codes with approve buttons.
 func (s *Server) handleDevicePage(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	var b strings.Builder
 	only := r.URL.Query().Get("user_code")
-	b.WriteString("<p>Pending device logins:</p>")
-	n := 0
-	for _, k := range sortedLogins(s.devices) {
+	var data struct {
+		Codes []string // pending user codes
+		Users []User
+	}
+	s.mu.Lock()
+	for _, k := range sortedDeviceCodes(s.devices) {
 		d := s.devices[k]
 		if d.user != "" || d.denied || time.Now().After(d.expiresAt) || (only != "" && d.userCode != only) {
 			continue
 		}
-		n++
-		fmt.Fprintf(&b, `<form method="post"><p>Code <code>%s</code> — approve as `, d.userCode)
-		fmt.Fprintf(&b, `<input type="hidden" name="user_code" value="%s">`, d.userCode)
-		for _, u := range s.state.Users {
-			fmt.Fprintf(&b, `<button name="user" value="%s">%s</button>`, template.HTMLEscapeString(u.Login), template.HTMLEscapeString(u.Login))
-		}
-		b.WriteString("</p></form>")
+		data.Codes = append(data.Codes, d.userCode)
 	}
+	data.Users = append([]User(nil), s.state.Users...)
 	s.mu.Unlock()
-	if n == 0 {
-		b.WriteString("<p><em>none</em></p>")
-	}
-	render(w, template.HTML(b.String()))
+	render(w, "device.html", data)
 }
 
 // POST /login/device (user_code, user)
@@ -139,7 +114,7 @@ func (s *Server) handleDeviceApprove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	render(w, template.HTML("<p>Approved. You can close this tab.</p>"))
+	render(w, "approved.html", nil)
 }
 
 // POST /login/oauth/access_token

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,14 +24,27 @@ type Limits struct {
 
 // ExtractError is a client-caused extraction failure.
 type ExtractError struct {
-	Code string
-	Msg  string
+	Code     string
+	Msg      string
+	TooLarge bool  // the archive exceeds a size or count limit
+	Err      error // the stream error behind the failure, if any
 }
 
 func (e *ExtractError) Error() string { return e.Msg }
+func (e *ExtractError) Unwrap() error { return e.Err }
 
 func extractErr(code, format string, args ...any) error {
 	return &ExtractError{Code: code, Msg: fmt.Sprintf(format, args...)}
+}
+
+func limitErr(code, format string, args ...any) error {
+	return &ExtractError{Code: code, Msg: fmt.Sprintf(format, args...), TooLarge: true}
+}
+
+// streamErr reports a failure to read or write the archive stream, keeping the cause so the HTTP
+// layer can recognise an exceeded request body limit.
+func streamErr(err error, format string, args ...any) error {
+	return &ExtractError{Code: "invalid_archive", Msg: fmt.Sprintf(format, args...), Err: err}
 }
 
 // Stats describes an extracted archive.
@@ -69,13 +81,16 @@ func CleanEntryName(name string, maxLen int) (string, error) {
 // enforcing limits while streaming. Only regular files and directories are allowed.
 func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 	var st Stats
+	// Every write goes through root, which confines it to dir even if an entry name slipped past
+	// CleanEntryName.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return st, err
+	}
+	defer root.Close()
 	gz, err := gzip.NewReader(r)
 	if err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			return st, readErr(err)
-		}
-		return st, extractErr("invalid_archive", "archive is not gzip-compressed: %v", err)
+		return st, streamErr(err, "archive is not gzip-compressed: %v", err)
 	}
 	defer gz.Close()
 	// Bound the tar stream as well as file contents. The allowance covers headers,
@@ -87,17 +102,17 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 	}
 	stream := &io.LimitedReader{R: gz, N: budget}
 	tr := tar.NewReader(stream)
-	entries := archiveEntries{root: dir, max: lim.MaxFiles, dirs: make(map[string]bool)}
+	entries := archiveEntries{root: root, max: lim.MaxFiles, dirs: make(map[string]bool)}
 	for {
 		hdr, err := tr.Next()
 		if stream.N == 0 {
-			return st, extractErr("too_large", "decompressed tar exceeds the archive size limit")
+			return st, limitErr("too_large", "decompressed tar exceeds the archive size limit")
 		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return st, readErr(err)
+			return st, streamErr(err, "reading archive: %v", err)
 		}
 		name, err := CleanEntryName(hdr.Name, lim.MaxPathLength)
 		if err != nil {
@@ -113,10 +128,10 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 				return st, extractErr("invalid_path", "archive contains a file with an empty name")
 			}
 			if lim.MaxFileSize > 0 && hdr.Size > lim.MaxFileSize {
-				return st, extractErr("file_too_large", "file %q is larger than %d bytes", name, lim.MaxFileSize)
+				return st, limitErr("file_too_large", "file %q is larger than %d bytes", name, lim.MaxFileSize)
 			}
 			if lim.MaxExtractedSize > 0 && hdr.Size > lim.MaxExtractedSize-st.Bytes {
-				return st, extractErr("too_large", "extracted site is larger than %d bytes", lim.MaxExtractedSize)
+				return st, limitErr("too_large", "extracted site is larger than %d bytes", lim.MaxExtractedSize)
 			}
 			if err := entries.add(); err != nil {
 				return st, err
@@ -125,10 +140,10 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 				return st, err
 			}
 			st.Files++
-			n, err := writeFile(filepath.Join(dir, filepath.FromSlash(name)), tr, hdr.Size)
+			n, err := writeFile(root, name, tr, hdr.Size)
 			st.Bytes += n
 			if stream.N == 0 {
-				return st, extractErr("too_large", "decompressed tar exceeds the archive size limit")
+				return st, limitErr("too_large", "decompressed tar exceeds the archive size limit")
 			}
 			if err != nil {
 				return st, err
@@ -145,7 +160,7 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 	// the end-of-archive marker is padding, and decompressing an unbounded tail would cost CPU.
 	n, err := io.Copy(io.Discard, io.LimitReader(gz, maxTrailing+1))
 	if err != nil {
-		return st, readErr(err)
+		return st, streamErr(err, "reading archive: %v", err)
 	}
 	if n > maxTrailing {
 		return st, extractErr("invalid_archive", "unexpected data after the end of the archive")
@@ -157,7 +172,7 @@ func Extract(r io.Reader, dir string, lim Limits) (Stats, error) {
 const maxTrailing = 1 << 20
 
 type archiveEntries struct {
-	root  string
+	root  *os.Root
 	max   int
 	count int
 	dirs  map[string]bool
@@ -165,7 +180,7 @@ type archiveEntries struct {
 
 func (a *archiveEntries) add() error {
 	if a.max > 0 && a.count >= a.max {
-		return extractErr("too_many_files", "archive has more than %d files and directories", a.max)
+		return limitErr("too_many_files", "archive has more than %d files and directories", a.max)
 	}
 	a.count++
 	return nil
@@ -186,7 +201,7 @@ func (a *archiveEntries) mkdir(name string) error {
 		if err := a.add(); err != nil {
 			return err
 		}
-		if err := os.Mkdir(filepath.Join(a.root, filepath.FromSlash(prefix)), 0o750); err != nil {
+		if err := a.root.Mkdir(filepath.FromSlash(prefix), 0o750); err != nil {
 			return extractErr("invalid_archive", "creating directory %q: %v", prefix, err)
 		}
 		a.dirs[prefix] = true
@@ -194,8 +209,9 @@ func (a *archiveEntries) mkdir(name string) error {
 	return nil
 }
 
-func writeFile(dst string, r io.Reader, size int64) (int64, error) {
-	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+// writeFile creates the file name (slash-separated) inside root from at most size bytes of r.
+func writeFile(root *os.Root, name string, r io.Reader, size int64) (int64, error) {
+	f, err := root.OpenFile(filepath.FromSlash(name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return 0, extractErr("invalid_archive", "creating file: %v", err)
 	}
@@ -205,20 +221,7 @@ func writeFile(dst string, r io.Reader, size int64) (int64, error) {
 		err = cerr
 	}
 	if err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			return n, readErr(err)
-		}
-		return n, extractErr("invalid_archive", "writing file: %v", err)
+		return n, streamErr(err, "writing file: %v", err)
 	}
 	return n, nil
-}
-
-// readErr maps stream errors; an exceeded request body limit becomes upload_too_large.
-func readErr(err error) error {
-	var mbe *http.MaxBytesError
-	if errors.As(err, &mbe) {
-		return extractErr("upload_too_large", "upload is larger than %d bytes", mbe.Limit)
-	}
-	return extractErr("invalid_archive", "reading archive: %v", err)
 }

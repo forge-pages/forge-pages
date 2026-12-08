@@ -44,7 +44,7 @@ func (g *github) CurrentUser(ctx context.Context, token string) (User, error) {
 }
 
 func (g *github) PersonalNamespace(_ context.Context, _ string, u User) (Namespace, error) {
-	return Namespace{ID: u.ID, Path: u.Username, Kind: "user"}, nil
+	return Namespace{ID: u.ID, Path: u.Username, Kind: KindUser}, nil
 }
 
 func (g *github) Namespace(ctx context.Context, token, path string) (Namespace, error) {
@@ -52,9 +52,9 @@ func (g *github) Namespace(ctx context.Context, token, path string) (Namespace, 
 	if err := g.get(ctx, token, g.api("/users/"+url.PathEscape(path)), &a); err != nil {
 		return Namespace{}, err
 	}
-	kind := "user"
+	kind := KindUser
 	if a.Type == "Organization" {
-		kind = "org"
+		kind = KindOrg
 	}
 	return Namespace{ID: string(a.ID), Path: a.Login, Kind: kind}, nil
 }
@@ -64,15 +64,15 @@ func (g *github) NamespaceByID(ctx context.Context, token, id string) (Namespace
 	if err := g.get(ctx, token, g.api("/user/"+url.PathEscape(id)), &a); err != nil {
 		return Namespace{}, err
 	}
-	kind := "user"
+	kind := KindUser
 	if a.Type == "Organization" {
-		kind = "org"
+		kind = KindOrg
 	}
 	return Namespace{ID: string(a.ID), Path: a.Login, Kind: kind}, nil
 }
 
 func (g *github) IsNamespaceAdmin(ctx context.Context, token string, u User, ns Namespace) (bool, error) {
-	if ns.Kind == "user" {
+	if ns.Kind == KindUser {
 		return ns.ID == u.ID, nil
 	}
 	var m struct {

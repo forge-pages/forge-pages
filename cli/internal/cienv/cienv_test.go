@@ -68,15 +68,15 @@ func TestIDToken(t *testing.T) {
 	}))
 	defer ts.Close()
 	e := Detect(vars(map[string]string{"GITHUB_ACTIONS": "true", "ACTIONS_ID_TOKEN_REQUEST_URL": ts.URL + "/?api-version=2.0", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "rt"}))
-	if tok, err := e.IDToken(context.Background(), "https://pages.example.com", nil); err != nil || tok != "jwt" {
+	if tok, err := e.IDToken(context.Background(), "https://pages.example.com"); err != nil || tok != "jwt" {
 		t.Fatalf("IDToken = %q, %v", tok, err)
 	}
 	e = Detect(vars(map[string]string{"GITLAB_CI": "true", "FORGE_PAGES_ID_TOKEN": "gl-jwt"}))
-	if tok, err := e.IDToken(context.Background(), "x", nil); err != nil || tok != "gl-jwt" {
+	if tok, err := e.IDToken(context.Background(), "x"); err != nil || tok != "gl-jwt" {
 		t.Fatalf("GitLab IDToken = %q, %v", tok, err)
 	}
 	e = Detect(vars(map[string]string{"GITLAB_CI": "true"}))
-	if _, err := e.IDToken(context.Background(), "x", nil); err == nil || !strings.Contains(err.Error(), "id_tokens") {
+	if _, err := e.IDToken(context.Background(), "x"); err == nil || !strings.Contains(err.Error(), "id_tokens") {
 		t.Fatalf("want a GitLab hint, got %v", err)
 	}
 }

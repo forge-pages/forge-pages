@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
@@ -29,7 +30,7 @@ func TestGitLabRefreshKeepsPrivateNamespaceEnabled(t *testing.T) {
 	}
 	const host = "gitlab.example"
 	_, err = st.UpsertNamespace(ctx, db.UpsertNamespaceParams{
-		Forge: host, ForgeNamespaceID: "123", Path: "docs", Kind: "org", EnabledBy: &account.ID,
+		Forge: host, ForgeNamespaceID: "123", Path: "docs", Kind: forge.KindOrg, EnabledBy: &account.ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -43,10 +44,11 @@ func TestGitLabRefreshKeepsPrivateNamespaceEnabled(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"id":123,"full_path":"docs"}`)
 	}))
 	defer api.Close()
-	s := Service{
-		Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	allowlist := &Allowlist{
+		Store:  st,
 		Forges: forge.Registry{host: forge.New(config.Forge{Host: host, Type: config.ForgeGitLab, APIURL: api.URL}, api.Client())},
 	}
+	s := New(allowlist, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
 	check := func(id, path string, want bool) {
 		t.Helper()
 		if got, err := s.Allowed(ctx, host, id, path); err != nil || got != want {

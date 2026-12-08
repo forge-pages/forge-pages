@@ -7,21 +7,23 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/errs"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
-	"github.com/forge-pages/forge-pages/server/internal/serve"
+	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
+
+// StatusActive is the status of the deployment an environment serves; replaced ones are "inactive".
+const StatusActive = apitypes.DeploymentActive
 
 // NamespaceChecker decides whether a repo's namespace is enabled.
 type NamespaceChecker interface {
@@ -36,21 +38,14 @@ type DomainApplier interface {
 // Service runs deploys and manages deployments.
 type Service struct {
 	Store      *store.Store
+	Sites      *sitestore.Store
 	Cfg        *config.Server
 	Namespaces NamespaceChecker
 	Domains    DomainApplier
 	Log        *slog.Logger
 	Now        func() time.Time
 
-	locks   locks
-	staging sync.RWMutex // held by uploads while their staging directories are in use
-}
-
-func (s *Service) now() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
+	locks locks
 }
 
 // Caller is the authenticated CI principal of a deploy.
@@ -91,51 +86,89 @@ func ResolveTarget(c Caller, req apitypes.DeployRequest) (int, error) {
 	if req.Preview < 0 {
 		return 0, apierr.BadRequest("invalid_preview", "preview number must be positive")
 	}
+	wantPreview := want == apitypes.DeployTargetPreview || (want == apitypes.DeployTargetAuto && req.Preview > 0)
 	if c.Token != nil {
-		switch {
-		case want == apitypes.DeployTargetPreview || (want == apitypes.DeployTargetAuto && req.Preview > 0):
-			if req.Preview <= 0 {
-				return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs a PR number (--preview <n>)")
-			}
-			return req.Preview, nil
-		case c.Token.AllowProduction == 0:
-			return 0, apierr.Forbidden("production_not_allowed", "this deploy token may only deploy previews").
-				WithHint("Pass --preview <n>, or create a token with --allow-production.")
-		}
-		return 0, nil
+		return resolveTokenTarget(c.Token, wantPreview, req.Preview)
 	}
-	id := c.CI
+	return resolveCITarget(c.CI, want == apitypes.DeployTargetProduction, wantPreview, req.Preview)
+}
+
+// resolveTokenTarget: deploy tokens deploy the preview the request names, or production if the
+// token allows it.
+func resolveTokenTarget(t *db.DeployToken, wantPreview bool, preview int) (int, error) {
+	switch {
+	case wantPreview:
+		if preview <= 0 {
+			return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs a PR number (--preview <n>)")
+		}
+		return preview, nil
+	case t.AllowProduction == 0:
+		return 0, apierr.Forbidden("production_not_allowed", "this deploy token may only deploy previews").
+			WithHint("Pass --preview <n>, or create a token with --allow-production.")
+	}
+	return 0, nil
+}
+
+// resolveCITarget: CI identity tokens deploy the preview of the pull request they were issued
+// for, or production for runs that aren't for a pull request.
+func resolveCITarget(id *oidc.Identity, wantProduction, wantPreview bool, preview int) (int, error) {
 	if id.PRNumber > 0 {
 		// The PR number comes from the token; nothing in the request can change it.
-		if want == apitypes.DeployTargetProduction {
+		if wantProduction {
 			return 0, apierr.Forbidden("production_from_pr", "pull request runs (%s) can't deploy production", id.Ref)
 		}
-		if req.Preview > 0 && req.Preview != id.PRNumber {
-			return 0, apierr.Forbidden("preview_mismatch", "this token belongs to PR #%d, not #%d", id.PRNumber, req.Preview)
+		if preview > 0 && preview != id.PRNumber {
+			return 0, apierr.Forbidden("preview_mismatch", "this token belongs to PR #%d, not #%d", id.PRNumber, preview)
 		}
 		return id.PRNumber, nil
 	}
-	if id.EventName == "pull_request" || id.EventName == "pull_request_target" {
-		return 0, apierr.Forbidden("preview_not_allowed", "this pull request token does not identify a preview")
-	}
-	if want == apitypes.DeployTargetPreview || (want == apitypes.DeployTargetAuto && req.Preview > 0) {
-		// GitLab tokens don't carry the MR number: trust the CLI inside merge request pipelines (spec 9, Q4).
-		if id.ForgeType == config.ForgeGitLab || (id.ForgeType == config.ForgeFake && id.PipelineSource != "") {
-			if id.PipelineSource != "merge_request_event" {
-				return 0, apierr.Forbidden("preview_not_allowed", "previews need a merge request pipeline (pipeline_source is %q)", id.PipelineSource)
-			}
-			if req.Preview <= 0 {
-				return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs the merge request IID")
-			}
-			return req.Preview, nil
+	if id.PRNumberFromRequest {
+		// The token can't carry the number: trust the request inside merge request pipelines (spec 9, Q4).
+		switch {
+		case wantPreview && !id.MergeRequestPipeline:
+			return 0, apierr.Forbidden("preview_not_allowed", "previews need a merge request pipeline (pipeline_source is %q)", id.PipelineSource)
+		case wantPreview && preview <= 0:
+			return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs the merge request IID")
+		case wantPreview:
+			return preview, nil
+		case id.PullRequest:
+			return 0, apierr.Forbidden("production_from_pr", "merge request pipelines can't deploy production")
 		}
+		return 0, nil
+	}
+	switch {
+	case id.PullRequest:
+		return 0, apierr.Forbidden("preview_not_allowed", "this pull request token does not identify a preview")
+	case wantPreview:
 		return 0, apierr.Forbidden("preview_not_allowed", "this run is not for a pull request (ref %s), so it can't deploy a preview", id.Ref)
 	}
-	switch id.PipelineSource {
-	case "merge_request_event", "external_pull_request_event":
-		return 0, apierr.Forbidden("production_from_pr", "merge request pipelines can't deploy production")
-	}
 	return 0, nil
+}
+
+// AuthorizePreviewDelete resolves the project whose preview n a CI caller deletes: the project of
+// the caller's own repository, which ref must name unless it is "_". found is false when the
+// repository has no project. A CI identity token must be one that may deploy preview n.
+func (s *Service) AuthorizePreviewDelete(ctx context.Context, c Caller, ref string, n int) (p db.Project, found bool, err error) {
+	repo := c.Repo()
+	p, err = s.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: repo.Forge, ForgeRepoID: repo.RepoID})
+	if store.IsNotFound(err) {
+		return p, false, nil
+	}
+	if err != nil {
+		return p, false, err
+	}
+	if ref != "_" {
+		named, err := projects.Resolve(ctx, s.Store.Queries, ref)
+		if err != nil || named.ID != p.ID {
+			return p, false, apierr.Forbidden("forbidden", "this token may only manage %s/%s", repo.Forge, repo.RepoPath)
+		}
+	}
+	if c.CI != nil {
+		if _, err := resolveCITarget(c.CI, false, true, n); err != nil {
+			return p, false, err
+		}
+	}
+	return p, true, nil
 }
 
 // Deploy authorizes, extracts and activates a deployment.
@@ -165,10 +198,9 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 
 	production := pr == 0
 	if production && c.CI != nil {
-		p, err := s.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: repo.Forge, ForgeRepoID: repo.RepoID})
-		if store.IsNotFound(err) {
-			p = db.Project{ProductionBranch: "main", Name: repo.Forge + "/" + repo.RepoPath}
-		} else if err != nil {
+		// Fail before reading the upload; publish checks again in its transaction.
+		p, err := projectOrDefault(ctx, s.Store.Queries, repo)
+		if err != nil {
 			return nil, err
 		}
 		if err := checkProductionBranch(c.CI, p); err != nil {
@@ -201,9 +233,19 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 		s.Log.Error("pruning preview deployments", "err", err)
 	}
 	s.Log.Info("deployed", "project", p.Name, "environment", d.Environment, "deployment", d.ID, "files", d.FileCount, "bytes", d.SizeBytes, "by", c.Describe())
-	return &apitypes.DeployResult{URL: s.EnvironmentURL(p.Name, pr), Project: p.Name, Environment: d.Environment, DeploymentID: d.ID, Warnings: warnings}, nil
+	return &apitypes.DeployResult{URL: s.EnvironmentURL(p.Name, pr), Project: p.Name, Environment: d.Environment, DeploymentID: d.ID, Preview: pr, Warnings: warnings}, nil
 }
 
+// projectOrDefault returns the repo's project, or what Ensure would create for it.
+func projectOrDefault(ctx context.Context, q *db.Queries, repo projects.RepoRef) (db.Project, error) {
+	p, err := q.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: repo.Forge, ForgeRepoID: repo.RepoID})
+	if store.IsNotFound(err) {
+		return db.Project{ProductionBranch: projects.DefaultProductionBranch, Name: repo.Forge + "/" + repo.RepoPath}, nil
+	}
+	return p, err
+}
+
+// checkProductionBranch allows production deploys from the project's production branch only.
 func checkProductionBranch(id *oidc.Identity, p db.Project) error {
 	if id.Ref != "refs/heads/"+p.ProductionBranch {
 		return apierr.Forbidden("not_production_branch", "production deploys are only allowed from branch %q; this run is for %s", p.ProductionBranch, id.Ref).
@@ -216,22 +258,16 @@ func checkProductionBranch(id *oidc.Identity, p db.Project) error {
 func (s *Service) publish(ctx context.Context, c Caller, req apitypes.DeployRequest, pr int, archive io.Reader) (db.Project, db.Deployment, bool, error) {
 	var p db.Project
 	var d db.Deployment
-	s.staging.RLock()
-	defer s.staging.RUnlock()
-	stagingRoot := filepath.Join(s.Cfg.DataDir, "staging")
-	if err := os.MkdirAll(stagingRoot, 0o750); err != nil {
-		return p, d, false, err
-	}
-	staging, err := os.MkdirTemp(stagingRoot, "upload-")
+	upload, err := s.Sites.Stage()
 	if err != nil {
 		return p, d, false, err
 	}
-	defer func() { _ = os.RemoveAll(staging) }()
-	stats, err := s.extract(archive, staging)
+	defer upload.Close()
+	stats, err := s.extract(archive, upload.Dir)
 	if err != nil {
 		return p, d, false, err
 	}
-	id, final, err := s.reserveDeployment(ctx)
+	id, err := s.reserveDeployment(ctx)
 	if err != nil {
 		return p, d, false, err
 	}
@@ -249,7 +285,7 @@ func (s *Service) publish(ctx context.Context, c Caller, req apitypes.DeployRequ
 	if c.CI != nil && c.CI.SHA != "" && sha == "" {
 		sha = c.CI.SHA
 	}
-	now := s.now()
+	now := s.Now()
 	initialName := ""
 	if pr == 0 {
 		initialName = req.Config.Name
@@ -286,18 +322,14 @@ func (s *Service) publish(ctx context.Context, c Caller, req apitypes.DeployRequ
 		}
 		// If the commit fails after the move, GC can remove the directory once it
 		// confirms that the deployment row is absent.
-		return os.Rename(staging, final)
+		return upload.Publish(id)
 	})
 	return p, d, renamed, err
 }
 
 // EnvironmentURL returns the public URL of production (pr=0) or a preview.
 func (s *Service) EnvironmentURL(name string, pr int) string {
-	host := name + "." + s.Cfg.BaseDomain
-	if pr > 0 {
-		host = fmt.Sprintf("pr-%d.%s", pr, host)
-	}
-	return s.Cfg.SiteURL(host)
+	return s.Cfg.SiteURL(hosts.Site(name, pr, s.Cfg.BaseDomain))
 }
 
 func (s *Service) extract(archive io.Reader, staging string) (Stats, error) {
@@ -309,37 +341,32 @@ func (s *Service) extract(archive io.Reader, staging string) (Stats, error) {
 	if err != nil {
 		var ee *ExtractError
 		if errors.As(err, &ee) {
-			if ee.Code == "too_large" || ee.Code == "too_many_files" || ee.Code == "file_too_large" || ee.Code == "upload_too_large" {
-				return stats, apierr.TooLarge(ee.Code, "%s", ee.Msg)
+			// Tagging keeps the stream error reachable, e.g. an exceeded body limit for the HTTP layer.
+			if ee.TooLarge {
+				return stats, errs.Tag(apierr.TooLarge(ee.Code, "%s", ee.Msg), ee)
 			}
-			return stats, apierr.BadRequest(ee.Code, "%s", ee.Msg)
+			return stats, errs.Tag(apierr.BadRequest(ee.Code, "%s", ee.Msg), ee)
 		}
 		return stats, err
 	}
 	return stats, nil
 }
 
-func (s *Service) reserveDeployment(ctx context.Context) (int64, string, error) {
-	if err := os.MkdirAll(filepath.Join(s.Cfg.DataDir, "deployments"), 0o750); err != nil {
-		return 0, "", err
-	}
+// reserveDeployment reserves the next deployment ID that has no directory yet.
+func (s *Service) reserveDeployment(ctx context.Context) (int64, error) {
 	for {
 		id, err := s.Store.ReserveDeploymentID(ctx)
 		if err != nil {
-			return 0, "", err
+			return 0, err
 		}
-		final := serve.DeploymentDir(s.Cfg.DataDir, id)
-		// Older versions may have left orphan directories above the migrated sequence.
-		if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
-			return id, final, nil
-		} else if err != nil {
-			return 0, "", err
+		if free, err := s.Sites.Free(id); free || err != nil {
+			return id, err
 		}
 	}
 }
 
 func (s *Service) activate(ctx context.Context, q *db.Queries, p db.Project, d db.Deployment, pr int) error {
-	now := s.now().Unix()
+	now := s.Now().Unix()
 	if err := q.DeactivateOtherDeployments(ctx, db.DeactivateOtherDeploymentsParams{ProjectID: p.ID, Environment: d.Environment, ID: d.ID}); err != nil {
 		return err
 	}
@@ -374,7 +401,7 @@ func (s *Service) PruneProduction(ctx context.Context, projectID int64) error {
 		if err != nil {
 			return err
 		}
-		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: projectID, Environment: "production"})
+		ds, err := q.ListEnvironmentDeployments(ctx, db.ListEnvironmentDeploymentsParams{ProjectID: projectID, Environment: projects.Production})
 		if err != nil {
 			return err
 		}

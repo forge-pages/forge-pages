@@ -1,4 +1,5 @@
-# Try the production stack locally on https://pages.localhost (./fp-infra --local start).
+# Try the production stack locally on https://pages.localhost (./fp-infra --local start). The URL is set
+# here only; fp-infra prints the login command the server reports.
 # Caddy uses its local CA; run `docker compose exec caddy caddy trust` or accept the warning.
 name: forge-pages-local
 
@@ -9,8 +10,6 @@ services:
       FORGE_PAGES_BASE_DOMAIN: pages.localhost
 
   caddy:
-    environment:
-      BASE_DOMAIN: pages.localhost
     ports:
       - "127.0.0.1:80:80"
       - "127.0.0.1:443:443"
