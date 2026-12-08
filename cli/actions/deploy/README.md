@@ -26,14 +26,22 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Fork PRs get no CI identity token, so they can't deploy a preview.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    environment:
+      name: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'production' }}
+      url: ${{ steps.pages.outputs.url }}
     steps:
       - uses: actions/checkout@v7
       - run: npm ci && npm run build
-      - uses: forge-pages/action@v0
+      - id: pages
+        uses: forge-pages/action@v0
         with:
           server: https://pages.example.com
           dir: dist
 ```
+
+The `environment` block links each run to a GitHub deployment with the site's URL. GitHub needs the name before the job starts, so it's derived from the event; only `url` can come from the action's outputs. Every PR creates its own `pr-<n>` environment in the repository settings; use a fixed name such as `preview` to avoid that. Protection rules on `production` (required reviewers, deployment branches) apply before the deploy runs.
 
 The action doesn't delete previews: they expire after the server's preview TTL (default 14 days without an update), or a human deletes them with `git pages preview delete <project> <n>`.
 
