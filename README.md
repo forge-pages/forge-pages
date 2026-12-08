@@ -77,7 +77,7 @@ If you publish `cli/ci/gitlab` as a GitLab component, substitute your component'
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.1.0
+  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.2.0
     inputs:
       server: https://pages.example.com
       dir: public

@@ -1,5 +1,26 @@
 # forge-pages
 
+## 0.2.0
+
+### Minor Changes
+
+- 9bb16fc: Remove the `delete` input from the deploy action and the preview cleanup jobs
+  from the GitHub and Forgejo workflow templates, so no preview token secret is
+  needed. Previews expire after the server's preview TTL, or can be deleted with
+  `git pages preview delete <project> <n>`. Remove `delete:` from workflows that
+  use the action.
+- bb73121: Retire the old `git-pages` configuration names. Update `GIT_PAGES_*` variables to `FORGE_PAGES_*`, rename the repository config to `forge-pages.yml`, and move the server config from `/etc/git-pages/server.yml` to `/etc/forge-pages/server.yml`. The CLI reads credentials from `$XDG_CONFIG_HOME/forge-pages`, and GitLab jobs write `forge-pages.env` only.
+
+  Replace old `gps_` sessions and `gp_` deploy tokens. For custom domains still using `_git-pages` TXT records, use the record shown by `git pages domain status`. The `git pages` command remains available.
+
+- ad219fd: Lower the default preview TTL from 30 to 14 days. Previews not updated for two
+  weeks are now garbage-collected unless `previews.ttl` is set.
+- bb73121: Add `forge-pages-server restore <snapshot-dir>` to restore the database and deployment files while the server is stopped. Use `restore --check` to verify a snapshot without changing it. The Compose helper uses these commands for `backup-restore` and `backup-verify`.
+
+### Patch Changes
+
+- ff1b9da: The compose stack's `server.yml` now holds every server setting, and `.env` only secrets plus the values Caddy and `fp-infra` read. `fp-infra setup` writes the base domain and public URL into `server.yml` instead of `.env`, and `server.example.yml` references the encryption key explicitly. Existing setups keep working unchanged; re-running `fp-infra setup` moves the domain into `server.yml`.
+
 ## 0.1.0
 
 ### Minor Changes
