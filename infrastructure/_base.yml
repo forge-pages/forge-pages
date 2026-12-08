@@ -5,6 +5,8 @@ services:
   forge-pages:
     image: ghcr.io/forge-pages/forge-pages:${FORGE_PAGES_VERSION:?set in versions.env}
     restart: unless-stopped
+    # The secrets server.yml references as ${VAR}. The whole file is passed, so forges added to
+    # server.yml only need their variables in .env.
     env_file: .env
     # The listeners and the data dir belong to this stack (Caddyfile upstreams, volume), so they are set
     # here rather than in server.yml; FORGE_PAGES_* overrides win over the file.

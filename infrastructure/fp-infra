@@ -75,6 +75,22 @@ env_set() {
   fi
 }
 
+# yml_get/yml_set read and replace a top-level `key: value` line in server.yml (trailing comment kept).
+yml_get() { sed -n -E "s/^$1:[[:space:]]*([^#[:space:]]*).*/\1/p" server.yml | tail -1; }
+yml_set() {
+  local key=$1 value=$2 tmp
+  grep -qE "^$key:" server.yml || die "server.yml has no top-level '$key:' line; set it by hand"
+  tmp=$(mktemp)
+  awk -v k="$key" -v v="$value" '
+    index($0, k ":") == 1 {
+      c = index($0, " #")
+      print k ": " v (c ? substr($0, c) : "")
+      next
+    }
+    { print }' server.yml >"$tmp"
+  cat "$tmp" >server.yml && rm -f "$tmp"
+}
+
 port_in_use() {
   if command -v ss >/dev/null; then [[ -n $(ss -ltnH "sport = :$1") ]]
   elif command -v lsof >/dev/null; then lsof -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
@@ -102,20 +118,22 @@ cmd_setup() {
     env_set FORGE_PAGES_ENCRYPTION_KEY "$(openssl rand -base64 32)"
     info "generated FORGE_PAGES_ENCRYPTION_KEY (keep a copy with your backups)"
   fi
-  if ! $LOCAL; then
-    local base email answer
-    base=$(env_get BASE_DOMAIN)
-    read -r -p "Base domain [${base:-pages.example.com}]: " answer
-    base=${answer:-${base:-pages.example.com}}
-    env_set BASE_DOMAIN "$base"
-    env_set PUBLIC_URL "https://$base"
-    email=$(env_get ACME_EMAIL)
-    read -r -p "ACME e-mail [${email}]: " answer
-    env_set ACME_EMAIL "${answer:-$email}"
-  fi
   if [[ ! -f server.yml ]]; then
     cp server.example.yml server.yml
     info "created server.yml"
+  fi
+  if ! $LOCAL; then
+    local base email answer
+    base=$(yml_get base_domain)
+    # Older setups kept the domain in .env and referenced it as ${BASE_DOMAIN}.
+    [[ $base != *'${'* ]] || base=$(env_get BASE_DOMAIN)
+    read -r -p "Base domain [${base:-pages.example.com}]: " answer
+    base=${answer:-${base:-pages.example.com}}
+    yml_set base_domain "$base"
+    yml_set public_url "https://$base"
+    email=$(env_get ACME_EMAIL)
+    read -r -p "ACME e-mail [${email}]: " answer
+    env_set ACME_EMAIL "${answer:-$email}"
   fi
   if [[ -t 0 ]]; then
     "${EDITOR:-vi}" .env

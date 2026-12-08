@@ -2,15 +2,15 @@
 
 Production setup for a [forge-pages](https://github.com/forge-pages/forge-pages) server: the server container plus Caddy, which terminates TLS with on-demand certificates. Mirrored from `infrastructure/` in the main repository.
 
-| File                 | Purpose                                                                                   |
-| -------------------- | ----------------------------------------------------------------------------------------- |
-| `_base.yml`          | forge-pages server + Caddy on an internal network; only Caddy is published                |
-| `prod.yml`           | Ports 80/443 and the production `Caddyfile`                                               |
-| `local.yml`          | Same stack on `https://pages.localhost` with Caddy's local CA                             |
-| `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                                  |
-| `.env.example`       | Domains, ACME e-mail, encryption key, OAuth credentials (only `ACME_EMAIL` reaches Caddy) |
-| `server.example.yml` | Server config (forges, limits); secrets come from `.env`                                  |
-| `fp-infra`           | Helper script for setup, start/stop, update and backups                                   |
+| File                 | Purpose                                                                                |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| `_base.yml`          | forge-pages server + Caddy on an internal network; only Caddy is published             |
+| `prod.yml`           | Ports 80/443 and the production `Caddyfile`                                            |
+| `local.yml`          | Same stack on `https://pages.localhost` with Caddy's local CA                          |
+| `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                               |
+| `.env.example`       | Secrets (encryption key, OAuth credentials, backup passphrase) and Caddy's ACME e-mail |
+| `server.example.yml` | All server settings (URL, domain, forges, limits); references the secrets in `.env`    |
+| `fp-infra`           | Helper script for setup, start/stop, update and backups                                |
 
 ## Install
 
@@ -19,7 +19,7 @@ Requirements: a Linux host with Docker (Compose v2), ports 80 and 443 reachable,
 ```sh
 git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages
 ./fp-infra checkout  # newest stable release (else the newest pre-release), or ./fp-infra checkout <tag>
-./fp-infra setup     # .env + server.yml, encryption key, base domain, ACME e-mail
+./fp-infra setup     # server.yml + .env: base domain, encryption key, ACME e-mail
 ./fp-infra start
 ```
 
@@ -36,7 +36,7 @@ The wildcard also matches preview hosts like `pr-42.docs.pages.example.com`. Use
 
 ### OAuth apps
 
-Create one OAuth app per forge in `server.yml`, with the callback URL `<PUBLIC_URL>/auth/<forge host>/callback` (e.g. `https://pages.example.com/auth/github.com/callback`), and put the client ID and secret into `.env`. Per-forge details (scopes, GitHub device flow): see the [forge setup guide](https://github.com/forge-pages/forge-pages/blob/main/docs/guides/forges.md).
+Create one OAuth app per forge in `server.yml`, with the callback URL `<public_url>/auth/<forge host>/callback` (e.g. `https://pages.example.com/auth/github.com/callback`), and put the client ID and secret into `.env`. Per-forge details (scopes, GitHub device flow): see the [forge setup guide](https://github.com/forge-pages/forge-pages/blob/main/docs/guides/forges.md).
 
 ### Claim the server
 

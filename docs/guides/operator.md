@@ -27,7 +27,7 @@ git checkout "${tag:-$(git -c versionsort.suffix=- tag --sort=-v:refname | head 
 ./fp-infra start
 ```
 
-`setup` creates `.env` (mode 0600) and `server.yml`, generates `FORGE_PAGES_ENCRYPTION_KEY`, asks for the base domain and ACME e-mail, and checks ports 80/443. Remove forges you don't use from `server.yml`. All settings are documented in [spec 5.1](../spec/05-configuration.md#51-server-config); every key can be overridden with `FORGE_PAGES_<KEY>` env vars.
+`setup` creates `server.yml` and `.env` (mode 0600), writes the base domain into `server.yml`, generates `FORGE_PAGES_ENCRYPTION_KEY`, asks for the ACME e-mail, and checks ports 80/443. `server.yml` holds every server setting; `.env` holds only secrets (referenced from `server.yml` as `${VAR}`) and the values Caddy and `fp-infra` read. Remove forges you don't use from `server.yml`. All settings are documented in [spec 5.1](../spec/05-configuration.md#51-server-config); every key can be overridden with `FORGE_PAGES_<KEY>` env vars.
 
 ### Without docker compose
 
