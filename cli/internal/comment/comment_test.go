@@ -41,7 +41,7 @@ func TestUpsertPages(t *testing.T) {
 			"GITHUB_EVENT_NAME": "pull_request", "GITHUB_TOKEN": "ghs_x", "GITHUB_API_URL": srv.URL,
 		}[k]
 	})
-	if err := Upsert(context.Background(), env, Body(Info{URL: "https://pr-9.docs.test", SHA: strings.Repeat("a", 40), Time: time.Now()})); err != nil {
+	if err := Upsert(context.Background(), env, Body(Info{URL: "https://pr-9--docs.test", SHA: strings.Repeat("a", 40), Time: time.Now()})); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{

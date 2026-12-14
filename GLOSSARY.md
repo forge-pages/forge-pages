@@ -67,7 +67,7 @@ The single branch allowed to deploy production for a project.
 _Avoid_: Default branch (that's a forge concept and may differ), main
 
 **Preview**:
-A temporary environment for one open pull/merge request, reachable at `pr-<number>.<project name>`.
+A temporary environment for one open pull/merge request, reachable at `pr-<number>--<project name>`.
 _Avoid_: Review app, staging, branch deploy
 
 **Rollback**:

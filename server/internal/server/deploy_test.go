@@ -59,16 +59,16 @@ func TestDeployFlow(t *testing.T) {
 	if code, _ := e.body(docs, "/about"); code != 200 {
 		t.Fatalf("clean URL /about = %d", code)
 	}
-	if code, _ := e.body("pr-1."+docs, "/"); code != 404 {
+	if code, _ := e.body("pr-1--"+docs, "/"); code != 404 {
 		t.Fatalf("missing preview = %d", code)
 	}
 
 	// A PR pipeline deploys a preview, automatically.
 	res = e.mustDeploy(e.mint("acme/docs", pr(5)), apitypes.DeployRequest{}, site{"index.html": "preview"})
-	if res.Environment != "pr-5" || res.URL != e.siteURL("pr-5."+docs) {
+	if res.Environment != "pr-5" || res.URL != e.siteURL("pr-5--"+docs) {
 		t.Fatalf("unexpected preview result %+v", res)
 	}
-	resp := e.get("pr-5."+docs, "/")
+	resp := e.get("pr-5--"+docs, "/")
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Robots-Tag") != "noindex" {
 		t.Fatalf("preview: %d, X-Robots-Tag %q", resp.StatusCode, resp.Header.Get("X-Robots-Tag"))
 	}
@@ -104,7 +104,7 @@ func TestDeployFlow(t *testing.T) {
 	if !del.Deleted {
 		t.Fatal("preview not deleted")
 	}
-	if code, _ := e.body("pr-5."+docs, "/"); code != 404 {
+	if code, _ := e.body("pr-5--"+docs, "/"); code != 404 {
 		t.Fatalf("deleted preview still serves: %d", code)
 	}
 	e.must(e.call("DELETE", "/api/v1/projects/_/previews/5", e.mint("acme/docs", pr(5)), nil, &del))
@@ -225,7 +225,7 @@ func TestRecreatedPreviewUsesCurrentConfig(t *testing.T) {
 	e.enable(admin, "fakeforge/acme")
 	token := e.mint("acme/docs", pr(5))
 	first := e.mustDeploy(token, apitypes.DeployRequest{Config: repoconfig.Repo{SPA: true}}, site{"index.html": "old"})
-	host := "pr-5." + docs
+	host := "pr-5--" + docs
 	if code, _ := e.body(host, "/route"); code != http.StatusOK {
 		t.Fatalf("expected SPA fallback, got %d", code)
 	}
@@ -285,7 +285,7 @@ func TestRetentionGCAndRollback(t *testing.T) {
 	}
 	e.clock.Advance(8 * 24 * time.Hour)
 	e.srv.Deploy.GC(context.Background())
-	if code, _ := e.body("pr-8."+docs, "/"); code != 404 {
+	if code, _ := e.body("pr-8--"+docs, "/"); code != 404 {
 		t.Fatalf("expired preview still serves: %d", code)
 	}
 	if code, _ := e.body(docs, "/"); code != 200 {

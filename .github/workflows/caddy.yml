@@ -1,0 +1,63 @@
+name: caddy
+
+# Builds Caddy with the Porkbun DNS module (infrastructure/caddy) for the versions pinned in
+# infrastructure/versions.env, and publishes it as ghcr.io/forge-pages/caddy:<caddy>-porkbun-<module>.
+# Pull requests only build. A published tag is never overwritten, so a release always gets the image it
+# was tested with.
+on:
+  pull_request:
+    paths: ["infrastructure/caddy/**", "infrastructure/versions.env", ".github/workflows/caddy.yml"]
+  push:
+    branches: [main]
+    paths: ["infrastructure/caddy/**", "infrastructure/versions.env", ".github/workflows/caddy.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: build and publish
+        env:
+          EVENT: ${{ github.event_name }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          set -a
+          . infrastructure/versions.env
+          set +a
+          image="ghcr.io/forge-pages/caddy:${CADDY_VERSION}-porkbun-${CADDY_PORKBUN_VERSION}"
+          push=false
+          if [ "$EVENT" != pull_request ]; then
+            if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+              echo "$image already exists"
+              exit 0
+            fi
+            push=true
+          fi
+          docker buildx build infrastructure/caddy \
+            --platform linux/amd64,linux/arm64 \
+            --build-arg "CADDY_VERSION=$CADDY_VERSION" \
+            --build-arg "CADDY_PORKBUN_VERSION=$CADDY_PORKBUN_VERSION" \
+            --label org.opencontainers.image.title=forge-pages-caddy \
+            --label "org.opencontainers.image.description=Caddy with the Porkbun DNS module, for forge-pages" \
+            --label org.opencontainers.image.source=https://github.com/forge-pages/forge-pages \
+            --label "org.opencontainers.image.version=${CADDY_VERSION}-porkbun-${CADDY_PORKBUN_VERSION}" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --label org.opencontainers.image.licenses=Apache-2.0 \
+            --tag "$image" \
+            --output "type=image,push=$push"
+          echo "built $image (pushed: $push)"

@@ -59,8 +59,10 @@ A non-primary domain that serves the site instead of redirecting means the prima
 
 ## Certificates
 
-- Caddy only gets certificates for hosts `/tls/ask` approves: the base domain, existing projects and previews, and verified custom domains. A typo'd host gets no certificate by design.
-- Hitting Let's Encrypt rate limits with many previews: Caddy falls back to ZeroSSL. Consider a DNS-01 wildcard for `*.pages.example.com` (production hosts).
+- The base domain and every site under it share one wildcard certificate. If it's missing, check `./fp-infra logs caddy` for DNS-01 errors: wrong `PORKBUN_API_KEY`/`PORKBUN_API_SECRET_KEY`, or **API Access** not enabled for the domain in Porkbun.
+- DNS-01 times out: Porkbun's nameservers can take a while to publish the challenge record. Raise `propagation_timeout` or add `propagation_delay 60s` in the `tls` block of the `Caddyfile`.
+- Custom domains get certificates only once `/tls/ask` approves them, i.e. once verified. A typo'd host gets no certificate by design.
+- Hosts two levels below the base domain (the old preview scheme `pr-42.docs.pages.example.com`) get no certificate and no site. Previews are at `pr-42--docs.pages.example.com`.
 
 ## Login
 

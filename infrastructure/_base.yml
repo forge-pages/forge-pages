@@ -15,6 +15,9 @@ services:
       FORGE_PAGES_LISTEN: ":8080"
       FORGE_PAGES_INTERNAL_LISTEN: ":8081" # only reachable on the internal network, never published
       FORGE_PAGES_DATA_DIR: /data
+      # Only Caddy gets the DNS API keys: the server handles untrusted uploads and never needs them.
+      PORKBUN_API_KEY: ""
+      PORKBUN_API_SECRET_KEY: ""
     volumes:
       - forge-pages-data:/data
       - ./server.yml:/etc/forge-pages/server.yml:ro
@@ -27,9 +30,11 @@ services:
       retries: 3
 
   caddy:
-    image: ${CADDY_IMAGE:?set in versions.env}
+    # Caddy with the Porkbun DNS module (caddy/Dockerfile); CADDY_IMAGE in .env overrides it.
+    image: ${CADDY_IMAGE:-ghcr.io/forge-pages/caddy:${CADDY_VERSION}-porkbun-${CADDY_PORKBUN_VERSION}}
     restart: unless-stopped
-    # Only what the Caddyfile reads; .env also holds the encryption key and OAuth secrets.
+    # Only what the Caddyfile reads (prod.yml adds the base domain and the Porkbun keys); .env also
+    # holds the encryption key and OAuth secrets.
     environment:
       ACME_EMAIL: ${ACME_EMAIL:-}
     volumes:

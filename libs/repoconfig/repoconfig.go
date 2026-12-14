@@ -106,7 +106,11 @@ var forbiddenHeaders = map[string]bool{
 	"Set-Cookie": true, "Content-Length": true,
 }
 
-// ValidLabel reports whether s is a valid DNS label for a project name.
+// MaxNameLen is the longest project name. Preview hosts are "pr-<n>--<name>" (ADR-0003), and with PR
+// numbers of up to 10 digits that label must stay within the 63-character DNS label limit.
+const MaxNameLen = 63 - len("pr-") - 10 - len("--")
+
+// ValidLabel reports whether s is a valid DNS label.
 func ValidLabel(s string) bool { return labelRe.MatchString(s) }
 
 // ValidDomain reports whether s looks like a fully qualified host name.
@@ -154,8 +158,8 @@ func (r *Repo) check() error {
 	var errs []string
 	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
 
-	if r.Name != "" && !ValidLabel(r.Name) {
-		add("name %q must be a DNS label: lowercase letters, digits and '-', at most 63 characters", r.Name)
+	if r.Name != "" && (!ValidLabel(r.Name) || len(r.Name) > MaxNameLen) {
+		add("name %q must be a DNS label: lowercase letters, digits and '-', at most %d characters", r.Name, MaxNameLen)
 	}
 	if r.Domain != "" {
 		add("set either domain or domains, not both")

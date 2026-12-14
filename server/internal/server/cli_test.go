@@ -104,7 +104,7 @@ func TestCLIDeployFromGitHubActions(t *testing.T) {
 	if len(comments) != 1 {
 		t.Fatalf("want 1 sticky comment, got %d", len(comments))
 	}
-	if !strings.Contains(comments[0].Body, previewCommentMarker) || !strings.Contains(comments[0].Body, e.siteURL("pr-9."+docs)) {
+	if !strings.Contains(comments[0].Body, previewCommentMarker) || !strings.Contains(comments[0].Body, e.siteURL("pr-9--"+docs)) {
 		t.Fatalf("comment body:\n%s", comments[0].Body)
 	}
 
@@ -112,7 +112,7 @@ func TestCLIDeployFromGitHubActions(t *testing.T) {
 	if _, errOut, err := e.runCLI(vars, "deploy", "--delete", "--server", e.url); err != nil {
 		t.Fatalf("delete: %v\n%s", err, errOut)
 	}
-	if code, _ := e.body("pr-9."+docs, "/"); code != 404 {
+	if code, _ := e.body("pr-9--"+docs, "/"); code != 404 {
 		t.Fatalf("preview still serves: %d", code)
 	}
 	comments = e.ff.Comments("acme/docs", 9)
@@ -146,7 +146,7 @@ func TestCLICleansUpMergedGitHubPreview(t *testing.T) {
 	if _, stderr, err := e.runCLI(vars, "deploy", "--delete", "--server", e.url, "--no-comment"); err != nil {
 		t.Fatalf("cleanup: %v\n%s", err, stderr)
 	}
-	if code, _ := e.body("pr-9."+docs, "/"); code != 404 {
+	if code, _ := e.body("pr-9--"+docs, "/"); code != 404 {
 		t.Fatalf("preview still serves: %d", code)
 	}
 }

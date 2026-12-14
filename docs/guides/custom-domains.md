@@ -1,6 +1,6 @@
 # Custom domains
 
-Serve a project's **production** site on your own hostnames, e.g. `docs.tool.com` instead of `docs.pages.example.com`, plus `www.docs.tool.com` or `docs.dev` redirecting to it. Previews always stay on the base domain (`pr-42.docs.pages.example.com`). Reference: [spec 4.3](../spec/04-routing-and-serving.md#43-custom-domains), [ADR-0010](../adr/0010-multiple-custom-domains.md).
+Serve a project's **production** site on your own hostnames, e.g. `docs.tool.com` instead of `docs.pages.example.com`, plus `www.docs.tool.com` or `docs.dev` redirecting to it. Previews always stay on the base domain (`pr-42--docs.pages.example.com`). Reference: [spec 4.3](../spec/04-routing-and-serving.md#43-custom-domains), [ADR-0010](../adr/0010-multiple-custom-domains.md).
 
 Examples below use the project `docs` on the server `pages.example.com`. Find your project name with `git pages project list`; it's also the first label of your production URL.
 
@@ -113,4 +113,4 @@ Domains are verified one by one. While the primary isn't verified yet, the other
 
 - The server checks DNS with its own resolver. If the base domain doesn't resolve to the public IPs from inside the host (split DNS, NAT), set `domains.server_addresses` in `server.yml`.
 - `domains.max_per_project` (default 5) caps how many domains, and so certificates, one project can claim.
-- The reverse proxy needs on-demand TLS gated by `/tls/ask`. The shipped [`Caddyfile`](../../infrastructure/Caddyfile) does this already.
+- The reverse proxy needs on-demand TLS gated by `/tls/ask` for custom domains (the wildcard certificate only covers the base domain). The shipped [`Caddyfile`](../../infrastructure/Caddyfile) does this already.

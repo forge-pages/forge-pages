@@ -27,9 +27,9 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestDefaultsLong(t *testing.T) {
-	long := strings.Repeat("a", 40) + "/" + strings.Repeat("b", 40)
+	long := strings.Repeat("a", 30) + "/" + strings.Repeat("b", 30)
 	got := Defaults("github.com", long)[1]
-	if len(got) != 63 {
+	if len(got) != MaxLen {
 		t.Fatalf("len = %d (%q)", len(got), got)
 	}
 	if err := Validate(got); err != nil {
@@ -40,23 +40,23 @@ func TestDefaultsLong(t *testing.T) {
 		t.Fatal("hash must include the forge host")
 	}
 	// prefix ending in '-' is trimmed before the hash
-	p := strings.Repeat("a", 55) + "/" + strings.Repeat("b", 20)
+	p := strings.Repeat("a", 20) + "/" + strings.Repeat("b", MaxLen-8) // the cut lands right after the "-"
 	if got := Defaults("github.com", p)[1]; strings.Contains(got, "--") {
 		t.Fatalf("double dash in %q", got)
 	}
 	// an over-long repo name is hashed too
-	if got := Defaults("github.com", "acme/"+strings.Repeat("c", 70))[0]; len(got) != 63 {
+	if got := Defaults("github.com", "acme/"+strings.Repeat("c", 70))[0]; len(got) != MaxLen {
 		t.Fatalf("len = %d (%q)", len(got), got)
 	}
 }
 
 func TestValidate(t *testing.T) {
-	for _, bad := range []string{"", "api", "www", "-x", "x-", "UPPER", "a_b", strings.Repeat("a", 64), "xn--abc"} {
+	for _, bad := range []string{"", "api", "www", "-x", "x-", "UPPER", "a_b", strings.Repeat("a", MaxLen+1), "xn--abc", "pr-1--docs", "pr-0--x"} {
 		if Validate(bad) == nil {
 			t.Errorf("Validate(%q) should fail", bad)
 		}
 	}
-	for _, good := range []string{"docs", "docs-acme", "a", "pr-1"} {
+	for _, good := range []string{"docs", "docs-acme", "a", "pr-1", "pr-1-docs", "a--b", strings.Repeat("a", MaxLen)} {
 		if err := Validate(good); err != nil {
 			t.Errorf("Validate(%q): %v", good, err)
 		}

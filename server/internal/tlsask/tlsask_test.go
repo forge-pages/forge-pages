@@ -34,8 +34,8 @@ func TestExists(t *testing.T) {
 		t.Fatal(err)
 	}
 	for host, want := range map[string]bool{
-		"pages.test": true, "docs.pages.test": true, "pr-2.docs.pages.test": true, "docs.tool.com": true, "Docs.Tool.Com.": true,
-		"api.example": true, "pr-3.docs.pages.test": false, "nope.pages.test": false, "evil.com": false, "a.b.c.pages.test": false,
+		"pages.test": true, "docs.pages.test": true, "pr-2--docs.pages.test": true, "docs.tool.com": true, "Docs.Tool.Com.": true,
+		"api.example": true, "pr-3--docs.pages.test": false, "nope.pages.test": false, "evil.com": false, "a.b.c.pages.test": false, "pr-2.docs.pages.test": false,
 	} {
 		if got, err := Exists(ctx, st, "pages.test", host, map[string]bool{"api.example": true}); got != want || err != nil {
 			t.Errorf("Exists(%q) = %v, %v", host, got, err)

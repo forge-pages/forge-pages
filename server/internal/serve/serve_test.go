@@ -169,9 +169,9 @@ func TestServingRules(t *testing.T) {
 		{"spa fallback", "app.pages.test", "/some/route", want{status: 200, body: "spa-shell"}},
 		{"spa clean urls off", "app.pages.test", "/about", want{status: 200, body: "spa-shell"}},
 		{"spa ignores extensions", "app.pages.test", "/missing.js", want{status: 404}},
-		{"preview", "pr-3.app.pages.test", "/", want{status: 200, body: "preview-3", headers: map[string]string{"X-Robots-Tag": "noindex"}}},
-		{"preview 404 has robots", "pr-3.app.pages.test", "/nope", want{status: 404, headers: map[string]string{"X-Robots-Tag": "noindex"}}},
-		{"unknown preview", "pr-4.app.pages.test", "/", want{status: 404, body: "There's nothing here"}},
+		{"preview", "pr-3--app.pages.test", "/", want{status: 200, body: "preview-3", headers: map[string]string{"X-Robots-Tag": "noindex"}}},
+		{"preview 404 has robots", "pr-3--app.pages.test", "/nope", want{status: 404, headers: map[string]string{"X-Robots-Tag": "noindex"}}},
+		{"unknown preview", "pr-4--app.pages.test", "/", want{status: 404, body: "There's nothing here"}},
 		{"unknown project", "nope.pages.test", "/", want{status: 404, body: "There's nothing here"}},
 		{"builtin 404", "bare.pages.test", "/missing", want{status: 404, body: "There's nothing here"}},
 		{"invalid host", "a.b.c.pages.test", "/", want{status: 404}},
@@ -291,7 +291,7 @@ func TestRedirectToPrimaryDomain(t *testing.T) {
 	if w := f.get(http.MethodPost, "www.tool.com", "/"); w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST: %d", w.Code)
 	}
-	for host, want := range map[string]string{"tool.com": "prod", "docs.pages.test": "prod", "pr-2.docs.pages.test": "pr2"} {
+	for host, want := range map[string]string{"tool.com": "prod", "docs.pages.test": "prod", "pr-2--docs.pages.test": "pr2"} {
 		if w := f.get(http.MethodGet, host, "/"); w.Code != 200 || w.Body.String() != want {
 			t.Errorf("%s: %d %q, want %q", host, w.Code, w.Body.String(), want)
 		}

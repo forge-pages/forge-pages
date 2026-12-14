@@ -26,7 +26,7 @@ The server and the CLI only talk over the HTTP API. `server/internal` and `cli/i
 make dev-deps        # caddy + fakeforge (run config "Dependency Containers")
 make run             # server on :8080 / internal :8081 (run config "Server")
 make deploy-example  # → http://docs.pages.localhost:8080
-make deploy-preview  # → http://pr-1.docs.pages.localhost:8080
+make deploy-preview  # → http://pr-1--docs.pages.localhost:8080
 ```
 
 `*.localhost` resolves to loopback everywhere, so no `/etc/hosts` changes are needed. Through Caddy the same hosts work on `https://` (run `caddy trust` once, or accept the warning).

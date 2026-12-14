@@ -8,13 +8,13 @@ With base domain `pages.example.com` and repo `github.com/acme/docs`:
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `pages.example.com`                                          | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response                                  |
 | `docs.pages.example.com`                                     | Production of the project                                                                                           |
-| `pr-42.docs.pages.example.com`                               | Preview for PR/MR #42                                                                                               |
+| `pr-42--docs.pages.example.com`                              | Preview for PR/MR #42                                                                                               |
 | `docs.tool.com`                                              | Production, via a verified custom domain                                                                            |
 | `www.docs.tool.com`                                          | `302` to the same path on the primary custom domain `docs.tool.com`, once that is verified                          |
 | `localhost`, an IP, a single-label name (`forge-pages:8080`) | The server itself, when it isn't a site (direct access: health checks, a CLI on the same host or container network) |
 | anything else                                                | `404` (built-in page)                                                                                               |
 
-The preview prefix is always `pr-<n>`, including for GitLab merge requests. Rationale and trade-offs: [ADR-0003](../adr/0003-hostname-scheme.md).
+The preview prefix is always `pr-<n>--`, including for GitLab merge requests. Every site is one level below the base domain, so one `*.pages.example.com` certificate covers all of them. Rationale and trade-offs: [ADR-0003](../adr/0003-hostname-scheme.md).
 
 ## 4.2 Project names
 
@@ -22,8 +22,8 @@ The default is the repository name, `<repo>`. If that name is already taken or r
 
 - The owner path is the namespace path, **innermost segment first** for GitLab subgroups: `gitlab.com/acme/web/docs` → `docs`, or `docs-web-acme` if `docs` is taken.
 - Normalized to a DNS label: lowercase, any character outside `[a-z0-9-]` → `-`, runs of `-` collapsed, leading/trailing `-` trimmed.
-- If longer than 63 characters, it's truncated to 56 characters + `-` + a 6-hex hash of the full repo path.
-- Reserved names (`api`, `www`, `admin`, `auth`, `_*`, …) are never used: `acme/api` gets `api-acme`.
+- If longer than 48 characters, it's truncated to 41 characters + `-` + a 6-hex hash of the full repo path. The limit leaves room for the `pr-<n>--` preview prefix within the 63-character DNS label limit.
+- Reserved names (`api`, `www`, `admin`, `auth`, `_*`, `pr-<digits>--*`, …) are never used: `acme/api` gets `api-acme`.
 
 **Binding.** The first project to use a name binds it permanently (until the project is deleted). A rename of the repo or owner does **not** change the name. Default names pick the first free candidate, so `github.com/acme/docs` deployed first gets `docs` and `github.com/alice/docs` deployed later gets `docs-alice`. If both candidates are taken (e.g. a third `acme/docs` after `github.com/acme/docs` got `docs` and `gitlab.com/acme/docs` got `docs-acme`), or a `name:` override is taken, the deploy fails with:
 
@@ -52,17 +52,17 @@ error: project name "docs-acme" is already used by gitlab.com/acme/docs.
 
 The server speaks **plain HTTP only**. TLS is the reverse proxy's job ([ADR-0004](../adr/0004-tls-via-reverse-proxy-caddy.md)). **Caddy is the reference proxy**, and the project ships a Caddyfile and docker-compose.
 
-- The server exposes `GET /tls/ask?domain=<host>` on a **separate internal listener** (default `127.0.0.1:8081`, never public). It returns `200` only for:
+- **Base domain and sites**: one wildcard certificate for `pages.example.com` and `*.pages.example.com`, obtained via the ACME DNS-01 challenge. It covers production (`docs.pages.example.com`) and previews (`pr-42--docs.pages.example.com`). The reference stack uses Caddy with the Porkbun DNS module; other DNS providers need Caddy built with their module.
+- **Custom domains**: certificates are issued per host on first request (Caddy's `on_demand_tls`, HTTP-01). Before issuing, Caddy asks `GET /tls/ask?domain=<host>` on the server's **separate internal listener** (default `127.0.0.1:8081`, never public). It returns `200` only for:
   - the base domain,
   - `<project name>.<base>` for existing projects,
-  - `pr-<n>.<project name>.<base>` for existing previews,
+  - `pr-<n>--<project name>.<base>` for existing previews,
   - verified custom domains.
-- Caddy's `on_demand_tls` uses this endpoint, so certificates are issued per host on first request.
-- **Certificate volume**: two-level preview hosts can't share a single `*.pages.example.com` wildcard, so each preview gets its own certificate. Let's Encrypt allows a limited number of new certificates per registered domain per week. Mitigations:
-  - Caddy falls back to ZeroSSL automatically.
-  - Operators can optionally add a DNS-01 wildcard `*.pages.example.com` for production hosts.
-  - Using a dedicated registered domain for pages is recommended (see [Security](08-security.md)).
-- **DNS**: the operator creates `pages.example.com` and `*.pages.example.com`. Per RFC 4592 the wildcard also matches `pr-42.docs.pages.example.com`, because the intermediate name doesn't exist explicitly. Behaviour should be verified per DNS provider.
+
+  With the wildcard in place, Caddy only asks for custom domains; the base-domain answers keep `/tls/ask` usable for proxies without a wildcard.
+
+- Using a dedicated registered domain for pages is recommended (see [Security](08-security.md)).
+- **DNS**: the operator creates `pages.example.com` and `*.pages.example.com`, and gives the proxy API access to the zone for DNS-01.
 
 ## 4.5 Serving rules
 

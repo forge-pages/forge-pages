@@ -1,6 +1,8 @@
-# Production Caddyfile. Certificates are issued per host on first request, but only for
-# hosts forge-pages approves via its internal /tls/ask endpoint (base domain, existing
-# projects and previews, verified custom domains).
+# Production Caddyfile.
+# - The base domain and every site under it (<project>.<base>, previews pr-<n>--<project>.<base>) share one
+#   wildcard certificate, obtained via DNS-01 with the Porkbun API.
+# - Custom domains get a certificate on their first request, but only those forge-pages approves via its
+#   internal /tls/ask endpoint (verified domains).
 {
 	email {$ACME_EMAIL}
 	on_demand_tls {
@@ -8,10 +10,29 @@
 	}
 }
 
+(proxy) {
+	encode zstd gzip
+	reverse_proxy forge-pages:8080
+}
+
+{$BASE_DOMAIN}, *.{$BASE_DOMAIN} {
+	tls {
+		dns porkbun {
+			# Read at runtime, so the keys never end up in Caddy's autosaved config.
+			api_key {env.PORKBUN_API_KEY}
+			api_secret_key {env.PORKBUN_API_SECRET_KEY}
+		}
+		# Check the challenge record on public resolvers; Porkbun's nameservers can lag behind its API.
+		# If issuance times out, add `propagation_delay 60s` here.
+		resolvers 1.1.1.1 1.0.0.1
+	}
+	import proxy
+}
+
+# Custom domains.
 https:// {
 	tls {
 		on_demand
 	}
-	encode zstd gzip
-	reverse_proxy forge-pages:8080
+	import proxy
 }

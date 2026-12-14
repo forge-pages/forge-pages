@@ -53,6 +53,11 @@ dc() {
   [[ -f .env ]] || die ".env is missing; run ./fp-infra setup first"
   local overlay=prod.yml
   if $LOCAL; then overlay=local.yml; fi
+  # The Caddyfile needs the base domain, which lives in server.yml. Older setups reference
+  # ${BASE_DOMAIN} there and keep it in .env, which compose reads itself.
+  local base
+  base=$(yml_get base_domain 2>/dev/null || true)
+  if [[ -n $base && $base != *'${'* ]]; then export BASE_DOMAIN=$base; fi
   docker compose --env-file versions.env --env-file .env -f _base.yml -f "$overlay" "$@"
 }
 
@@ -134,6 +139,16 @@ cmd_setup() {
     email=$(env_get ACME_EMAIL)
     read -r -p "ACME e-mail [${email}]: " answer
     env_set ACME_EMAIL "${answer:-$email}"
+    # DNS-01 for the wildcard certificate; keys from https://porkbun.com/account/api, and the domain
+    # needs "API Access" enabled in Porkbun's domain management.
+    local key secret
+    key=$(env_get PORKBUN_API_KEY)
+    read -r -p "Porkbun API key [${key:+keep current}]: " answer
+    env_set PORKBUN_API_KEY "${answer:-$key}"
+    secret=$(env_get PORKBUN_API_SECRET_KEY)
+    read -r -s -p "Porkbun secret API key [${secret:+keep current}]: " answer
+    echo
+    env_set PORKBUN_API_SECRET_KEY "${answer:-$secret}"
   fi
   if [[ -t 0 ]]; then
     "${EDITOR:-vi}" .env
@@ -142,6 +157,9 @@ cmd_setup() {
   for port in 80 443; do
     if port_in_use "$port"; then warn "port $port is already in use; Caddy needs it"; fi
   done
+  if ! $LOCAL; then
+    info "enable API Access for the base domain in Porkbun (Domain Management → Details), or Caddy can't get its certificate"
+  fi
   info "next: point DNS for <base domain> and *.<base domain> at this host, then ./fp-infra start"
 }
 
@@ -256,8 +274,14 @@ cmd_update() {
 }
 
 cmd_version() {
+  local caddy
+  caddy=$(env_get CADDY_IMAGE)
   # shellcheck disable=SC1091
-  (set -a; . ./versions.env; echo "pinned: forge-pages $FORGE_PAGES_VERSION, $CADDY_IMAGE")
+  (
+    set -a
+    . ./versions.env
+    echo "pinned: forge-pages $FORGE_PAGES_VERSION, ${caddy:-ghcr.io/forge-pages/caddy:$CADDY_VERSION-porkbun-$CADDY_PORKBUN_VERSION}"
+  )
   dc exec -T forge-pages forge-pages-server version 2>/dev/null || echo "running: (server not running)"
 }
 

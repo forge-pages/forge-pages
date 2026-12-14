@@ -58,8 +58,8 @@ func TestCustomDomains(t *testing.T) {
 	if code, body := e.body("DOCS.example.org.", "/"); code != 200 || body != "docs" {
 		t.Fatalf("host normalisation: %d %q", code, body)
 	}
-	for _, d := range []string{"docs.example.org", docs, "pr-3." + docs} {
-		if c := tlsAsk(d); c != 200 && d != "pr-3."+docs {
+	for _, d := range []string{"docs.example.org", docs, "pr-3--" + docs} {
+		if c := tlsAsk(d); c != 200 && d != "pr-3--"+docs {
 			t.Fatalf("tls ask %s = %d", d, c)
 		}
 	}

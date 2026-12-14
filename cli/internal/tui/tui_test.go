@@ -96,7 +96,7 @@ func newHarness(t *testing.T, role string) *harness {
 			"name": "docs-acme", "forge": "fakeforge", "repo": "acme/docs", "production_branch": "main", "url": "https://docs-acme.pages.test", "active_deployment": 7, "previews": 1, "permission": "admin", "created_at": now,
 		},
 		"GET /api/v1/projects/docs-acme/previews": []map[string]any{
-			{"number": 4, "url": "https://pr-4.docs-acme.pages.test", "updated_at": now, "expires_at": now},
+			{"number": 4, "url": "https://pr-4--docs-acme.pages.test", "updated_at": now, "expires_at": now},
 		},
 		"DELETE /api/v1/projects/docs-acme/previews/4": nil,
 		"GET /api/v1/projects/docs-acme/tokens":        []map[string]any{},
@@ -363,7 +363,7 @@ func TestProjectActions(t *testing.T) {
 
 	// Delete a preview after confirming.
 	h.press("3")
-	h.wantView("pr-4", "https://pr-4.docs-acme.pages.test")
+	h.wantView("pr-4", "https://pr-4--docs-acme.pages.test")
 	h.press("d")
 	h.wantView("Delete preview pr-4 of docs-acme?")
 	h.press("y")

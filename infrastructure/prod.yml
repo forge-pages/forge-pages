@@ -1,9 +1,14 @@
-# Production: Caddy publishes 80/443 and issues certificates on demand (Let's Encrypt, ZeroSSL fallback).
+# Production: Caddy publishes 80/443, gets one wildcard certificate for the base domain via DNS-01
+# (Porkbun), and on-demand certificates for custom domains (Let's Encrypt, ZeroSSL fallback).
 services:
   caddy:
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    environment:
+      BASE_DOMAIN: ${BASE_DOMAIN:?fp-infra reads it from server.yml}
+      PORKBUN_API_KEY: ${PORKBUN_API_KEY:?set in .env}
+      PORKBUN_API_SECRET_KEY: ${PORKBUN_API_SECRET_KEY:?set in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

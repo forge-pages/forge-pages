@@ -46,7 +46,10 @@
 → Encrypted with `encryption_key_file`, used only for read operations, and refreshed or discarded on logout.
 
 **TLS certificate abuse via on-demand issuance.**
-→ `/tls/ask` approves only existing hosts and verified domains, and is reachable only on the internal listener.
+→ Sites under the base domain share one wildcard certificate and never trigger on-demand issuance. For other hosts, `/tls/ask` approves only verified custom domains (and existing hosts), and is reachable only on the internal listener.
+
+**Leaked DNS API credentials.**
+→ The DNS-01 credentials (Porkbun API keys in the reference stack) are passed only to the Caddy container. Enable API access only for the pages domain, so a leak can't touch other zones.
 
 **Unclaimed server.**
 → First login wins ([ADR-0008](../adr/0008-first-login-becomes-admin.md)). A loud startup warning appears until the server is claimed. Docs say to claim before exposing it.

@@ -1,25 +1,26 @@
 # forge-pages: docker compose deployment
 
-Production setup for a [forge-pages](https://github.com/forge-pages/forge-pages) server: the server container plus Caddy, which terminates TLS with on-demand certificates. Mirrored from `infrastructure/` in the main repository.
+Production setup for a [forge-pages](https://github.com/forge-pages/forge-pages) server: the server container plus Caddy, which terminates TLS with one DNS-01 wildcard certificate for the base domain (via Porkbun) and on-demand certificates for custom domains. Mirrored from `infrastructure/` in the main repository.
 
-| File                 | Purpose                                                                                |
-| -------------------- | -------------------------------------------------------------------------------------- |
-| `_base.yml`          | forge-pages server + Caddy on an internal network; only Caddy is published             |
-| `prod.yml`           | Ports 80/443 and the production `Caddyfile`                                            |
-| `local.yml`          | Same stack on `https://pages.localhost` with Caddy's local CA                          |
-| `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                               |
-| `.env.example`       | Secrets (encryption key, OAuth credentials, backup passphrase) and Caddy's ACME e-mail |
-| `server.example.yml` | All server settings (URL, domain, forges, limits); references the secrets in `.env`    |
-| `fp-infra`           | Helper script for setup, start/stop, update and backups                                |
+| File                 | Purpose                                                                                                  |
+| -------------------- | -------------------------------------------------------------------------------------------------------- |
+| `_base.yml`          | forge-pages server + Caddy on an internal network; only Caddy is published                               |
+| `prod.yml`           | Ports 80/443 and the production `Caddyfile`                                                              |
+| `local.yml`          | Same stack on `https://pages.localhost` with Caddy's local CA                                            |
+| `versions.env`       | Image pins (Forge Pages releases; Caddy and its Porkbun module via Renovate)                             |
+| `.env.example`       | Secrets (encryption key, OAuth credentials, backup passphrase, Porkbun API keys) and Caddy's ACME e-mail |
+| `server.example.yml` | All server settings (URL, domain, forges, limits); references the secrets in `.env`                      |
+| `fp-infra`           | Helper script for setup, start/stop, update and backups                                                  |
+| `caddy/Dockerfile`   | Caddy with the Porkbun DNS module, published as `ghcr.io/forge-pages/caddy`                              |
 
 ## Install
 
-Requirements: a Linux host with Docker (Compose v2), ports 80 and 443 reachable, `openssl` and `gpg`.
+Requirements: a Linux host with Docker (Compose v2), ports 80 and 443 reachable, `openssl` and `gpg`, and the pages domain's DNS at Porkbun.
 
 ```sh
 git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages
 ./fp-infra checkout  # newest stable release (else the newest pre-release), or ./fp-infra checkout <tag>
-./fp-infra setup     # server.yml + .env: base domain, encryption key, ACME e-mail
+./fp-infra setup     # server.yml + .env: base domain, encryption key, ACME e-mail, Porkbun API keys
 ./fp-infra start
 ```
 
@@ -32,7 +33,17 @@ pages.example.com.    A/AAAA  <server IP>
 *.pages.example.com.  A/AAAA  <server IP>
 ```
 
-The wildcard also matches preview hosts like `pr-42.docs.pages.example.com`. Use a **dedicated registered domain** for pages (not your company domain): sites are untrusted content and share that registrable domain.
+The wildcard also matches preview hosts like `pr-42--docs.pages.example.com`. Use a **dedicated registered domain** for pages (not your company domain): sites are untrusted content and share that registrable domain.
+
+### TLS
+
+Caddy gets one certificate for `pages.example.com` and `*.pages.example.com` via the DNS-01 challenge, so it needs API access to the domain at Porkbun:
+
+1. Create an API key at [porkbun.com/account/api](https://porkbun.com/account/api).
+2. Enable **API Access** for the pages domain in Porkbun's domain management.
+3. Enter the key and secret key when `./fp-infra setup` asks (stored in `.env` as `PORKBUN_API_KEY` / `PORKBUN_API_SECRET_KEY`).
+
+Custom domains get their own certificates over HTTP-01 on first request, once verified. For another DNS provider, build Caddy with its module (see `caddy/Dockerfile`), set `CADDY_IMAGE` in `.env` and change the `dns` block in the `Caddyfile`.
 
 ### OAuth apps
 
@@ -74,5 +85,6 @@ Backups include a copy of `.env`, which holds the encryption key for stored forg
 
 ## Security notes
 
-- The internal listener (`:8081`, `/tls/ask`) is only on the compose network. Never publish it: it decides which hosts get certificates.
+- The internal listener (`:8081`, `/tls/ask`) is only on the compose network. Never publish it: it decides which custom domains get certificates.
+- The Porkbun API keys are passed to the Caddy container only. Enable API access only for the pages domain.
 - The server never sets cookies on site hosts, and the API uses bearer tokens only.

@@ -9,10 +9,11 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Images pinned in infrastructure/versions.env (lines marked `# renovate`)",
+      "description": "Versions pinned in infrastructure/versions.env (annotated with `# renovate: datasource=… depName=…`)",
       "managerFilePatterns": ["/^infrastructure/versions\\.env$/"],
-      "matchStrings": ["(?<varName>[A-Z_]+_IMAGE)=\"(?<depName>[^:\"]+):(?<currentValue>[^\"]+)\"\\s*#\\s*renovate"],
-      "datasourceTemplate": "docker"
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n[A-Z_]+=\"(?<currentValue>[^\"]+)\""
+      ]
     }
   ],
   "packageRules": [
@@ -50,9 +51,9 @@
       "semanticCommitScope": "infra"
     },
     {
-      "matchPackageNames": ["caddy"],
+      "matchPackageNames": ["caddy", "github.com/caddy-dns/porkbun"],
       "groupName": "caddy",
-      "description": "Dev (compose-dev.yml) and production (infrastructure/versions.env) Caddy move together"
+      "description": "Dev (compose-dev.yml) and production (infrastructure/versions.env) Caddy and its Porkbun module move together; CI publishes the new image on merge"
     },
     {
       "matchManagers": ["nodenv"],

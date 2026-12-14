@@ -8,10 +8,11 @@ import (
 	"strings"
 
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
 )
 
-// MaxLen is the DNS label limit.
-const MaxLen = 63
+// MaxLen leaves room for the preview prefix "pr-<n>--" within the DNS label limit.
+const MaxLen = repoconfig.MaxNameLen
 
 var reserved = map[string]bool{
 	"api": true, "www": true, "admin": true, "auth": true, "login": true, "static": true,
@@ -43,7 +44,7 @@ func label(forgeHost, repoPath string, parts []string) string {
 	}
 	if len(name) > MaxLen {
 		sum := sha256.Sum256([]byte(strings.ToLower(forgeHost + "/" + strings.Trim(repoPath, "/"))))
-		name = strings.TrimRight(name[:56], "-") + "-" + hex.EncodeToString(sum[:])[:6]
+		name = strings.TrimRight(name[:MaxLen-7], "-") + "-" + hex.EncodeToString(sum[:])[:6]
 	}
 	return name
 }
@@ -70,8 +71,8 @@ func Normalize(s string) string {
 
 // Validate checks a (default or configured) project name.
 func Validate(name string) error {
-	if !repoconfig.ValidLabel(name) {
-		return fmt.Errorf("project name %q must be a DNS label: lowercase letters, digits and '-', at most 63 characters", name)
+	if !repoconfig.ValidLabel(name) || len(name) > MaxLen {
+		return fmt.Errorf("project name %q must be a DNS label: lowercase letters, digits and '-', at most %d characters", name, MaxLen)
 	}
 	if IsReserved(name) {
 		return fmt.Errorf("project name %q is reserved", name)
@@ -81,5 +82,5 @@ func Validate(name string) error {
 
 // IsReserved reports whether a name can't be used for projects.
 func IsReserved(name string) bool {
-	return reserved[name] || strings.HasPrefix(name, "_") || strings.HasPrefix(name, "xn--")
+	return reserved[name] || strings.HasPrefix(name, "_") || strings.HasPrefix(name, "xn--") || hosts.LooksLikePreview(name)
 }

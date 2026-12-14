@@ -371,7 +371,7 @@ func TestForgejoPullRequest(t *testing.T) {
 		Number int `json:"number"`
 	}
 	f.must("POST", "/repos/acme/docs/pulls", map[string]string{"head": branch, "base": "main", "title": "e2e " + branch}, &pr)
-	host := fmt.Sprintf("pr-%d.docs.%s", pr.Number, base)
+	host := fmt.Sprintf("pr-%d--docs.%s", pr.Number, base)
 
 	eventually(t, 5*time.Minute, "the preview deploy", func() (bool, string) {
 		code, body := site(host, "/e2e.html")
