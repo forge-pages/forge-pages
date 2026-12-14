@@ -144,7 +144,7 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 		apiHosts[h] = true
 	}
 	s.Public = logRequests(log, &serve.Handler{
-		Store: st, Sites: sites, BaseDomain: cfg.BaseDomain, APIHosts: apiHosts, API: a.Handler(), Log: log,
+		Store: st, Sites: sites, BaseDomain: cfg.BaseDomain, Scheme: cfg.PublicScheme(), APIHosts: apiHosts, API: a.Handler(), Log: log,
 	})
 
 	internal := http.NewServeMux()

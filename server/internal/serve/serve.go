@@ -83,6 +83,8 @@ type Handler struct {
 	Store      *store.Store
 	Sites      *sitestore.Store
 	BaseDomain string
+	// Scheme is the scheme of redirects to a project's primary domain (default https).
+	Scheme string
 	// APIHosts are hosts (besides the base domain) that serve the API, e.g. public_url's host.
 	APIHosts map[string]bool
 	API      http.Handler
@@ -137,6 +139,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row, err := h.Store.ResolveProductionByDomain(ctx, host)
+	if err == nil && row.PrimaryDomain != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		h.redirectToPrimary(w, r, *row.PrimaryDomain)
+		return
+	}
 	if store.IsNotFound(err) && (!strings.Contains(host, ".") || net.ParseIP(host) != nil) {
 		// Direct access by IP or a single-label name (localhost, a compose service name): the
 		// container healthcheck or a CLI on the same host/network. Custom domains always contain a dot.
@@ -144,6 +150,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.serveResolved(w, r, resolved{err: err, deploymentID: row.DeploymentID, config: row.Config})
+}
+
+// redirectToPrimary sends a request for one of a project's other custom domains to the same
+// path and query on its verified primary domain (ADR-0010).
+func (h *Handler) redirectToPrimary(w http.ResponseWriter, r *http.Request, primary string) {
+	scheme := h.Scheme
+	if scheme == "" {
+		scheme = "https"
+	}
+	http.Redirect(w, r, scheme+"://"+primary+r.URL.RequestURI(), http.StatusMovedPermanently) //nolint:gosec // G710: the host is the project's verified primary domain; the request only supplies path and query
 }
 
 // resolved is the outcome of looking up the environment a host serves.

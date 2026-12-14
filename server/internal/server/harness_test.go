@@ -89,6 +89,12 @@ func (d *fakeDNS) setCNAME(host, target string) {
 	d.mu.Unlock()
 }
 
+func (d *fakeDNS) setTXT(name string, values ...string) {
+	d.mu.Lock()
+	d.txt[name] = values
+	d.mu.Unlock()
+}
+
 func (d *fakeDNS) clear(host string) {
 	d.mu.Lock()
 	delete(d.cname, host)

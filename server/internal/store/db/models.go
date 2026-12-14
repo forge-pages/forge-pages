@@ -57,6 +57,9 @@ type Domain struct {
 	LastError     string
 	CreatedAt     int64
 	Challenge     string
+	Position      int64
+	NeedsTxt      int64
+	NeedsRouting  int64
 }
 
 type ForgeIdentity struct {

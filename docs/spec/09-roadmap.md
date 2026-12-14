@@ -11,7 +11,7 @@
 - [ ] Deploy pipeline: upload, safe extraction, atomic activation, retention, rollback
 - [ ] Project naming: `<repo>` (falls back to `<repo>-<owner>`), binding, `name:` override
 - [ ] Previews `pr-<n>`, explicit delete, TTL GC
-- [ ] Custom domains with DNS verification + `/tls/ask`
+- [ ] Custom domains with DNS verification + `/tls/ask`, several per project redirecting to a primary
 - [ ] Serving: clean URLs, SPA fallback, custom 404, redirects, headers
 - [ ] CLI: CI auto-detection, outputs, sticky preview comments (GitHub, GitLab, Forgejo)
 - [ ] GitHub/Forgejo composite action, GitLab CI/CD component
@@ -29,7 +29,6 @@
 - Branch previews and named previews.
 - Per-namespace quotas, Prometheus metrics, deploy audit log.
 - Precompressed assets (`.br`/`.gz`).
-- Multiple custom domains per project, `www` ↔ apex redirects.
 - Bot-based comments / GitHub App (if CI-token comments prove limiting).
 
 ## Resolved questions

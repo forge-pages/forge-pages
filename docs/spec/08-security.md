@@ -20,7 +20,7 @@
 → **Forgejo 15 tokens carry only paths.** The server resolves the repository on the forge, by path, at the time of each deploy, and binds by the IDs the forge returns. A token issued for `acme/docs` is therefore attributed to whatever repository has that path at deploy time; since tokens are short-lived (≤ `oidc.max_token_age`), the window is a rename or re-creation within minutes of the token being issued. IDs are never parsed out of names or `sub`.
 
 **A PR promotes itself to production or claims a domain or name.**
-→ Production requires `ref == refs/heads/<production branch>`, enforced server-side ([ADR-0007](../adr/0007-production-rules-enforced-server-side.md)). `name` and `domain` from the repo config are only applied on production deploys. A preview token can only write its own `pr-<n>` (GitHub: number taken from the token). On GitLab, MR numbers are CLI-supplied, so a pipeline in the same project could overwrite another MR's preview. That's accepted, because it requires write access to the same project.
+→ Production requires `ref == refs/heads/<production branch>`, enforced server-side ([ADR-0007](../adr/0007-production-rules-enforced-server-side.md)). `name` and `domains` from the repo config are only applied on production deploys. A preview token can only write its own `pr-<n>` (GitHub: number taken from the token). On GitLab, MR numbers are CLI-supplied, so a pipeline in the same project could overwrite another MR's preview. That's accepted, because it requires write access to the same project.
 
 **Fork PRs.**
 → GitHub doesn't grant `id-token: write` to `pull_request` runs from forks, so fork PRs get no preview. Docs **must warn against `pull_request_target`** for deploys, because it runs with base-repo credentials on untrusted code.

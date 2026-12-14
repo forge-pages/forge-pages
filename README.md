@@ -34,6 +34,7 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
    docs.pages.example.com          ← production (main)
    pr-42.docs.pages.example.com    ← preview for PR #42
    docs.tool.com                        ← custom domain → production
+   www.docs.tool.com                    ← 301 → docs.tool.com
 ```
 
 1. An **admin** runs the server. The first person to log in becomes admin, and invites everyone else.
@@ -86,7 +87,7 @@ include:
 **Repo config (optional)**: `forge-pages.yml`
 
 ```yaml
-domain: docs.tool.com
+domains: [docs.tool.com, www.docs.tool.com] # the first is primary; the others redirect to it
 spa: true
 ```
 

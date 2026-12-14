@@ -217,8 +217,8 @@ func runDeploy(ctx context.Context, g *Globals, env cienv.Env, o *deployOpts, di
 	if pr := previewNumber(res); meta.Target == apitypes.DeployTargetPreview && pr > 0 && o.comment != commentNever {
 		env.PRNumber = pr
 		var notes []string
-		if repoCfg.Name != "" || repoCfg.Domain != "" {
-			notes = append(notes, "`name`/`domain` in forge-pages.yml only take effect on production deploys, after merging.")
+		if repoCfg.Name != "" || len(repoCfg.Domains) > 0 {
+			notes = append(notes, "`name`/`domains` in forge-pages.yml only take effect on production deploys, after merging.")
 		}
 		postComment(ctx, g, env, comment.Info{
 			URL: res.URL, Project: res.Project, Environment: res.Environment, SHA: meta.CommitSHA, Time: time.Now(), Notes: notes,

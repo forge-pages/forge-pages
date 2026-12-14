@@ -436,20 +436,23 @@ func (q *Queries) ResolvePreviewByName(ctx context.Context, arg ResolvePreviewBy
 }
 
 const resolveProductionByDomain = `-- name: ResolveProductionByDomain :one
-SELECT p.id AS project_id, p.name, d.id AS deployment_id, d.config
+SELECT p.id AS project_id, p.name, d.id AS deployment_id, d.config, pm.domain AS primary_domain
 FROM domains m
 JOIN projects p ON p.id = m.project_id
 JOIN deployments d ON d.id = p.active_deployment_id
+LEFT JOIN domains pm ON pm.project_id = p.id AND pm.position = 0 AND pm.verified = 1 AND pm.id != m.id
 WHERE m.domain = ? AND m.verified = 1
 `
 
 type ResolveProductionByDomainRow struct {
-	ProjectID    int64
-	Name         string
-	DeploymentID int64
-	Config       string
+	ProjectID     int64
+	Name          string
+	DeploymentID  int64
+	Config        string
+	PrimaryDomain *string
 }
 
+// primary_domain is the project's verified primary domain, when the host isn't it (ADR-0010).
 func (q *Queries) ResolveProductionByDomain(ctx context.Context, domain string) (ResolveProductionByDomainRow, error) {
 	row := q.db.QueryRowContext(ctx, resolveProductionByDomain, domain)
 	var i ResolveProductionByDomainRow
@@ -458,6 +461,7 @@ func (q *Queries) ResolveProductionByDomain(ctx context.Context, domain string) 
 		&i.Name,
 		&i.DeploymentID,
 		&i.Config,
+		&i.PrimaryDomain,
 	)
 	return i, err
 }

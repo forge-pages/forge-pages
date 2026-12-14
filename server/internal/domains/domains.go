@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
@@ -41,94 +42,189 @@ func (s *Service) ProjectHost(p db.Project) string { return hosts.Site(p.Name, 0
 // Status is a domain's verification state for the API.
 type Status struct {
 	Domain        string
+	Primary       bool
 	Verified      bool
 	VerifiedAt    *int64
 	LastCheckedAt *int64
 	FailingSince  *int64
 	LastError     string
-	CNAMETarget   string
-	TXTRecord     string
-	TXTValue      string
+	// NeedsTXT and NeedsRouting tell which DNS records the last check found missing or wrong.
+	NeedsTXT     bool
+	NeedsRouting bool
+	CNAMETarget  string
+	TXTRecord    string
+	TXTValue     string
 }
 
 // StatusOf describes a domain claim.
 func (s *Service) StatusOf(p db.Project, d db.Domain) Status {
 	return Status{
-		Domain: d.Domain, Verified: d.Verified == 1, VerifiedAt: d.VerifiedAt, LastCheckedAt: d.LastCheckedAt,
-		FailingSince: d.FailingSince, LastError: d.LastError,
+		Domain: d.Domain, Primary: d.Position == 0, Verified: d.Verified == 1, VerifiedAt: d.VerifiedAt,
+		LastCheckedAt: d.LastCheckedAt, FailingSince: d.FailingSince, LastError: d.LastError,
+		NeedsTXT: d.NeedsTxt == 1, NeedsRouting: d.NeedsRouting == 1,
 		CNAMETarget: s.ProjectHost(p), TXTRecord: "_forge-pages." + d.Domain, TXTValue: d.Challenge,
 	}
 }
 
-// Apply applies the repo config's domain on a production deploy. It returns a human-readable note.
-func (s *Service) Apply(ctx context.Context, p db.Project, domain string) (string, error) {
-	cur, err := s.Store.GetProjectDomain(ctx, p.ID)
-	hasCur := err == nil
-	if err != nil && !store.IsNotFound(err) {
-		return "", err
-	}
-	if domain == "" {
-		if hasCur {
-			s.Log.Info("custom domain removed", "project", p.Name, "domain", cur.Domain)
-			return fmt.Sprintf("custom domain %s removed", cur.Domain), s.Store.DeleteProjectDomain(ctx, p.ID)
-		}
-		return "", nil
-	}
-	if hosts.UnderBase(domain, s.Cfg.BaseDomain) {
-		return fmt.Sprintf("domain %s ignored: it is under the base domain", domain), nil
-	}
-	if other, err := s.Store.GetVerifiedDomain(ctx, domain); err == nil && other.ProjectID != p.ID {
-		return fmt.Sprintf("domain %s is already verified by another project; it was not claimed", domain), nil
-	}
-	if !hasCur || cur.Domain != domain {
-		if cur, err = s.Store.ClaimDomain(ctx, db.ClaimDomainParams{
-			ProjectID: p.ID, Domain: domain, CreatedAt: s.Now().Unix(), Challenge: secretbox.RandomID(16),
-		}); err != nil {
-			return "", err
+// Apply reconciles the project's domain claims with the repo config's domains on a production
+// deploy (ADR-0010): listed domains keep their claim, new ones are claimed, unlisted ones are
+// released, and a domain's position is its index in the list (0 = primary). A domain that can't
+// be claimed is skipped with a note; the others still apply. It returns human-readable notes.
+func (s *Service) Apply(ctx context.Context, p db.Project, domains []string) ([]string, error) {
+	var notes []string
+	want := map[string]int64{} // domain → position
+	for i, domain := range domains {
+		switch {
+		case hosts.UnderBase(domain, s.Cfg.BaseDomain):
+			notes = append(notes, fmt.Sprintf("domain %s ignored: it is under the base domain", domain))
+		case len(want) >= s.Cfg.Domains.MaxPerProject:
+			notes = append(notes, fmt.Sprintf("domain %s ignored: a project can have at most %d custom domains", domain, s.Cfg.Domains.MaxPerProject))
+		default:
+			if other, err := s.Store.GetVerifiedDomain(ctx, domain); err == nil && other.ProjectID != p.ID {
+				notes = append(notes, fmt.Sprintf("domain %s is already verified by another project; it was not claimed", domain))
+				continue
+			} else if err != nil && !store.IsNotFound(err) {
+				return nil, err
+			}
+			want[domain] = int64(i)
 		}
 	}
+
+	var claims []db.Domain
+	err := s.Store.Tx(ctx, func(q *db.Queries) error {
+		cur, err := q.ListProjectDomains(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		have := map[string]bool{}
+		for _, d := range cur {
+			pos, ok := want[d.Domain]
+			if !ok {
+				if err := q.ReleaseDomain(ctx, d.ID); err != nil {
+					return err
+				}
+				s.Log.Info("custom domain removed", "project", p.Name, "domain", d.Domain)
+				notes = append(notes, fmt.Sprintf("custom domain %s removed", d.Domain))
+				continue
+			}
+			have[d.Domain] = true
+			if d.Position != pos {
+				if err := q.SetDomainPosition(ctx, db.SetDomainPositionParams{Position: pos, ID: d.ID}); err != nil {
+					return err
+				}
+				d.Position = pos
+			}
+			claims = append(claims, d)
+		}
+		for _, domain := range domains {
+			pos, ok := want[domain]
+			if !ok || have[domain] {
+				continue
+			}
+			d, err := q.ClaimDomain(ctx, db.ClaimDomainParams{
+				ProjectID: p.ID, Domain: domain, Position: pos, CreatedAt: s.Now().Unix(), Challenge: secretbox.RandomID(16),
+			})
+			if err != nil {
+				return err
+			}
+			claims = append(claims, d)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(claims, func(a, b db.Domain) int { return int(a.Position - b.Position) })
+
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	d, err := s.Check(cctx, p, cur)
-	if err != nil {
-		return "", err
+	for _, d := range claims {
+		d, err := s.Check(cctx, p, d)
+		if err != nil {
+			return nil, err
+		}
+		if d.Verified == 1 {
+			notes = append(notes, fmt.Sprintf("custom domain %s is verified", d.Domain))
+			continue
+		}
+		notes = append(notes, s.unverifiedNote(ctx, p, d))
 	}
-	if d.Verified == 1 {
-		return fmt.Sprintf("custom domain %s is verified", domain), nil
+	return notes, nil
+}
+
+// dnsCheck is the outcome of checking a claim's DNS records. The TXT record and the routing are
+// checked independently, so the result names every record the user still has to fix.
+type dnsCheck struct {
+	needsTXT, needsRouting bool
+	problems               []string
+}
+
+func (c dnsCheck) err() error {
+	if len(c.problems) == 0 {
+		return nil
 	}
+	return errors.New(strings.Join(c.problems, "; "))
+}
+
+// unverifiedNote tells why a claim isn't verified and which DNS records to add or fix.
+func (s *Service) unverifiedNote(ctx context.Context, p db.Project, d db.Domain) string {
 	st := s.StatusOf(p, d)
-	return fmt.Sprintf("custom domain %s is not verified yet (%s). Add TXT %s = %q and point %s at %s with a CNAME, or at this server with A/AAAA records.",
-		domain, d.LastError, st.TXTRecord, st.TXTValue, domain, st.CNAMETarget), nil
+	note := fmt.Sprintf("custom domain %s is not verified yet: %s.", d.Domain, d.LastError)
+	if st.NeedsTXT {
+		note += fmt.Sprintf(" Add TXT %s = %q.", st.TXTRecord, st.TXTValue)
+	}
+	if st.NeedsRouting {
+		note += " " + apitypes.RoutingStep(d.Domain, st.CNAMETarget, s.ServerAddresses(ctx))
+	}
+	return note
 }
 
 // verify checks DNS for a domain claim without touching the database.
-func (s *Service) verify(ctx context.Context, p db.Project, d db.Domain) error {
+func (s *Service) verify(ctx context.Context, p db.Project, d db.Domain) dnsCheck {
+	var c dnsCheck
 	r := s.Resolver
-	want := s.ProjectHost(p)
 	domain := d.Domain
-	cname, err := r.LookupCNAME(ctx, domain)
-	pointsToProject := err == nil && strings.EqualFold(strings.TrimSuffix(cname, "."), want)
-	txts, err := r.LookupTXT(ctx, "_forge-pages."+domain)
-	if err != nil || !slices.Contains(txts, d.Challenge) {
-		return fmt.Errorf("no TXT _forge-pages.%s = %q", domain, d.Challenge)
+	if txts, err := r.LookupTXT(ctx, "_forge-pages."+domain); err != nil || !slices.Contains(txts, d.Challenge) {
+		c.needsTXT = true
+		c.problems = append(c.problems, fmt.Sprintf("TXT record _forge-pages.%s is missing or has another value", domain))
 	}
-	if pointsToProject {
-		return nil
+	if cname, err := r.LookupCNAME(ctx, domain); err == nil && strings.EqualFold(strings.TrimSuffix(cname, "."), s.ProjectHost(p)) {
+		return c
 	}
 	addrs, err := r.LookupIPAddr(ctx, domain)
 	if err != nil || len(addrs) == 0 {
-		return fmt.Errorf("TXT record found, but %s has no A/AAAA records", domain)
+		c.needsRouting = true
+		c.problems = append(c.problems, fmt.Sprintf("%s has no A/AAAA records", domain))
+		return c
 	}
 	server, err := s.serverAddrs(ctx)
 	if err != nil {
-		return err
+		// The operator's problem, not a record the user can fix.
+		c.problems = append(c.problems, err.Error())
+		return c
 	}
 	for _, a := range addrs {
 		if !slices.ContainsFunc(server, func(ip net.IP) bool { return ip.Equal(a.IP) }) {
-			return fmt.Errorf("TXT record found, but %s points at %s, which is not this server", domain, a.IP)
+			c.needsRouting = true
+			c.problems = append(c.problems, fmt.Sprintf("%s points at %s, which is not this server", domain, a.IP))
+			return c
 		}
 	}
-	return nil
+	return c
+}
+
+// ServerAddresses are the IPs that custom domains' A/AAAA records must point at, or nil when they
+// can't be determined.
+func (s *Service) ServerAddresses(ctx context.Context) []string {
+	ips, err := s.serverAddrs(ctx)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, len(ips))
+	for i, ip := range ips {
+		out[i] = ip.String()
+	}
+	return out
 }
 
 func (s *Service) serverAddrs(ctx context.Context) ([]net.IP, error) {
@@ -152,7 +248,8 @@ func (s *Service) serverAddrs(ctx context.Context) ([]net.IP, error) {
 // Check verifies a claim and records the result. The first project to verify a domain owns it.
 func (s *Service) Check(ctx context.Context, p db.Project, d db.Domain) (db.Domain, error) {
 	now := s.Now().Unix()
-	verr := s.verify(ctx, p, d)
+	c := s.verify(ctx, p, d)
+	verr := c.err()
 	if verr == nil {
 		if other, err := s.Store.GetVerifiedDomain(ctx, d.Domain); err == nil && other.ProjectID != p.ID {
 			verr = errors.New("already verified by another project")
@@ -166,9 +263,17 @@ func (s *Service) Check(ctx context.Context, p db.Project, d db.Domain) (db.Doma
 		verr = errors.New("already verified by another project")
 	}
 	updated, err := s.Store.MarkDomainFailing(ctx, db.MarkDomainFailingParams{
-		LastCheckedAt: &now, FailingSince: &now, LastError: verr.Error(), Challenge: d.Challenge,
+		LastCheckedAt: &now, FailingSince: &now, LastError: verr.Error(),
+		NeedsTxt: boolInt(c.needsTXT), NeedsRouting: boolInt(c.needsRouting), Challenge: d.Challenge,
 	})
 	return updated, domainCheckError(err)
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func domainCheckError(err error) error {
@@ -178,20 +283,24 @@ func domainCheckError(err error) error {
 	return err
 }
 
-// Recheck verifies one project's domain now.
-func (s *Service) Recheck(ctx context.Context, p db.Project) (*Status, error) {
-	d, err := s.Store.GetProjectDomain(ctx, p.ID)
-	if store.IsNotFound(err) {
-		return nil, nil
-	}
+// Recheck verifies a project's domains now: all of them, or only domain when it is set. It
+// returns nil when there is nothing to check.
+func (s *Service) Recheck(ctx context.Context, p db.Project, domain string) ([]Status, error) {
+	ds, err := s.Store.ListProjectDomains(ctx, p.ID)
 	if err != nil {
 		return nil, err
 	}
-	if d, err = s.Check(ctx, p, d); err != nil {
-		return nil, err
+	var out []Status
+	for _, d := range ds {
+		if domain != "" && d.Domain != domain {
+			continue
+		}
+		if d, err = s.Check(ctx, p, d); err != nil {
+			return nil, err
+		}
+		out = append(out, s.StatusOf(p, d))
 	}
-	st := s.StatusOf(p, d)
-	return &st, nil
+	return out, nil
 }
 
 // RecheckAll rechecks every domain and detaches those failing for longer than detach_after.

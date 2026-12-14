@@ -30,6 +30,9 @@ headers:
 		"unknown key":      "colour: blue\n",
 		"bad name":         "name: Not_Valid\n",
 		"bad domain":       "domain: localhost\n",
+		"bad domains":      "domains: [docs.example.com, localhost]\n",
+		"both domain keys": "domain: a.example.com\ndomains: [b.example.com]\n",
+		"duplicate domain": "domains: [docs.example.com, Docs.Example.com.]\n",
 		"bad status":       "redirects: [{from: /a, to: /b, status: 200}]\n",
 		"relative from":    "redirects: [{from: a, to: /b}]\n",
 		"set-cookie":       "headers: [{for: /*, set: {Set-Cookie: a=b}}]\n",
@@ -56,8 +59,25 @@ func TestUnknownKeyError(t *testing.T) {
 func TestNormalize(t *testing.T) {
 	r := Repo{Domain: "Docs.Example.com.", Redirects: []Redirect{{From: "/a", To: "/b"}, {From: "/c", To: "/d", Status: 302}}}
 	r.Normalize()
-	if r.Domain != "docs.example.com" || r.Redirects[0].Status != 301 || r.Redirects[1].Status != 302 {
+	if len(r.Domains) != 1 || r.Domains[0] != "docs.example.com" || r.Redirects[0].Status != 301 || r.Redirects[1].Status != 302 {
 		t.Fatalf("normalized: %+v", r)
+	}
+}
+
+func TestDomains(t *testing.T) {
+	for in, want := range map[string][]string{
+		"domain: Docs.Example.com.\n":                             {"docs.example.com"},
+		"domains: [Project.com., www.project.com, project.dev]\n": {"project.com", "www.project.com", "project.dev"},
+		"domains:\n  - project.com\n":                             {"project.com"},
+		"spa: true\n":                                             nil,
+	} {
+		r, err := Parse([]byte(in))
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", in, err)
+		}
+		if r.Domain != "" || strings.Join(r.Domains, ",") != strings.Join(want, ",") {
+			t.Errorf("Parse(%q): domain %q, domains %q, want domains %q", in, r.Domain, r.Domains, want)
+		}
 	}
 }
 

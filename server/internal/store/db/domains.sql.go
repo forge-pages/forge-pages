@@ -10,16 +10,14 @@ import (
 )
 
 const claimDomain = `-- name: ClaimDomain :one
-INSERT INTO domains (project_id, domain, created_at, challenge) VALUES (?, ?, ?, ?)
-ON CONFLICT (project_id) DO UPDATE SET domain = excluded.domain, verified = 0, verified_at = NULL,
-    last_checked_at = NULL, failing_since = NULL, last_error = '', created_at = excluded.created_at,
-    challenge = excluded.challenge
-RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge
+INSERT INTO domains (project_id, domain, position, created_at, challenge) VALUES (?, ?, ?, ?, ?)
+RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing
 `
 
 type ClaimDomainParams struct {
 	ProjectID int64
 	Domain    string
+	Position  int64
 	CreatedAt int64
 	Challenge string
 }
@@ -28,6 +26,7 @@ func (q *Queries) ClaimDomain(ctx context.Context, arg ClaimDomainParams) (Domai
 	row := q.db.QueryRowContext(ctx, claimDomain,
 		arg.ProjectID,
 		arg.Domain,
+		arg.Position,
 		arg.CreatedAt,
 		arg.Challenge,
 	)
@@ -43,6 +42,9 @@ func (q *Queries) ClaimDomain(ctx context.Context, arg ClaimDomainParams) (Domai
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
+		&i.Position,
+		&i.NeedsTxt,
+		&i.NeedsRouting,
 	)
 	return i, err
 }
@@ -61,21 +63,12 @@ func (q *Queries) DeleteDomain(ctx context.Context, arg DeleteDomainParams) erro
 	return err
 }
 
-const deleteProjectDomain = `-- name: DeleteProjectDomain :exec
-DELETE FROM domains WHERE project_id = ?
+const getPrimaryDomain = `-- name: GetPrimaryDomain :one
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing FROM domains WHERE project_id = ? AND position = 0 AND verified = 1
 `
 
-func (q *Queries) DeleteProjectDomain(ctx context.Context, projectID int64) error {
-	_, err := q.db.ExecContext(ctx, deleteProjectDomain, projectID)
-	return err
-}
-
-const getProjectDomain = `-- name: GetProjectDomain :one
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge FROM domains WHERE project_id = ?
-`
-
-func (q *Queries) GetProjectDomain(ctx context.Context, projectID int64) (Domain, error) {
-	row := q.db.QueryRowContext(ctx, getProjectDomain, projectID)
+func (q *Queries) GetPrimaryDomain(ctx context.Context, projectID int64) (Domain, error) {
+	row := q.db.QueryRowContext(ctx, getPrimaryDomain, projectID)
 	var i Domain
 	err := row.Scan(
 		&i.ID,
@@ -88,12 +81,15 @@ func (q *Queries) GetProjectDomain(ctx context.Context, projectID int64) (Domain
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
+		&i.Position,
+		&i.NeedsTxt,
+		&i.NeedsRouting,
 	)
 	return i, err
 }
 
 const getVerifiedDomain = `-- name: GetVerifiedDomain :one
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge FROM domains WHERE domain = ? AND verified = 1
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing FROM domains WHERE domain = ? AND verified = 1
 `
 
 func (q *Queries) GetVerifiedDomain(ctx context.Context, domain string) (Domain, error) {
@@ -110,12 +106,15 @@ func (q *Queries) GetVerifiedDomain(ctx context.Context, domain string) (Domain,
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
+		&i.Position,
+		&i.NeedsTxt,
+		&i.NeedsRouting,
 	)
 	return i, err
 }
 
 const listDomains = `-- name: ListDomains :many
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge FROM domains ORDER BY id
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing FROM domains ORDER BY project_id, position, id
 `
 
 func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
@@ -138,6 +137,50 @@ func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
 			&i.LastError,
 			&i.CreatedAt,
 			&i.Challenge,
+			&i.Position,
+			&i.NeedsTxt,
+			&i.NeedsRouting,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectDomains = `-- name: ListProjectDomains :many
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing FROM domains WHERE project_id = ? ORDER BY position, id
+`
+
+func (q *Queries) ListProjectDomains(ctx context.Context, projectID int64) ([]Domain, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectDomains, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Domain{}
+	for rows.Next() {
+		var i Domain
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Domain,
+			&i.Verified,
+			&i.VerifiedAt,
+			&i.LastCheckedAt,
+			&i.FailingSince,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.Challenge,
+			&i.Position,
+			&i.NeedsTxt,
+			&i.NeedsRouting,
 		); err != nil {
 			return nil, err
 		}
@@ -153,14 +196,17 @@ func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
 }
 
 const markDomainFailing = `-- name: MarkDomainFailing :one
-UPDATE domains SET last_checked_at = ?, failing_since = COALESCE(failing_since, ?), last_error = ?
-WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge
+UPDATE domains SET last_checked_at = ?, failing_since = COALESCE(failing_since, ?), last_error = ?,
+    needs_txt = ?, needs_routing = ?
+WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing
 `
 
 type MarkDomainFailingParams struct {
 	LastCheckedAt *int64
 	FailingSince  *int64
 	LastError     string
+	NeedsTxt      int64
+	NeedsRouting  int64
 	Challenge     string
 }
 
@@ -169,6 +215,8 @@ func (q *Queries) MarkDomainFailing(ctx context.Context, arg MarkDomainFailingPa
 		arg.LastCheckedAt,
 		arg.FailingSince,
 		arg.LastError,
+		arg.NeedsTxt,
+		arg.NeedsRouting,
 		arg.Challenge,
 	)
 	var i Domain
@@ -183,13 +231,17 @@ func (q *Queries) MarkDomainFailing(ctx context.Context, arg MarkDomainFailingPa
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
+		&i.Position,
+		&i.NeedsTxt,
+		&i.NeedsRouting,
 	)
 	return i, err
 }
 
 const markDomainOK = `-- name: MarkDomainOK :one
-UPDATE domains SET verified = 1, verified_at = COALESCE(verified_at, ?), last_checked_at = ?, failing_since = NULL, last_error = ''
-WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge
+UPDATE domains SET verified = 1, verified_at = COALESCE(verified_at, ?), last_checked_at = ?, failing_since = NULL, last_error = '',
+    needs_txt = 0, needs_routing = 0
+WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing
 `
 
 type MarkDomainOKParams struct {
@@ -212,6 +264,32 @@ func (q *Queries) MarkDomainOK(ctx context.Context, arg MarkDomainOKParams) (Dom
 		&i.LastError,
 		&i.CreatedAt,
 		&i.Challenge,
+		&i.Position,
+		&i.NeedsTxt,
+		&i.NeedsRouting,
 	)
 	return i, err
+}
+
+const releaseDomain = `-- name: ReleaseDomain :exec
+DELETE FROM domains WHERE id = ?
+`
+
+func (q *Queries) ReleaseDomain(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, releaseDomain, id)
+	return err
+}
+
+const setDomainPosition = `-- name: SetDomainPosition :exec
+UPDATE domains SET position = ? WHERE id = ?
+`
+
+type SetDomainPositionParams struct {
+	Position int64
+	ID       int64
+}
+
+func (q *Queries) SetDomainPosition(ctx context.Context, arg SetDomainPositionParams) error {
+	_, err := q.db.ExecContext(ctx, setDomainPosition, arg.Position, arg.ID)
+	return err
 }

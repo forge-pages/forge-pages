@@ -390,3 +390,52 @@ func TestProjectActions(t *testing.T) {
 	h.press("esc")
 	h.wantView("1 Projects", "spa-acme")
 }
+
+func TestDomainsTab(t *testing.T) {
+	h := newHarness(t, "member")
+	h.c.responses["GET /api/v1/projects/docs-acme/domain"] = map[string]any{"project": "docs-acme", "server_addresses": []string{"203.0.113.10", "2001:db8::1"}, "domains": []map[string]any{
+		{"domain": "docs.tool.com", "primary": true, "verified": true, "checked_at": "2026-01-02T03:04:05Z", "cname_target": "docs-acme.pages.test", "txt_record": "_forge-pages.docs.tool.com", "txt_value": "v1"},
+		{
+			"domain": "www.docs.tool.com", "verified": false, "checked_at": "2026-01-02T03:04:05Z", "last_error": "www.docs.tool.com has no A/AAAA records",
+			"needs_routing": true, "cname_target": "docs-acme.pages.test", "txt_record": "_forge-pages.www.docs.tool.com", "txt_value": "v2",
+		},
+		{
+			"domain": "docs.dev", "verified": false, "needs_txt": true, "needs_routing": true,
+			"cname_target": "docs-acme.pages.test", "txt_record": "_forge-pages.docs.dev", "txt_value": "v3",
+		},
+	}}
+	h.c.responses["POST /api/v1/projects/docs-acme/domain/recheck"] = map[string]any{"project": "docs-acme", "domains": []map[string]any{
+		{"domain": "www.docs.tool.com", "verified": true},
+	}}
+	h.press("enter", "5")
+	h.wantView("DOMAIN", "docs.tool.com", "primary, verified · last checked", "www.docs.tool.com", "not verified · last checked",
+		"www.docs.tool.com → docs-acme.pages.test", "or A", "www.docs.tool.com → 203.0.113.10", "and AAAA", "www.docs.tool.com → 2001:db8::1", "www.docs.tool.com has no A/AAAA records",
+		"docs.dev", "not verified · not checked yet", `_forge-pages.docs.dev = "v3"`, "docs.dev → docs-acme.pages.test")
+	// www's TXT record is in place, so it isn't asked for.
+	if v := h.m.View(); strings.Contains(v, "_forge-pages.www.docs.tool.com") {
+		t.Fatalf("asks for a TXT record that is in place:\n%s", v)
+	}
+
+	// c rechecks the domain the selected row belongs to, here from its TXT row.
+	h.press("j", "j", "c")
+	if b := h.c.body("POST /api/v1/projects/docs-acme/domain/recheck"); b["domain"] != "www.docs.tool.com" {
+		t.Fatalf("recheck body %+v", b)
+	}
+	h.wantView("www.docs.tool.com verified.")
+}
+
+func TestDomainsTabWithoutServerAddresses(t *testing.T) {
+	h := newHarness(t, "member")
+	h.c.responses["GET /api/v1/projects/docs-acme/domain"] = map[string]any{"project": "docs-acme", "domains": []map[string]any{
+		{"domain": "docs.dev", "needs_routing": true, "cname_target": "docs-acme.pages.test"},
+	}}
+	h.press("enter", "5")
+	h.wantView("or A/AAAA", "docs.dev → this server")
+}
+
+func TestDomainsTabEmpty(t *testing.T) {
+	h := newHarness(t, "member")
+	h.c.responses["GET /api/v1/projects/docs-acme/domain"] = map[string]any{"project": "docs-acme", "domains": []map[string]any{}}
+	h.press("enter", "5")
+	h.wantView("No custom domain. Set `domains:` in forge-pages.yml and deploy production.")
+}

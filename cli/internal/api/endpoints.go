@@ -116,14 +116,14 @@ func (c *Client) RevokeToken(ctx context.Context, id int64) error {
 	return c.Do(ctx, http.MethodDelete, apitypes.TokenPath(id), nil, nil)
 }
 
-// Domain is the project's custom domain and its verification state.
+// Domain lists the project's custom domains and their verification state.
 func (c *Client) Domain(ctx context.Context, ref string) (apitypes.DomainStatus, error) {
 	return get[apitypes.DomainStatus](ctx, c, apitypes.ProjectDomainPath(ref))
 }
 
-// RecheckDomain checks the custom domain's DNS now.
-func (c *Client) RecheckDomain(ctx context.Context, ref string) (apitypes.DomainStatus, error) {
-	return call[apitypes.DomainStatus](ctx, c, http.MethodPost, apitypes.ProjectDomainRecheckPath(ref), nil)
+// RecheckDomain checks the DNS of one custom domain now, or of all of them when domain is empty.
+func (c *Client) RecheckDomain(ctx context.Context, ref, domain string) (apitypes.DomainStatus, error) {
+	return call[apitypes.DomainStatus](ctx, c, http.MethodPost, apitypes.ProjectDomainRecheckPath(ref), apitypes.DomainRecheckRequest{Domain: domain})
 }
 
 // ---- namespaces ----

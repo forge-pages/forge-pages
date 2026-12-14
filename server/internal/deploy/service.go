@@ -30,9 +30,9 @@ type NamespaceChecker interface {
 	Allowed(ctx context.Context, forgeHost, nsID, nsPath string) (bool, error)
 }
 
-// DomainApplier applies the repo config's domain on production deploys.
+// DomainApplier applies the repo config's domains on production deploys.
 type DomainApplier interface {
-	Apply(ctx context.Context, p db.Project, domain string) (string, error)
+	Apply(ctx context.Context, p db.Project, domains []string) ([]string, error)
 }
 
 // Service runs deploys and manages deployments.
@@ -216,15 +216,15 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 	if renamed {
 		warnings = append(warnings, fmt.Sprintf("project renamed to %q; the old name is released", p.Name))
 	}
-	if !production && (req.Config.Name != "" && req.Config.Name != p.Name || req.Config.Domain != "") {
+	if !production && (req.Config.Name != "" && req.Config.Name != p.Name || len(req.Config.Domains) > 0) {
 		warnings = append(warnings, "name and domain in forge-pages.yml only take effect on production deploys (after merging)")
 	}
 
 	if production {
-		if note, err := s.Domains.Apply(ctx, p, req.Config.Domain); err != nil {
-			s.Log.Error("applying custom domain", "project", p.Name, "err", err)
-		} else if note != "" {
-			warnings = append(warnings, note)
+		if notes, err := s.Domains.Apply(ctx, p, req.Config.Domains); err != nil {
+			s.Log.Error("applying custom domains", "project", p.Name, "err", err)
+		} else {
+			warnings = append(warnings, notes...)
 		}
 		if err := s.PruneProduction(ctx, p.ID); err != nil {
 			s.Log.Error("pruning production deployments", "err", err)
@@ -233,7 +233,13 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 		s.Log.Error("pruning preview deployments", "err", err)
 	}
 	s.Log.Info("deployed", "project", p.Name, "environment", d.Environment, "deployment", d.ID, "files", d.FileCount, "bytes", d.SizeBytes, "by", c.Describe())
-	return &apitypes.DeployResult{URL: s.EnvironmentURL(p.Name, pr), Project: p.Name, Environment: d.Environment, DeploymentID: d.ID, Preview: pr, Warnings: warnings}, nil
+	url := s.EnvironmentURL(p.Name, pr)
+	if production {
+		if url, err = s.productionURLOf(ctx, p); err != nil {
+			return nil, err
+		}
+	}
+	return &apitypes.DeployResult{URL: url, Project: p.Name, Environment: d.Environment, DeploymentID: d.ID, Preview: pr, Warnings: warnings}, nil
 }
 
 // projectOrDefault returns the repo's project, or what Ensure would create for it.
@@ -327,7 +333,25 @@ func (s *Service) publish(ctx context.Context, c Caller, req apitypes.DeployRequ
 	return p, d, renamed, err
 }
 
-// EnvironmentURL returns the public URL of production (pr=0) or a preview.
+// ProductionURL is production's public URL given the project's domain claims: its verified
+// primary custom domain, else its host under the base domain (ADR-0010).
+func (s *Service) ProductionURL(name string, domains []db.Domain) string {
+	for _, d := range domains {
+		if d.Position == 0 && d.Verified == 1 {
+			return s.Cfg.SiteURL(d.Domain)
+		}
+	}
+	return s.EnvironmentURL(name, 0)
+}
+
+// productionURLOf loads the project's domain claims for ProductionURL.
+func (s *Service) productionURLOf(ctx context.Context, p db.Project) (string, error) {
+	ds, err := s.Store.ListProjectDomains(ctx, p.ID)
+	return s.ProductionURL(p.Name, ds), err
+}
+
+// EnvironmentURL returns the public URL of a preview (pr>0), or of production under the base
+// domain (pr=0; see ProductionURL).
 func (s *Service) EnvironmentURL(name string, pr int) string {
 	return s.Cfg.SiteURL(hosts.Site(name, pr, s.Cfg.BaseDomain))
 }
