@@ -195,15 +195,57 @@ func ActiveDeployment(p apitypes.Project) string {
 	return fmt.Sprint(*p.ActiveDeployment)
 }
 
-// DomainState shows a custom domain and whether it's verified.
-func DomainState(d *apitypes.Domain) string {
-	if d == nil {
+// DomainState shows a project's custom domains and whether each is verified.
+func DomainState(ds []apitypes.Domain) string {
+	if len(ds) == 0 {
 		return "-"
 	}
-	if d.Verified {
-		return d.Domain + " (verified)"
+	out := make([]string, len(ds))
+	for i, d := range ds {
+		out[i] = d.Domain + " (" + DomainStatus(d) + ")"
 	}
-	return d.Domain + " (not verified: " + d.LastError + ")"
+	return strings.Join(out, ", ")
+}
+
+// DomainChecked describes when DNS was last checked.
+func DomainChecked(d apitypes.Domain) string {
+	if d.CheckedAt == nil {
+		return "not checked yet"
+	}
+	return "last checked " + Date(*d.CheckedAt)
+}
+
+// DomainSteps are the DNS records a custom domain still needs, one instruction each.
+// serverAddresses are the IPs its A/AAAA records must point at (DomainStatus.ServerAddresses).
+func DomainSteps(d apitypes.Domain, serverAddresses []string) []string {
+	var steps []string
+	if d.NeedsTXT {
+		steps = append(steps, fmt.Sprintf("Add the TXT record %s = %q.", d.TXTRecord, d.TXTValue))
+	}
+	if d.NeedsRouting {
+		steps = append(steps, apitypes.RoutingStep(d.Domain, d.CNAMETarget, serverAddresses))
+	}
+	return steps
+}
+
+// DomainVerification distinguishes a failed recheck from a claim that never verified.
+func DomainVerification(d apitypes.Domain) string {
+	if !d.Verified {
+		return "not verified"
+	}
+	if d.FailingSince != nil {
+		return "active but DNS check failed"
+	}
+	return "verified"
+}
+
+// DomainStatus is a custom domain's state in a few words.
+func DomainStatus(d apitypes.Domain) string {
+	s := DomainVerification(d)
+	if d.Primary {
+		s = "primary, " + s
+	}
+	return s
 }
 
 // ---- text ----

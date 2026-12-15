@@ -46,7 +46,7 @@ func TestMapShapes(t *testing.T) {
 		{PreviewDeleted{}, `{"deleted":false}`},
 		{PreviewDeleted{Deleted: true, Project: "docs", Environment: "pr-1"}, `{"deleted":true,"environment":"pr-1","project":"docs"}`},
 		{NamespaceDisabled{DeletedProjects: 2, Disabled: "github.com/acme"}, `{"deleted_projects":2,"disabled":"github.com/acme"}`},
-		{DomainStatus{Project: "docs"}, `{"domain":null,"project":"docs"}`},
+		{DomainStatus{Project: "docs"}, `{"domains":null,"project":"docs"}`},
 		{ServerInfo{Version: "1"}, `{"audience":"","base_domain":"","public_url":"","unclaimed":false,"version":"1"}`},
 		{RollbackRequest{}, `{}`},
 		{UserPatch{}, `{}`},

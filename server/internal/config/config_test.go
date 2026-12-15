@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,9 +39,28 @@ func TestParseDefaults(t *testing.T) {
 	if c.Production.KeepDeployments != 3 || c.Previews.TTL.D() != 14*24*time.Hour || c.Limits.MaxUploadSize != 500<<20 {
 		t.Fatalf("defaults: %+v %+v %+v", c.Production, c.Previews, c.Limits)
 	}
+	if c.Domains.MaxPerProject != 5 || c.Domains.RecheckInterval.D() != 6*time.Hour || c.Domains.DetachAfter.D() != 7*24*time.Hour {
+		t.Fatalf("domain defaults: %+v", c.Domains)
+	}
 	if c.SiteURL("docs.pages.example.com") != "https://docs.pages.example.com" {
 		t.Fatalf("SiteURL %q", c.SiteURL("docs.pages.example.com"))
 	}
+}
+
+func FuzzDomainLimit(f *testing.F) {
+	for _, limit := range []int{-1, 0, 1, 5} {
+		f.Add(limit)
+	}
+	f.Fuzz(func(t *testing.T, limit int) {
+		cfg, err := Parse([]byte(minimal + "domains:\n  max_per_project: " + strconv.Itoa(limit)))
+		if limit < 1 {
+			if err == nil || !strings.Contains(err.Error(), "domains.max_per_project") {
+				t.Fatalf("limit %d: expected validation error, got %v", limit, err)
+			}
+		} else if err != nil || cfg.Domains.MaxPerProject != limit {
+			t.Fatalf("limit %d did not round-trip: %v", limit, err)
+		}
+	})
 }
 
 func TestParseErrors(t *testing.T) {
@@ -54,6 +74,7 @@ func TestParseErrors(t *testing.T) {
 		"duplicate forge":    {minimal + "  - host: github.com\n    type: github\n", "github.com"},
 		"oauth without key":  {"public_url: https://x.org\nbase_domain: x.org\nforges:\n  - host: github.com\n    type: github\n    oauth: {client_id: a, client_secret: b}\n", "encryption_key"},
 		"bad duration":       {minimal + "previews:\n  ttl: soon\n", "soon"},
+		"no custom domains":  {minimal + "domains:\n  max_per_project: 0\n", "domains.max_per_project must be at least 1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.yaml))

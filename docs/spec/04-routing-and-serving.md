@@ -10,6 +10,7 @@ With base domain `pages.example.com` and repo `github.com/acme/docs`:
 | `docs.pages.example.com`                                     | Production of the project                                                                                           |
 | `pr-42.docs.pages.example.com`                               | Preview for PR/MR #42                                                                                               |
 | `docs.tool.com`                                              | Production, via a verified custom domain                                                                            |
+| `www.docs.tool.com`                                          | `302` to the same path on the primary custom domain `docs.tool.com`, once that is verified                          |
 | `localhost`, an IP, a single-label name (`forge-pages:8080`) | The server itself, when it isn't a site (direct access: health checks, a CLI on the same host or container network) |
 | anything else                                                | `404` (built-in page)                                                                                               |
 
@@ -35,15 +36,17 @@ error: project name "docs-acme" is already used by gitlab.com/acme/docs.
 
 ## 4.3 Custom domains
 
-- Declared in the repo config: `domain: docs.tool.com` (one per project in v1). Applied on **production deploys only**, so a PR can never claim a domain.
-- **Verification** (checked on deploy, then every 6 hours, and on `git pages domain recheck <project>`):
+- Declared in the repo config: `domains: [docs.tool.com, www.docs.tool.com]`, or `domain: docs.tool.com` for one. Applied on **production deploys only**, so a PR can never claim a domain. At most `domains.max_per_project` (default 5) per project; further domains are ignored with a warning. Rationale: [ADR-0010](../adr/0010-multiple-custom-domains.md).
+- Each domain is a separate **claim**. A production deploy reconciles the claims with the list: listed domains keep their claim, new ones are claimed, unlisted ones are released immediately. A domain that can't be claimed (verified by another project, under the base domain, over the limit) gets a warning; the others still apply.
+- **Verification** of each domain (checked on deploy, then every 6 hours, and on `git pages domain recheck <project> [domain]`):
   - Publish the TXT record shown by `git pages domain status <project>` at `_forge-pages.docs.tool.com`. Its value is unique to the claim.
   - Route the hostname to the instance with `CNAME docs.tool.com → docs.pages.example.com` or A/AAAA records pointing at the server.
   - Previously verified domains can keep their existing records while the same claim remains attached. A new claim requires its own TXT value.
 - The first project to verify a domain owns it. A domain already verified by another project is rejected.
 - A domain that fails verification for 7 days in a row is detached (and its cert is no longer approved).
+- **Primary domain**: the first domain in the list. Once it is verified, `GET`/`HEAD` requests to the project's other verified domains get a `302` with `Cache-Control: no-store` to the same path and query on it (before the repo's redirect rules), and it is the production URL the server reports. While it is unverified, detached or unclaimed, the other verified domains serve production directly, and the base-domain host is reported.
 - Custom domains serve **production only**. Previews always use the base domain.
-- `www.` ↔ apex redirects are out of scope for v1. Users declare the domain they want.
+- `www.` isn't added automatically. Users list every host they want.
 
 ## 4.4 TLS & reverse proxy
 

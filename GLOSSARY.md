@@ -59,7 +59,7 @@ One immutable upload of built site files for a project, together with the repo c
 _Avoid_: Build, release, upload
 
 **Production**:
-A project's main environment. Only the production branch can deploy to it, and it is reachable at the project name and its custom domain.
+A project's main environment. Only the production branch can deploy to it, and it is reachable at the project name and its custom domains.
 _Avoid_: Live, main site, prod environment
 
 **Production branch**:
@@ -75,8 +75,12 @@ Making an earlier production deployment active again.
 _Avoid_: Revert, undo
 
 **Custom domain**:
-A domain the project's owners control that serves the project's production, once DNS proves the link.
+A domain the project's owners control that serves the project's production, once DNS proves the link. A project can have several.
 _Avoid_: Vanity domain, CNAME
+
+**Primary domain**:
+The first of a project's custom domains. Its other verified custom domains redirect to it, and once verified it is the project's production URL.
+_Avoid_: Main domain, canonical host, apex
 
 **Base domain**:
 The domain under which the server serves every project name, e.g. `pages.example.com`.

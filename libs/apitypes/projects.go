@@ -14,16 +14,16 @@ const (
 
 // Project is the project response returned by the API.
 type Project struct {
-	Name             string  `json:"name"`
-	Forge            string  `json:"forge"`
-	Repo             string  `json:"repo"`
-	RepoID           string  `json:"repo_id"`
-	ProductionBranch string  `json:"production_branch"`
-	URL              string  `json:"url"`
-	ActiveDeployment *int64  `json:"active_deployment,omitempty"`
-	Previews         int     `json:"previews"`
-	Domain           *Domain `json:"domain,omitempty"`
-	Permission       string  `json:"permission,omitempty"` // PermissionRead | PermissionWrite | PermissionAdmin
+	Name             string   `json:"name"`
+	Forge            string   `json:"forge"`
+	Repo             string   `json:"repo"`
+	RepoID           string   `json:"repo_id"`
+	ProductionBranch string   `json:"production_branch"`
+	URL              string   `json:"url"`
+	ActiveDeployment *int64   `json:"active_deployment,omitempty"`
+	Previews         int      `json:"previews"`
+	Domains          []Domain `json:"domains,omitempty"`
+	Permission       string   `json:"permission,omitempty"` // PermissionRead | PermissionWrite | PermissionAdmin
 	// Namespace is the forge user or org the repo is in now; NamespaceEnabled is false when it
 	// isn't enabled (e.g. the repo was transferred), so deploys are rejected.
 	Namespace        string    `json:"namespace"`
@@ -43,25 +43,39 @@ func (p Project) CanWrite() bool {
 // IsAdmin reports whether the caller administers the project's repository.
 func (p Project) IsAdmin() bool { return p.Permission == PermissionAdmin }
 
-// Domain is a project's custom domain and its verification state.
+// Domain is one of a project's custom domains and its verification state. Primary marks the
+// canonical domain; the project's other verified domains redirect to it (ADR-0010).
 type Domain struct {
-	Domain       string     `json:"domain"`
-	Verified     bool       `json:"verified"`
-	LastError    string     `json:"last_error,omitempty"`
+	Domain    string     `json:"domain"`
+	Primary   bool       `json:"primary"`
+	Verified  bool       `json:"verified"`
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
+	LastError string     `json:"last_error,omitempty"`
+	// NeedsTXT and NeedsRouting tell which DNS records the last check found missing or wrong
+	// (both before the first check). Neither is set when the domain fails for another reason, e.g.
+	// it is verified by another project.
+	NeedsTXT     bool       `json:"needs_txt"`
+	NeedsRouting bool       `json:"needs_routing"`
 	FailingSince *time.Time `json:"failing_since,omitempty"`
 	CNAMETarget  string     `json:"cname_target"`
 	TXTRecord    string     `json:"txt_record"`
 	TXTValue     string     `json:"txt_value"`
 }
 
-// DomainStatus is returned by GET ProjectDomainPath and POST ProjectDomainRecheckPath. Domain is
-// null when the project has no custom domain. Fields are in JSON key order, like the maps the
-// server encodes today. (Today the server sends "checked_at": null for a domain that was never
-// checked, and leaves it out on recheck; here both are left out.)
+// DomainStatus is returned by GET ProjectDomainPath and POST ProjectDomainRecheckPath: the
+// project's custom domains in repo config order (on recheck, the domains that were checked).
 type DomainStatus struct {
-	CheckedAt *time.Time `json:"checked_at,omitempty"`
-	Domain    *Domain    `json:"domain"`
-	Project   string     `json:"project"`
+	Domains []Domain `json:"domains"`
+	Project string   `json:"project"`
+	// ServerAddresses are the IPs that A/AAAA records of a custom domain must point at. Empty
+	// when the server can't tell (see RoutingStep).
+	ServerAddresses []string `json:"server_addresses,omitempty"`
+}
+
+// DomainRecheckRequest is the optional body of POST ProjectDomainRecheckPath. An empty Domain
+// rechecks all of the project's domains.
+type DomainRecheckRequest struct {
+	Domain string `json:"domain,omitempty"`
 }
 
 // ProjectPatch contains the optional fields accepted by PATCH.

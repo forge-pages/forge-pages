@@ -75,7 +75,7 @@ CI detection and outputs:
 | `git pages preview list <project>` · `preview delete <project> <n>`                                                                                                                                                                                    | repo read / write                                       |
 | `git pages deployment list <project>` · `rollback <project> [<deployment-id>]`                                                                                                                                                                         | repo read / write                                       |
 | `git pages token create <host>/<repo-path> [--allow-production] [--expires 365d]` · `token list <project>` · `token revoke <id>`                                                                                                                       | repo admin                                              |
-| `git pages domain status <project>` · `domain recheck <project>`                                                                                                                                                                                       | repo read / admin                                       |
+| `git pages domain status <project>` · `domain recheck <project> [domain]`                                                                                                                                                                              | repo read / admin                                       |
 
 `<project>` accepts either the project name (`docs`) or the repo path (`github.com/acme/docs`).
 
@@ -93,13 +93,13 @@ this way.
 user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 
 - Top level tabs: Projects, Namespaces, for admins Invites and Users, and Account (your forge identities).
-- `enter` on a project opens its tabs: Overview, Deployments, Previews, Tokens, Domain.
+- `enter` on a project opens its tabs: Overview, Deployments, Previews, Tokens, Domains.
 - Actions are the commands above, keyed per screen and shown in the footer:
   - Overview: `b` production branch, `D` delete project.
   - Deployments: `R` rollback to the selected production deployment.
   - Previews: `d` delete.
   - Tokens: `n` new previews-only token, `N` new token that can also deploy production, `d` revoke.
-  - Domain: `c` check DNS now.
+  - Domains: `c` check the selected domain's DNS now.
   - Namespaces: `n` enable or join (prefilled with the forge host when there's one), `x` leave, `d` disable, `D` disable and delete its projects. The list has a members column with warnings (`⚠ no members`, `⚠ no longer owner`, `⚠ unverified`); `enter` lists the members, where admins remove one with `D`. For admins, the Users tab shows each account's personal namespaces.
   - Invites: `n` member invite, `A` admin invite, `d` revoke.
   - Users: `p` promote, `m` demote, `e` rename, `D` remove.
@@ -123,7 +123,7 @@ Auth: `Authorization: Bearer <session token | CI identity token | deploy token>`
 | `GET /projects/{p}/deployments` · `POST /projects/{p}/rollback`                                                                | session                                     | History, rollback.                                                                                                                                                                     |
 | `GET /projects/{p}/previews`                                                                                                   | session                                     | List previews.                                                                                                                                                                         |
 | `GET/POST /projects/{p}/tokens` · `DELETE /tokens/{id}`                                                                        | session                                     | Deploy tokens.                                                                                                                                                                         |
-| `GET /projects/{p}/domain` · `POST /projects/{p}/domain/recheck`                                                               | session                                     | Domain status (DNS records to create), recheck DNS.                                                                                                                                    |
+| `GET /projects/{p}/domain` · `POST /projects/{p}/domain/recheck`                                                               | session                                     | Custom domains and their status (DNS records still needed), plus the server IPs A/AAAA records must point at; recheck DNS of all domains, or of one (`{"domain": …}`).                 |
 | `GET/POST /namespaces` · `DELETE /namespaces/{host}/{path}` · `DELETE /memberships/{host}/{path}[?identity={host}/{username}]` | session                                     | Namespaces with their members. `POST` enables or joins (`result`: `enabled`, `joined`, `already_member`). Deleting a membership leaves; with `identity`, an admin removes that member. |
 | `GET/POST /invites` · `DELETE /invites/{id}`                                                                                   | session (admin)                             | Invites, with the creator's and redeemer's names.                                                                                                                                      |
 | `GET /users` · `PATCH/DELETE /users/{id}`                                                                                      | session (admin)                             | Accounts; `PATCH` sets `role`, `name` or both.                                                                                                                                         |

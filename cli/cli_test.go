@@ -94,7 +94,7 @@ func TestLoadRepoConfig(t *testing.T) {
 	if err := os.WriteFile("forge-pages.yml", []byte("spa: true\ndomain: Docs.Example.com\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := loadRepoConfig(""); err != nil || !cfg.SPA || cfg.Domain != "docs.example.com" {
+	if cfg, err := loadRepoConfig(""); err != nil || !cfg.SPA || len(cfg.Domains) != 1 || cfg.Domains[0] != "docs.example.com" {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 }

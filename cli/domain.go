@@ -8,12 +8,15 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/forge-pages/forge-pages/cli/internal/api"
+	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
 func domainCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "domain", Short: "Custom domain status and verification"}
-	show := func(pick argPick, get func(*api.Client, context.Context, string) (apitypes.DomainStatus, error)) func(*cobra.Command, []string) error {
+	// show runs get and prints its result; status adds when each domain was last checked and how
+	// to check again, since it shows a stored result rather than a fresh check.
+	show := func(pick argPick, status bool, get func(*api.Client, context.Context, []string) (apitypes.DomainStatus, error)) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, args []string) error {
 			args, err := g.resolveArgs(cmd, args, pick)
 			if err != nil {
@@ -23,34 +26,64 @@ func domainCmd(g *Globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			st, err := get(c, cmd.Context(), args[0])
+			st, err := get(c, cmd.Context(), args)
 			if err != nil {
 				return err
 			}
-			g.emit(st, func(w io.Writer) { printDomain(w, st) })
+			g.emit(st, func(w io.Writer) { printDomains(w, st, status) })
 			return nil
 		}
 	}
 	cmd.AddCommand(&cobra.Command{
-		Use: "status <project>", Short: "Show the custom domain's verification state", Args: cobra.MaximumNArgs(1),
-		RunE: show(projectArg(nil), (*api.Client).Domain),
+		Use: "status <project>", Short: "Show the custom domains' state from the last DNS check", Args: cobra.MaximumNArgs(1),
+		RunE: show(projectArg(nil), true, func(c *api.Client, ctx context.Context, args []string) (apitypes.DomainStatus, error) {
+			return c.Domain(ctx, args[0])
+		}),
 	})
 	cmd.AddCommand(&cobra.Command{
-		Use: "recheck <project>", Short: "Check DNS now (repo admins)", Args: cobra.MaximumNArgs(1),
-		RunE: show(projectArg(apitypes.Project.IsAdmin), (*api.Client).RecheckDomain),
+		Use: "recheck <project> [domain]", Short: "Check DNS now, for one domain or all (repo admins)", Args: cobra.MaximumNArgs(2),
+		RunE: show(projectArg(apitypes.Project.IsAdmin), false, func(c *api.Client, ctx context.Context, args []string) (apitypes.DomainStatus, error) {
+			domain := ""
+			if len(args) > 1 {
+				domain = args[1]
+			}
+			return c.RecheckDomain(ctx, args[0], domain)
+		}),
 	})
 	return cmd
 }
 
-func printDomain(w io.Writer, st apitypes.DomainStatus) {
-	d := st.Domain
-	switch {
-	case d == nil:
-		fmt.Fprintf(w, "%s has no custom domain. Set `domain:` in forge-pages.yml and deploy production.\n", st.Project)
-	case d.Verified:
-		fmt.Fprintf(w, "%s: %s is verified.\n", st.Project, d.Domain)
-	default:
-		fmt.Fprintf(w, "%s: %s is NOT verified: %s\n\nAdd the TXT record %s = %q.\nPoint %s to %s with a CNAME, or use A/AAAA records for this server.\n",
-			st.Project, d.Domain, d.LastError, d.TXTRecord, d.TXTValue, d.Domain, d.CNAMETarget)
+// printDomains prints each domain's state and the DNS records it still needs. With status, it
+// also says when each was last checked and, while any need attention, how to check again.
+func printDomains(w io.Writer, st apitypes.DomainStatus, status bool) {
+	if len(st.Domains) == 0 {
+		fmt.Fprintf(w, "%s has no custom domain. Set `domains:` in forge-pages.yml and deploy production.\n", st.Project)
+		return
+	}
+	pending := false
+	for _, d := range st.Domains {
+		name := d.Domain
+		if d.Primary {
+			name += " (primary)"
+		}
+		state := "is " + format.DomainVerification(d)
+		if status {
+			state += " (" + format.DomainChecked(d) + ")"
+		}
+		if d.Verified && d.FailingSince == nil {
+			fmt.Fprintf(w, "%s: %s %s.\n", st.Project, name, state)
+			continue
+		}
+		pending = true
+		if d.LastError != "" {
+			state += ": " + d.LastError
+		}
+		fmt.Fprintf(w, "%s: %s %s.\n", st.Project, name, state)
+		for _, step := range format.DomainSteps(d, st.ServerAddresses) {
+			fmt.Fprintf(w, "  %s\n", step)
+		}
+	}
+	if status && pending {
+		fmt.Fprintf(w, "\nAfter changing DNS records, run `git pages domain recheck %s` to check them again.\n", st.Project)
 	}
 }

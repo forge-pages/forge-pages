@@ -12,7 +12,6 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
-	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
@@ -28,13 +27,13 @@ func tsp(v *int64) *time.Time {
 
 // projectExtras are the per-project facts a project view shows besides the project row.
 type projectExtras struct {
-	previews map[int64]int64     // preview count by project ID
-	domains  map[int64]db.Domain // domain claim by project ID
+	previews map[int64]int64       // preview count by project ID
+	domains  map[int64][]db.Domain // domain claims by project ID, primary first
 }
 
 // allExtras loads the extras of every project.
 func (a *API) allExtras(ctx context.Context) (projectExtras, error) {
-	x := projectExtras{previews: map[int64]int64{}, domains: map[int64]db.Domain{}}
+	x := projectExtras{previews: map[int64]int64{}, domains: map[int64][]db.Domain{}}
 	counts, err := a.Store.CountPreviewsByProject(ctx)
 	if err != nil {
 		return x, err
@@ -47,23 +46,20 @@ func (a *API) allExtras(ctx context.Context) (projectExtras, error) {
 		return x, err
 	}
 	for _, d := range ds {
-		x.domains[d.ProjectID] = d
+		x.domains[d.ProjectID] = append(x.domains[d.ProjectID], d)
 	}
 	return x, nil
 }
 
 // extrasOf loads the extras of one project.
 func (a *API) extrasOf(ctx context.Context, p db.Project) (projectExtras, error) {
-	x := projectExtras{previews: map[int64]int64{}, domains: map[int64]db.Domain{}}
+	x := projectExtras{previews: map[int64]int64{}, domains: map[int64][]db.Domain{}}
 	pvs, err := a.Store.ListPreviews(ctx, p.ID)
 	if err != nil {
 		return x, err
 	}
 	x.previews[p.ID] = int64(len(pvs))
-	d, err := a.Store.GetProjectDomain(ctx, p.ID)
-	if err == nil {
-		x.domains[p.ID] = d
-	} else if !store.IsNotFound(err) {
+	if x.domains[p.ID], err = a.Store.ListProjectDomains(ctx, p.ID); err != nil {
 		return x, err
 	}
 	return x, nil
@@ -72,7 +68,7 @@ func (a *API) extrasOf(ctx context.Context, p db.Project) (projectExtras, error)
 func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permission, x projectExtras) (apitypes.Project, error) {
 	v := apitypes.Project{
 		Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, RepoID: p.ForgeRepoID, ProductionBranch: p.ProductionBranch,
-		URL: a.Deploy.EnvironmentURL(p.Name, 0), ActiveDeployment: p.ActiveDeploymentID, Permission: perm.String(),
+		URL: a.Deploy.ProductionURL(p.Name, x.domains[p.ID]), ActiveDeployment: p.ActiveDeploymentID, Permission: perm.String(),
 		Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: ts(p.CreatedAt), UpdatedAt: ts(p.UpdatedAt),
 		Previews: int(x.previews[p.ID]),
 	}
@@ -80,19 +76,22 @@ func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permissi
 	if v.NamespaceEnabled, err = a.Namespaces.Allowed(ctx, p.Forge, p.NamespaceID, p.NamespacePath); err != nil {
 		return v, err
 	}
-	if d, ok := x.domains[p.ID]; ok {
-		v.Domain = a.domainView(p, d)
-	}
+	v.Domains = a.domainViews(p, x.domains[p.ID])
 	return v, nil
 }
 
-func (a *API) domainView(p db.Project, d db.Domain) *apitypes.Domain {
-	return domainStatusView(a.Domains.StatusOf(p, d))
+func (a *API) domainViews(p db.Project, ds []db.Domain) []apitypes.Domain {
+	out := make([]apitypes.Domain, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, domainStatusView(a.Domains.StatusOf(p, d)))
+	}
+	return out
 }
 
-func domainStatusView(st domains.Status) *apitypes.Domain {
-	return &apitypes.Domain{
-		Domain: st.Domain, Verified: st.Verified, LastError: st.LastError, FailingSince: tsp(st.FailingSince),
+func domainStatusView(st domains.Status) apitypes.Domain {
+	return apitypes.Domain{
+		Domain: st.Domain, Primary: st.Primary, Verified: st.Verified, CheckedAt: tsp(st.LastCheckedAt),
+		LastError: st.LastError, FailingSince: tsp(st.FailingSince), NeedsTXT: st.NeedsTXT, NeedsRouting: st.NeedsRouting,
 		CNAMETarget: st.CNAMETarget, TXTRecord: st.TXTRecord, TXTValue: st.TXTValue,
 	}
 }
@@ -214,7 +213,11 @@ func (a *API) rollback(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.RollbackResult{Project: p.Name, URL: a.Deploy.EnvironmentURL(p.Name, 0), Deployment: deploymentViewOf(d)}, nil
+	url, err := a.Deploy.ProductionURLOf(r.ctx(), p)
+	if err != nil {
+		return nil, err
+	}
+	return apitypes.RollbackResult{Project: p.Name, URL: url, Deployment: deploymentViewOf(d)}, nil
 }
 
 // GET /api/v1/projects/{p}/previews
@@ -312,14 +315,11 @@ func (a *API) domainStatus(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, err := a.Store.GetProjectDomain(r.ctx(), p.ID)
-	if store.IsNotFound(err) {
-		return apitypes.DomainStatus{Project: p.Name}, nil
-	}
+	ds, err := a.Store.ListProjectDomains(r.ctx(), p.ID)
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.DomainStatus{Project: p.Name, Domain: a.domainView(p, d), CheckedAt: tsp(d.LastCheckedAt)}, nil
+	return apitypes.DomainStatus{Project: p.Name, Domains: a.domainViews(p, ds), ServerAddresses: a.Domains.ServerAddresses(r.ctx())}, nil
 }
 
 // POST /api/v1/projects/{p}/domain/recheck
@@ -328,13 +328,25 @@ func (a *API) domainRecheck(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := a.Domains.Recheck(r.ctx(), p)
+	var req apitypes.DomainRecheckRequest
+	if err := r.decode(&req); err != nil {
+		return nil, err
+	}
+	sts, err := a.Domains.Recheck(r.ctx(), p, req.Domain)
 	if err != nil {
 		return nil, err
 	}
-	if st == nil {
-		return nil, apierr.NotFound("no_domain", "%s has no custom domain", p.Name).
-			WithHint("Set `domain:` in forge-pages.yml and deploy production.")
+	if len(sts) == 0 && req.Domain != "" {
+		return nil, apierr.NotFound("no_domain", "%s is not a custom domain of %s", req.Domain, p.Name).
+			WithHint("Add it to `domains:` in forge-pages.yml and deploy production.")
 	}
-	return apitypes.DomainStatus{Project: p.Name, Domain: domainStatusView(*st)}, nil
+	if len(sts) == 0 {
+		return nil, apierr.NotFound("no_domain", "%s has no custom domain", p.Name).
+			WithHint("Set `domains:` in forge-pages.yml and deploy production.")
+	}
+	out := apitypes.DomainStatus{Project: p.Name, Domains: make([]apitypes.Domain, 0, len(sts)), ServerAddresses: a.Domains.ServerAddresses(r.ctx())}
+	for _, st := range sts {
+		out.Domains = append(out.Domains, domainStatusView(st))
+	}
+	return out, nil
 }

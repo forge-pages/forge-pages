@@ -111,8 +111,8 @@ func printProject(w io.Writer, p apitypes.Project) {
 	fmt.Fprintf(w, "Production branch:  %s\n", p.ProductionBranch)
 	fmt.Fprintf(w, "Active deployment:  %s\n", format.ActiveDeployment(p))
 	fmt.Fprintf(w, "Previews:           %d\n", p.Previews)
-	if p.Domain != nil {
-		fmt.Fprintf(w, "Custom domain:      %s\n", format.DomainState(p.Domain))
+	if len(p.Domains) > 0 {
+		fmt.Fprintf(w, "Custom domains:     %s\n", format.DomainState(p.Domains))
 	}
 	fmt.Fprintf(w, "Your access:        %s\n", p.Permission)
 	fmt.Fprintf(w, "Created:            %s\n", format.Date(p.CreatedAt))

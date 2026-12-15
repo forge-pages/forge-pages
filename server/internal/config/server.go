@@ -68,6 +68,8 @@ type Server struct {
 	Domains struct {
 		RecheckInterval Duration `yaml:"recheck_interval"`
 		DetachAfter     Duration `yaml:"detach_after"`
+		// MaxPerProject caps the custom domains one project can claim (ADR-0010).
+		MaxPerProject int `yaml:"max_per_project"`
 		// ServerAddresses are the IPs custom-domain A/AAAA records must point at.
 		// Default: the addresses base_domain resolves to.
 		ServerAddresses []string `yaml:"server_addresses"`
@@ -169,6 +171,7 @@ func Defaults() *Server {
 	c.Sessions.TTL = Duration(2160 * time.Hour)
 	c.Domains.RecheckInterval = Duration(6 * time.Hour)
 	c.Domains.DetachAfter = Duration(7 * 24 * time.Hour)
+	c.Domains.MaxPerProject = 5
 	c.GC.Interval = Duration(10 * time.Minute)
 	c.Log.Format = "text"
 	c.Log.Level = "info"
@@ -480,6 +483,9 @@ func (c *Server) validate() []string {
 		if f.OAuth.ClientID != "" && c.encryptionKey == nil && c.EncryptionKey == "" {
 			add("forge %q has OAuth login configured, so encryption_key or encryption_key_file is required", f.Host)
 		}
+	}
+	if c.Domains.MaxPerProject < 1 {
+		add("domains.max_per_project must be at least 1")
 	}
 	for _, a := range c.Domains.ServerAddresses {
 		if net.ParseIP(a) == nil {

@@ -65,6 +65,7 @@ sessions:
 domains:
   recheck_interval: 6h # DNS re-verification of custom domains
   detach_after: 7d # a verified domain whose DNS keeps failing this long is detached
+  max_per_project: 5 # custom domains one project can claim
   server_addresses: [203.0.113.10] # for TXT+A verification; default: resolve base_domain
 
 gc:
@@ -86,7 +87,10 @@ This file is optional. It's read from the repository root by the CLI (override w
 ```yaml
 # ── project-level: applied on production deploys only ───────────
 name: docs # override the default project name (<repo>, or <repo>-<owner> if taken)
-domain: docs.tool.com # custom domain (verified via DNS)
+domains: # custom domains (each verified via DNS); the first is primary, the others redirect to it
+  - docs.tool.com
+  - www.docs.tool.com
+# domain: docs.tool.com # shorthand for a single domain; don't set both
 
 # ── deployment-level: stored per deployment (previews use their own) ──
 spa: false # unknown extension-less paths → /index.html (200)

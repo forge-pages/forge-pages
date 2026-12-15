@@ -66,10 +66,12 @@ JOIN deployments d ON d.id = v.active_deployment_id
 WHERE p.name = ? AND v.number = ?;
 
 -- name: ResolveProductionByDomain :one
-SELECT p.id AS project_id, p.name, d.id AS deployment_id, d.config
+-- primary_domain is the project's verified primary domain, when the host isn't it (ADR-0010).
+SELECT p.id AS project_id, p.name, d.id AS deployment_id, d.config, pm.domain AS primary_domain
 FROM domains m
 JOIN projects p ON p.id = m.project_id
 JOIN deployments d ON d.id = p.active_deployment_id
+LEFT JOIN domains pm ON pm.project_id = p.id AND pm.position = 0 AND pm.verified = 1 AND pm.id != m.id
 WHERE m.domain = ? AND m.verified = 1;
 
 -- name: ProjectNameExists :one

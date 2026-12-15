@@ -92,7 +92,7 @@ func (m *model) overviewScreen(name string) *screen {
 				{"Production branch", p.ProductionBranch},
 				{"Active deployment", format.ActiveDeployment(p)},
 				{"Previews", strconv.Itoa(p.Previews)},
-				{"Custom domain", format.DomainState(p.Domain)},
+				{"Custom domains", format.DomainState(p.Domains)},
 				{"Your access", p.Permission},
 				{"Created", format.Date(p.CreatedAt)},
 			}, p.URL, p), nil
@@ -269,47 +269,65 @@ func (m *model) tokensScreen(name string) *screen {
 	}
 }
 
-// domainRows shows a custom domain's state, and how to verify it.
+// domainRows shows each custom domain's state from the last DNS check and, below a failing
+// one, the DNS records that check found missing or wrong. Every row is keyed by its domain, so
+// actions apply to the domain it belongs to.
 func domainRows(st apitypes.DomainStatus) []row {
-	d := st.Domain
-	if d == nil {
-		return nil
+	var rows []row
+	for _, d := range st.Domains {
+		add := func(field, value string) {
+			rows = append(rows, row{key: d.Domain, cells: []string{field, value}, url: "https://" + d.Domain, data: d})
+		}
+		add(d.Domain, format.DomainStatus(d)+" · "+format.DomainChecked(d))
+		if d.NeedsTXT {
+			add("  TXT", d.TXTRecord+" = "+strconv.Quote(d.TXTValue))
+		}
+		if d.NeedsRouting {
+			add("  CNAME", d.Domain+" → "+d.CNAMETarget)
+			v4, v6 := apitypes.SplitAddresses(st.ServerAddresses)
+			if len(v4)+len(v6) == 0 {
+				add("  or A/AAAA", d.Domain+" → this server")
+			}
+			label := "  or A"
+			for _, ip := range v4 {
+				add(label, d.Domain+" → "+ip)
+				label = "  and A"
+			}
+			label = "  and AAAA"
+			if len(v4) == 0 {
+				label = "  or AAAA"
+			}
+			for _, ip := range v6 {
+				add(label, d.Domain+" → "+ip)
+			}
+		}
+		if d.LastError != "" {
+			add("  Last error", d.LastError)
+		}
 	}
-	status := "verified"
-	if !d.Verified {
-		status = "not verified"
-	}
-	kv := [][2]string{{"Domain", d.Domain}, {"Status", status}}
-	if !d.Verified {
-		kv = append(kv,
-			[2]string{"Last error", d.LastError},
-			[2]string{"Option 1: CNAME", d.Domain + " → " + d.CNAMETarget},
-			[2]string{"Option 2: TXT", d.TXTRecord + " = " + strconv.Quote(d.TXTValue)},
-			[2]string{"  plus A/AAAA", d.Domain + " → this server"})
-	}
-	return fieldRows(kv, "https://"+d.Domain, st)
+	return rows
 }
 
 func (m *model) domainScreen(name string) *screen {
 	return &screen{
-		title:   "Domain",
-		columns: []col{{title: "FIELD", width: 16}, {title: "VALUE", width: 30, flex: true}},
-		empty:   "No custom domain. Set `domain:` in forge-pages.yml and deploy production.",
+		title:   "Domains",
+		columns: []col{{title: "DOMAIN", width: 24}, {title: "STATUS / DNS RECORDS NEEDED", width: 30, flex: true}},
+		empty:   "No custom domain. Set `domains:` in forge-pages.yml and deploy production.",
 		load: func(ctx context.Context) ([]row, error) {
 			st, err := m.api().Domain(ctx, name)
 			return domainRows(st), err
 		},
 		actions: []action{{
 			key: "c", help: "check DNS now",
-			run: func(ctx context.Context, _ row, _ string) (result, error) {
-				st, err := m.api().RecheckDomain(ctx, name)
+			run: func(ctx context.Context, r row, _ string) (result, error) {
+				st, err := m.api().RecheckDomain(ctx, name, r.key)
 				if err != nil {
 					return result{}, err
 				}
-				if st.Domain != nil && st.Domain.Verified {
-					return result{status: "Domain verified."}, nil
+				if len(st.Domains) != 1 {
+					return result{}, fmt.Errorf("expected a DNS check for %s", r.key)
 				}
-				return result{status: "Checked DNS: not verified yet."}, nil
+				return result{status: r.key + " " + format.DomainVerification(st.Domains[0]) + "."}, nil
 			},
 		}},
 	}

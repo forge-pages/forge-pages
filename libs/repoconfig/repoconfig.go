@@ -22,8 +22,11 @@ const FileName = "forge-pages.yml"
 // Repo is the optional repo config, forge-pages.yml (spec 5.2).
 type Repo struct {
 	// Project-level, applied on production deploys only.
-	Name   string `yaml:"name,omitempty" json:"name,omitempty"`
-	Domain string `yaml:"domain,omitempty" json:"domain,omitempty"`
+	Name string `yaml:"name,omitempty" json:"name,omitempty"`
+	// Domains are the custom domains; the first is the primary, the others redirect to it
+	// (ADR-0010). Domain is shorthand for a single entry: Normalize moves it into Domains.
+	Domains []string `yaml:"domains,omitempty" json:"domains,omitempty"`
+	Domain  string   `yaml:"domain,omitempty" json:"domain,omitempty"`
 
 	// Deployment-level.
 	SPA       bool         `yaml:"spa,omitempty" json:"spa,omitempty"`
@@ -119,16 +122,25 @@ func ValidDomain(s string) bool {
 	return true
 }
 
-// Normalize puts the repo config into its canonical form: the domain lowercased without a
-// trailing dot, and the default status (301) on redirects that don't set one.
+// Normalize puts the repo config into its canonical form: domains lowercased without a trailing
+// dot, the domain shorthand moved into domains (unless both are set, which check rejects), and
+// the default status (301) on redirects that don't set one.
 func (r *Repo) Normalize() {
-	r.Domain = strings.ToLower(strings.TrimSuffix(r.Domain, "."))
+	r.Domain = normalizeDomain(r.Domain)
+	for i, d := range r.Domains {
+		r.Domains[i] = normalizeDomain(d)
+	}
+	if r.Domain != "" && r.Domains == nil {
+		r.Domains, r.Domain = []string{r.Domain}, ""
+	}
 	for i := range r.Redirects {
 		if r.Redirects[i].Status == 0 {
 			r.Redirects[i].Status = http.StatusMovedPermanently
 		}
 	}
 }
+
+func normalizeDomain(d string) string { return strings.ToLower(strings.TrimSuffix(d, ".")) }
 
 // Validate normalizes the repo config (see Normalize), then checks it. Parse calls it, and the
 // server calls it again on every deploy, on the config the client sent.
@@ -146,9 +158,17 @@ func (r *Repo) check() error {
 		add("name %q must be a DNS label: lowercase letters, digits and '-', at most 63 characters", r.Name)
 	}
 	if r.Domain != "" {
-		if !ValidDomain(r.Domain) {
-			add("domain %q is not a valid host name", r.Domain)
+		add("set either domain or domains, not both")
+	}
+	seen := map[string]bool{}
+	for _, d := range r.Domains {
+		switch {
+		case !ValidDomain(d):
+			add("domain %q is not a valid host name", d)
+		case seen[d]:
+			add("domain %q is listed twice", d)
 		}
+		seen[d] = true
 	}
 	if r.NotFound != "" {
 		clean := path.Clean("/" + r.NotFound)

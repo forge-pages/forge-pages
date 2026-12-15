@@ -246,6 +246,66 @@ func TestCustomDomain(t *testing.T) {
 	}
 }
 
+func TestRedirectToPrimaryDomain(t *testing.T) {
+	f := newFixture(t)
+	f.h.Scheme = "http"
+	f.site(t, "docs", 0, repoconfig.Repo{
+		Redirects: []repoconfig.Redirect{{From: "/old", To: "/new"}},
+	}, map[string]string{"index.html": "prod"})
+	f.site(t, "docs", 2, repoconfig.Repo{}, map[string]string{"index.html": "pr2"})
+	ctx := context.Background()
+	p, _ := f.st.GetProjectByName(ctx, "docs")
+	claim := func(domain string, position int64) db.Domain {
+		d, err := f.st.ClaimDomain(ctx, db.ClaimDomainParams{ProjectID: p.ID, Domain: domain, Position: position, Challenge: domain})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := int64(1)
+		if d, err = f.st.MarkDomainOK(ctx, db.MarkDomainOKParams{VerifiedAt: &now, LastCheckedAt: &now, Challenge: d.Challenge}); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	claim("www.tool.com", 1)
+
+	// Without a primary, www serves the site.
+	if w := f.get(http.MethodGet, "www.tool.com", "/"); w.Code != 200 || w.Body.String() != "prod" {
+		t.Fatalf("www without a primary: %d %q", w.Code, w.Body.String())
+	}
+
+	primary := claim("tool.com", 0)
+	for _, tc := range []struct{ method, target, location string }{
+		{http.MethodGet, "/", "http://tool.com/"},
+		{http.MethodHead, "/a%20b/c?x=1&y=%2F", "http://tool.com/a%20b/c?x=1&y=%2F"},
+		// The redirect to the primary runs before the repo's own redirect rules.
+		{http.MethodGet, "/old", "http://tool.com/old"},
+	} {
+		w := f.get(tc.method, "WWW.tool.com.", tc.target)
+		if got := w.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("Cache-Control = %q, want no-store", got)
+		}
+		if w.Code != http.StatusFound || w.Header().Get("Location") != tc.location {
+			t.Errorf("%s %s: %d %q, want 302 %q", tc.method, tc.target, w.Code, w.Header().Get("Location"), tc.location)
+		}
+	}
+	if w := f.get(http.MethodPost, "www.tool.com", "/"); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %d", w.Code)
+	}
+	for host, want := range map[string]string{"tool.com": "prod", "docs.pages.test": "prod", "pr-2.docs.pages.test": "pr2"} {
+		if w := f.get(http.MethodGet, host, "/"); w.Code != 200 || w.Body.String() != want {
+			t.Errorf("%s: %d %q, want %q", host, w.Code, w.Body.String(), want)
+		}
+	}
+
+	// Once the primary is released, www serves the site again.
+	if err := f.st.ReleaseDomain(ctx, primary.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.get(http.MethodGet, "www.tool.com", "/"); w.Code != 200 || w.Body.String() != "prod" {
+		t.Fatalf("www after the primary is released: %d %q", w.Code, w.Body.String())
+	}
+}
+
 func FuzzServePath(f *testing.F) {
 	fx := newFixture(f)
 	fx.site(f, "docs", 0, repoconfig.Repo{SPA: true}, map[string]string{"index.html": "home", "a/b.html": "b"})
