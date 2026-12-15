@@ -439,3 +439,17 @@ func TestDomainsTabEmpty(t *testing.T) {
 	h.press("enter", "5")
 	h.wantView("No custom domain. Set `domains:` in forge-pages.yml and deploy production.")
 }
+
+func TestDomainsTabFailingRecheck(t *testing.T) {
+	h := newHarness(t, "member")
+	st := map[string]any{"project": "docs-acme", "domains": []map[string]any{{
+		"domain": "docs.dev", "verified": true, "failing_since": "2026-01-02T03:04:05Z",
+		"last_error": "missing TXT", "needs_txt": true, "txt_record": "_forge-pages.docs.dev", "txt_value": "v3",
+	}}}
+	h.c.responses["GET /api/v1/projects/docs-acme/domain"] = st
+	h.c.responses["POST /api/v1/projects/docs-acme/domain/recheck"] = st
+	h.press("enter", "5")
+	h.wantView("active but DNS check failed", "missing TXT", `_forge-pages.docs.dev = "v3"`)
+	h.press("c")
+	h.wantView("docs.dev active but DNS check failed.")
+}

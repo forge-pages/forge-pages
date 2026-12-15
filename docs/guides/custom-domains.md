@@ -15,7 +15,7 @@ domains:
   - docs.dev # redirects to docs.tool.com
 ```
 
-- The **first** domain is the **primary**. Once it's verified, every other verified domain answers with a `301` to the same path and query on the primary, and the primary is the production URL the server reports (deploy output, CI environments, `git pages project show`).
+- The **first** domain is the **primary**. Once it's verified, every other verified domain answers with a `302` to the same path and query on the primary, and the primary is the production URL the server reports (deploy output, CI environments, `git pages project show`).
 - A single domain can use the shorthand `domain: docs.tool.com`. Setting both `domain` and `domains` is an error.
 - At most 5 domains per project (`domains.max_per_project` in `server.yml`). Further domains are ignored with a warning.
 - Only **production deploys** apply them. A PR that changes `domains:` gets a warning and claims nothing, so merge the change first.
@@ -77,7 +77,7 @@ git pages domain recheck docs www.docs.tool.com
 docs: www.docs.tool.com is verified.
 ```
 
-A recheck that still fails lists the records that are still missing or wrong, like `status` does.
+A failed recheck lists the missing or incorrect records, just like `status`. A previously verified domain stays active during the grace period. Both commands report the failed check so you can fix DNS before detachment.
 
 Otherwise the server rechecks every 6 hours (`domains.recheck_interval`) and on every production deploy.
 

@@ -207,7 +207,15 @@ func DomainState(ds []apitypes.Domain) string {
 	return strings.Join(out, ", ")
 }
 
-// DomainSteps are the DNS records an unverified custom domain still needs, one instruction each.
+// DomainChecked describes when DNS was last checked.
+func DomainChecked(d apitypes.Domain) string {
+	if d.CheckedAt == nil {
+		return "not checked yet"
+	}
+	return "last checked " + Date(*d.CheckedAt)
+}
+
+// DomainSteps are the DNS records a custom domain still needs, one instruction each.
 // serverAddresses are the IPs its A/AAAA records must point at (DomainStatus.ServerAddresses).
 func DomainSteps(d apitypes.Domain, serverAddresses []string) []string {
 	var steps []string
@@ -220,12 +228,20 @@ func DomainSteps(d apitypes.Domain, serverAddresses []string) []string {
 	return steps
 }
 
+// DomainVerification distinguishes a failed recheck from a claim that never verified.
+func DomainVerification(d apitypes.Domain) string {
+	if !d.Verified {
+		return "not verified"
+	}
+	if d.FailingSince != nil {
+		return "active but DNS check failed"
+	}
+	return "verified"
+}
+
 // DomainStatus is a custom domain's state in a few words.
 func DomainStatus(d apitypes.Domain) string {
-	s := "not verified"
-	if d.Verified {
-		s = "verified"
-	}
+	s := DomainVerification(d)
 	if d.Primary {
 		s = "primary, " + s
 	}

@@ -130,7 +130,7 @@ func (r *Repo) Normalize() {
 	for i, d := range r.Domains {
 		r.Domains[i] = normalizeDomain(d)
 	}
-	if r.Domain != "" && len(r.Domains) == 0 {
+	if r.Domain != "" && r.Domains == nil {
 		r.Domains, r.Domain = []string{r.Domain}, ""
 	}
 	for i := range r.Redirects {

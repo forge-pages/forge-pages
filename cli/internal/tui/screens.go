@@ -269,7 +269,7 @@ func (m *model) tokensScreen(name string) *screen {
 	}
 }
 
-// domainRows shows each custom domain's state from the last DNS check and, below an unverified
+// domainRows shows each custom domain's state from the last DNS check and, below a failing
 // one, the DNS records that check found missing or wrong. Every row is keyed by its domain, so
 // actions apply to the domain it belongs to.
 func domainRows(st apitypes.DomainStatus) []row {
@@ -278,14 +278,7 @@ func domainRows(st apitypes.DomainStatus) []row {
 		add := func(field, value string) {
 			rows = append(rows, row{key: d.Domain, cells: []string{field, value}, url: "https://" + d.Domain, data: d})
 		}
-		checked := "not checked yet"
-		if d.CheckedAt != nil {
-			checked = "last checked " + format.Date(*d.CheckedAt)
-		}
-		add(d.Domain, format.DomainStatus(d)+" · "+checked)
-		if d.Verified {
-			continue
-		}
+		add(d.Domain, format.DomainStatus(d)+" · "+format.DomainChecked(d))
 		if d.NeedsTXT {
 			add("  TXT", d.TXTRecord+" = "+strconv.Quote(d.TXTValue))
 		}
@@ -331,10 +324,10 @@ func (m *model) domainScreen(name string) *screen {
 				if err != nil {
 					return result{}, err
 				}
-				if len(st.Domains) == 1 && st.Domains[0].Verified {
-					return result{status: r.key + " verified."}, nil
+				if len(st.Domains) != 1 {
+					return result{}, fmt.Errorf("expected a DNS check for %s", r.key)
 				}
-				return result{status: "Checked DNS: " + r.key + " not verified yet."}, nil
+				return result{status: r.key + " " + format.DomainVerification(st.Domains[0]) + "."}, nil
 			},
 		}},
 	}

@@ -159,7 +159,8 @@ func (h *Handler) redirectToPrimary(w http.ResponseWriter, r *http.Request, prim
 	if scheme == "" {
 		scheme = "https"
 	}
-	http.Redirect(w, r, scheme+"://"+primary+r.URL.RequestURI(), http.StatusMovedPermanently) //nolint:gosec // G710: the host is the project's verified primary domain; the request only supplies path and query
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, scheme+"://"+primary+r.URL.RequestURI(), http.StatusFound) //nolint:gosec // G710: the host is the project's verified primary domain; the request only supplies path and query
 }
 
 // resolved is the outcome of looking up the environment a host serves.

@@ -27,17 +27,18 @@ headers:
 		t.Fatalf("defaults: %+v", r)
 	}
 	for name, bad := range map[string]string{
-		"unknown key":      "colour: blue\n",
-		"bad name":         "name: Not_Valid\n",
-		"bad domain":       "domain: localhost\n",
-		"bad domains":      "domains: [docs.example.com, localhost]\n",
-		"both domain keys": "domain: a.example.com\ndomains: [b.example.com]\n",
-		"duplicate domain": "domains: [docs.example.com, Docs.Example.com.]\n",
-		"bad status":       "redirects: [{from: /a, to: /b, status: 200}]\n",
-		"relative from":    "redirects: [{from: a, to: /b}]\n",
-		"set-cookie":       "headers: [{for: /*, set: {Set-Cookie: a=b}}]\n",
-		"hop-by-hop":       "headers: [{for: /*, set: {Connection: close}}]\n",
-		"not_found escape": "not_found: ../etc/passwd\n",
+		"unknown key":           "colour: blue\n",
+		"bad name":              "name: Not_Valid\n",
+		"bad domain":            "domain: localhost\n",
+		"bad domains":           "domains: [docs.example.com, localhost]\n",
+		"domain and empty list": "domain: a.example.com\ndomains: []\n",
+		"both domain keys":      "domain: a.example.com\ndomains: [b.example.com]\n",
+		"duplicate domain":      "domains: [docs.example.com, Docs.Example.com.]\n",
+		"bad status":            "redirects: [{from: /a, to: /b, status: 200}]\n",
+		"relative from":         "redirects: [{from: a, to: /b}]\n",
+		"set-cookie":            "headers: [{for: /*, set: {Set-Cookie: a=b}}]\n",
+		"hop-by-hop":            "headers: [{for: /*, set: {Connection: close}}]\n",
+		"not_found escape":      "not_found: ../etc/passwd\n",
 	} {
 		if _, err := Parse([]byte(bad)); err == nil {
 			t.Errorf("%s: want an error for %q", name, bad)

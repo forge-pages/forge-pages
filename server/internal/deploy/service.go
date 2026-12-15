@@ -235,7 +235,7 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 	s.Log.Info("deployed", "project", p.Name, "environment", d.Environment, "deployment", d.ID, "files", d.FileCount, "bytes", d.SizeBytes, "by", c.Describe())
 	url := s.EnvironmentURL(p.Name, pr)
 	if production {
-		if url, err = s.productionURLOf(ctx, p); err != nil {
+		if url, err = s.ProductionURLOf(ctx, p); err != nil {
 			return nil, err
 		}
 	}
@@ -344,10 +344,16 @@ func (s *Service) ProductionURL(name string, domains []db.Domain) string {
 	return s.EnvironmentURL(name, 0)
 }
 
-// productionURLOf loads the project's domain claims for ProductionURL.
-func (s *Service) productionURLOf(ctx context.Context, p db.Project) (string, error) {
-	ds, err := s.Store.ListProjectDomains(ctx, p.ID)
-	return s.ProductionURL(p.Name, ds), err
+// ProductionURLOf looks up the verified primary when the caller hasn't loaded the claims.
+func (s *Service) ProductionURLOf(ctx context.Context, p db.Project) (string, error) {
+	d, err := s.Store.GetPrimaryDomain(ctx, p.ID)
+	if store.IsNotFound(err) {
+		return s.EnvironmentURL(p.Name, 0), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.Cfg.SiteURL(d.Domain), nil
 }
 
 // EnvironmentURL returns the public URL of a preview (pr>0), or of production under the base

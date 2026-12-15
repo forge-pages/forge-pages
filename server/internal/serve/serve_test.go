@@ -281,8 +281,11 @@ func TestRedirectToPrimaryDomain(t *testing.T) {
 		{http.MethodGet, "/old", "http://tool.com/old"},
 	} {
 		w := f.get(tc.method, "WWW.tool.com.", tc.target)
-		if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != tc.location {
-			t.Errorf("%s %s: %d %q, want 301 %q", tc.method, tc.target, w.Code, w.Header().Get("Location"), tc.location)
+		if got := w.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("Cache-Control = %q, want no-store", got)
+		}
+		if w.Code != http.StatusFound || w.Header().Get("Location") != tc.location {
+			t.Errorf("%s %s: %d %q, want 302 %q", tc.method, tc.target, w.Code, w.Header().Get("Location"), tc.location)
 		}
 	}
 	if w := f.get(http.MethodPost, "www.tool.com", "/"); w.Code != http.StatusMethodNotAllowed {

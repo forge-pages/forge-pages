@@ -54,7 +54,7 @@ func domainCmd(g *Globals) *cobra.Command {
 }
 
 // printDomains prints each domain's state and the DNS records it still needs. With status, it
-// also says when each was last checked and, while any isn't verified, how to check again.
+// also says when each was last checked and, while any need attention, how to check again.
 func printDomains(w io.Writer, st apitypes.DomainStatus, status bool) {
 	if len(st.Domains) == 0 {
 		fmt.Fprintf(w, "%s has no custom domain. Set `domains:` in forge-pages.yml and deploy production.\n", st.Project)
@@ -66,21 +66,15 @@ func printDomains(w io.Writer, st apitypes.DomainStatus, status bool) {
 		if d.Primary {
 			name += " (primary)"
 		}
-		state := "is verified"
-		if !d.Verified {
-			state, pending = "is not verified", true
-		}
+		state := "is " + format.DomainVerification(d)
 		if status {
-			checked := "not checked yet"
-			if d.CheckedAt != nil {
-				checked = "last checked " + format.Date(*d.CheckedAt)
-			}
-			state += " (" + checked + ")"
+			state += " (" + format.DomainChecked(d) + ")"
 		}
-		if d.Verified {
+		if d.Verified && d.FailingSince == nil {
 			fmt.Fprintf(w, "%s: %s %s.\n", st.Project, name, state)
 			continue
 		}
+		pending = true
 		if d.LastError != "" {
 			state += ": " + d.LastError
 		}

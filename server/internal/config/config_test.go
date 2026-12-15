@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,22 @@ func TestParseDefaults(t *testing.T) {
 	if c.SiteURL("docs.pages.example.com") != "https://docs.pages.example.com" {
 		t.Fatalf("SiteURL %q", c.SiteURL("docs.pages.example.com"))
 	}
+}
+
+func FuzzDomainLimit(f *testing.F) {
+	for _, limit := range []int{-1, 0, 1, 5} {
+		f.Add(limit)
+	}
+	f.Fuzz(func(t *testing.T, limit int) {
+		cfg, err := Parse([]byte(minimal + "domains:\n  max_per_project: " + strconv.Itoa(limit)))
+		if limit < 1 {
+			if err == nil || !strings.Contains(err.Error(), "domains.max_per_project") {
+				t.Fatalf("limit %d: expected validation error, got %v", limit, err)
+			}
+		} else if err != nil || cfg.Domains.MaxPerProject != limit {
+			t.Fatalf("limit %d did not round-trip: %v", limit, err)
+		}
+	})
 }
 
 func TestParseErrors(t *testing.T) {

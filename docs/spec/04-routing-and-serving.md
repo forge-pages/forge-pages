@@ -10,7 +10,7 @@ With base domain `pages.example.com` and repo `github.com/acme/docs`:
 | `docs.pages.example.com`                                     | Production of the project                                                                                           |
 | `pr-42.docs.pages.example.com`                               | Preview for PR/MR #42                                                                                               |
 | `docs.tool.com`                                              | Production, via a verified custom domain                                                                            |
-| `www.docs.tool.com`                                          | `301` to the same path on the primary custom domain `docs.tool.com`, once that is verified                          |
+| `www.docs.tool.com`                                          | `302` to the same path on the primary custom domain `docs.tool.com`, once that is verified                          |
 | `localhost`, an IP, a single-label name (`forge-pages:8080`) | The server itself, when it isn't a site (direct access: health checks, a CLI on the same host or container network) |
 | anything else                                                | `404` (built-in page)                                                                                               |
 
@@ -44,7 +44,7 @@ error: project name "docs-acme" is already used by gitlab.com/acme/docs.
   - Previously verified domains can keep their existing records while the same claim remains attached. A new claim requires its own TXT value.
 - The first project to verify a domain owns it. A domain already verified by another project is rejected.
 - A domain that fails verification for 7 days in a row is detached (and its cert is no longer approved).
-- **Primary domain**: the first domain in the list. Once it is verified, `GET`/`HEAD` requests to the project's other verified domains get a `301` to the same path and query on it (before the repo's redirect rules), and it is the production URL the server reports. While it is unverified, detached or unclaimed, the other verified domains serve production directly, and the base-domain host is reported.
+- **Primary domain**: the first domain in the list. Once it is verified, `GET`/`HEAD` requests to the project's other verified domains get a `302` with `Cache-Control: no-store` to the same path and query on it (before the repo's redirect rules), and it is the production URL the server reports. While it is unverified, detached or unclaimed, the other verified domains serve production directly, and the base-domain host is reported.
 - Custom domains serve **production only**. Previews always use the base domain.
 - `www.` isn't added automatically. Users list every host they want.
 

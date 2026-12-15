@@ -213,11 +213,11 @@ func (a *API) rollback(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ds, err := a.Store.ListProjectDomains(r.ctx(), p.ID)
+	url, err := a.Deploy.ProductionURLOf(r.ctx(), p)
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.RollbackResult{Project: p.Name, URL: a.Deploy.ProductionURL(p.Name, ds), Deployment: deploymentViewOf(d)}, nil
+	return apitypes.RollbackResult{Project: p.Name, URL: url, Deployment: deploymentViewOf(d)}, nil
 }
 
 // GET /api/v1/projects/{p}/previews

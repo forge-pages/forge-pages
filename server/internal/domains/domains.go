@@ -136,20 +136,29 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domains []string) ([]
 	}
 	slices.SortFunc(claims, func(a, b db.Domain) int { return int(a.Position - b.Position) })
 
-	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	for _, d := range claims {
-		d, err := s.Check(cctx, p, d)
-		if err != nil {
-			return nil, err
+		if ctx.Err() != nil {
+			return notes, ctx.Err()
 		}
-		if d.Verified == 1 {
-			notes = append(notes, fmt.Sprintf("custom domain %s is verified", d.Domain))
-			continue
-		}
-		notes = append(notes, s.unverifiedNote(ctx, p, d))
+		notes = append(notes, s.checkOnDeploy(ctx, p, d))
 	}
 	return notes, nil
+}
+
+// checkOnDeploy gives each claim its own time budget. A timeout or a replaced claim
+// must not discard earlier warnings or prevent the remaining checks.
+func (s *Service) checkOnDeploy(ctx context.Context, p db.Project, claim db.Domain) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	d, err := s.Check(ctx, p, claim)
+	if err != nil {
+		s.Log.Warn("domain check failed", "project", p.Name, "domain", claim.Domain, "err", err)
+		return fmt.Sprintf("could not check DNS for %s; retry with git pages domain recheck %s %s", claim.Domain, p.Name, claim.Domain)
+	}
+	if d.Verified == 1 && d.FailingSince == nil {
+		return fmt.Sprintf("custom domain %s is verified", d.Domain)
+	}
+	return s.dnsFailureNote(ctx, p, d)
 }
 
 // dnsCheck is the outcome of checking a claim's DNS records. The TXT record and the routing are
@@ -166,10 +175,14 @@ func (c dnsCheck) err() error {
 	return errors.New(strings.Join(c.problems, "; "))
 }
 
-// unverifiedNote tells why a claim isn't verified and which DNS records to add or fix.
-func (s *Service) unverifiedNote(ctx context.Context, p db.Project, d db.Domain) string {
+// dnsFailureNote describes the failed check and which DNS records to add or fix.
+func (s *Service) dnsFailureNote(ctx context.Context, p db.Project, d db.Domain) string {
 	st := s.StatusOf(p, d)
-	note := fmt.Sprintf("custom domain %s is not verified yet: %s.", d.Domain, d.LastError)
+	state := "is not verified yet"
+	if d.Verified == 1 {
+		state = "is active but DNS check failed"
+	}
+	note := fmt.Sprintf("custom domain %s %s: %s.", d.Domain, state, d.LastError)
 	if st.NeedsTXT {
 		note += fmt.Sprintf(" Add TXT %s = %q.", st.TXTRecord, st.TXTValue)
 	}

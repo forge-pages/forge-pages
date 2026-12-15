@@ -219,7 +219,7 @@ func TestNonPrimaryDomainsRedirectToVerifiedPrimary(t *testing.T) {
 
 	m.verify("project.com")
 	resp := m.get("www.project.com", "/guide/?x=1")
-	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusMovedPermanently || loc != "http://project.com/guide/?x=1" {
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || loc != "http://project.com/guide/?x=1" {
 		t.Fatalf("www after the primary is verified: %d %q", resp.StatusCode, loc)
 	}
 	if code, body := m.body("project.com", "/"); code != 200 || body != "docs" {
@@ -447,5 +447,33 @@ func TestDomainStatusListsServerAddresses(t *testing.T) {
 	m.must(m.call("POST", "/api/v1/projects/docs/domain/recheck", m.alice, nil, &st))
 	if strings.Join(st.ServerAddresses, ",") != "203.0.113.10" {
 		t.Fatalf("recheck: server addresses %q", st.ServerAddresses)
+	}
+}
+
+func TestFailingDomainStaysActiveAndReportsDNSProblems(t *testing.T) {
+	m := newMultiDomainEnv(t, "")
+	m.deployDomains("project.com")
+	m.verify("project.com")
+	m.dns.clear("project.com")
+	vars := m.loggedInVars(m.alice)
+	for _, command := range []string{"recheck", "status"} {
+		out, _, err := m.runCLI(vars, "domain", command, "docs")
+		if err != nil || !strings.Contains(out, "active but DNS check failed") ||
+			!strings.Contains(out, "Add the TXT record") || !strings.Contains(out, "Point project.com") {
+			t.Fatalf("%s: %v\n%s", command, err, out)
+		}
+	}
+	res := m.deployDomains("project.com")
+	warnings := strings.Join(res.Warnings, "\n")
+	if !strings.Contains(warnings, "active but DNS check failed") || !strings.Contains(warnings, "Add TXT") ||
+		!strings.Contains(warnings, "Point project.com") {
+		t.Fatalf("deploy warnings: %s", warnings)
+	}
+	if code, body := m.body("project.com", "/"); code != 200 || body != "docs" {
+		t.Fatalf("during grace period: %d %q", code, body)
+	}
+	m.verify("project.com")
+	if d := m.domains()[0]; !d.Verified || d.FailingSince != nil || d.LastError != "" {
+		t.Fatalf("after recovery: %+v", d)
 	}
 }
