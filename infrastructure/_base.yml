@@ -30,8 +30,8 @@ services:
       retries: 3
 
   caddy:
-    # Caddy with the Porkbun DNS module (caddy/Dockerfile); CADDY_IMAGE in .env overrides it.
-    image: ${CADDY_IMAGE:-ghcr.io/forge-pages/caddy:${CADDY_VERSION}-porkbun-${CADDY_PORKBUN_VERSION}}
+    # Caddy with the Porkbun DNS module (caddy/Dockerfile).
+    image: ${CADDY_IMAGE:?set in versions.env}
     restart: unless-stopped
     # Only what the Caddyfile reads (prod.yml adds the base domain and the Porkbun keys); .env also
     # holds the encryption key and OAuth secrets.

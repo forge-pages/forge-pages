@@ -113,6 +113,14 @@ const MaxNameLen = 63 - len("pr-") - 10 - len("--")
 // ValidLabel reports whether s is a valid DNS label.
 func ValidLabel(s string) bool { return labelRe.MatchString(s) }
 
+// ValidateName checks project name syntax. The server also checks for reserved names.
+func ValidateName(name string) error {
+	if !ValidLabel(name) || len(name) > MaxNameLen {
+		return fmt.Errorf("name %q must be a DNS label: lowercase letters, digits and '-', at most %d characters", name, MaxNameLen)
+	}
+	return nil
+}
+
 // ValidDomain reports whether s looks like a fully qualified host name.
 func ValidDomain(s string) bool {
 	if len(s) > 253 || !strings.Contains(s, ".") {
@@ -158,8 +166,10 @@ func (r *Repo) check() error {
 	var errs []string
 	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
 
-	if r.Name != "" && (!ValidLabel(r.Name) || len(r.Name) > MaxNameLen) {
-		add("name %q must be a DNS label: lowercase letters, digits and '-', at most %d characters", r.Name, MaxNameLen)
+	if r.Name != "" {
+		if err := ValidateName(r.Name); err != nil {
+			errs = append(errs, err.Error())
+		}
 	}
 	if r.Domain != "" {
 		add("set either domain or domains, not both")

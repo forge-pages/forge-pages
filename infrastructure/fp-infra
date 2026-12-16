@@ -53,11 +53,11 @@ dc() {
   [[ -f .env ]] || die ".env is missing; run ./fp-infra setup first"
   local overlay=prod.yml
   if $LOCAL; then overlay=local.yml; fi
-  # The Caddyfile needs the base domain, which lives in server.yml. Older setups reference
-  # ${BASE_DOMAIN} there and keep it in .env, which compose reads itself.
-  local base
-  base=$(yml_get base_domain 2>/dev/null || true)
-  if [[ -n $base && $base != *'${'* ]]; then export BASE_DOMAIN=$base; fi
+  if ! $LOCAL; then
+    local BASE_DOMAIN
+    BASE_DOMAIN=$(base_domain) || return 1
+    export BASE_DOMAIN
+  fi
   docker compose --env-file versions.env --env-file .env -f _base.yml -f "$overlay" "$@"
 }
 
@@ -67,7 +67,12 @@ up() {
     die "the stack didn't become healthy within ${WAIT_TIMEOUT}s; check ./fp-infra logs forge-pages"
 }
 
-env_get() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
+# Missing optional keys in older .env files have an empty value.
+env_get() {
+  awk -v key="$1" 'index($0, key "=") == 1 { value = substr($0, length(key) + 2) }
+    END { sub(/^"/, "", value); sub(/"$/, "", value); print value }' .env
+}
+
 env_set() {
   local key=$1 value=$2
   if grep -qE "^$key=" .env; then
@@ -94,6 +99,21 @@ yml_set() {
     }
     { print }' server.yml >"$tmp"
   cat "$tmp" >server.yml && rm -f "$tmp"
+}
+
+# Resolve references such as ${BASE_DOMAIN} or pages.${ZONE:-example.com}
+# from the server's env_file without executing .env or server.yml as shell code.
+base_domain() {
+  local base ref value pattern='\$\{([A-Za-z_][A-Za-z0-9_]*)(:-([^}]*))?\}'
+  base=$(yml_get base_domain | tr -d "\"'")
+  while [[ $base =~ $pattern ]]; do
+    ref=${BASH_REMATCH[0]}
+    value=$(env_get "${BASH_REMATCH[1]}")
+    value=${value:-${BASH_REMATCH[3]:-}}
+    [[ -n $value && $value != *'$'* ]] || die "cannot resolve $ref in base_domain"
+    base=${base/"$ref"/"$value"}
+  done
+  printf '%s' "${base%.}" | tr '[:upper:]' '[:lower:]'
 }
 
 port_in_use() {
@@ -129,12 +149,15 @@ cmd_setup() {
   fi
   if ! $LOCAL; then
     local base email answer
-    base=$(yml_get base_domain)
-    # Older setups kept the domain in .env and referenced it as ${BASE_DOMAIN}.
-    [[ $base != *'${'* ]] || base=$(env_get BASE_DOMAIN)
-    read -r -p "Base domain [${base:-pages.example.com}]: " answer
-    base=${answer:-${base:-pages.example.com}}
-    yml_set base_domain "$base"
+    base=${FORGE_PAGES_BASE_DOMAIN:-$(env_get FORGE_PAGES_BASE_DOMAIN)}
+    if [[ -n $base ]]; then
+      info "using FORGE_PAGES_BASE_DOMAIN=$base for the server and Caddy"
+    else
+      base=$(base_domain)
+      read -r -p "Base domain [${base:-pages.example.com}]: " answer
+      base=${answer:-${base:-pages.example.com}}
+      yml_set base_domain "$base"
+    fi
     yml_set public_url "https://$base"
     email=$(env_get ACME_EMAIL)
     read -r -p "ACME e-mail [${email}]: " answer
@@ -266,6 +289,11 @@ cmd_update() {
   cmd_backup
   if [[ -d .git ]]; then
     cmd_checkout "${1:-}"
+    # Load the checked-out helper so pull and start use that release's Compose settings.
+    local helper=(./fp-infra)
+    if $LOCAL; then helper+=(--local); fi
+    "${helper[@]}" pull
+    exec "${helper[@]}" start
   else
     warn "not a git checkout; only pulling images pinned in versions.env"
   fi
@@ -274,13 +302,11 @@ cmd_update() {
 }
 
 cmd_version() {
-  local caddy
-  caddy=$(env_get CADDY_IMAGE)
   # shellcheck disable=SC1091
   (
     set -a
     . ./versions.env
-    echo "pinned: forge-pages $FORGE_PAGES_VERSION, ${caddy:-ghcr.io/forge-pages/caddy:$CADDY_VERSION-porkbun-$CADDY_PORKBUN_VERSION}"
+    echo "pinned: forge-pages $FORGE_PAGES_VERSION, $CADDY_IMAGE"
   )
   dc exec -T forge-pages forge-pages-server version 2>/dev/null || echo "running: (server not running)"
 }

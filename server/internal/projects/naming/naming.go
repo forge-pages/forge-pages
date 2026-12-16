@@ -71,8 +71,8 @@ func Normalize(s string) string {
 
 // Validate checks a (default or configured) project name.
 func Validate(name string) error {
-	if !repoconfig.ValidLabel(name) || len(name) > MaxLen {
-		return fmt.Errorf("project name %q must be a DNS label: lowercase letters, digits and '-', at most %d characters", name, MaxLen)
+	if err := repoconfig.ValidateName(name); err != nil {
+		return fmt.Errorf("project %w", err)
 	}
 	if IsReserved(name) {
 		return fmt.Errorf("project name %q is reserved", name)

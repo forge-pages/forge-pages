@@ -43,7 +43,9 @@ Caddy gets one certificate for `pages.example.com` and `*.pages.example.com` via
 2. Enable **API Access** for the pages domain in Porkbun's domain management.
 3. Enter the key and secret key when `./fp-infra setup` asks (stored in `.env` as `PORKBUN_API_KEY` / `PORKBUN_API_SECRET_KEY`).
 
-Custom domains get their own certificates over HTTP-01 on first request, once verified. For another DNS provider, build Caddy with its module (see `caddy/Dockerfile`), set `CADDY_IMAGE` in `.env` and change the `dns` block in the `Caddyfile`.
+Custom domains get their own certificates over HTTP-01 on first request, once verified.
+
+The production stack takes the base domain from `FORGE_PAGES_BASE_DOMAIN` in the shell, then `.env`, then `base_domain` in `server.yml`. Both Caddy and the server use that value.
 
 ### OAuth apps
 
@@ -75,6 +77,18 @@ git pages login --server https://pages.example.com
 Global option: `--local` (use `local.yml`).
 
 Backups include a copy of `.env`, which holds the encryption key for stored forge tokens. Store them accordingly. Set `BACKUP_PASSPHRASE` in `.env` for unattended backups (e.g. from cron), otherwise gpg prompts.
+
+### First upgrade to wildcard TLS
+
+Enable API access for the pages domain at Porkbun and create an API key. The old `update` command keeps running the old helper after checkout. Run these commands separately so the new helper reads the base domain and prompts for both Porkbun keys.
+
+```sh
+./fp-infra backup
+./fp-infra checkout  # latest stable release, or specify the target tag
+./fp-infra setup
+./fp-infra pull
+./fp-infra start
+```
 
 ## Try it locally
 

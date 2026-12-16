@@ -5,7 +5,7 @@ How to run a forge-pages server: install, DNS, claiming, backups and upgrades. T
 ## 1. Prerequisites
 
 - A Linux host with Docker and Compose v2, reachable on ports 80 and 443.
-- A domain for pages, with its DNS at [Porkbun](https://porkbun.com) for the reference stack (other providers: see [TLS with another DNS provider](#tls-with-another-dns-provider)). Use a **dedicated registered domain** (e.g. `example-pages.com`, or `pages.example.com` only if `example.com` hosts nothing sensitive). Every site is untrusted content and shares this registrable domain, so cookies set on it could reach other sites. For public multi-tenant servers, consider adding it to the Public Suffix List.
+- A domain for pages, with its DNS at [Porkbun](https://porkbun.com) for the reference stack. Use a **dedicated registered domain** (e.g. `example-pages.com`, or `pages.example.com` only if `example.com` hosts nothing sensitive). Every site is untrusted content and shares this registrable domain, so cookies set on it could reach other sites. For public multi-tenant servers, consider adding it to the Public Suffix List.
 - An OAuth app on every forge you want to support ([forge setup](forges.md)).
 
 ## 2. DNS
@@ -37,13 +37,11 @@ git checkout "${tag:-$(git -c versionsort.suffix=- tag --sort=-v:refname | head 
 
 `setup` creates `server.yml` and `.env` (mode 0600), writes the base domain into `server.yml`, generates `FORGE_PAGES_ENCRYPTION_KEY`, asks for the ACME e-mail and the Porkbun API keys, and checks ports 80/443. `server.yml` holds every server setting; `.env` holds only secrets (referenced from `server.yml` as `${VAR}`) and the values Caddy and `fp-infra` read. Remove forges you don't use from `server.yml`. All settings are documented in [spec 5.1](../spec/05-configuration.md#51-server-config); every key can be overridden with `FORGE_PAGES_<KEY>` env vars.
 
+The production stack uses the same base domain for Caddy and the server. Set `FORGE_PAGES_BASE_DOMAIN` in the shell or `.env` to override `base_domain` in `server.yml`, in that order of precedence. Keep `public_url` in sync if you move the API host.
+
 ### Without docker compose
 
 The server is a single static binary, separate from the CLI: `forge-pages-server --config /etc/forge-pages/server.yml` (release archives `forge-pages-server_<version>_<os>_<arch>.tar.gz`). Put any reverse proxy in front. It needs a wildcard certificate for `<base domain>` and `*.<base domain>`, and for custom domains on-demand TLS gated by `GET http://127.0.0.1:8081/tls/ask?domain=<host>` (see `infrastructure/Caddyfile`). Never expose the internal listener.
-
-### TLS with another DNS provider
-
-The `ghcr.io/forge-pages/caddy` image only contains the Porkbun module. For another provider, build Caddy with [its module](https://caddyserver.com/docs/modules/) (see `infrastructure/caddy/Dockerfile`), set `CADDY_IMAGE` in `.env` to that image, and change the `dns` block in the `Caddyfile`.
 
 ## 4. Claim the server
 
@@ -81,6 +79,20 @@ The encryption key in `.env` protects stored forge OAuth tokens. Without it, res
 `backup-verify` and `backup-restore` hand the decrypted snapshot to `forge-pages-server restore [--check]`, so the server itself validates the backup and lays out its data directory.
 
 ## 6. Upgrades
+
+### First upgrade to wildcard TLS
+
+Enable API access for the pages domain at Porkbun and create an API key. The old `update` command keeps running the old helper after checkout. Run these commands separately so the new helper reads the base domain and prompts for both Porkbun keys.
+
+```sh
+./fp-infra backup
+./fp-infra checkout  # latest stable release, or specify the target tag
+./fp-infra setup
+./fp-infra pull
+./fp-infra start
+```
+
+### Subsequent upgrades
 
 ```sh
 ./fp-infra update            # latest stable release

@@ -2,7 +2,7 @@
 
 The server speaks plain HTTP and never handles certificates. Sites and previews all live one level below the base domain ([ADR-0003](0003-hostname-scheme.md)), so one `*.<base>` wildcard certificate, obtained via the DNS-01 challenge, covers them. Custom domains aren't in the operator's DNS zone and need certificates issued on demand over HTTP-01. Caddy is the mainstream proxy with both built in. Before an on-demand issuance it asks an internal `/tls/ask` endpoint, so certificates are only issued for hosts that exist. That gives us automatic TLS without ACME code, certificate storage or DNS-provider integrations in forge-pages.
 
-The reference stack ships its own Caddy image (`ghcr.io/forge-pages/caddy`), built with the [Porkbun DNS module](https://github.com/caddy-dns/porkbun). Operators with another DNS provider build Caddy with that provider's module and change the `tls` block of the Caddyfile.
+The reference stack ships its own Caddy image (`ghcr.io/forge-pages/caddy`), built with the [Porkbun DNS module](https://github.com/caddy-dns/porkbun). Porkbun is the only DNS provider supported by the reference stack.
 
 ## Considered Options
 

@@ -59,7 +59,7 @@ fakeforge: ## Run the fake forge on the host (:9000)
 deploy-example: ## Deploy examples/static-site to production (http://docs.pages.localhost:8080)
 	dev/deploy.sh examples/static-site
 
-deploy-preview: ## Deploy examples/spa as preview #1 (http://pr-1.docs.pages.localhost:8080)
+deploy-preview: ## Deploy examples/spa as preview #1 (http://pr-1--docs.pages.localhost:8080)
 	dev/deploy.sh examples/spa 1
 
 # ── tests and checks ─────────────────────────────────────────────────────────────────────────────

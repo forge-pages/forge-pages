@@ -46,6 +46,16 @@ headers:
 	}
 }
 
+func TestProjectNameLimit(t *testing.T) {
+	name := strings.Repeat("a", 48)
+	if _, err := Parse([]byte("name: " + name)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse([]byte("name: " + name + "a")); err == nil {
+		t.Fatal("accepted a 49-character project name")
+	}
+}
+
 func TestUnknownKeyError(t *testing.T) {
 	for in, want := range map[string]string{
 		"colour: blue\n":                        "forge-pages.yml: line 1: field colour is not a known setting",

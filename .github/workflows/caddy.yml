@@ -39,7 +39,7 @@ jobs:
           set -a
           . infrastructure/versions.env
           set +a
-          image="ghcr.io/forge-pages/caddy:${CADDY_VERSION}-porkbun-${CADDY_PORKBUN_VERSION}"
+          image="$CADDY_IMAGE"
           push=false
           if [ "$EVENT" != pull_request ]; then
             if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
@@ -55,7 +55,7 @@ jobs:
             --label org.opencontainers.image.title=forge-pages-caddy \
             --label "org.opencontainers.image.description=Caddy with the Porkbun DNS module, for forge-pages" \
             --label org.opencontainers.image.source=https://github.com/forge-pages/forge-pages \
-            --label "org.opencontainers.image.version=${CADDY_VERSION}-porkbun-${CADDY_PORKBUN_VERSION}" \
+            --label "org.opencontainers.image.version=${image##*:}" \
             --label "org.opencontainers.image.revision=$REVISION" \
             --label org.opencontainers.image.licenses=Apache-2.0 \
             --tag "$image" \

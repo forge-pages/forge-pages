@@ -1,13 +1,20 @@
 # Production: Caddy publishes 80/443, gets one wildcard certificate for the base domain via DNS-01
 # (Porkbun), and on-demand certificates for custom domains (Let's Encrypt, ZeroSSL fallback).
+# Compose resolves shell and .env overrides before falling back to server.yml.
+x-base-domain: &base-domain ${FORGE_PAGES_BASE_DOMAIN:-${BASE_DOMAIN:?set base_domain in server.yml}}
+
 services:
+  forge-pages:
+    environment:
+      FORGE_PAGES_BASE_DOMAIN: *base-domain
+
   caddy:
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
     environment:
-      BASE_DOMAIN: ${BASE_DOMAIN:?fp-infra reads it from server.yml}
+      BASE_DOMAIN: *base-domain
       PORKBUN_API_KEY: ${PORKBUN_API_KEY:?set in .env}
       PORKBUN_API_SECRET_KEY: ${PORKBUN_API_SECRET_KEY:?set in .env}
     volumes:

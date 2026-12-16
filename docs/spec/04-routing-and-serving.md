@@ -52,7 +52,7 @@ error: project name "docs-acme" is already used by gitlab.com/acme/docs.
 
 The server speaks **plain HTTP only**. TLS is the reverse proxy's job ([ADR-0004](../adr/0004-tls-via-reverse-proxy-caddy.md)). **Caddy is the reference proxy**, and the project ships a Caddyfile and docker-compose.
 
-- **Base domain and sites**: one wildcard certificate for `pages.example.com` and `*.pages.example.com`, obtained via the ACME DNS-01 challenge. It covers production (`docs.pages.example.com`) and previews (`pr-42--docs.pages.example.com`). The reference stack uses Caddy with the Porkbun DNS module; other DNS providers need Caddy built with their module.
+- **Base domain and sites**: one wildcard certificate for `pages.example.com` and `*.pages.example.com`, obtained via the ACME DNS-01 challenge. It covers production (`docs.pages.example.com`) and previews (`pr-42--docs.pages.example.com`). The reference stack supports only Porkbun for DNS-01.
 - **Custom domains**: certificates are issued per host on first request (Caddy's `on_demand_tls`, HTTP-01). Before issuing, Caddy asks `GET /tls/ask?domain=<host>` on the server's **separate internal listener** (default `127.0.0.1:8081`, never public). It returns `200` only for:
   - the base domain,
   - `<project name>.<base>` for existing projects,
