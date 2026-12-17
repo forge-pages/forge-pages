@@ -91,7 +91,7 @@ There's **no repo allowlist in the server config**. Which repos may deploy is de
 
 ### TLS settings
 
-Production, meaning any base domain outside `.localhost`, requires HTTPS, a contact email, explicit Porkbun zone and both credentials. The zone must equal or contain the base on a label boundary. Map TCP 80/443 to the non-root listeners. Keep the internal listener private. Invalid or missing settings fail startup. Provider outages degrade readiness without invalidating configuration.
+Outside [local HTTP mode](#local-http-mode), the server requires HTTPS, a contact email, explicit Porkbun zone and both credentials. The zone must equal or contain the base on a label boundary. Map TCP 80/443 to the non-root listeners. Keep the internal listener private. Invalid or missing settings fail startup. Provider outages degrade readiness without invalidating configuration.
 
 `tls.staging` defaults to false. It selects Let's Encrypt staging with separate storage and untrusted certificates. Challenge selection, renewal policy, five-minute provisioning deadline, reconciliation and compression are built in. See [managed TLS](10-managed-tls.md).
 

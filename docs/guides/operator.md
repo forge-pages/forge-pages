@@ -83,13 +83,13 @@ The encryption key in `.env` protects stored forge OAuth tokens. Without it, res
 
 ### First upgrade to managed TLS
 
-Don't use `./fp-infra update` for this upgrade. If you do, it stops with a message about missing Porkbun credentials, and the old stack keeps running. Go back with `./fp-infra checkout <old tag>`, then follow these steps.
+Use the manual procedure below for the first upgrade. The new Compose files require a setup marker independent of Porkbun credentials. If you run `./fp-infra update` from the old release, Compose stops at the missing marker and the existing stack keeps running. Return to the old files with `./fp-infra checkout <old tag>` before proceeding.
 
 1. Schedule a maintenance window. Make and verify an encrypted backup, retain the previous release, configuration and Caddy volumes, and inspect DNS for conflicts under registered projects.
 2. Run `./fp-infra stop` while still on the old release, so that Caddy stops too. The volumes stay.
-3. Run `./fp-infra checkout <new tag>`, then `./fp-infra setup` to add the Porkbun zone, credentials and contact email. Add the credentials only now: they are what allows the new stack to start. Then run `./fp-infra start`.
+3. Run `./fp-infra checkout <new tag>`, then `./fp-infra setup`. Confirm the Porkbun zone, credentials and contact email. Setup writes `FP_MANAGED_TLS_READY` to `.env` after confirming the old stack is stopped and validating the configuration. Never set the marker manually. Run `./fp-infra start`.
 4. Allow fresh issuance. No Caddy certificates are imported. Active previews and verified custom domains provision automatically. Check `./fp-infra tls status`. It also lists DNS conflicts of existing projects, which the server reports but doesn't repair. Remove those records yourself. Then test the API, production, an existing preview and custom-domain redirects before reopening traffic.
-5. To roll back, stop the new server, restore the pre-upgrade data and settings with the matching old release and reconnect the retained Caddy volumes. Check any DNS changes against the pre-upgrade records. A database restore cannot undo external DNS writes.
+5. To roll back, stop the new server and restore the old release, pre-upgrade `.env` without the marker, `server.yml`, database and deployments. Reconnect the retained Caddy volumes. Check DNS changes against the original records. A database restore cannot undo external DNS writes.
 
 Legacy backups without TLS files trigger fresh provisioning. Protect encrypted archives and temporary decrypted snapshots as private keys. Review restored credentials separately before starting.
 
