@@ -46,7 +46,7 @@
 → Encrypted with `encryption_key_file`, used only for read operations, and refreshed or discarded on logout.
 
 **Certificate issuance and DNS access.**
-Only configured hosts, authorized projects and verified domain claims determine the certificate inventory. Never derive issuance or DNS writes from incoming host headers. Require instance admin rights for TLS retries and enforce the [DNS ownership boundary](10-managed-tls.md#102-dns-authority) on every write, including retries. Restrict Porkbun credentials to the intended zone and DNS operations where possible. Compromise of the server could affect other records in that zone, including email. Keep secrets out of logs and site files, restrict TLS storage permissions and encrypt backups.
+Only configured hosts, authorized projects and verified domain claims determine the certificate inventory. Never derive issuance or DNS writes from incoming host headers. In production the HTTP listener answers only ACME challenges and redirects, never the API. Require instance admin rights for TLS retries and enforce the [DNS ownership boundary](10-managed-tls.md#102-dns-authority) on every write, including retries. Restrict Porkbun credentials to the intended zone and DNS operations where possible. Compromise of the server could affect other records in that zone, including email. Keep secrets out of logs and site files, restrict TLS storage permissions and encrypt backups.
 
 **Unclaimed server.**
 → First login wins ([ADR-0008](../adr/0008-first-login-becomes-admin.md)). A loud startup warning appears until the server is claimed. Docs say to claim before exposing it.

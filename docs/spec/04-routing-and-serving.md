@@ -4,15 +4,17 @@
 
 With base domain `pages.example.com` and repo `github.com/acme/docs`:
 
-| Host                                                         | Serves                                                                                                              |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `pages.example.com`                                          | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response                                  |
-| `docs.pages.example.com`                                     | Production of the project                                                                                           |
-| `pr-42.docs.pages.example.com`                               | Preview for PR/MR #42                                                                                               |
-| `docs.tool.com`                                              | Production, via a verified, TLS-ready custom domain                                                                 |
-| `www.docs.tool.com`                                          | `302` to the same path on the primary custom domain `docs.tool.com`, once both domains are ready                    |
-| `localhost`, an IP, a single-label name (`forge-pages:8080`) | The server itself, when it isn't a site (direct access: health checks, a CLI on the same host or container network) |
-| anything else                                                | `404` (built-in page)                                                                                               |
+| Host                                                         | Serves                                                                                                                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pages.example.com`                                          | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response                                                          |
+| `docs.pages.example.com`                                     | Production of the project                                                                                                                   |
+| `pr-42.docs.pages.example.com`                               | Preview for PR/MR #42                                                                                                                       |
+| `docs.tool.com`                                              | Production, via a verified, TLS-ready custom domain                                                                                         |
+| `www.docs.tool.com`                                          | `302` to the same path on the primary custom domain `docs.tool.com`, once both domains are ready                                            |
+| `localhost`, an IP, a single-label name (`forge-pages:8080`) | [Local HTTP mode](05-configuration.md#local-http-mode) only: the server itself, when it isn't a site. In production these hosts get a `404` |
+| anything else                                                | `404` (built-in page)                                                                                                                       |
+
+In production, port 80 only answers ACME challenges and redirects known hosts to HTTPS. It never serves the API or a site, so tokens can't be sent to the API in plain text by IP address.
 
 The preview prefix is always `pr-<n>`, including for GitLab merge requests. Rationale and trade-offs: [ADR-0003](../adr/0003-hostname-scheme.md).
 
@@ -32,7 +34,7 @@ error: project name "docs-acme" is already used by gitlab.com/acme/docs.
        Set `name: <other-name>` in forge-pages.yml (applies on the next production deploy).
 ```
 
-**Override.** `name:` in the repo config overrides the default. It is applied on production deploys only, and subject to the same binding rules. A renamed project releases its old name immediately; old hostnames are not redirected in v1.
+**Override.** `name:` in the repo config overrides the default. It is applied on production deploys only, and subject to the same binding rules. A renamed project releases its old name immediately; old hostnames are not redirected in v1. Production works under the new name right away. Previews are unreachable until the new name's wildcard is ready ([3.5](03-deployments.md#35-activation-retention-rollback)).
 
 ## 4.3 Custom domains
 

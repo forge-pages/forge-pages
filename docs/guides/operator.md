@@ -17,7 +17,7 @@ pages.example.com.    A/AAAA  <server IP>
 *.pages.example.com.  A/AAAA  <server IP>
 ```
 
-Configure the authoritative Porkbun zone (`example.com` here) and enable API access for that zone. Restrict the key to DNS operations and that zone where possible. Reserve project names, their wildcards and ACME challenge TXT names for Forge Pages. It repairs address conflicts automatically after registration. Never place unrelated services in that subtree. The server leaves parent-domain mail records alone.
+Configure the authoritative Porkbun zone (`example.com` here) and enable API access for that zone. Restrict the key to DNS operations and that zone where possible. Reserve project names, their wildcards and ACME challenge TXT names for Forge Pages. It repairs address conflicts automatically once a project has passed the DNS conflict check. Never place unrelated services in that subtree. The server leaves parent-domain mail records alone.
 
 The first preview adds two CNAMEs pointing to the base, e.g. `docs.pages.example.com` and `*.docs.pages.example.com`. Keep them through renewal. See [DNS authority](../spec/10-managed-tls.md#102-dns-authority).
 
@@ -83,15 +83,18 @@ The encryption key in `.env` protects stored forge OAuth tokens. Without it, res
 
 ### First upgrade to managed TLS
 
-1. Schedule a maintenance window. Verify an encrypted backup, retain the previous release, configuration and Caddy volumes, and inspect DNS for conflicts under registered projects.
-2. Configure the explicit Porkbun zone, credentials and contact email. Stop the old stack without removing volumes. Start the new server with the existing data volume and TCP 80/443.
-3. Allow fresh issuance. No Caddy certificates are imported. Active previews and verified custom domains provision automatically. Check `./fp-infra tls status`, then test the API, production, an existing preview and custom-domain redirects before reopening traffic.
-4. To roll back, stop the new server, restore the pre-upgrade data and settings with the matching old release and reconnect the retained Caddy volumes. Check any DNS changes against the pre-upgrade records. A database restore cannot undo external DNS writes.
+Don't use `./fp-infra update` for this upgrade. If you do, it stops with a message about missing Porkbun credentials, and the old stack keeps running. Go back with `./fp-infra checkout <old tag>`, then follow these steps.
+
+1. Schedule a maintenance window. Make and verify an encrypted backup, retain the previous release, configuration and Caddy volumes, and inspect DNS for conflicts under registered projects.
+2. Run `./fp-infra stop` while still on the old release, so that Caddy stops too. The volumes stay.
+3. Run `./fp-infra checkout <new tag>`, then `./fp-infra setup` to add the Porkbun zone, credentials and contact email. Add the credentials only now: they are what allows the new stack to start. Then run `./fp-infra start`.
+4. Allow fresh issuance. No Caddy certificates are imported. Active previews and verified custom domains provision automatically. Check `./fp-infra tls status`. It also lists DNS conflicts of existing projects, which the server reports but doesn't repair. Remove those records yourself. Then test the API, production, an existing preview and custom-domain redirects before reopening traffic.
+5. To roll back, stop the new server, restore the pre-upgrade data and settings with the matching old release and reconnect the retained Caddy volumes. Check any DNS changes against the pre-upgrade records. A database restore cannot undo external DNS writes.
 
 Legacy backups without TLS files trigger fresh provisioning. Protect encrypted archives and temporary decrypted snapshots as private keys. Review restored credentials separately before starting.
 
 ## 7. Monitoring
 
-- `GET /healthz` on the public listener (the container healthcheck uses `forge-pages-server healthcheck`).
+- `GET https://<base domain>/healthz` from outside. The container healthcheck runs `forge-pages-server healthcheck` against the private listener.
 - Logs are JSON in the example config (`log.format: json`); `./fp-infra logs forge-pages`.
 - Check `git pages tls status --json` as instance admin or `./fp-infra tls status` locally for expiry and renewal trouble. A TLS failure degrades coverage without failing liveness. After fixing the cause, run `git pages tls retry` and select a name.

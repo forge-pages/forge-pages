@@ -27,7 +27,7 @@ The server has its own binary, `forge-pages-server`. Invoke it without a subcomm
 - `forge-pages-server backup <dir>` writes a consistent snapshot of SQLite, deployment files and durable TLS state. The infrastructure script `./fp-infra backup` runs it in a server container.
 - `forge-pages-server restore --check <snapshot-dir>` verifies a snapshot without writing anything and works while the server is running.
 - `forge-pages-server restore <snapshot-dir>` restores the database, deployment files and any TLS state and clears upload staging. Stop the server before restoring.
-- `forge-pages-server healthcheck` probes `/healthz` for the container health check.
+- `forge-pages-server healthcheck` probes `/healthz` on the private listener for the container health check.
 
 Admins manage accounts, invites, namespaces and projects through the CLI on their machines via the API. Examples in this spec use `git pages …`, except CI scripts, which call `forge-pages …` directly.
 
@@ -118,7 +118,7 @@ Auth: `Authorization: Bearer <session token | CI identity token | deploy token>`
 
 | Method & path                                                                                                                  | Auth                                        | Purpose                                                                                                                                                                                |
 | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /deployments`                                                                                                            | CI token / deploy token                     | Multipart: `meta` (JSON) + `archive` (tar.gz). Returns `{ url, project, environment, deployment_id }`.                                                                                 |
+| `POST /deployments`                                                                                                            | CI token / deploy token                     | Multipart: `meta` (JSON) + `archive` (tar.gz). Returns `{ url, project, environment, deployment_id }`, or [progress events](#deploy-progress) first.                                   |
 | `DELETE /projects/{p}/previews/{n}`                                                                                            | CI token (same PR) / deploy token / session | Delete a preview. With a CI or deploy token, `{p}` may be `_` (the token's repository).                                                                                                |
 | `GET /projects` · `GET /projects/{p}` · `PATCH /projects/{p}` · `DELETE /projects/{p}`                                         | session                                     | Project management.                                                                                                                                                                    |
 | `GET /projects/{p}/deployments` · `POST /projects/{p}/rollback`                                                                | session                                     | History, rollback.                                                                                                                                                                     |
@@ -140,13 +140,24 @@ Auth: `Authorization: Bearer <session token | CI identity token | deploy token>`
 
 **Login.** `POST /auth/device {forge, invite, mode}` starts a login and returns either a device code (`mode: device`: `verification_uri`, `user_code`) or a `browser_url` for the PKCE authorization-code flow. `forge` may be omitted when exactly one forge has login configured. The CLI polls `POST /auth/poll {request_id}` with the ID from the start response. Device logins poll the forge at most once per interval. Browser logins return `confirmation_required` after OAuth, then require the code shown in the browser as `confirmation_code` in the poll body. Starting the login with a session token links the new forge identity to that account. The finished poll returns `linked: true` and the account instead of issuing a new session. Sessions are never read from cookies.
 
+### Deploy progress
+
+A deploy that has to wait for TLS can stream its progress. The CLI asks for it with `Accept: application/x-ndjson`.
+
+- The server streams only if it has to wait. Errors before that point, such as failed authorization or a bad archive, keep their HTTP status and the usual error body. A deploy that doesn't wait returns its normal `201` response.
+- The stream starts with status `200` and has one JSON object per line. `{"progress": {"stage": "dns", "message": "…"}}` reports a step. The stages are `dns`, `certificate` and `activating`. The server repeats the current step every 15 seconds, so the connection stays active and CI doesn't look stuck.
+- The last line is either `{"result": {…}}`, with the normal response fields, or `{"error": {…}}`. The CLI treats a stream without a last line as a failed deploy.
+- A client that doesn't ask for a stream gets the single JSON response after the wait.
+
+### Private listener
+
 The private listener provides local TLS diagnostics for `./fp-infra tls status` even when the public API lacks a certificate. Keep container liveness separate from coverage health.
 
 ### Certificate operations
 
 - `git pages project show <project>` reports production and preview readiness, including when a preview wildcard has never been requested. `git pages domain status <project>` reports DNS verification separately from TLS status, expiry and sanitized failure details. Extend their existing read APIs and JSON output.
-- `git pages tls status [--json]` lists the instance inventory. Show provisioning, ready and failed states, plus renewal warnings even if a certificate remains valid.
-- `git pages tls retry [hostname]` uses the existing interactive argument picker when omitted, with failed and pending names first. Require an explicit name without a terminal or with JSON output. Quote wildcard arguments in shells. Reject unknown names. A healthy name returns its status without forced issuance. Respect backoff and CA limits.
+- `git pages tls status [--json]` lists the instance inventory. Show provisioning, ready and failed states, the next attempt time, DNS conflicts, plus renewal warnings even if a certificate remains valid.
+- `git pages tls retry [hostname]` uses the existing interactive argument picker when omitted, with failed and pending names first. Require an explicit name without a terminal or with JSON output. Quote wildcard arguments in shells. Reject unknown names. A healthy name returns its status without forced issuance. A retry skips the server's own backoff and starts an attempt now, but still honors CA limits and retry times.
 - Both instance commands require a human instance-admin session. TUI actions use the same API and authorization. Never expose private keys, provider secrets or raw ACME payloads.
 
 The API is the full surface a future web UI would need. No UI-only endpoints are planned.

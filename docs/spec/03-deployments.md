@@ -62,9 +62,11 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 
 ## 3.5 Activation, retention, rollback
 
-- Stage and validate the upload. For production require the base wildcard. For a preview persist the project wildcard requirement, ensure both routing records and require the project wildcard. Reuse ready certificates immediately. Never hold a SQLite write transaction over a provider call or provisioning wait.
-- Allow five minutes for required provisioning, with progress in CI. On failure or timeout, discard the staged upload, preserve any previous active deployment and return an actionable error. Reconciliation may finish independently, but only another deploy can publish the failed upload's content.
-- Recheck authorization and target under the existing per-repository serialization before activation. Move files to `data/deployments/<id>` and commit the deployment and active pointer together. Keep in-flight reads working. Custom domain provisioning happens asynchronously and never blocks publication.
+- Stage and validate the upload. For production require the base wildcard. For a preview persist the project wildcard requirement, ensure both routing records and require the project wildcard. Reuse ready certificates immediately. Never hold a SQLite write transaction or the repository's deploy lock over a provider call or provisioning wait.
+- Allow five minutes for required provisioning, with [progress in CI](06-cli-and-api.md#deploy-progress). Fail at once when the next attempt is scheduled after that deadline. On failure or timeout, discard the staged upload, preserve any previous active deployment and return an actionable error. Reconciliation may finish independently, but only another deploy can publish the failed upload's content.
+- **Concurrency.** One operation per repository runs at a time. A queued deploy is replaced only by a newer deploy for the same environment, so a preview never cancels production. A deploy that waits for TLS doesn't count as running. It ends with `superseded` if a newer validated deploy, a rollback or a deletion for its environment arrives, or if the project is deleted. Once TLS is ready it queues again, and nothing can replace it there.
+- **Rename.** A production deploy that changes `name:` checks the new name for DNS conflicts, then renames and activates without waiting for a new preview wildcard. Existing previews are unreachable until that wildcard is ready, and the deploy output says so. See [§10.2](10-managed-tls.md#102-dns-authority).
+- Recheck authorization, project and target under the repository's lock before activation. Move files to `data/deployments/<id>` and commit the deployment and active pointer together. Keep in-flight reads working. Custom domain provisioning happens asynchronously and never blocks publication.
 - Deleting or expiring a preview leaves its wildcard requirement intact. Project deletion, including namespace-wide deletion, triggers [durable cleanup](10-managed-tls.md#102-dns-authority).
 - **Production retention**: keep the last **3** deployments (configurable). Older ones are deleted by the GC.
 - **Rollback**: `git pages rollback <project> [<deployment-id>]` reactivates a retained production deployment. The next production deploy supersedes it as usual.
@@ -78,11 +80,11 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 
 ## 3.7 Limits (defaults, configurable)
 
-| Limit                          | Default                                                 |
-| ------------------------------ | ------------------------------------------------------- |
-| Upload size (compressed)       | 500 MiB                                                 |
-| Extracted size                 | 2 GiB                                                   |
-| File count                     | 50 000                                                  |
-| Single file                    | 100 MiB                                                 |
-| Path length                    | 1 024 bytes                                             |
-| Concurrent deploys per project | 1 (later deploys queue, max 1 waiting; the newest wins) |
+| Limit                          | Default                                                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Upload size (compressed)       | 500 MiB                                                                                            |
+| Extracted size                 | 2 GiB                                                                                              |
+| File count                     | 50 000                                                                                             |
+| Single file                    | 100 MiB                                                                                            |
+| Path length                    | 1 024 bytes                                                                                        |
+| Concurrent deploys per project | 1 (others queue, at most 1 deploy per environment; the newest wins; waiting for TLS doesn't count) |

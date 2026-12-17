@@ -2,7 +2,7 @@
 
 All logic lives in `git pages deploy`. The wrappers only install the CLI and pass inputs through ([ADR-0006](../adr/0006-cli-posts-preview-comments.md) covers comments).
 
-Allow five minutes for provisioning in addition to the upload. Report progress on stderr so JSON and CI outputs stay parseable. Emit environment URLs and update preview comments only after activation. Fail the job on provisioning failure. A later successful certificate retry cannot publish the failed deployment. Pending custom domains do not delay production.
+Allow five minutes for provisioning in addition to the upload. Report [progress](06-cli-and-api.md#deploy-progress) on stderr so JSON and CI outputs stay parseable. Emit environment URLs and update preview comments only after activation. Fail the job on provisioning failure. A later successful certificate retry cannot publish the failed deployment. Pending custom domains do not delay production.
 
 ## 7.1 Preview comment
 

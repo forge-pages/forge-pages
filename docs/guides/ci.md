@@ -4,7 +4,7 @@
 
 All CI integrations run `git pages deploy`; the wrappers only install the CLI and pass inputs. Before a repository can deploy, its **namespace must be enabled** on the server: personal namespaces are enabled at login, orgs/groups with `git pages namespace enable <host>/<org>` by an org owner.
 
-Allow five minutes beyond upload time for the first preview wildcard. A timeout leaves the old deployment active. Fix the issue and rerun CI. Later previews reuse the certificate. Custom domain provisioning runs separately.
+Allow five minutes beyond upload time for the first preview wildcard. CI shows the progress. A timeout leaves the old deployment active. Fix the issue, have an instance admin run `git pages tls retry`, and rerun CI. Other deploys of the repository continue in the meantime. Later previews reuse the certificate. Custom domain provisioning runs separately.
 
 The first validated deploy registers the project, named after the repository (e.g. `docs.pages.example.com`), or `<repo>-<owner>` if that name is already taken. Pushes to the **production branch** (default `main`, change with `git pages project set <name> --production-branch <b>`) update production; pull/merge requests deploy `pr-<n>` previews.
 

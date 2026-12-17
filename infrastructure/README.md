@@ -6,7 +6,7 @@ This guide describes the planned single-server production stack. The current rel
 | -------------------- | ------------------------------------------------------------------------------------------ |
 | `_base.yml`          | Server, health check, private network and persistent data                                  |
 | `prod.yml`           | Publish TCP 80/443 directly on Forge Pages                                                 |
-| `local.yml`          | Development with `https://pages.localhost` with Caddy's local CA                           |
+| `local.yml`          | Try the stack on `https://pages.localhost` with Caddy's local CA                           |
 | `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                                   |
 | `.env.example`       | Secrets (encryption key, OAuth credentials, backup passphrase) and Porkbun API credentials |
 | `server.example.yml` | All server settings (URL, domain, forges, limits); references the secrets in `.env`        |
@@ -50,17 +50,17 @@ git pages login --server https://pages.example.com
 
 ## Operations
 
-| Command                                        | Does                                                                                                |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `./fp-infra start` / `stop` / `restart` / `ps` | Manage the stack (`start` waits until the server is healthy)                                        |
-| `./fp-infra logs [forge-pages\|caddy]`         | Follow server logs (Caddy is local only)                                                            |
-| `./fp-infra tls status`                        | Inspect certificate health locally, including when the public API lacks TLS                         |
-| `./fp-infra checkout [tag]`                    | Check out a release tag (default: newest stable)                                                    |
-| `./fp-infra update [tag]`                      | Backup, check out the release tag (default: newest stable), pull, restart                           |
-| `./fp-infra backup`                            | Consistent snapshot (SQLite, deployments and durable TLS state), encrypted with gpg into `backups/` |
-| `./fp-infra backup-verify <file>`              | Decrypt a backup and have the server check it (`forge-pages-server restore --check`)                |
-| `./fp-infra backup-restore <file>`             | Check, stop the server, replace its data (`forge-pages-server restore`), start it                   |
-| `./fp-infra config` / `version`                | Effective compose config / versions                                                                 |
+| Command                                        | Does                                                                                                                                               |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `./fp-infra start` / `stop` / `restart` / `ps` | Manage the stack (`start` waits until the server is healthy)                                                                                       |
+| `./fp-infra logs [forge-pages\|caddy]`         | Follow server logs (Caddy is local only)                                                                                                           |
+| `./fp-infra tls status`                        | Inspect certificate health locally, including when the public API lacks TLS                                                                        |
+| `./fp-infra checkout [tag]`                    | Check out a release tag (default: newest stable)                                                                                                   |
+| `./fp-infra update [tag]`                      | Backup, check out the release tag (default: newest stable), pull, restart. Not for the first upgrade from a Caddy release (see the operator guide) |
+| `./fp-infra backup`                            | Consistent snapshot (SQLite, deployments and durable TLS state), encrypted with gpg into `backups/`                                                |
+| `./fp-infra backup-verify <file>`              | Decrypt a backup and have the server check it (`forge-pages-server restore --check`)                                                               |
+| `./fp-infra backup-restore <file>`             | Check, stop the server, replace its data (`forge-pages-server restore`), start it                                                                  |
+| `./fp-infra config` / `version`                | Effective compose config / versions                                                                                                                |
 
 Global option: `--local` (use `local.yml`).
 

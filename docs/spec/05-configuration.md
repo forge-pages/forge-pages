@@ -91,9 +91,15 @@ There's **no repo allowlist in the server config**. Which repos may deploy is de
 
 ### TLS settings
 
-Production requires HTTPS, a contact email, explicit Porkbun zone and both credentials. The zone must equal or contain the base on a label boundary. Map TCP 80/443 to the non-root listeners. Keep the internal listener private. Invalid or missing settings fail startup. Provider outages degrade readiness without invalidating configuration.
+Production, meaning any base domain outside `.localhost`, requires HTTPS, a contact email, explicit Porkbun zone and both credentials. The zone must equal or contain the base on a label boundary. Map TCP 80/443 to the non-root listeners. Keep the internal listener private. Invalid or missing settings fail startup. Provider outages degrade readiness without invalidating configuration.
 
-`tls.staging` defaults to false. It selects Let's Encrypt staging with separate storage and untrusted certificates. Challenge selection, renewal policy, five-minute provisioning deadline, reconciliation and compression are built in. Local development uses local Caddy without public ACME or Porkbun credentials. See [managed TLS](10-managed-tls.md).
+`tls.staging` defaults to false. It selects Let's Encrypt staging with separate storage and untrusted certificates. Challenge selection, renewal policy, five-minute provisioning deadline, reconciliation and compression are built in. See [managed TLS](10-managed-tls.md).
+
+### Local HTTP mode
+
+The server runs over plain HTTP when `base_domain` is `localhost` or ends in `.localhost`, for example `pages.localhost`. It then serves sites and the API on `listen`, ignores `https_listen`, uses no ACME or Porkbun, and may sit behind local Caddy with an `https` `public_url`. A `tls` section is an error in this mode.
+
+Every other base domain requires the `tls` section and an `https` `public_url`. No setting turns TLS off, so a public server can't end up on plain HTTP by accident.
 
 ## 5.2 Repo config: `forge-pages.yml`
 
