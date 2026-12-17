@@ -12,18 +12,27 @@ import (
 
 // DeletePreview removes a preview and its deployments. It reports whether it existed.
 func (s *Service) DeletePreview(ctx context.Context, p db.Project, n int) (bool, error) {
-	release, err := s.locks.acquire(ctx, repoKey{p.Forge, p.ForgeRepoID})
+	repo := repoKey{p.Forge, p.ForgeRepoID}
+	release, err := s.locks.acquire(ctx, repo, operation{})
 	if err != nil {
 		return false, err
 	}
 	defer release()
-	return s.deletePreview(ctx, p, n, nil)
+	existed, err := s.deletePreview(ctx, p, n, nil)
+	if err == nil {
+		// Also when there was nothing to delete: the preview's first deploy may be waiting for TLS.
+		s.generations.invalidate(repo, projects.EnvironmentName(n))
+	}
+	return existed, err
 }
 
 func (s *Service) deletePreview(ctx context.Context, p db.Project, n int, expiresBefore *int64) (bool, error) {
 	var ids []int64
 	existed := false
 	err := s.Store.Tx(ctx, func(q *db.Queries) error {
+		if _, err := q.GetProjectByStableID(ctx, p.StableID); err != nil {
+			return ignoreNotFound(err) // deleted meanwhile
+		}
 		pv, err := q.GetPreview(ctx, db.GetPreviewParams{ProjectID: p.ID, Number: int64(n)})
 		if expiresBefore != nil && (store.IsNotFound(err) || err == nil && pv.UpdatedAt >= *expiresBefore) {
 			return nil
@@ -59,15 +68,22 @@ func (s *Service) deletePreview(ctx context.Context, p db.Project, n int, expire
 }
 
 // DeleteProject deletes a project, its deployments, previews, domain and deploy tokens.
-// Its name is released immediately.
+// Its name is released immediately. DNS records and certificates are cleaned up in the background.
 func (s *Service) DeleteProject(ctx context.Context, p db.Project) error {
-	release, err := s.locks.acquire(ctx, repoKey{p.Forge, p.ForgeRepoID})
+	repo := repoKey{p.Forge, p.ForgeRepoID}
+	release, err := s.locks.acquire(ctx, repo, operation{})
 	if err != nil {
 		return err
 	}
 	defer release()
 	var ids []int64
+	deleted := false
 	err = s.Store.Tx(ctx, func(q *db.Queries) error {
+		// The project may have been deleted, and its repository deployed again, while this waited.
+		if _, err := q.GetProjectByStableID(ctx, p.StableID); err != nil {
+			return ignoreNotFound(err)
+		}
+		deleted = true
 		ds, err := q.ListProjectDeployments(ctx, p.ID)
 		if err != nil {
 			return err
@@ -78,14 +94,25 @@ func (s *Service) DeleteProject(ctx context.Context, p db.Project) error {
 		if err := q.DeleteRepoDeployTokens(ctx, db.DeleteRepoDeployTokensParams{Forge: p.Forge, ForgeRepoID: p.ForgeRepoID}); err != nil {
 			return err
 		}
-		return q.DeleteProject(ctx, p.ID)
+		return store.DeleteProject(ctx, q, p.ID, s.Now().Unix())
 	})
-	if err != nil {
+	if err != nil || !deleted {
 		return err
+	}
+	s.generations.invalidateAll(repo)
+	if s.TLS != nil {
+		s.TLS.Changed()
 	}
 	s.removeDirs(ids)
 	s.Log.Info("project deleted", "project", p.Name, "repo", p.Forge+"/"+p.RepoPath)
 	return nil
+}
+
+func ignoreNotFound(err error) error {
+	if store.IsNotFound(err) {
+		return nil
+	}
+	return err
 }
 
 func (s *Service) removeDirs(ids []int64) {
@@ -96,14 +123,18 @@ func (s *Service) removeDirs(ids []int64) {
 
 // Rollback reactivates a retained production deployment: the given one, or the one before the active one.
 func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64) (db.Deployment, error) {
-	release, err := s.locks.acquire(ctx, repoKey{p.Forge, p.ForgeRepoID})
+	repo := repoKey{p.Forge, p.ForgeRepoID}
+	release, err := s.locks.acquire(ctx, repo, operation{})
 	if err != nil {
 		return db.Deployment{}, err
 	}
 	defer release()
 	var target db.Deployment
 	err = s.Store.Tx(ctx, func(q *db.Queries) error {
-		p, err := q.GetProject(ctx, p.ID)
+		p, err := q.GetProjectByStableID(ctx, p.StableID)
+		if store.IsNotFound(err) {
+			return apierr.NotFound("project_not_found", "the project was deleted")
+		}
 		if err != nil {
 			return err
 		}
@@ -149,6 +180,7 @@ func (s *Service) Rollback(ctx context.Context, p db.Project, deploymentID int64
 		return q.SetProjectActiveDeployment(ctx, db.SetProjectActiveDeploymentParams{ActiveDeploymentID: &target.ID, UpdatedAt: s.Now().Unix(), ID: p.ID})
 	})
 	if err == nil {
+		s.generations.invalidate(repo, projects.Production)
 		s.Log.Info("rolled back", "project", p.Name, "deployment", target.ID)
 	}
 	return target, err

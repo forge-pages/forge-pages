@@ -1,4 +1,5 @@
 # Created by ./fp-infra setup and ./fp-infra backup; never commit them.
 /.env
 /server.yml
+/server.local.yml
 /backups/

@@ -35,7 +35,7 @@ func domainCmd(g *Globals) *cobra.Command {
 		}
 	}
 	cmd.AddCommand(&cobra.Command{
-		Use: "status <project>", Short: "Show the custom domains' state from the last DNS check", Args: cobra.MaximumNArgs(1),
+		Use: "status <project>", Short: "Show the custom domains' TLS status and their state from the last DNS check", Args: cobra.MaximumNArgs(1),
 		RunE: show(projectArg(nil), true, func(c *api.Client, ctx context.Context, args []string) (apitypes.DomainStatus, error) {
 			return c.Domain(ctx, args[0])
 		}),
@@ -53,8 +53,15 @@ func domainCmd(g *Globals) *cobra.Command {
 	return cmd
 }
 
-// printDomains prints each domain's state and the DNS records it still needs. With status, it
-// also says when each was last checked and, while any need attention, how to check again.
+// printDomainTLS prints a domain's certificate status, apart from its DNS verification.
+func printDomainTLS(w io.Writer, d apitypes.Domain) {
+	if s := format.DomainTLS(d); s != "" {
+		fmt.Fprintf(w, "  TLS: %s.\n", s)
+	}
+}
+
+// printDomains prints each domain's state, the DNS records it still needs and its TLS status. With
+// status, it also says when each was last checked and, while any need attention, how to check again.
 func printDomains(w io.Writer, st apitypes.DomainStatus, status bool) {
 	if len(st.Domains) == 0 {
 		fmt.Fprintf(w, "%s has no custom domain. Set `domains:` in forge-pages.yml and deploy production.\n", st.Project)
@@ -72,6 +79,7 @@ func printDomains(w io.Writer, st apitypes.DomainStatus, status bool) {
 		}
 		if d.Verified && d.FailingSince == nil {
 			fmt.Fprintf(w, "%s: %s %s.\n", st.Project, name, state)
+			printDomainTLS(w, d)
 			continue
 		}
 		pending = true
@@ -82,6 +90,7 @@ func printDomains(w io.Writer, st apitypes.DomainStatus, status bool) {
 		for _, step := range format.DomainSteps(d, st.ServerAddresses) {
 			fmt.Fprintf(w, "  %s\n", step)
 		}
+		printDomainTLS(w, d)
 	}
 	if status && pending {
 		fmt.Fprintf(w, "\nAfter changing DNS records, run `git pages domain recheck %s` to check them again.\n", st.Project)

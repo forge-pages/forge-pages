@@ -37,7 +37,7 @@ func TestServingRules(t *testing.T) {
 		t.Fatalf("headers: %v", resp.Header)
 	}
 	// Unknown host under the base domain, and an unknown custom domain.
-	if code, _ := e.body("nope.pages.test", "/"); code != 404 {
+	if code, _ := e.body("nope.pages.localhost", "/"); code != 404 {
 		t.Fatalf("unknown project = %d", code)
 	}
 	if code, _ := e.body("www.example.org", "/"); code != 404 {

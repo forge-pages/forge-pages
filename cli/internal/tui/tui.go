@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -149,6 +150,24 @@ func (s *screenState) selected() (row, bool) {
 		return row{}, false
 	}
 	return s.shown[i], true
+}
+
+// overrides reports whether one of the screen's actions takes k from a global key. Without rows to
+// act on, or when loading failed, the global key keeps working.
+func (s *screenState) overrides(k tea.KeyMsg) bool {
+	_, ok := s.selected()
+	return ok && s.err == nil && slices.ContainsFunc(s.def.actions, func(a action) bool { return key.Matches(k, a.binding()) })
+}
+
+// reselect moves the cursor back to the row with key after a reload reordered the rows. Without
+// such a row it stays where it is.
+func (s *screenState) reselect(key string) {
+	if r, ok := s.selected(); !ok || r.key == key {
+		return
+	}
+	if i := slices.IndexFunc(s.shown, func(r row) bool { return r.key == key }); i >= 0 {
+		s.table.SetCursor(i)
+	}
 }
 
 func (s *screenState) applyFilter() {
@@ -360,8 +379,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		st := msg.st
 		st.loading, st.loaded, st.err = false, true, msg.err
 		if msg.err == nil {
+			sel, _ := st.selected()
 			st.rows = msg.rows
 			st.applyFilter()
+			st.reselect(sel.key)
 			st.layout(st.width, st.height) // column widths follow the content
 		}
 		return m, nil
@@ -460,7 +481,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			return m.show()
 		}
 		return nil
-	case key.Matches(k, keys.refresh):
+	case key.Matches(k, keys.refresh) && !st.overrides(k):
 		m.setStatus("", false)
 		return m.load(st)
 	case key.Matches(k, keys.filter):

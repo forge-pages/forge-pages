@@ -55,7 +55,7 @@ func TestRestore(t *testing.T) {
 	snap := emptySnapshot(t)
 	dataDir := t.TempDir()
 	cfg := filepath.Join(t.TempDir(), "server.yml")
-	yml := "public_url: https://pages.example.com\nbase_domain: pages.example.com\ndata_dir: " + dataDir + "\n"
+	yml := "public_url: http://pages.localhost\nbase_domain: pages.localhost\ndata_dir: " + dataDir + "\n"
 	if err := os.WriteFile(cfg, []byte(yml), 0o600); err != nil {
 		t.Fatal(err)
 	}

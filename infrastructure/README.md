@@ -6,7 +6,7 @@ This guide describes the planned single-server production stack. The current rel
 | -------------------- | ------------------------------------------------------------------------------------------ |
 | `_base.yml`          | Server, health check, private network and persistent data                                  |
 | `prod.yml`           | Publish TCP 80/443 directly on Forge Pages                                                 |
-| `local.yml`          | Try the stack on `https://pages.localhost` with Caddy's local CA                           |
+| `local.yml`          | Try the stack on `https://pages.localhost` with Caddy's local CA (`Caddyfile.local`)       |
 | `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                                   |
 | `.env.example`       | Secrets (encryption key, OAuth credentials, backup passphrase) and Porkbun API credentials |
 | `server.example.yml` | All server settings (URL, domain, forges, limits); references the secrets in `.env`        |
@@ -19,9 +19,11 @@ Requirements: a Linux host with Docker (Compose v2), ports 80 and 443 reachable,
 ```sh
 git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages
 ./fp-infra checkout  # newest stable release (else the newest pre-release), or ./fp-infra checkout <tag>
-./fp-infra setup     # server.yml + .env: base domain, encryption key, ACME email, Porkbun zone and API credentials
+./fp-infra setup     # server.yml + .env: base domain, encryption key, contact email, Porkbun zone and API credentials
 ./fp-infra start
 ```
+
+`setup` ends with a check of both files by the server image. `start` works once that check has passed. Run `setup` again to change the domain, zone or credentials.
 
 ### DNS
 
@@ -72,6 +74,8 @@ Backups contain certificate private keys and a copy of `.env`, which holds the e
 ./fp-infra --local setup
 ./fp-infra --local start   # https://pages.localhost
 ```
+
+This needs no Porkbun account. The server speaks plain HTTP to a local Caddy, listening on `127.0.0.1` only. Local setup writes `server.local.yml` (your `server.yml` or the example without its `tls` section) and leaves `server.yml` alone.
 
 ## Security notes
 

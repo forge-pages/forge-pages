@@ -3,8 +3,10 @@
 //	<dir>/forge-pages.db      the SQLite database (store.FileName)
 //	<dir>/deployments/<id>/   the extracted files of one deployment
 //	<dir>/staging/            uploads while they are extracted
+//	<dir>/tls/                ACME accounts, certificates and private keys, written by CertMagic
+//	<dir>/tls.lock            coordinates tls/ between processes (LockTLS)
 //
-// Backups use the same layout without staging/.
+// Backups use the same layout without staging/ and tls.lock.
 package sitestore
 
 import (

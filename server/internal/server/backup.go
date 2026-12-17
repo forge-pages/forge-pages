@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/sitestore"
@@ -15,17 +17,18 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
-// A snapshot is a directory with the data dir's layout minus staging/: forge-pages.db and
-// deployments/<id>/ for every deployment row. Backup writes one; Restore puts one back.
+// A snapshot is a directory with the data dir's layout minus staging/: forge-pages.db,
+// deployments/<id>/ for every deployment row and, if the server has any, the ACME accounts,
+// certificates and private keys in tls/. Backup writes one; Restore puts one back.
 
-// Backup writes a consistent snapshot into dir: forge-pages.db (VACUUM INTO) and deployments/.
+// Backup writes a consistent snapshot into dir: forge-pages.db (VACUUM INTO), deployments/ and tls/.
 // It is safe to run while the server is running.
 func Backup(ctx context.Context, cfg *config.Server, dir string) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	target := sitestore.New(dir)
-	for _, path := range []string{target.DatabasePath(), target.DeploymentsDir()} {
+	for _, path := range []string{target.DatabasePath(), target.DeploymentsDir(), target.TLSDir()} {
 		if _, err := os.Lstat(path); err == nil {
 			return fmt.Errorf("%s already exists", path)
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -57,14 +60,34 @@ func Backup(ctx context.Context, cfg *config.Server, dir string) error {
 		if err := copyDeployments(live, staged, ids); err != nil {
 			return err
 		}
-		if err := os.Rename(staged.DeploymentsDir(), target.DeploymentsDir()); err != nil {
-			return err
+		tlsState, err := snapshotTLS(ctx, live)
+		if err != nil {
+			return fmt.Errorf("copying TLS state: %w", err)
 		}
-		if err := os.Rename(staged.DatabasePath(), target.DatabasePath()); err != nil {
-			return errors.Join(err, os.RemoveAll(target.DeploymentsDir()))
+		if err := tlsState.write(staged.TLSDir()); err != nil {
+			return fmt.Errorf("copying TLS state: %w", err)
 		}
-		return nil
+		return publishSnapshot(staged, target, len(tlsState) > 0)
 	})
+}
+
+// publishSnapshot moves a complete snapshot to its destination, the database last. It removes what
+// it moved on error.
+func publishSnapshot(staged, target *sitestore.Store, withTLS bool) error {
+	if err := os.Rename(staged.DeploymentsDir(), target.DeploymentsDir()); err != nil {
+		return err
+	}
+	var err error
+	if withTLS {
+		err = os.Rename(staged.TLSDir(), target.TLSDir())
+	}
+	if err == nil {
+		err = os.Rename(staged.DatabasePath(), target.DatabasePath())
+	}
+	if err != nil {
+		return errors.Join(err, os.RemoveAll(target.DeploymentsDir()), os.RemoveAll(target.TLSDir()))
+	}
+	return nil
 }
 
 // SnapshotInfo describes a valid snapshot.
@@ -72,15 +95,17 @@ type SnapshotInfo struct {
 	Dir           string
 	SchemaVersion int // the newest migration applied to its database
 	Deployments   int
+	Certificates  int // 0 for snapshots from before managed TLS
 }
 
 func (i SnapshotInfo) String() string {
-	return fmt.Sprintf("schema version %d, %d deployments", i.SchemaVersion, i.Deployments)
+	return fmt.Sprintf("schema version %d, %d deployments, %d certificates", i.SchemaVersion, i.Deployments, i.Certificates)
 }
 
 // CheckSnapshot validates a snapshot without writing anything: the database opens as SQLite,
 // passes a quick integrity check, has the migrations table and no migration newer than this
-// binary knows, and deployments/ holds a directory for every deployment row.
+// binary knows, deployments/ holds a directory for every deployment row, and tls/, if present, holds
+// only regular files with a matching key for every certificate.
 func CheckSnapshot(ctx context.Context, dir string) (SnapshotInfo, error) {
 	info := SnapshotInfo{Dir: dir}
 	snap := sitestore.New(dir)
@@ -131,10 +156,22 @@ func CheckSnapshot(ctx context.Context, dir string) (SnapshotInfo, error) {
 		}
 	}
 	info.Deployments = len(ids)
+	tlsState, err := readTLS(snap.TLSDir())
+	if err != nil {
+		return invalid("%v", err)
+	}
+	certificates, broken := tlsState.check()
+	if len(broken) > 0 {
+		dir := slices.Sorted(maps.Keys(broken))[0]
+		return invalid("tls/%s: %v", dir, broken[dir])
+	}
+	info.Certificates = certificates
 	return info, nil
 }
 
-// Restore replaces the data dir's database and deployments with a snapshot, and clears staging/.
+// Restore replaces the data dir's database, deployments and TLS state with a snapshot, and clears
+// staging/. A snapshot without tls/ leaves the data dir without one, so keys of the previous
+// installation never outlive it and the server requests new certificates.
 // The server must be stopped. The snapshot is validated first and left untouched; the restored
 // files are copies owned by the current user.
 func Restore(ctx context.Context, cfg *config.Server, dir string) (SnapshotInfo, error) {
@@ -171,7 +208,19 @@ func Restore(ctx context.Context, cfg *config.Server, dir string) (SnapshotInfo,
 	if err := os.Mkdir(staged.StagingDir(), 0o750); err != nil {
 		return info, err
 	}
+	tlsState, err := readTLS(snap.TLSDir())
+	if err != nil {
+		return info, err
+	}
+	if err := tlsState.write(staged.TLSDir()); err != nil {
+		return info, fmt.Errorf("copying TLS state: %w", err)
+	}
 
+	unlock, err := live.LockTLS(ctx, true)
+	if err != nil {
+		return info, err
+	}
+	defer unlock()
 	keepTemporary, err = installSnapshot(live, staged, os.Rename)
 	return info, err
 }
@@ -188,7 +237,7 @@ func installSnapshot(live, staged *sitestore.Store, rename func(string, string) 
 	var moves []move
 	database := live.DatabasePath()
 	// Park the WAL and SHM with the original database. The snapshot database has neither.
-	for _, path := range []string{live.DeploymentsDir(), live.StagingDir(), database, database + "-wal", database + "-shm"} {
+	for _, path := range []string{live.DeploymentsDir(), live.StagingDir(), live.TLSDir(), database, database + "-wal", database + "-shm"} {
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
@@ -199,8 +248,14 @@ func installSnapshot(live, staged *sitestore.Store, rename func(string, string) 
 	moves = append(moves,
 		move{from: staged.DeploymentsDir(), to: live.DeploymentsDir()},
 		move{from: staged.StagingDir(), to: live.StagingDir()},
-		move{from: staged.DatabasePath(), to: database},
 	)
+	if _, err := os.Lstat(staged.TLSDir()); err == nil {
+		moves = append(moves, move{from: staged.TLSDir(), to: live.TLSDir()})
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	// The database goes last, so a restore that is cut short never pairs it with missing files.
+	moves = append(moves, move{from: staged.DatabasePath(), to: database})
 	for i, m := range moves {
 		if err := rename(m.from, m.to); err != nil {
 			var rollbackErrors []error

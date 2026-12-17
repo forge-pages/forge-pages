@@ -38,13 +38,18 @@ var ErrNotFound = sql.ErrNoRows
 // IsNotFound reports whether err means "no rows".
 func IsNotFound(err error) bool { return errors.Is(err, sql.ErrNoRows) }
 
-// IsUniqueViolation reports whether err is a UNIQUE (or primary key) constraint violation.
+// IsUniqueViolation reports whether err is a UNIQUE (or primary key) constraint violation. The
+// triggers that keep bound and reserved project names apart (migration 0007) count as one.
 func IsUniqueViolation(err error) bool {
 	var e *sqlite.Error
 	if !errors.As(err, &e) {
 		return false
 	}
-	return e.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE || e.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
+	switch e.Code() {
+	case sqlite3.SQLITE_CONSTRAINT_UNIQUE, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_TRIGGER:
+		return true
+	}
+	return false
 }
 
 // Open opens (creating if needed) the database in dataDir and applies migrations.

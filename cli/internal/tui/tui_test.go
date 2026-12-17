@@ -240,7 +240,7 @@ func TestBrowseAndFilter(t *testing.T) {
 
 func TestAdminTabs(t *testing.T) {
 	h := newHarness(t, "admin")
-	h.wantView("3 Invites", "4 Users", "5 Account")
+	h.wantView("3 Invites", "4 Users", "5 TLS", "6 Account")
 
 	// Invites name their creator and redeemer.
 	h.press("3")
@@ -452,4 +452,128 @@ func TestDomainsTabFailingRecheck(t *testing.T) {
 	h.wantView("active but DNS check failed", "missing TXT", `_forge-pages.docs.dev = "v3"`)
 	h.press("c")
 	h.wantView("docs.dev active but DNS check failed.")
+}
+
+// tlsInventory is an instance with a failed, a ready and a renewal-troubled certificate.
+func tlsInventory() map[string]any {
+	return map[string]any{"certificates": []map[string]any{
+		{"hostname": "*.pages.test", "state": "ready", "expires_at": "2026-03-01T12:00:00Z"},
+		{
+			"hostname": "*.docs-acme.pages.test", "state": "failed", "next_attempt": "2026-01-02T04:00:00Z",
+			"last_error": "The DNS provider rejected the request because API access is turned off for this zone; enable it and retry",
+		},
+		{"hostname": "pages.test", "state": "ready", "expires_at": "2026-01-09T12:00:00Z", "renewal_error": "rate limited"},
+	}}
+}
+
+func TestTLSTab(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.c.responses["GET /api/v1/tls"] = tlsInventory()
+	h.press("5")
+	h.wantView("HOSTNAME", "NEXT ATTEMPT", "*.docs-acme.pages.test", "failed", "*.pages.test", "ready", "⚠ renewal failing: rate limited", "r retry TLS")
+	if st := h.m.current(); st.shown[0].key != "*.docs-acme.pages.test" || st.shown[1].key != "pages.test" {
+		t.Fatalf("certificates needing attention come first: %+v", st.shown)
+	}
+
+	// Details show the whole error.
+	h.press("enter")
+	h.wantView("Certificate", "Hostname", "Next attempt", "TLS error", "The DNS provider rejected", "enable it and retry")
+	h.press("esc")
+
+	// r retries the selected name and reloads; the cursor stays on it although it moved.
+	inv := tlsInventory()
+	h.c.responses["POST /api/v1/tls/retry"] = func() any {
+		inv["certificates"].([]map[string]any)[1] = map[string]any{"hostname": "*.docs-acme.pages.test", "state": "ready", "expires_at": "2026-04-01T12:00:00Z"}
+		h.c.responses["GET /api/v1/tls"] = inv
+		return map[string]any{"hostname": "*.docs-acme.pages.test", "state": "pending"}
+	}
+	h.press("r")
+	if b := h.c.body("POST /api/v1/tls/retry"); b["hostname"] != "*.docs-acme.pages.test" {
+		t.Fatalf("retry body %+v", b)
+	}
+	h.wantView("Retrying *.docs-acme.pages.test: provisioning.")
+	if r, _ := h.m.current().selected(); r.key != "*.docs-acme.pages.test" || r.cells[1] != "ready" || h.m.current().table.Cursor() != 1 {
+		t.Fatalf("after the retry: cursor %d on %+v", h.m.current().table.Cursor(), r)
+	}
+
+	// ctrl+r still refreshes, and the help says so.
+	before := len(h.c.calls)
+	_, cmd := h.m.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	h.exec(cmd)
+	if got := h.c.calls[before:]; len(got) != 1 || got[0] != "GET /api/v1/tls" {
+		t.Fatalf("ctrl+r called %v", got)
+	}
+	h.press("?")
+	h.wantView("ctrl+r", "refresh", "retry TLS")
+	h.press("esc")
+
+	// After a failed load, r loads again instead of retrying a certificate.
+	h.c.responses["GET /api/v1/tls"] = apierr.BadGateway("x", "server is restarting")
+	_, cmd = h.m.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	h.exec(cmd)
+	h.wantView("server is restarting", "r to retry")
+	h.c.responses["GET /api/v1/tls"] = map[string]any{"certificates": []any{}}
+	h.press("r")
+	h.wantView("This server manages no certificates.")
+}
+
+func TestDomainsTabTLS(t *testing.T) {
+	st := map[string]any{"project": "docs-acme", "domains": []map[string]any{
+		{
+			"domain": "docs.tool.com", "primary": true, "verified": true,
+			"tls": map[string]any{"hostname": "docs.tool.com", "state": "failed", "last_error": "port 80 is unreachable"},
+		},
+		{
+			"domain": "docs.dev", "needs_txt": true, "txt_record": "_forge-pages.docs.dev", "txt_value": "v3",
+			"tls": map[string]any{"hostname": "docs.dev", "state": "not_requested"},
+		},
+	}}
+	h := newHarness(t, "admin")
+	h.c.responses["GET /api/v1/projects/docs-acme/domain"] = st
+	h.c.responses["POST /api/v1/tls/retry"] = map[string]any{"hostname": "docs.tool.com", "state": "pending"}
+	h.press("enter", "5")
+	h.wantView("primary, verified", "TLS", "failed: port 80 is unreachable", "not requested (waits for DNS verification)", "r retry TLS")
+
+	h.press("r")
+	if b := h.c.body("POST /api/v1/tls/retry"); b["hostname"] != "docs.tool.com" {
+		t.Fatalf("retry body %+v", b)
+	}
+	h.wantView("Retrying docs.tool.com: provisioning.")
+
+	// Details show DNS and TLS apart; the actions work there too.
+	h.press("enter")
+	h.wantView("docs-acme › docs.tool.com", "DNS checked", "TLS error", "port 80 is unreachable", "c check DNS now", "r retry TLS")
+	h.press("esc")
+
+	// An unverified domain has no certificate to retry.
+	calls := len(h.c.calls)
+	h.press("j", "j", "r")
+	if len(h.c.calls) != calls {
+		t.Fatalf("calls %v", h.c.calls[calls:])
+	}
+	h.wantView("docs.dev gets a certificate once its DNS is verified")
+
+	// Members see the status, and r refreshes.
+	h = newHarness(t, "member")
+	h.c.responses["GET /api/v1/projects/docs-acme/domain"] = st
+	h.press("enter", "5")
+	h.wantView("failed: port 80 is unreachable")
+	if strings.Contains(h.m.View(), "retry TLS") {
+		t.Fatal("members can't retry")
+	}
+	h.press("r")
+	if h.c.called("POST /api/v1/tls/retry") {
+		t.Fatal("a member's r retried a certificate")
+	}
+}
+
+func TestOverviewTLS(t *testing.T) {
+	h := newHarness(t, "member")
+	h.c.responses["GET /api/v1/projects/docs-acme"] = map[string]any{
+		"name": "docs-acme", "forge": "fakeforge", "repo": "acme/docs", "production_branch": "main", "permission": "read",
+		"production_tls": map[string]any{"hostname": "*.pages.test", "state": "ready", "expires_at": "2026-03-01T12:00:00Z"},
+		"preview_tls":    map[string]any{"hostname": "*.docs-acme.pages.test", "state": "not_requested"},
+	}
+	h.press("enter")
+	h.wantView("Production TLS", "ready, expires 2026-03-01", "Preview TLS", "not requested (provisioned with the first preview)")
 }

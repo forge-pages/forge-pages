@@ -38,6 +38,7 @@ type API struct {
 	Deploy     *deploy.Service
 	Domains    *domains.Service
 	Tokens     *deploytokens.Service
+	TLS        TLS // nil when the server manages no certificates (local HTTP)
 	Log        *slog.Logger
 	Now        func() time.Time
 }
@@ -82,6 +83,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/namespaces", a.wrap(a.enableNamespace))
 	m.HandleFunc("DELETE /api/v1/namespaces/{ns...}", a.wrap(a.disableNamespace))
 	m.HandleFunc("DELETE /api/v1/memberships/{ns...}", a.wrap(a.endMembership))
+	m.HandleFunc("GET /api/v1/tls", a.wrap(a.tlsInventory))
+	m.HandleFunc("POST /api/v1/tls/retry", a.wrap(a.tlsRetry))
 	m.HandleFunc("GET /api/v1/invites", a.wrap(a.listInvites))
 	m.HandleFunc("POST /api/v1/invites", a.wrap(a.createInvite))
 	m.HandleFunc("DELETE /api/v1/invites/{id}", a.wrap(a.revokeInvite))
@@ -122,6 +125,7 @@ type request struct {
 	w         http.ResponseWriter
 	principal *auth.Principal
 	status    int
+	written   bool // the handler wrote the response itself
 }
 
 func (r *request) ctx() context.Context { return r.Context() }
@@ -196,6 +200,9 @@ func (a *API) wrap(h handlerFunc) http.HandlerFunc {
 			a.writeError(w, hr, err)
 			return
 		}
+		if req.written {
+			return
+		}
 		status := req.status
 		if status == 0 {
 			status = http.StatusOK
@@ -217,21 +224,27 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	if e := a.clientError(r, err); e != nil {
+		writeJSON(w, e.Status, apitypes.ErrorResponse{Error: e})
+	}
+}
+
+// clientError is what the client learns about an error, or nil if the client is gone. It logs
+// internal errors.
+func (a *API) clientError(r *http.Request, err error) *apierr.Error {
 	// An exceeded body limit wins over whatever error reading the truncated body caused.
 	var mbe *http.MaxBytesError
 	if errors.As(err, &mbe) {
-		writeJSON(w, http.StatusRequestEntityTooLarge, apitypes.ErrorResponse{Error: apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)})
-		return
+		return apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)
 	}
 	if e, ok := apierr.As(err); ok {
-		writeJSON(w, e.Status, apitypes.ErrorResponse{Error: e})
-		return
+		return e
 	}
 	if errors.Is(err, context.Canceled) {
-		return
+		return nil
 	}
 	a.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	writeJSON(w, http.StatusInternalServerError, apitypes.ErrorResponse{Error: &apierr.Error{Code: "internal", Message: "internal server error"}})
+	return &apierr.Error{Status: http.StatusInternalServerError, Code: "internal", Message: "internal server error"}
 }
 
 func (a *API) healthz(w http.ResponseWriter, r *http.Request) {

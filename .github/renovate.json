@@ -52,7 +52,7 @@
     {
       "matchPackageNames": ["caddy"],
       "groupName": "caddy",
-      "description": "Dev (compose-dev.yml) and production (infrastructure/versions.env) Caddy move together"
+      "description": "Local HTTPS only: compose-dev.yml and infrastructure/versions.env (local.yml) move together"
     },
     {
       "matchManagers": ["nodenv"],

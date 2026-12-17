@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	docs = "docs.pages.test"
-	spa  = "spa.pages.test"
+	docs = "docs.pages.localhost"
+	spa  = "spa.pages.localhost"
 )
 
 func pr(n int) string { return fmt.Sprintf("refs/pull/%d/merge", n) }
@@ -150,7 +150,7 @@ func TestNameBindingAndConflicts(t *testing.T) {
 	e.enable(alice, "fakeforge/acme")
 	e.enable(alice, "fakeforge/alice")
 	res := e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{Config: repoconfig.Repo{Name: "handbook"}}, site{"index.html": "x"})
-	if res.Project != "handbook" || res.URL != e.siteURL("handbook.pages.test") {
+	if res.Project != "handbook" || res.URL != e.siteURL("handbook.pages.localhost") {
 		t.Fatalf("%+v", res)
 	}
 	// Another repo can't take the name.
@@ -183,7 +183,7 @@ func TestDefaultNameFallsBackToOwner(t *testing.T) {
 		{"alice/api", "api-alice"},
 	} {
 		res := e.mustDeploy(e.mint(tt.repo, main), apitypes.DeployRequest{}, site{"index.html": tt.repo})
-		if res.Project != tt.want || res.URL != e.siteURL(tt.want+".pages.test") {
+		if res.Project != tt.want || res.URL != e.siteURL(tt.want+".pages.localhost") {
 			t.Fatalf("%s: %+v", tt.repo, res)
 		}
 	}

@@ -46,7 +46,7 @@ func TestDeployChecksContinueAfterTimeout(t *testing.T) {
 		cfg := config.Defaults()
 		cfg.BaseDomain = "pages.test"
 		s := Service{Store: st, Cfg: cfg, Resolver: slowDNS{}, Log: slog.Default(), Now: time.Now}
-		notes, err := s.Apply(ctx, p, []string{"pages.test", "slow.example", "fast.example"})
+		notes, err := s.Apply(ctx, p, []string{"pages.test", "slow.example", "fast.example"}, nil)
 		if err != nil || len(notes) != 3 || !strings.Contains(notes[0], "ignored") ||
 			!strings.Contains(notes[1], "could not check DNS for slow.example") ||
 			!strings.Contains(notes[2], "Add TXT _forge-pages.fast.example") {

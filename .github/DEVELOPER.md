@@ -14,7 +14,7 @@
 | `server/`                                                | The server: `cmd/forge-pages-server`, its packages in `server/internal/…`, `Dockerfile` (source builds and GoReleaser), `sqlc.yaml`, `e2e/` (`-tags e2e`)                                                                        |
 | `cli/`                                                   | The CLI: `cmd/forge-pages` (works as `forge-pages`, `git pages`, `fp`), commands, `internal/` (TUI, CI detection, comments), `Dockerfile`, the GitHub Action (with `install.sh`, the release installer) and the GitLab component |
 | `libs/`                                                  | Shared by both: API wire types, API errors, repo config (`forge-pages.yml`), env lookup, version                                                                                                                                 |
-| `dev/`                                                   | Dev server config (`server.yml`), Caddyfile, `deploy.sh`, `render-docs.sh`, Forgejo seeding, and `fakeforge/` (OIDC issuer, OAuth, forge API for dev/tests; seed data in `seed.yml`)                                             |
+| `dev/`                                                   | Dev server config (`server.yml`), Caddyfile, `deploy.sh`, `render-docs.sh`, Forgejo seeding, `fakeforge/` (OIDC issuer, OAuth, forge API for dev/tests; seed data in `seed.yml`) and `infratest/` (tests of `infrastructure/`)   |
 | `examples/`                                              | Sample sites and CI workflows                                                                                                                                                                                                    |
 | `cli/actions/deploy`, `cli/ci/gitlab`, `infrastructure/` | Mirrored to their own repositories on release                                                                                                                                                                                    |
 
@@ -29,7 +29,7 @@ make deploy-example  # → http://docs.pages.localhost:8080
 make deploy-preview  # → http://pr-1.docs.pages.localhost:8080
 ```
 
-`*.localhost` resolves to loopback everywhere, so no `/etc/hosts` changes are needed. Through Caddy the same hosts work on `https://` (run `caddy trust` once, or accept the warning).
+`*.localhost` resolves to loopback everywhere, so no `/etc/hosts` changes are needed. Through Caddy the same hosts work on `https://` (run `caddy trust` once, or accept the warning). It listens on loopback only and makes certificates for any `.localhost` name, whether or not the project exists. Local servers use plain HTTP and need no Porkbun credentials.
 
 - **Dev data** lives in `./.data` (git-ignored), shared by `make run` and `make run-container`. `make clean-data` deletes it (`make clean` keeps it). Run only one server at a time.
 - **Seeding**: the dev configs contain a `devseed:` section (accounts, fake-forge identities, enabled namespaces). It's only applied by binaries built with `-tags devseed`; release builds reject it. Run configs and `make run` set the tag.
@@ -47,11 +47,12 @@ make deploy-preview  # → http://pr-1.docs.pages.localhost:8080
 ```sh
 make test   # go test -race ./..., with and without -tags devseed (unit + integration, in-process fakeforge)
 make fuzz   # each fuzz target for FUZZTIME (default 30s)
+make test-acme  # only the certificate tests: local ACME server, DNS and Porkbun fakes; part of make test
 make e2e    # needs make dev-deps-forgejo; E2E_REQUIRE=1 (as in CI) fails instead of skipping
 make lint   # golangci-lint + prettier
 ```
 
-Integration tests use `httptest`, the fake forge as a library and a temp SQLite database; they need no containers. The `.run/` configurations and the CI workflow call the same `make` targets, so a green `make test lint check-generated` locally means the same checks as CI.
+Integration tests use `httptest`, the fake forge as a library and a temp SQLite database; they need no containers. `dev/infratest` runs `fp-infra` against a simulated Docker and is skipped without the `docker compose` CLI. The `.run/` configurations and the CI workflow call the same `make` targets, so a green `make test lint check-generated` locally means the same checks as CI.
 
 ## Code generation
 

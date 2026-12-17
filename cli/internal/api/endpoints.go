@@ -153,6 +153,18 @@ func (c *Client) RemoveMember(ctx context.Context, ns, identity string) (apitype
 	return call[apitypes.MembershipChange](ctx, c, http.MethodDelete, apitypes.MemberPath(ns, identity), nil)
 }
 
+// ---- certificates (admins) ----
+
+// TLS lists the certificates the server manages.
+func (c *Client) TLS(ctx context.Context) (apitypes.TLSInventory, error) {
+	return get[apitypes.TLSInventory](ctx, c, apitypes.TLSPath)
+}
+
+// RetryTLS tries to provision one certificate now; a healthy one just returns its status.
+func (c *Client) RetryTLS(ctx context.Context, hostname string) (apitypes.TLSStatus, error) {
+	return call[apitypes.TLSStatus](ctx, c, http.MethodPost, apitypes.TLSRetryPath, apitypes.TLSRetryRequest{Hostname: hostname})
+}
+
 // ---- invites and users (admins) ----
 
 // Invites lists the invites.

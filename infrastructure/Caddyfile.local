@@ -1,15 +1,24 @@
-# Local variant: certificates from Caddy's local CA, for *.pages.localhost.
+# Local stack only (local.yml): HTTPS for https://pages.localhost and everything below it, with
+# certificates from Caddy's own CA. In production the server handles HTTPS itself.
 {
 	local_certs
 	on_demand_tls {
-		ask http://forge-pages:8081/tls/ask
+		ask http://127.0.0.1:2015/ask
 	}
+}
+
+# Nested preview hosts can't be covered by one wildcard, so certificates are made on first request.
+# Only for localhost names, whether or not the project exists.
+http://127.0.0.1:2015 {
+	bind 127.0.0.1
+	@localhost expression `{query.domain}.matches("^([a-z0-9-]+[.])*localhost$")`
+	respond @localhost 200
+	respond 403
 }
 
 https:// {
 	tls {
 		on_demand
 	}
-	encode zstd gzip
 	reverse_proxy forge-pages:8080
 }

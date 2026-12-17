@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
+	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -35,7 +36,7 @@ func newFixture(t testing.TB) *fixture {
 	t.Cleanup(func() { _ = st.Close() })
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "api") })
 	return &fixture{
-		h:       &Handler{Store: st, Sites: sitestore.New(dataDir), BaseDomain: "pages.test", API: api, Log: slog.New(slog.DiscardHandler), APIHosts: map[string]bool{"api.example": true}},
+		h:       &Handler{Store: st, Sites: sitestore.New(dataDir), Domains: &domains.Service{Store: st, Log: slog.New(slog.DiscardHandler)}, BaseDomain: "pages.test", API: api, Log: slog.New(slog.DiscardHandler), APIHosts: map[string]bool{"api.example": true}, LocalHTTP: true},
 		st:      st,
 		dataDir: dataDir,
 	}
@@ -304,6 +305,68 @@ func TestRedirectToPrimaryDomain(t *testing.T) {
 	if w := f.get(http.MethodGet, "www.tool.com", "/"); w.Code != 200 || w.Body.String() != "prod" {
 		t.Fatalf("www after the primary is released: %d %q", w.Code, w.Body.String())
 	}
+}
+
+// certs are the custom domains with a usable certificate.
+type certs map[string]bool
+
+func (c certs) Ready(domain string) bool { return c[domain] }
+func (c certs) Changed()                 {}
+
+func TestCustomDomainsNeedACertificate(t *testing.T) {
+	f := newFixture(t)
+	ready := certs{}
+	f.h.Domains.TLS = ready
+	f.site(t, "docs", 0, repoconfig.Repo{}, map[string]string{"index.html": "prod"})
+	ctx := context.Background()
+	p, _ := f.st.GetProjectByName(ctx, "docs")
+	for i, domain := range []string{"new.com", "alias.com", "old.com"} {
+		if _, err := f.st.ClaimDomain(ctx, db.ClaimDomainParams{ProjectID: p.ID, Domain: domain, Position: int64(i), Challenge: domain}); err != nil {
+			t.Fatal(err)
+		}
+		now := int64(1)
+		if _, err := f.st.MarkDomainOK(ctx, db.MarkDomainOKParams{VerifiedAt: &now, LastCheckedAt: &now, Challenge: domain}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.st.RetainPrimary(ctx, db.RetainPrimaryParams{Challenge: "old.com", ProjectID: p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	// check compares each host's answer: "site", "404" or the host it redirects to.
+	check := func(step string, want map[string]string) {
+		t.Helper()
+		for host, want := range want {
+			w := f.get(http.MethodGet, host, "/guide%2F1?x=1&y=%20")
+			got := strconv.Itoa(w.Code)
+			switch loc := w.Header().Get("Location"); {
+			case w.Code == http.StatusFound:
+				got = strings.TrimSuffix(strings.TrimPrefix(loc, "https://"), "/guide%2F1?x=1&y=%20")
+				if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+					t.Errorf("%s: %s: Cache-Control = %q", step, host, cc)
+				}
+			case f.get(http.MethodGet, host, "/").Body.String() == "prod":
+				got = "site"
+			}
+			if got != want {
+				t.Errorf("%s: %s = %q, want %q", step, host, got, want)
+			}
+		}
+		if w := f.get(http.MethodGet, "docs.pages.test", "/"); w.Code != 200 || w.Body.String() != "prod" {
+			t.Errorf("%s: standard host: %d", step, w.Code)
+		}
+	}
+
+	check("no certificates", map[string]string{"new.com": "404", "alias.com": "404", "old.com": "404"})
+	ready["alias.com"] = true
+	check("alias ready", map[string]string{"new.com": "404", "alias.com": "site", "old.com": "404"})
+	ready["old.com"] = true
+	check("retained primary ready", map[string]string{"new.com": "404", "alias.com": "old.com", "old.com": "site"})
+	ready["new.com"] = true
+	check("new primary ready", map[string]string{"new.com": "site", "alias.com": "new.com", "old.com": "new.com"})
+	ready["new.com"] = false
+	check("new primary expired", map[string]string{"new.com": "404", "alias.com": "site", "old.com": "site"})
+	ready["new.com"] = true
+	check("new primary recovered", map[string]string{"new.com": "site", "alias.com": "new.com", "old.com": "new.com"})
 }
 
 func FuzzServePath(f *testing.F) {

@@ -111,6 +111,22 @@ func syncRepo(ctx context.Context, q *db.Queries, p *db.Project, r RepoRef, now 
 
 const nameHint = "Set `name: <other-name>` in forge-pages.yml (applies on the next production deploy)."
 
+// unavailable explains why name can't be bound or reserved: the project that holds it, or is being
+// renamed to it.
+func unavailable(ctx context.Context, q *db.Queries, name string) error {
+	other, err := q.GetProjectByName(ctx, name)
+	if store.IsNotFound(err) {
+		var r db.NameReservation
+		if r, err = q.GetReservationByName(ctx, name); err == nil {
+			other, err = q.GetProject(ctx, r.ProjectID)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return nameTaken(name, other)
+}
+
 // nameTaken builds the error from spec 4.2.
 func nameTaken(name string, other db.Project) error {
 	return errs.Tag(apierr.Conflict("name_taken", "project name %q is already used by %s/%s.", name, other.Forge, other.RepoPath).
@@ -159,13 +175,26 @@ func create(ctx context.Context, q *db.Queries, r RepoRef, name string, now time
 		CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
 	})
 	if store.IsUniqueViolation(err) {
-		other, _ := q.GetProjectByName(ctx, name)
-		return p, false, nameTaken(name, other)
+		return p, false, unavailable(ctx, q, name)
 	}
 	return p, true, err
 }
 
-// Rename applies a `name:` override (production deploys only). The old name is released immediately.
+// Reserve holds name for a project that is being renamed to it, so nobody else can take the name
+// while its certificates are prepared. store.CommitRename or store.ReleaseReservation ends it.
+func Reserve(ctx context.Context, q *db.Queries, p db.Project, name string, now time.Time) (db.NameReservation, error) {
+	if err := naming.Validate(name); err != nil {
+		return db.NameReservation{}, invalidName(err)
+	}
+	r, err := store.ReserveName(ctx, q, p.ID, name, now.Unix())
+	if store.IsUniqueViolation(err) {
+		return r, unavailable(ctx, q, name)
+	}
+	return r, err
+}
+
+// Rename applies a `name:` override (production deploys only). The old name is released
+// immediately. With managed TLS the name is reserved and prepared first, see Reserve.
 func Rename(ctx context.Context, q *db.Queries, p db.Project, name string, now time.Time) (db.Project, error) {
 	if name == "" || name == p.Name {
 		return p, nil
@@ -176,7 +205,11 @@ func Rename(ctx context.Context, q *db.Queries, p db.Project, name string, now t
 	if other, err := q.GetProjectByName(ctx, name); err == nil && other.ID != p.ID {
 		return p, nameTaken(name, other)
 	}
-	if err := q.SetProjectName(ctx, db.SetProjectNameParams{Name: name, UpdatedAt: now.Unix(), ID: p.ID}); err != nil {
+	err := q.SetProjectName(ctx, db.SetProjectNameParams{Name: name, UpdatedAt: now.Unix(), ID: p.ID})
+	if store.IsUniqueViolation(err) {
+		return p, unavailable(ctx, q, name)
+	}
+	if err != nil {
 		return p, err
 	}
 	p.Name = name

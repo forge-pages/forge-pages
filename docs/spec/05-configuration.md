@@ -6,7 +6,7 @@ Location: `/etc/forge-pages/server.yml`, `--config`, or `$FORGE_PAGES_CONFIG`. W
 
 - `${VAR}` and `${VAR:-default}` in the file are replaced from the environment before parsing. An unset variable without a default is an error.
 - Every scalar key can be overridden by an env var `FORGE_PAGES_<PATH>`, with the YAML path upper-cased and joined by `_` (e.g. `FORGE_PAGES_PUBLIC_URL`, `FORGE_PAGES_PREVIEWS_TTL`, `FORGE_PAGES_LIMITS_MAX_UPLOAD_SIZE`). `FORGE_PAGES_<PATH>_FILE` reads the value from a file. Lists of strings take comma-separated values. The `forges` list can only be set in the file.
-- Secrets can be given as `*_file` keys (`encryption_key_file`, `client_secret_file`).
+- Secrets can be given as `*_file` keys (`encryption_key_file`, `client_secret_file`, `tls.porkbun.api_key_file`, `tls.porkbun.secret_api_key_file`).
 - Durations accept Go syntax plus days (`90s`, `12h`, `7d`, `1d12h`); sizes accept `KiB`/`MiB`/`GiB` (and `KB`/`MB`/`GB`).
 - Unknown keys are an error.
 

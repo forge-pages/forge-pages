@@ -38,8 +38,10 @@ git pages domain status docs
 docs: docs.tool.com (primary) is not verified (last checked 2026-12-14 09:30): TXT record _forge-pages.docs.tool.com is missing or has another value; docs.tool.com has no A/AAAA records.
   Add the TXT record _forge-pages.docs.tool.com = "<value 1>".
   Point docs.tool.com to docs.pages.example.com with a CNAME, or use A record 203.0.113.10 and AAAA record 2001:db8::1.
+  TLS: not requested (waits for DNS verification).
 docs: www.docs.tool.com is not verified (last checked 2026-12-14 09:30): TXT record _forge-pages.www.docs.tool.com is missing or has another value.
   Add the TXT record _forge-pages.www.docs.tool.com = "<value 2>".
+  TLS: not requested (waits for DNS verification).
 
 After changing DNS records, run `git pages domain recheck docs` to check them again.
 ```
@@ -76,7 +78,8 @@ git pages domain recheck docs www.docs.tool.com
 ```
 
 ```
-docs: www.docs.tool.com is verified. TLS provisioning is pending.
+docs: www.docs.tool.com is verified.
+  TLS: provisioning.
 ```
 
 A failed recheck lists the missing or incorrect records, just like `status`. A previously verified domain retains its verification during the grace period if still claimed. Both commands report the failed check so you can fix DNS before detachment.

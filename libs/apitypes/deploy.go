@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
 )
 
@@ -33,6 +34,32 @@ type DeployResult struct {
 	// Preview is the pull/merge request number of a preview deploy, 0 for production.
 	Preview  int      `json:"preview,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
+}
+
+// DeployStreamType is the media type of a deploy's progress stream, one DeployEvent per line. A
+// client asks for it in the Accept header. The server streams only when the deploy has to wait for
+// TLS, and answers with a plain DeployResult or ErrorResponse otherwise (spec 6.4).
+const DeployStreamType = "application/x-ndjson"
+
+// Stages of a deploy that waits (DeployProgress.Stage).
+const (
+	DeployStageDNS         = "dns"         // creating the preview's DNS records
+	DeployStageCertificate = "certificate" // waiting for the certificate
+	DeployStageActivating  = "activating"  // publishing the upload
+)
+
+// DeployProgress is a step of a deploy that waits. The server repeats the current one regularly.
+type DeployProgress struct {
+	Stage   string `json:"stage"`
+	Message string `json:"message"`
+}
+
+// DeployEvent is one line of a progress stream. Exactly one field is set. The last line has the
+// result or the error: a stream that ends without either was interrupted.
+type DeployEvent struct {
+	Progress *DeployProgress `json:"progress,omitempty"`
+	Result   *DeployResult   `json:"result,omitempty"`
+	Error    *apierr.Error   `json:"error,omitempty"`
 }
 
 // EnvironmentProduction is the environment name of a project's production.

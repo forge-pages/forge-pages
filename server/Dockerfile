@@ -33,6 +33,7 @@ COPY --from=binary --chmod=0755 /forge-pages-server /usr/local/bin/forge-pages-s
 WORKDIR /data
 WORKDIR /home/nonroot
 VOLUME /data
-EXPOSE 8080 8081
+# HTTP and HTTPS. The diagnostics listener (127.0.0.1:8081) stays private.
+EXPOSE 8080 8443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["forge-pages-server", "healthcheck"]
 ENTRYPOINT ["forge-pages-server"]

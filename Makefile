@@ -29,7 +29,7 @@ TOOL := go tool -modfile=tools/go.mod
 FUZZTIME ?= 30s
 
 .PHONY: help dev-deps dev-deps-forgejo dev-down run run-container fakeforge deploy-example deploy-preview \
-        test e2e fuzz lint lint-go format-check fmt generate check-generated sqlc man \
+        test test-acme e2e fuzz lint lint-go format-check fmt generate check-generated sqlc man \
         build build-cli build-server build-fakeforge image image-server image-cli clean clean-data
 
 help: ## Show this help
@@ -67,6 +67,9 @@ deploy-preview: ## Deploy examples/spa as preview #1 (http://pr-1.docs.pages.loc
 test: ## Unit + integration tests, with and without the devseed tag
 	go test -race ./...
 	go test -race -tags $(DEV_TAGS) ./...
+
+test-acme: ## Certificate tests against a local ACME server and DNS (part of `make test`; ACME_REQUIRE=1 fails instead of skipping)
+	go test -race -count=1 ./server/internal/tlsprovider/...
 
 e2e: ## End-to-end tests (needs `make dev-deps-forgejo`; E2E_REQUIRE=1 fails instead of skipping)
 	$(LOAD_FORGEJO_ENV) go test -tags e2e -count=1 -v ./server/e2e/...

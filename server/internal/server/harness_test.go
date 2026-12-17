@@ -136,7 +136,7 @@ func newEnv(t *testing.T, extraYAML string) *env {
 
 	yml := fmt.Sprintf(`
 public_url: %s
-base_domain: pages.test
+base_domain: pages.localhost
 data_dir: %s
 encryption_key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
 forges:
@@ -312,6 +312,15 @@ type site map[string]string
 
 func (e *env) deploy(token string, req apitypes.DeployRequest, files site) (*apitypes.DeployResult, *apiError) {
 	e.t.Helper()
+	var res apitypes.DeployResult
+	if err := e.send(e.deployRequest(token, req, files), &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (e *env) deployRequest(token string, req apitypes.DeployRequest, files site) *http.Request {
+	e.t.Helper()
 	if req.Target == "" {
 		req.Target = apitypes.DeployTargetAuto
 	}
@@ -342,11 +351,7 @@ func (e *env) deploy(token string, req apitypes.DeployRequest, files site) (*api
 	hr, _ := http.NewRequest(http.MethodPost, e.url+"/api/v1/deployments", &buf)
 	hr.Header.Set("Content-Type", mw.FormDataContentType())
 	hr.Header.Set("Authorization", "Bearer "+token)
-	var res apitypes.DeployResult
-	if err := e.send(hr, &res); err != nil {
-		return nil, err
-	}
-	return &res, nil
+	return hr
 }
 
 func (e *env) mustDeploy(token string, req apitypes.DeployRequest, files site) *apitypes.DeployResult {
@@ -356,7 +361,7 @@ func (e *env) mustDeploy(token string, req apitypes.DeployRequest, files site) *
 	return res
 }
 
-// get fetches a path from a site host (e.g. docs.pages.test) through the public listener.
+// get fetches a path from a site host (e.g. docs.pages.localhost) through the public listener.
 func (e *env) get(host, path string) *http.Response {
 	e.t.Helper()
 	req, _ := http.NewRequest(http.MethodGet, e.url+path, nil)

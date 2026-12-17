@@ -108,7 +108,7 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 - Destructive actions ask for confirmation. New tokens and invite commands are shown once, in a
   dialog.
 - Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` filters the rows, `o` opens the selected URL in
-  the browser, `r` reloads, `esc` goes back, `?` lists the keys, `q` quits.
+  the browser, `r` reloads (only `ctrl+r` where `r` retries TLS), `esc` goes back, `?` lists the keys, `q` quits.
 - The TUI only shows what the API returns for the caller. The server enforces permissions as for any
   other client.
 
