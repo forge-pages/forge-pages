@@ -47,7 +47,7 @@ _Avoid_: Abandoned, unowned
 ## Sites
 
 **Project**:
-The site belonging to exactly one forge repository. The repository is its identity.
+The site belonging to exactly one forge repository. The repository is its identity. Registration reserves the name before activation, so a project can have zero deployments.
 _Avoid_: Site, app, page
 
 **Project name**:
@@ -75,12 +75,18 @@ Making an earlier production deployment active again.
 _Avoid_: Revert, undo
 
 **Custom domain**:
-A domain the project's owners control that serves the project's production, once DNS proves the link. A project can have several.
+A domain the project's owners control that serves the project's production, once DNS proves the link and TLS is ready. A project can have several.
 _Avoid_: Vanity domain, CNAME
 
 **Primary domain**:
-The first of a project's custom domains. Its other verified custom domains redirect to it, and once verified it is the project's production URL.
+The first name in the configured list. It becomes the production URL and redirect target once verified and TLS-ready. A retained previous primary may remain active during a transition.
 _Avoid_: Main domain, canonical host, apex
+
+**Preview wildcard**:
+The certificate covering every preview of one project, e.g. `*.docs.pages.example.com`. It is required from the first preview request until project deletion.
+
+**TLS readiness**:
+The server has a usable certificate and key for the hostname and has provisioned any required managed routing records. Custom domains additionally require DNS verification before activation.
 
 **Base domain**:
 The domain under which the server serves every project name, e.g. `pages.example.com`.

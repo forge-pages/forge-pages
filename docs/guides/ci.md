@@ -1,8 +1,12 @@
 # CI setup
 
+> The [managed TLS design](../spec/10-managed-tls.md) is planned. The current release still uses production Caddy. Use the guide from your installed release for live operations.
+
 All CI integrations run `git pages deploy`; the wrappers only install the CLI and pass inputs. Before a repository can deploy, its **namespace must be enabled** on the server: personal namespaces are enabled at login, orgs/groups with `git pages namespace enable <host>/<org>` by an org owner.
 
-The first deploy creates the project, named after the repository (e.g. `docs.pages.example.com`), or `<repo>-<owner>` if that name is already taken. Pushes to the **production branch** (default `main`, change with `git pages project set <name> --production-branch <b>`) update production; pull/merge requests deploy `pr-<n>` previews.
+Allow five minutes beyond upload time for the first preview wildcard. A timeout leaves the old deployment active. Fix the issue and rerun CI. Later previews reuse the certificate. Custom domain provisioning runs separately.
+
+The first validated deploy registers the project, named after the repository (e.g. `docs.pages.example.com`), or `<repo>-<owner>` if that name is already taken. Pushes to the **production branch** (default `main`, change with `git pages project set <name> --production-branch <b>`) update production; pull/merge requests deploy `pr-<n>` previews.
 
 ## GitHub Actions
 

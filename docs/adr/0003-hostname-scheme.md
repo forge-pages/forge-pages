@@ -1,6 +1,6 @@
 # Hostnames: `<project>.<base>` for production, `pr-<n>.<project>.<base>` for previews
 
-Each project gets its own hostname `<project name>.<base domain>`, and each preview a sub-subdomain `pr-<n>.<project name>.<base domain>`. Subdomain-per-site gives every site and preview its own origin (isolation for untrusted PR content) and lets sites use absolute paths without a base-path setting. The project name defaults to the repo name, which keeps URLs short. When that name is already taken or reserved, the owner path is appended (`<repo>-<owner-path>`). The rare remaining clashes (cross-forge duplicates, `-` ambiguity) are resolved by first-deploy-binds plus a `name:` override in the repo config. Names are bound to the immutable repo ID, so renames don't change URLs.
+Each project gets its own hostname `<project name>.<base domain>`, and each preview a sub-subdomain `pr-<n>.<project name>.<base domain>`. Subdomain-per-site gives every site and preview its own origin (isolation for untrusted PR content) and lets sites use absolute paths without a base-path setting. The project name defaults to the repo name, which keeps URLs short. When that name is already taken or reserved, the owner path is appended (`<repo>-<owner-path>`). The rare remaining clashes (cross-forge duplicates, `-` ambiguity) are resolved by binding at registration before activation plus a `name:` override in the repo config. Names are bound to the immutable repo ID, so renames don't change URLs.
 
 ## Considered Options
 
@@ -11,5 +11,5 @@ Each project gets its own hostname `<project name>.<base domain>`, and each prev
 
 ## Consequences
 
-- Two-level preview hosts aren't covered by a `*.<base>` wildcard certificate. Each preview gets its own on-demand certificate, which counts against CA rate limits (see [ADR-0004](0004-tls-via-reverse-proxy-caddy.md)).
+- A wildcard covers one label. Keep the existing URLs and provision one wildcard per project when it first needs previews. Additional previews reuse it ([ADR-0004](0004-managed-tls.md)).
 - Project names are capped at 63 characters (truncation + hash).

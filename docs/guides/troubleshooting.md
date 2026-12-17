@@ -1,5 +1,7 @@
 # Troubleshooting
 
+> The [managed TLS design](../spec/10-managed-tls.md) is planned. The current release still uses production Caddy. Use the guide from your installed release for live operations.
+
 ## Start with `git pages doctor`
 
 `git pages doctor` checks your local setup and the server:
@@ -10,7 +12,7 @@
 | `fp` is shadowed by a shell alias               | Run `unalias fp` after the alias loads, or use `forge-pages`    |
 | `fp` or `git-pages` resolves to another program | Run `forge-pages doctor` to identify the conflicting executable |
 | man page installed (`git pages --help`)         | Reinstall with `install.sh`, or use `git pages help`            |
-| server reachable, version                       | Check `--server` / `FORGE_PAGES_SERVER`, DNS, proxy             |
+| server reachable, version                       | Check `--server` / `FORGE_PAGES_SERVER`, DNS, TLS readiness     |
 | logged in, session valid                        | `git pages login`                                               |
 | only one admin on the server                    | `git pages invite create --admin` for a second admin            |
 
@@ -55,12 +57,15 @@ The comment is best effort and only produces a warning:
 
 Then `git pages domain recheck <project> [domain]`. Domains failing for 7 days in a row are detached. Domains are only claimed by production deploys.
 
-A non-primary domain that serves the site instead of redirecting means the primary (the first in `domains:`) isn't verified, or wasn't claimed (see the deploy warnings). Full setup and error messages: [custom domains](custom-domains.md).
+A ready alias serves the site directly when there is no active primary. Check both ownership and certificate readiness in [custom domains](custom-domains.md).
 
 ## Certificates
 
-- Caddy only gets certificates for hosts `/tls/ask` approves: the base domain, existing projects and previews, and verified custom domains. A typo'd host gets no certificate by design.
-- Hitting Let's Encrypt rate limits with many previews: Caddy falls back to ZeroSSL. Consider a DNS-01 wildcard for `*.pages.example.com` (production hosts).
+- Check `git pages project show <project>` and `git pages domain status <project>`. DNS verification alone does not mean HTTPS is ready. A 404 for an unknown name covered by a wildcard is expected.
+- If registration fails, check existing records at the project and project wildcard names. Resolve conflicts or choose a free name. For preview failures check the configured zone, API access, project CNAMEs and challenge propagation.
+- If provisioning times out after five minutes, fix the cause and deploy again. The failed upload can never go live through a certificate retry.
+- Instance admins can use the TLS tab or `git pages tls status`. If the API certificate is unavailable, inspect `./fp-infra tls status` and server logs locally. For custom names verify public port 80 routing. For untrusted certificates check `tls.staging`.
+- After resolving a failure, use `git pages tls retry '*.docs.pages.example.com'` or select a name interactively. A retry respects CA limits. Avoid deleting certificate storage to force issuance.
 
 ## Login
 

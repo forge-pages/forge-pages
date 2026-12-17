@@ -9,8 +9,8 @@ With base domain `pages.example.com` and repo `github.com/acme/docs`:
 | `pages.example.com`                                          | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response                                  |
 | `docs.pages.example.com`                                     | Production of the project                                                                                           |
 | `pr-42.docs.pages.example.com`                               | Preview for PR/MR #42                                                                                               |
-| `docs.tool.com`                                              | Production, via a verified custom domain                                                                            |
-| `www.docs.tool.com`                                          | `302` to the same path on the primary custom domain `docs.tool.com`, once that is verified                          |
+| `docs.tool.com`                                              | Production, via a verified, TLS-ready custom domain                                                                 |
+| `www.docs.tool.com`                                          | `302` to the same path on the primary custom domain `docs.tool.com`, once both domains are ready                    |
 | `localhost`, an IP, a single-label name (`forge-pages:8080`) | The server itself, when it isn't a site (direct access: health checks, a CLI on the same host or container network) |
 | anything else                                                | `404` (built-in page)                                                                                               |
 
@@ -25,7 +25,7 @@ The default is the repository name, `<repo>`. If that name is already taken or r
 - If longer than 63 characters, it's truncated to 56 characters + `-` + a 6-hex hash of the full repo path.
 - Reserved names (`api`, `www`, `admin`, `auth`, `_*`, …) are never used: `acme/api` gets `api-acme`.
 
-**Binding.** The first project to use a name binds it permanently (until the project is deleted). A rename of the repo or owner does **not** change the name. Default names pick the first free candidate, so `github.com/acme/docs` deployed first gets `docs` and `github.com/alice/docs` deployed later gets `docs-alice`. If both candidates are taken (e.g. a third `acme/docs` after `github.com/acme/docs` got `docs` and `gitlab.com/acme/docs` got `docs-acme`), or a `name:` override is taken, the deploy fails with:
+**Binding.** The first project to use a name holds it until explicit project rename or deletion. A rename of the repo or owner does **not** change the name. Default names pick the first free candidate, so `github.com/acme/docs` deployed first gets `docs` and `github.com/alice/docs` deployed later gets `docs-alice`. If both candidates are taken (e.g. a third `acme/docs` after `github.com/acme/docs` got `docs` and `gitlab.com/acme/docs` got `docs-acme`), or a `name:` override is taken, the deploy fails with:
 
 ```
 error: project name "docs-acme" is already used by gitlab.com/acme/docs.
@@ -43,26 +43,18 @@ error: project name "docs-acme" is already used by gitlab.com/acme/docs.
   - Route the hostname to the instance with `CNAME docs.tool.com → docs.pages.example.com` or A/AAAA records pointing at the server.
   - Previously verified domains can keep their existing records while the same claim remains attached. A new claim requires its own TXT value.
 - The first project to verify a domain owns it. A domain already verified by another project is rejected.
-- A domain that fails verification for 7 days in a row is detached (and its cert is no longer approved).
-- **Primary domain**: the first domain in the list. Once it is verified, `GET`/`HEAD` requests to the project's other verified domains get a `302` with `Cache-Control: no-store` to the same path and query on it (before the repo's redirect rules), and it is the production URL the server reports. While it is unverified, detached or unclaimed, the other verified domains serve production directly, and the base-domain host is reported.
+- A domain that fails verification for 7 days in a row is detached (and certificate management stops).
+- **Readiness.** Verify each claim independently, then request its HTTP-01 certificate asynchronously. Only verified hosts with usable TLS may serve or redirect. A failing DNS recheck during the verification grace period does not by itself revoke readiness.
+- **Primary domain.** The first listed name is the configured primary. When ready it becomes the reported production URL. While switching, a retained, ready previous primary remains the target until the replacement is ready. Release omitted names immediately. If no target is eligible or the active certificate expires, report the standard project URL and serve ready aliases directly. Restore the configured primary automatically on recovery.
+- Other ready aliases redirect `GET` and `HEAD` to the active primary with `302` and `Cache-Control: no-store`, keeping path and query before applying repo rules. The standard project host continues to serve production.
 - Custom domains serve **production only**. Previews always use the base domain.
 - `www.` isn't added automatically. Users list every host they want.
 
-## 4.4 TLS & reverse proxy
+## 4.4 Managed HTTPS
 
-The server speaks **plain HTTP only**. TLS is the reverse proxy's job ([ADR-0004](../adr/0004-tls-via-reverse-proxy-caddy.md)). **Caddy is the reference proxy**, and the project ships a Caddyfile and docker-compose.
+The production server terminates HTTPS with CertMagic. One wildcard covers production sites, and each project shares one wildcard across all its previews. The API and verified custom domains receive individual certificates. No request can trigger issuance. An unknown site with wildcard coverage returns the generic 404.
 
-- The server exposes `GET /tls/ask?domain=<host>` on a **separate internal listener** (default `127.0.0.1:8081`, never public). It returns `200` only for:
-  - the base domain,
-  - `<project name>.<base>` for existing projects,
-  - `pr-<n>.<project name>.<base>` for existing previews,
-  - verified custom domains.
-- Caddy's `on_demand_tls` uses this endpoint, so certificates are issued per host on first request.
-- **Certificate volume**: two-level preview hosts can't share a single `*.pages.example.com` wildcard, so each preview gets its own certificate. Let's Encrypt allows a limited number of new certificates per registered domain per week. Mitigations:
-  - Caddy falls back to ZeroSSL automatically.
-  - Operators can optionally add a DNS-01 wildcard `*.pages.example.com` for production hosts.
-  - Using a dedicated registered domain for pages is recommended (see [Security](08-security.md)).
-- **DNS**: the operator creates `pages.example.com` and `*.pages.example.com`. Per RFC 4592 the wildcard also matches `pr-42.docs.pages.example.com`, because the intermediate name doesn't exist explicitly. Behaviour should be verified per DNS provider.
+See [managed TLS and DNS](10-managed-tls.md) for DNS ownership, challenges and recovery, and [ADR-0004](../adr/0004-managed-tls.md) for the decision.
 
 ## 4.5 Serving rules
 
@@ -81,4 +73,4 @@ Then:
 - **Defaults**: `ETag`/`Last-Modified` with conditional requests, `Content-Type` by extension, `Cache-Control: public, max-age=0, must-revalidate` unless overridden.
 - **Previews** always add `X-Robots-Tag: noindex`.
 - Only `GET`/`HEAD`. Range requests are supported.
-- Precompressed `.br`/`.gz` siblings are **not** in v1 (on-the-fly compression is left to Caddy).
+- Precompressed `.br`/`.gz` siblings are **not** in v1 (the server negotiates gzip and zstd on the fly).

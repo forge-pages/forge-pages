@@ -9,9 +9,8 @@ git pages deploy ./dist
   3. read repo config (forge-pages.yml at repo root, if present)
   4. decide target: production or preview pr-<n> (from CI context; server re-checks)
   5. tar + gzip the directory, stream POST /api/v1/deployments
-  6. server: authenticate → authorize → resolve/create project → extract to staging
-     → validate → atomically activate → respond with URL
-  7. CLI: print URL, write CI outputs (GITHUB_OUTPUT / dotenv), upsert preview comment
+  6. server: authenticate → authorize → extract to staging → validate
+     → register if needed → ensure TLS → atomically activate → return URL
 ```
 
 The request carries the archive plus metadata: target (`production` | `preview`), PR number, commit SHA, repo config (parsed by the CLI and validated again by the server).
@@ -56,14 +55,17 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 
 ## 3.4 Projects
 
-- A project is **created implicitly** by the first authorized deploy (production or preview) from a repository.
+- The first authorized, validated upload (production or preview) registers the project after the [DNS conflict check](10-managed-tls.md#102-dns-authority). Commit the binding before waiting for TLS. A registered project can have zero deployments.
 - Identity is `(forge host, immutable repo ID)`. The repo path and namespace are stored for display and refreshed on every deploy and every management call's permission lookup, so renames and transfers keep working (see [2.4](02-accounts-and-permissions.md#24-projects-and-permissions)).
 - The project name is assigned on creation (see [Routing](04-routing-and-serving.md#42-project-names)). If the name is already bound to another project, the deploy **fails** with an error that explains how to set `name:` in the repo config.
 - **Project-level settings** in the repo config (`name`, `domain`) are applied **only on production deploys**. Serving settings (`spa`, `redirects`, …) are stored per deployment, so previews test config changes too.
 
 ## 3.5 Activation, retention, rollback
 
-- Upload and validate in a temporary directory under `data/staging/`. During one SQLite transaction, move the files to `data/deployments/<id>` and commit the project name and the environment's active deployment together. Requests in flight can continue serving the old files.
+- Stage and validate the upload. For production require the base wildcard. For a preview persist the project wildcard requirement, ensure both routing records and require the project wildcard. Reuse ready certificates immediately. Never hold a SQLite write transaction over a provider call or provisioning wait.
+- Allow five minutes for required provisioning, with progress in CI. On failure or timeout, discard the staged upload, preserve any previous active deployment and return an actionable error. Reconciliation may finish independently, but only another deploy can publish the failed upload's content.
+- Recheck authorization and target under the existing per-repository serialization before activation. Move files to `data/deployments/<id>` and commit the deployment and active pointer together. Keep in-flight reads working. Custom domain provisioning happens asynchronously and never blocks publication.
+- Deleting or expiring a preview leaves its wildcard requirement intact. Project deletion, including namespace-wide deletion, triggers [durable cleanup](10-managed-tls.md#102-dns-authority).
 - **Production retention**: keep the last **3** deployments (configurable). Older ones are deleted by the GC.
 - **Rollback**: `git pages rollback <project> [<deployment-id>]` reactivates a retained production deployment. The next production deploy supersedes it as usual.
 - **Preview retention**: only the latest deployment per preview.

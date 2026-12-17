@@ -24,9 +24,9 @@ Distribution:
 
 The server has its own binary, `forge-pages-server`. Invoke it without a subcommand to start the server.
 
-- `forge-pages-server backup <dir>` writes a consistent snapshot of SQLite and the deployment files. The infrastructure script `./fp-infra backup` runs it in a server container.
+- `forge-pages-server backup <dir>` writes a consistent snapshot of SQLite, deployment files and durable TLS state. The infrastructure script `./fp-infra backup` runs it in a server container.
 - `forge-pages-server restore --check <snapshot-dir>` verifies a snapshot without writing anything and works while the server is running.
-- `forge-pages-server restore <snapshot-dir>` replaces the database and deployment files and clears upload staging. Stop the server before restoring.
+- `forge-pages-server restore <snapshot-dir>` restores the database, deployment files and any TLS state and clears upload staging. Stop the server before restoring.
 - `forge-pages-server healthcheck` probes `/healthz` for the container health check.
 
 Admins manage accounts, invites, namespaces and projects through the CLI on their machines via the API. Examples in this spec use `git pages …`, except CI scripts, which call `forge-pages …` directly.
@@ -92,14 +92,15 @@ this way.
 **Terminal UI.** `git pages tui` (alias `ui`) is a full-screen view over the same API, for a logged-in
 user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 
-- Top level tabs: Projects, Namespaces, for admins Invites and Users, and Account (your forge identities).
+- Top level tabs: Projects, Namespaces, for admins Invites, Users and TLS, and Account (your forge identities).
 - `enter` on a project opens its tabs: Overview, Deployments, Previews, Tokens, Domains.
 - Actions are the commands above, keyed per screen and shown in the footer:
-  - Overview: `b` production branch, `D` delete project.
+  - Overview shows production and preview TLS status and expiry. `b` production branch, `D` delete project.
   - Deployments: `R` rollback to the selected production deployment.
   - Previews: `d` delete.
   - Tokens: `n` new previews-only token, `N` new token that can also deploy production, `d` revoke.
-  - Domains: `c` check the selected domain's DNS now.
+  - Domains show DNS, TLS state and expiry. `c` checks DNS, `enter` opens details and instance admins can retry TLS with `r`.
+  - TLS (instance admins only) lists all certificates. `enter` shows details and `r` retries the selected name.
   - Namespaces: `n` enable or join (prefilled with the forge host when there's one), `x` leave, `d` disable, `D` disable and delete its projects. The list has a members column with warnings (`⚠ no members`, `⚠ no longer owner`, `⚠ unverified`); `enter` lists the members, where admins remove one with `D`. For admins, the Users tab shows each account's personal namespaces.
   - Invites: `n` member invite, `A` admin invite, `d` revoke.
   - Users: `p` promote, `m` demote, `e` rename, `D` remove.
@@ -125,6 +126,8 @@ Auth: `Authorization: Bearer <session token | CI identity token | deploy token>`
 | `GET/POST /projects/{p}/tokens` · `DELETE /tokens/{id}`                                                                        | session                                     | Deploy tokens.                                                                                                                                                                         |
 | `GET /projects/{p}/domain` · `POST /projects/{p}/domain/recheck`                                                               | session                                     | Custom domains and their status (DNS records still needed), plus the server IPs A/AAAA records must point at; recheck DNS of all domains, or of one (`{"domain": …}`).                 |
 | `GET/POST /namespaces` · `DELETE /namespaces/{host}/{path}` · `DELETE /memberships/{host}/{path}[?identity={host}/{username}]` | session                                     | Namespaces with their members. `POST` enables or joins (`result`: `enabled`, `joined`, `already_member`). Deleting a membership leaves; with `identity`, an admin removes that member. |
+| `GET /tls`                                                                                                                     | session (admin)                             | Desired certificate names, readiness, expiry, last sanitized failure and health.                                                                                                       |
+| `POST /tls/retry`                                                                                                              | session (admin)                             | Request reconciliation of one desired name via `{"hostname":"*.docs.pages.example.com"}`.                                                                                              |
 | `GET/POST /invites` · `DELETE /invites/{id}`                                                                                   | session (admin)                             | Invites, with the creator's and redeemer's names.                                                                                                                                      |
 | `GET /users` · `PATCH/DELETE /users/{id}`                                                                                      | session (admin)                             | Accounts; `PATCH` sets `role`, `name` or both.                                                                                                                                         |
 | `GET /me` · `DELETE /me/identities/{id}`                                                                                       | session                                     | Current account and forge identities; unlink one of your own.                                                                                                                          |
@@ -137,6 +140,13 @@ Auth: `Authorization: Bearer <session token | CI identity token | deploy token>`
 
 **Login.** `POST /auth/device {forge, invite, mode}` starts a login and returns either a device code (`mode: device`: `verification_uri`, `user_code`) or a `browser_url` for the PKCE authorization-code flow. `forge` may be omitted when exactly one forge has login configured. The CLI polls `POST /auth/poll {request_id}` with the ID from the start response. Device logins poll the forge at most once per interval. Browser logins return `confirmation_required` after OAuth, then require the code shown in the browser as `confirmation_code` in the poll body. Starting the login with a session token links the new forge identity to that account. The finished poll returns `linked: true` and the account instead of issuing a new session. Sessions are never read from cookies.
 
-Internal listener only: `GET /tls/ask?domain=…`, `GET /metrics` (Prometheus, later).
+The private listener provides local TLS diagnostics for `./fp-infra tls status` even when the public API lacks a certificate. Keep container liveness separate from coverage health.
+
+### Certificate operations
+
+- `git pages project show <project>` reports production and preview readiness, including when a preview wildcard has never been requested. `git pages domain status <project>` reports DNS verification separately from TLS status, expiry and sanitized failure details. Extend their existing read APIs and JSON output.
+- `git pages tls status [--json]` lists the instance inventory. Show provisioning, ready and failed states, plus renewal warnings even if a certificate remains valid.
+- `git pages tls retry [hostname]` uses the existing interactive argument picker when omitted, with failed and pending names first. Require an explicit name without a terminal or with JSON output. Quote wildcard arguments in shells. Reject unknown names. A healthy name returns its status without forced issuance. Respect backoff and CA limits.
+- Both instance commands require a human instance-admin session. TUI actions use the same API and authorization. Never expose private keys, provider secrets or raw ACME payloads.
 
 The API is the full surface a future web UI would need. No UI-only endpoints are planned.
