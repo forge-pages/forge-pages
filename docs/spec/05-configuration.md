@@ -53,7 +53,7 @@ forges:
   - host: git.old-company.com
     type: gitea
     oauth: { client_id: '...', client_secret_file: /run/secrets/gitea }
-    oidc: false # instance can't issue CI identity tokens → deploy tokens only
+    oidc: false # instance can't issue CI identity tokens → project tokens only
 
 limits:
   max_upload_size: 500MiB
@@ -140,3 +140,23 @@ Rules:
 - Patterns support a trailing `*` (captured as `:splat`) and `:name` path segments.
 - `headers` can't set hop-by-hop headers, `Set-Cookie`, or `Content-Length`.
 - The build output directory is **not** part of the repo config. It's the CLI argument (`git pages deploy ./dist`) or the wrapper's `dir` input.
+
+## Planned viewer settings
+
+All fields are optional. These defaults apply to [environment protection](11-protection.md) when shipped.
+
+```yaml
+access:
+  production:
+    default: public
+  previews:
+    default: public
+  sessions:
+    password: 7d
+    oauth: 7d
+  password_attempts:
+    per_ip_and_policy_per_minute: 5
+    per_ip_per_minute: 30
+```
+
+Only `public` and `private` are valid server defaults. Reject password defaults and allowed-mode lists. Session durations and attempt limits must be positive. Reject access settings in repo config. A server default change applies to all inheriting environments without redeployment.

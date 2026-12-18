@@ -61,3 +61,13 @@ The URL is printed to stdout (JSON with `--json`). The CI image `ghcr.io/forge-p
 ## Repo config
 
 An optional `forge-pages.yml` at the repository root configures serving (`spa`, `clean_urls`, `not_found`, `redirects`, `headers`) per deployment, so previews test changes. `name` and `domains` apply on production deploys only; see [custom domains](custom-domains.md) for the DNS setup. Reference: [spec 5.2](../spec/05-configuration.md#52-repo-config-forge-pagesyml).
+
+## Migrating to project tokens (planned)
+
+The protection release removes `--allow-production`. Existing secrets retain their deployment rights. To replace the old production-enabled creation command with equivalent permissions, use the following once the new CLI is installed.
+
+```sh
+git pages token create github.com/acme/docs --scope preview:deploy --scope production:deploy --expires 365d
+```
+
+Add read scopes explicitly for [automated site tests](protection.md#test-a-protected-preview). CI identity tokens still authorize deployments only. Never pass a credential in a preview URL.

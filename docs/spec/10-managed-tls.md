@@ -1,6 +1,6 @@
 # 10. Managed TLS and DNS
 
-This is the agreed production design. The [implementation plan](../../WILDCARD_PLAN.md) tracks the transition from the current Caddy deployment. See [ADR-0004](../adr/0004-managed-tls.md) for the trade-offs.
+This is the agreed production design. Follow the [operator procedure](../guides/operator.md#first-upgrade-to-managed-tls) for the transition from Caddy. See [ADR-0004](../adr/0004-managed-tls.md) for the trade-offs.
 
 ## 10.1 Certificate inventory
 
