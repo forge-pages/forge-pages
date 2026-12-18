@@ -227,7 +227,14 @@ func (p *porkbun) fail(action string, err error, retryAt time.Time) error {
 
 // clean also removes the credentials, in case the API echoes them.
 func (p *porkbun) clean(s string) string {
-	return clean(strings.NewReplacer(p.apiKey, "[redacted]", p.secret, "[redacted]").Replace(s))
+	// Redact the longer credential first in case it contains the shorter one.
+	longer, shorter := p.apiKey, p.secret
+	if len(longer) < len(shorter) {
+		longer, shorter = shorter, longer
+	}
+	s = strings.ReplaceAll(s, longer, "[redacted]")
+	s = strings.ReplaceAll(s, shorter, "[redacted]")
+	return clean(s)
 }
 
 // retryAfter reads the Retry-After header of a refused request.

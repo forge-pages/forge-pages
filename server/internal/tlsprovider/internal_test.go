@@ -146,6 +146,23 @@ func TestChallengeRecordScope(t *testing.T) {
 	}
 }
 
+func TestPorkbunRedactsWarnings(t *testing.T) {
+	t.Parallel()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"status":"SUCCESS","records":[],"warnings":["check the-key-secret and the-key"]}`)
+	}))
+	defer s.Close()
+
+	var logs strings.Builder
+	p := newPorkbun(s.URL, "example.test", "the-key", "the-key-secret", slog.New(slog.NewTextHandler(&logs, nil)))
+	if _, err := p.records(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := logs.String(); !strings.Contains(got, "check [redacted] and [redacted]") || strings.Contains(got, "the-key") {
+		t.Errorf("unexpected warning: %s", got)
+	}
+}
+
 func TestPorkbunResponses(t *testing.T) {
 	t.Parallel()
 	var elsewhere atomic.Int64
