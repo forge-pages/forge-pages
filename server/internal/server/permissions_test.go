@@ -54,6 +54,24 @@ func TestPermissionMatrix(t *testing.T) {
 	e.wantErr(e.call("POST", "/api/v1/namespaces", session["carol"], map[string]string{"namespace": "fakeforge/bob"}, nil), 403, "not_namespace_admin")
 	e.wantErr(e.call("DELETE", "/api/v1/namespaces/fakeforge/acme", session["bob"], nil, nil), 403, "not_namespace_admin")
 	e.must(e.call("POST", "/api/v1/namespaces", session["bob"], map[string]string{"namespace": "fakeforge/bob"}, nil))
+	e.mustDeploy(e.mint("bob/notes", main), apitypes.DeployRequest{}, site{"index.html": "private"})
+	e.must(e.call("GET", "/api/v1/projects/notes", session["bob"], nil, nil))
+	e.wantErr(e.call("GET", "/api/v1/projects/notes", "", nil, nil), 401, "unauthenticated")
+	missing := e.call("GET", "/api/v1/projects/missing", session["dave"], nil, nil)
+	e.wantErr(missing, 404, "project_not_found")
+	for _, ref := range []string{"notes", url.PathEscape("fakeforge/bob/notes"), "missing"} {
+		path := "/api/v1/projects/" + ref
+		for _, denied := range []*apiError{
+			e.call("GET", path, session["dave"], nil, nil),
+			e.call("GET", path+"/tokens", session["dave"], nil, nil),
+			e.call("POST", path+"/tokens", session["dave"], map[string]any{}, nil),
+		} {
+			e.wantErr(denied, 404, "project_not_found")
+			if *denied != *missing {
+				t.Errorf("project %q returned %+v, want %+v", ref, *denied, *missing)
+			}
+		}
+	}
 	var projects []struct{ Name string }
 	e.must(e.call("GET", "/api/v1/projects", session["dave"], nil, &projects))
 	for _, p := range projects {

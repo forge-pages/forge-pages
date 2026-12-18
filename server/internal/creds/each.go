@@ -51,8 +51,8 @@ type RepoLookup struct {
 
 // BestRepo looks a repository up with each of the account's identities on the forge and keeps
 // the copy with the most permission. lookup returns forge.ErrNotFound for an identity that can't
-// see it. ref names the repository in messages.
-func (s *Service) BestRepo(ctx context.Context, accountID int64, host, ref string,
+// see it.
+func (s *Service) BestRepo(ctx context.Context, accountID int64, host string,
 	lookup func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error),
 ) (RepoLookup, error) {
 	ids, err := s.Identities(ctx, accountID, host)
@@ -72,7 +72,7 @@ func (s *Service) BestRepo(ctx context.Context, accountID int64, host, ref strin
 			}
 		case err != nil:
 			if firstErr == nil {
-				firstErr = apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, ref, err)
+				firstErr = apierr.BadGateway("forge_error", "repository lookup failed")
 			}
 		case !res.Found || repo.Permission > res.Repo.Permission:
 			res.Repo, res.Found = repo, true
