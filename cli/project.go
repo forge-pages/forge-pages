@@ -112,7 +112,11 @@ func printProject(w io.Writer, p apitypes.Project) {
 	fmt.Fprintf(w, "Active deployment:  %s\n", format.ActiveDeployment(p))
 	fmt.Fprintf(w, "Previews:           %d\n", p.Previews)
 	if len(p.Domains) > 0 {
-		fmt.Fprintf(w, "Custom domains:     %s\n", format.DomainState(p.Domains))
+		label := "Custom domains:"
+		for _, domain := range format.DomainStates(p.Domains) {
+			fmt.Fprintf(w, "%-20s%s\n", label, domain)
+			label = ""
+		}
 	}
 	if p.ProductionTLS != nil {
 		fmt.Fprintf(w, "Production TLS:     %s\n", format.TLSSummary(*p.ProductionTLS))

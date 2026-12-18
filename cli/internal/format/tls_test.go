@@ -51,7 +51,7 @@ func TestDomainTLS(t *testing.T) {
 		}
 	}
 	ds := []apitypes.Domain{{Domain: "a.dev", Primary: true, Verified: true, TLS: ready}, {Domain: "b.dev", TLS: ready}}
-	if got := DomainState(ds); got != "a.dev (primary, verified, TLS ready), b.dev (not verified)" {
+	if got := DomainStates(ds); !slices.Equal(got, []string{"a.dev (primary, verified, TLS ready)", "b.dev (not verified)"}) {
 		t.Error(got)
 	}
 }

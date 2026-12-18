@@ -318,7 +318,7 @@ func TestFirstUpgradeAndRollback(t *testing.T) {
 	}
 
 	h.ok("", "start")
-	managed := map[string]string{"forge-pages-forge-pages": legacy["forge-pages-forge-pages"]}
+	managed := map[string]string{"forge-pages-forge-pages": h.model("prod.yml").Services["forge-pages"].Image}
 	h.wantRunning(managed)
 	h.ok("", "update", nextTag)
 	h.wantRunning(managed)
