@@ -11,13 +11,13 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 - **Previews per PR/MR.** For example `pr-42.docs.pages.example.com`. The URL is posted as a sticky comment on the PR (and shown in the GitLab MR widget). Previews are cleaned up when the PR closes.
 - **Your CI builds, forge-pages serves.** The server never clones repos or runs builds. It receives a tarball and serves it.
 - **Simple to run.** One server binary, one SQLite file and one data directory.
-- **No web UI (for now).** A CLI for pipelines, the same CLI for humans, and one server config file.
+- **Currently public.** All deployments are public, including previews from private repositories. [Password and forge OAuth protection](docs/guides/protection.md) is planned. See `PROTECTION_PLAN.md` in the repository.
 
 > **Status: pre-1.0, implementation in progress.** Expect breaking changes until `1.0.0`. The spec lives in [`docs/spec/`](docs/spec/README.md).
 
 ## How it works
 
-The diagram shows the [agreed HTTPS design](docs/spec/10-managed-tls.md). The current implementation still uses Caddy in production. See the [implementation plan](WILDCARD_PLAN.md) for the transition.
+The diagram shows the [agreed HTTPS design](docs/spec/10-managed-tls.md). The current implementation still uses Caddy in production. See the [operator upgrade procedure](docs/guides/operator.md#first-upgrade-to-managed-tls) for the transition.
 
 ```
    GitHub / GitLab / Forgejo

@@ -1,6 +1,6 @@
 # forge-pages specification
 
-These specifications describe the agreed target architecture. The current release still uses Caddy in production. Follow the [implementation plan](../../WILDCARD_PLAN.md) for the transition. See the [glossary](../../GLOSSARY.md) and [ADRs](../adr/).
+These specifications describe the agreed target architecture. The repository’s `PROTECTION_PLAN.md` tracks pending viewer access and project token changes. For deployed behavior use the guides matching your release. See the [glossary](../../GLOSSARY.md) and [ADRs](../adr/).
 
 | #   | Document                                                 | Covers                                                                     |
 | --- | -------------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -14,3 +14,4 @@ These specifications describe the agreed target architecture. The current releas
 | 8   | [Security](08-security.md)                               | Threat model and mitigations                                               |
 | 9   | [Roadmap & open questions](09-roadmap.md)                | v1 scope, later work, unresolved items                                     |
 | 10  | [Managed TLS and DNS](10-managed-tls.md)                 | Certificate inventory, DNS authority, reconciliation, recovery             |
+| 11  | [Protection](11-protection.md)                           | Access policies, viewer authentication, project tokens and enforcement     |

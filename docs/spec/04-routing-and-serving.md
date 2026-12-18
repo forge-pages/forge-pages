@@ -60,6 +60,8 @@ See [managed TLS and DNS](10-managed-tls.md) for DNS ownership, challenges and r
 
 ## 4.5 Serving rules
 
+Apply the [viewer access check](11-protection.md#116-serving-and-abuse-controls) before the rules below on every serving hostname. All production aliases share the same policy. Protected response headers take precedence over defaults and repo configuration.
+
 For a request to a resolved environment, the server resolves the path in this order:
 
 1. **Redirect rules** from the deployment's repo config (first match wins).

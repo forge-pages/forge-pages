@@ -98,3 +98,13 @@ Legacy backups without TLS files trigger fresh provisioning. Protect encrypted a
 - `GET https://<base domain>/healthz` from outside. The container healthcheck runs `forge-pages-server healthcheck` against the private listener.
 - Logs are JSON in the example config (`log.format: json`); `./fp-infra logs forge-pages`.
 - Check `git pages tls status --json` as instance admin or `./fp-infra tls status` locally for expiry and renewal trouble. A TLS failure degrades coverage without failing liveness. After fixing the cause, run `git pages tls retry` and select a name.
+
+## Managed TLS release checks
+
+Before the first rollout, confirm the local ACME job passes on hosted CI. Separately, use a disposable Porkbun subtree and Let's Encrypt staging to check propagation, individual HTTP-01, nested previews, renewal and cleanup. Confirm production cannot select staging credentials or certificates. Keep live provider tests outside CI.
+
+Coordinate publication of `infrastructure/` with the release because pushes to main mirror it to the public Compose repository. Follow the [first upgrade procedure](#first-upgrade-to-managed-tls), verify live URLs and logs, and remove planned-feature notices only once shipped.
+
+## Planned protection upgrade
+
+Use the [protection guide](protection.md) when the feature ships. Back up the database and configuration. Automatic migrations preserve existing URLs, public access under unchanged defaults and deployment credentials. No additional OAuth callback is required. Update scripts that create tokens before upgrading the CLI. Check inherited policies before setting either server default to private, as existing sites follow that change immediately.

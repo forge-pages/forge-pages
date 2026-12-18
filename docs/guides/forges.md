@@ -76,3 +76,7 @@ forges:
 | `api_url`     | per type         | Unusual API paths                                                      |
 | `oidc_issuer` | per type         | Non-default issuers                                                    |
 | `oidc: false` | `true`           | Forges that can't issue CI identity tokens                             |
+
+## Planned viewer sign-in
+
+[Private sites](protection.md) reuse the configured forge application and browser callback, including on instances using device login for the CLI. Configure the existing `/auth/{forge}/callback` on the public server origin. Site hosts and custom domains need no separate OAuth registration. Verify explicit read access with a read-only collaborator as well as an unrelated identity before rollout.

@@ -1,6 +1,6 @@
-# The first login on an empty server becomes admin
+# The first management login on an empty server becomes admin
 
-On a server with no accounts, the first successful forge login creates the admin account. Everyone after that needs an invite. This was chosen deliberately over a setup code printed in the logs, or admin identities in the config, because it's the simplest possible bootstrap.
+On a server with no accounts, the first successful `git pages login` creates the admin account. Later accounts require an invite. Viewer sign-in never participates in bootstrap or creates an account. This was chosen deliberately over a setup code printed in the logs, or admin identities in the config, because it's the simplest possible bootstrap.
 
 ## Consequences
 
