@@ -350,7 +350,7 @@ func TestDomainCommands(t *testing.T) {
 	}
 
 	out, _, err = m.runCLI(vars, "project", "show", "docs")
-	if err != nil || !strings.Contains(out, "Custom domains:     project.com (primary, not verified), www.project.com (verified)") {
+	if err != nil || !strings.Contains(out, "Custom domains:     project.com (primary, not verified)\n                    www.project.com (verified)") {
 		t.Fatalf("project show: %v\n%s", err, out)
 	}
 }

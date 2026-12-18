@@ -577,3 +577,24 @@ func TestOverviewTLS(t *testing.T) {
 	h.press("enter")
 	h.wantView("Production TLS", "ready, expires 2026-03-01", "Preview TLS", "not requested (provisioned with the first preview)")
 }
+
+func TestOverviewCustomDomains(t *testing.T) {
+	h := newHarness(t, "member")
+	h.c.responses["GET /api/v1/projects/docs-acme"] = map[string]any{
+		"name": "docs-acme",
+		"domains": []map[string]any{
+			{"domain": "a.dev", "primary": true, "verified": true},
+			{"domain": "b.dev"},
+		},
+	}
+	h.press("enter")
+	h.wantView("Custom domains", "a.dev (primary, verified)", "b.dev (not verified)")
+	lines := strings.Split(h.m.View(), "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "Custom domains") && strings.Contains(line, "a.dev") &&
+			i+1 < len(lines) && strings.Contains(lines[i+1], "b.dev") {
+			return
+		}
+	}
+	t.Fatalf("expected consecutive custom domain rows:\n%s", h.m.View())
+}

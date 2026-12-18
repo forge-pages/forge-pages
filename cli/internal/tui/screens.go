@@ -94,10 +94,13 @@ func (m *model) overviewScreen(name string) *screen {
 				{"Production branch", p.ProductionBranch},
 				{"Active deployment", format.ActiveDeployment(p)},
 				{"Previews", strconv.Itoa(p.Previews)},
-				{"Custom domains", format.DomainState(p.Domains)},
-				{"Your access", p.Permission},
-				{"Created", format.Date(p.CreatedAt)},
 			}
+			label := "Custom domains"
+			for _, domain := range format.DomainStates(p.Domains) {
+				kv = append(kv, [2]string{label, domain})
+				label = ""
+			}
+			kv = append(kv, [2]string{"Your access", p.Permission}, [2]string{"Created", format.Date(p.CreatedAt)})
 			if p.ProductionTLS != nil {
 				kv = append(kv, [2]string{"Production TLS", format.TLSSummary(*p.ProductionTLS)})
 			}

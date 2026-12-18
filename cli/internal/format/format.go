@@ -195,10 +195,10 @@ func ActiveDeployment(p apitypes.Project) string {
 	return fmt.Sprint(*p.ActiveDeployment)
 }
 
-// DomainState shows a project's custom domains, whether each is verified and its TLS state.
-func DomainState(ds []apitypes.Domain) string {
+// DomainStates returns one summary per custom domain, or a placeholder when none are configured.
+func DomainStates(ds []apitypes.Domain) []string {
 	if len(ds) == 0 {
-		return "-"
+		return []string{"-"}
 	}
 	out := make([]string, len(ds))
 	for i, d := range ds {
@@ -208,7 +208,7 @@ func DomainState(ds []apitypes.Domain) string {
 		}
 		out[i] = d.Domain + " (" + status + ")"
 	}
-	return strings.Join(out, ", ")
+	return out
 }
 
 // DomainChecked describes when DNS was last checked.
