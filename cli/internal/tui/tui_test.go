@@ -598,3 +598,23 @@ func TestOverviewCustomDomains(t *testing.T) {
 	}
 	t.Fatalf("expected consecutive custom domain rows:\n%s", h.m.View())
 }
+
+func TestOverviewKeepsSelectedDomainOnRefresh(t *testing.T) {
+	h := newHarness(t, "member")
+	domains := []map[string]any{{"domain": "a.dev"}, {"domain": "b.dev"}, {"domain": "c.dev"}}
+	h.c.responses["GET /api/v1/projects/docs-acme"] = map[string]any{"name": "docs-acme", "domains": domains}
+	h.press("enter")
+	s := h.m.current()
+	for i, r := range s.shown {
+		if strings.HasPrefix(r.cells[1], "b.dev ") {
+			s.table.SetCursor(i)
+			break
+		}
+	}
+	domains[1], domains[2] = domains[2], domains[1]
+	domains[2]["verified"] = true
+	h.press("r")
+	if r, ok := h.m.current().selected(); !ok || r.cells[0] != "" || r.cells[1] != "b.dev (verified)" {
+		t.Fatalf("expected selection to follow b.dev, got %v", r.cells)
+	}
+}

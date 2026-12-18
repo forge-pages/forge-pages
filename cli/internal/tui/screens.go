@@ -95,6 +95,7 @@ func (m *model) overviewScreen(name string) *screen {
 				{"Active deployment", format.ActiveDeployment(p)},
 				{"Previews", strconv.Itoa(p.Previews)},
 			}
+			domainStart := len(kv)
 			label := "Custom domains"
 			for _, domain := range format.DomainStates(p.Domains) {
 				kv = append(kv, [2]string{label, domain})
@@ -107,7 +108,11 @@ func (m *model) overviewScreen(name string) *screen {
 			if p.PreviewTLS != nil {
 				kv = append(kv, [2]string{"Preview TLS", format.PreviewTLS(*p.PreviewTLS)})
 			}
-			return fieldRows(kv, p.URL, p), nil
+			rows := fieldRows(kv, p.URL, p)
+			for i, domain := range p.Domains {
+				rows[domainStart+i].key = domain.Domain
+			}
+			return rows, nil
 		},
 		actions: []action{
 			{
