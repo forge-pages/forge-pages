@@ -10,27 +10,26 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 - **OIDC for deployments.** Pipelines can authenticate with CI identity tokens. A repo-scoped deploy token is available for forges without OIDC.
 - **Previews per PR/MR.** For example `pr-42.docs.pages.example.com`. The URL is posted as a sticky comment on the PR (and shown in the GitLab MR widget). Previews are cleaned up when the PR closes.
 - **Your CI builds, forge-pages serves.** The server never clones repos or runs builds. It receives a tarball and serves it.
-- **Simple to run.** One Go binary, one SQLite file and one data directory, behind Caddy.
+- **Simple to run.** One server binary, one SQLite file and one data directory.
 - **No web UI (for now).** A CLI for pipelines, the same CLI for humans, and one server config file.
 
 > **Status: pre-1.0, implementation in progress.** Expect breaking changes until `1.0.0`. The spec lives in [`docs/spec/`](docs/spec/README.md).
 
 ## How it works
 
+The diagram shows the [agreed HTTPS design](docs/spec/10-managed-tls.md). The current implementation still uses Caddy in production. See the [implementation plan](WILDCARD_PLAN.md) for the transition.
+
 ```
- ┌──────────── your forge (GitHub / GitLab / Forgejo) ─────────────┐
- │  push to main / open PR  ──►  CI job: build site                │
- │                               forge-pages deploy ./dist           │
- │                                 │  OIDC token + site.tar.gz     │
- └─────────────────────────────────┼───────────────────────────────┘
-                                   ▼
-          ┌─────── Caddy (TLS, on-demand certs) ───────┐
-          │                                            │
-          ▼                                            │
-   forge-pages server  ── verifies token against forge JWKS
-     │  SQLite (accounts, namespaces, projects)
-     │  /data/deployments/…  (extracted sites)
+   GitHub / GitLab / Forgejo
+     │  CI builds site and uploads archive with OIDC token
      ▼
+   forge-pages-server (HTTPS, HTTP/2, gzip + zstd)
+     ├── CertMagic → Let's Encrypt
+     ├── Porkbun → project DNS and wildcard challenges
+     ├── SQLite → projects, domains and deployment metadata
+     ├── /data/tls → certificate storage
+     └── /data/deployments → published sites
+
    docs.pages.example.com          ← production (main)
    pr-42.docs.pages.example.com    ← preview for PR #42
    docs.tool.com                        ← custom domain → production
@@ -87,7 +86,7 @@ include:
 **Repo config (optional)**: `forge-pages.yml`
 
 ```yaml
-domains: [docs.tool.com, www.docs.tool.com] # the first is primary; the others redirect to it
+domains: [docs.tool.com, www.docs.tool.com] # the first becomes primary when ready
 spa: true
 ```
 

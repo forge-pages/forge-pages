@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -61,7 +62,14 @@ func shortHelp(b key.Binding) string { return b.Help().Desc }
 // helpText is the help dialog: the global keys, then the current screen's actions.
 func helpText(actions []action) string {
 	lines := []string{sTitle.Render("Keys"), ""}
-	lines = append(lines, helpColumns(keys.global())...)
+	global := keys.global()
+	for i, b := range global {
+		// An action on this screen can take a global key (r), which keeps its other ones (ctrl+r).
+		if free := freeKeys(b, actions); len(free) < len(b.Keys()) && len(free) > 0 {
+			global[i] = key.NewBinding(key.WithKeys(free...), key.WithHelp(free[0], b.Help().Desc))
+		}
+	}
+	lines = append(lines, helpColumns(global)...)
 	if len(actions) > 0 {
 		bs := make([]key.Binding, len(actions))
 		for i, a := range actions {
@@ -73,6 +81,17 @@ func helpText(actions []action) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// freeKeys are a global binding's keys that none of the actions use.
+func freeKeys(b key.Binding, actions []action) []string {
+	var free []string
+	for _, k := range b.Keys() {
+		if !slices.ContainsFunc(actions, func(a action) bool { return a.key == k }) {
+			free = append(free, k)
+		}
+	}
+	return free
 }
 
 // helpColumns lays bindings out two per line.

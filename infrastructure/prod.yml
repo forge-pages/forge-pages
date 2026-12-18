@@ -1,9 +1,10 @@
-# Production: Caddy publishes 80/443 and issues certificates on demand (Let's Encrypt, ZeroSSL fallback).
+# Production: the server handles HTTPS itself (Let's Encrypt). It listens on unprivileged ports.
 services:
-  caddy:
+  forge-pages:
+    labels:
+      # Keeps `./fp-infra update` of a Caddy release from replacing the running stack before the managed
+      # TLS settings exist. ./fp-infra setup writes the variable to .env; never set it by hand.
+      forge-pages.managed-tls: ${FP_MANAGED_TLS_READY:?Follow the managed TLS upgrade guide}
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - "80:8080" # ACME challenges and redirects to HTTPS
+      - "443:8443"

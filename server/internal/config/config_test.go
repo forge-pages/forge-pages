@@ -13,10 +13,19 @@ import (
 const minimal = `
 public_url: https://pages.example.com/
 base_domain: Pages.Example.com.
+tls:
+  email: admin@example.com
+  porkbun:
+    zone: Example.com.
+    api_key: pk1_test
+    secret_api_key: sk1_test
 forges:
   - host: github.com
     type: github
 `
+
+// local needs no tls section.
+const local = "public_url: https://x.org\nbase_domain: x.localhost\n"
 
 func TestParseDefaults(t *testing.T) {
 	c, err := Parse([]byte(minimal))
@@ -70,9 +79,9 @@ func TestParseErrors(t *testing.T) {
 		"bad log level":      {minimal + "log:\n  level: loud\n", "log.level"},
 		"no public_url":      {"base_domain: x.org\n", "public_url"},
 		"bad base_domain":    {"public_url: https://x.org\nbase_domain: https://x.org\n", "base_domain"},
-		"unknown forge":      {"public_url: https://x.org\nbase_domain: x.org\nforges:\n  - host: x\n    type: svn\n", "svn"},
+		"unknown forge":      {local + "forges:\n  - host: x\n    type: svn\n", "svn"},
 		"duplicate forge":    {minimal + "  - host: github.com\n    type: github\n", "github.com"},
-		"oauth without key":  {"public_url: https://x.org\nbase_domain: x.org\nforges:\n  - host: github.com\n    type: github\n    oauth: {client_id: a, client_secret: b}\n", "encryption_key"},
+		"oauth without key":  {local + "forges:\n  - host: github.com\n    type: github\n    oauth: {client_id: a, client_secret: b}\n", "encryption_key"},
 		"bad duration":       {minimal + "previews:\n  ttl: soon\n", "soon"},
 		"no custom domains":  {minimal + "domains:\n  max_per_project: 0\n", "domains.max_per_project must be at least 1"},
 	} {
@@ -86,7 +95,7 @@ func TestParseErrors(t *testing.T) {
 }
 
 func TestForgeTypeDefaults(t *testing.T) {
-	yml := "public_url: https://x.org\nbase_domain: x.org\nforges:\n" +
+	yml := local + "forges:\n" +
 		"  - {host: ghe.corp, type: github}\n" +
 		"  - {host: gitlab.com, type: gitlab}\n" +
 		"  - {host: codeberg.org, type: forgejo}\n" +
@@ -164,8 +173,24 @@ func TestLoadEnv(t *testing.T) {
 	// Env-only configuration.
 	t.Setenv("FORGE_PAGES_PUBLIC_URL", "https://p.example.org")
 	t.Setenv("FORGE_PAGES_BASE_DOMAIN", "p.example.org")
-	if _, err := Load(""); err != nil {
+	t.Setenv("FORGE_PAGES_HTTPS_LISTEN", ":9443")
+	t.Setenv("FORGE_PAGES_TLS_EMAIL", "admin@example.org")
+	t.Setenv("FORGE_PAGES_TLS_STAGING", "true")
+	t.Setenv("FORGE_PAGES_TLS_PORKBUN_ZONE", "example.org")
+	t.Setenv("FORGE_PAGES_TLS_PORKBUN_API_KEY", "pk1_env")
+	t.Setenv("FORGE_PAGES_TLS_PORKBUN_SECRET_API_KEY_FILE", secret)
+	c, err = Load("")
+	if err != nil {
 		t.Fatalf("env-only config: %v", err)
+	}
+	if c.HTTPSListen != ":9443" || !c.TLS.Staging || c.TLS.Porkbun.APIKey != "pk1_env" || !strings.HasPrefix(c.TLS.Porkbun.SecretAPIKey, "MDEy") {
+		t.Fatalf("TLS from env: %q %+v", c.HTTPSListen, c.TLS)
+	}
+
+	// TLS settings from the environment are a tls section too.
+	t.Setenv("FORGE_PAGES_BASE_DOMAIN", "pages.localhost")
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "tls is not supported") {
+		t.Fatalf("TLS settings with a local base domain: %v", err)
 	}
 }
 

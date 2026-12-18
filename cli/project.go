@@ -114,6 +114,12 @@ func printProject(w io.Writer, p apitypes.Project) {
 	if len(p.Domains) > 0 {
 		fmt.Fprintf(w, "Custom domains:     %s\n", format.DomainState(p.Domains))
 	}
+	if p.ProductionTLS != nil {
+		fmt.Fprintf(w, "Production TLS:     %s\n", format.TLSSummary(*p.ProductionTLS))
+	}
+	if p.PreviewTLS != nil {
+		fmt.Fprintf(w, "Preview TLS:        %s\n", format.PreviewTLS(*p.PreviewTLS))
+	}
 	fmt.Fprintf(w, "Your access:        %s\n", p.Permission)
 	fmt.Fprintf(w, "Created:            %s\n", format.Date(p.CreatedAt))
 }

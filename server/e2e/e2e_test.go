@@ -66,7 +66,7 @@ func run(m *testing.M) int {
 public_url: %s
 base_domain: %s
 listen: ":8080" # Caddy reaches it via host.docker.internal
-internal_listen: ":8081" # Caddy asks from its container
+internal_listen: "127.0.0.1:8081"
 data_dir: %s
 encryption_key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
 gc:
@@ -109,7 +109,7 @@ forges:
 	}
 	defer internal.Close()
 	done := make(chan error, 1)
-	go func() { done <- srv.Serve(ctx, public, internal) }()
+	go func() { done <- srv.Serve(ctx, server.Listeners{HTTP: public, Internal: internal}) }()
 	if err := waitHTTP(publicURL+"/healthz", 15*time.Second); err != nil {
 		fmt.Fprintln(os.Stderr, "e2e: server did not start:", err)
 		cancel()
@@ -220,9 +220,8 @@ func mint(t *testing.T, repo, ref string) string {
 	return string(b)
 }
 
-// TestCaddyOnDemandTLS deploys through the fake forge and fetches the site over HTTPS via Caddy, whose
-// on-demand certificates are gated by /tls/ask.
-func TestCaddyOnDemandTLS(t *testing.T) {
+// TestCaddyLocalTLS checks local HTTPS independently of project registration.
+func TestCaddyLocalTLS(t *testing.T) {
 	reachable(t, fakeforge+"/healthz")
 	if c, err := net.DialTimeout("tcp", "127.0.0.1:443", 2*time.Second); err != nil {
 		missingDependency(t, "Caddy not listening on :443")
@@ -248,8 +247,22 @@ func TestCaddyOnDemandTLS(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), "tls ok") {
 		t.Fatalf("https site: %d %q", resp.StatusCode, b)
 	}
-	if _, err := client.Get("https://no-such-project." + base + "/"); err == nil {
-		t.Fatal("Caddy issued a certificate for an unknown project; /tls/ask should have refused")
+	for _, host := range []string{"no-such-project." + base, "pr-999.blog." + base} {
+		resp, err := client.Get("https://" + host + "/")
+		if err != nil {
+			t.Fatalf("local HTTPS for %s: %v", host, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("unknown local site %s returned %d", host, resp.StatusCode)
+		}
+	}
+	conn, err := tls.DialWithDialer(dialer, "tcp", "127.0.0.1:443", &tls.Config{
+		ServerName: "outside.example.org", InsecureSkipVerify: true,
+	})
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("local proxy accepted a hostname outside the development namespace")
 	}
 }
 

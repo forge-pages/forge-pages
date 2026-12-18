@@ -30,7 +30,7 @@ func setup(t *testing.T, forgeType string) (*fakeforge.Server, *oidc.Verifier) {
 	ff.Issuer = ts.URL
 	cfg, err := config.Parse([]byte(`
 public_url: ` + aud + `
-base_domain: pages.example.com
+base_domain: pages.localhost
 forges:
   - host: fakeforge
     type: ` + forgeType + `

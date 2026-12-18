@@ -1,6 +1,6 @@
 -- name: CreateProject :one
-INSERT INTO projects (forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;
+INSERT INTO projects (forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, created_at, updated_at, stable_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16)))) RETURNING *;
 
 -- name: GetProject :one
 SELECT * FROM projects WHERE id = ?;
@@ -24,7 +24,8 @@ SELECT * FROM projects WHERE forge = ? ORDER BY name;
 UPDATE projects SET repo_path = ?, namespace_id = ?, namespace_path = ?, updated_at = ? WHERE id = ?;
 
 -- name: SetProjectName :exec
-UPDATE projects SET name = ?, updated_at = ? WHERE id = ?;
+-- The new name hasn't passed the DNS conflict check. CommitRename keeps the result of a reservation.
+UPDATE projects SET name = ?, names_checked = 0, updated_at = ? WHERE id = ?;
 
 -- name: SetProductionBranch :exec
 UPDATE projects SET production_branch = ?, updated_at = ? WHERE id = ?;
@@ -66,12 +67,11 @@ JOIN deployments d ON d.id = v.active_deployment_id
 WHERE p.name = ? AND v.number = ?;
 
 -- name: ResolveProductionByDomain :one
--- primary_domain is the project's verified primary domain, when the host isn't it (ADR-0010).
-SELECT p.id AS project_id, p.name, d.id AS deployment_id, d.config, pm.domain AS primary_domain
+-- Whether the domain's certificate is ready, and which domain is primary, is up to the caller.
+SELECT p.id AS project_id, p.name, d.id AS deployment_id, d.config
 FROM domains m
 JOIN projects p ON p.id = m.project_id
 JOIN deployments d ON d.id = p.active_deployment_id
-LEFT JOIN domains pm ON pm.project_id = p.id AND pm.position = 0 AND pm.verified = 1 AND pm.id != m.id
 WHERE m.domain = ? AND m.verified = 1;
 
 -- name: ProjectNameExists :one

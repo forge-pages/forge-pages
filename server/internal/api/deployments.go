@@ -31,6 +31,7 @@ func ciCaller(p *auth.Principal) (deploy.Caller, error) {
 }
 
 // POST /api/v1/deployments: multipart with a "meta" JSON part followed by an "archive" part (tar.gz).
+// A client that accepts apitypes.DeployStreamType gets a progress stream if the deploy has to wait.
 func (a *API) createDeployment(r *request) (any, error) {
 	caller, err := ciCaller(r.principal)
 	if err != nil {
@@ -63,7 +64,17 @@ func (a *API) createDeployment(r *request) (any, error) {
 			if !gotMeta {
 				return nil, apierr.BadRequest("invalid_request", "the meta part must come before the archive part")
 			}
-			res, err := a.Deploy.Deploy(r.ctx(), caller, meta, part)
+			var stream *deployStream
+			var progress func(apitypes.DeployProgress)
+			if acceptsDeployStream(r.Request) {
+				stream = &deployStream{ctx: r.ctx(), w: r.w, interval: deployProgressInterval}
+				progress = stream.progress
+			}
+			res, err := a.Deploy.Deploy(r.ctx(), caller, meta, &archiveReader{part: part, parts: mr, body: r.Body}, progress)
+			if stream != nil && stream.finish(res, func() *apierr.Error { return a.clientError(r.Request, err) }) {
+				r.written = true
+				return nil, nil
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -77,6 +88,46 @@ func (a *API) createDeployment(r *request) (any, error) {
 }
 
 func drain(p *multipart.Part) error { _, err := io.Copy(io.Discard, p); return err }
+
+// archiveReader reads the archive part. Its end is the end of the whole request body: until that
+// was read, a response can't start and the server doesn't notice that the client is gone.
+type archiveReader struct {
+	part  io.Reader
+	parts *multipart.Reader
+	body  io.Reader
+	err   error
+}
+
+func (r *archiveReader) Read(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	n, err := r.part.Read(p)
+	if errors.Is(err, io.EOF) {
+		err = r.finish()
+	}
+	r.err = err
+	return n, err
+}
+
+func (r *archiveReader) finish() error {
+	for {
+		part, err := r.parts.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if err := drain(part); err != nil {
+			return err
+		}
+	}
+	if _, err := io.Copy(io.Discard, r.body); err != nil {
+		return err
+	}
+	return io.EOF
+}
 
 // DELETE /api/v1/projects/{p}/previews/{n}. {p} may be "_" for "the repo of this CI/deploy token".
 func (a *API) deletePreview(r *request) (any, error) {

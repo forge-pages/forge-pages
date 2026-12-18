@@ -1,20 +1,16 @@
-// Package server wires the services together and runs the public and internal listeners
-// and the background jobs.
+// Package server wires the services together and runs the listeners and the background jobs.
 package server
 
 import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"strings"
 	"time"
 
-	"github.com/forge-pages/forge-pages/libs/version"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/api"
 	"github.com/forge-pages/forge-pages/server/internal/auth"
@@ -26,6 +22,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/hosts"
+	"github.com/forge-pages/forge-pages/server/internal/managedtls"
 	"github.com/forge-pages/forge-pages/server/internal/namespaces"
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
@@ -34,7 +31,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/serve"
 	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
-	"github.com/forge-pages/forge-pages/server/internal/tlsask"
+	"github.com/forge-pages/forge-pages/server/internal/tlsprovider"
 )
 
 // Options inject dependencies for tests. Zero values select the production defaults.
@@ -42,6 +39,8 @@ type Options struct {
 	HTTPClient *http.Client     // for forge APIs, OAuth and OIDC discovery
 	Resolver   domains.Resolver // DNS for custom domains
 	Now        func() time.Time
+	// TLS replaces the managed certificates. Ignored in local HTTP mode, which has none.
+	TLS TLSManager
 }
 
 func (o Options) withDefaults() Options {
@@ -69,10 +68,45 @@ type Server struct {
 	Perms      *perms.Service
 	Verifier   *oidc.Verifier
 
-	Public   http.Handler
+	// Public serves the API and the sites: over HTTPS, or over HTTP in local HTTP mode.
+	Public http.Handler
+	// Plain answers port 80 when the server manages TLS. It's nil in local HTTP mode.
+	Plain http.Handler
+	// Internal is the private listener: health and diagnostics.
 	Internal http.Handler
 
+	tls TLSManager // nil in local HTTP mode
 	now func() time.Time
+}
+
+// TLSManager is the managed certificate service, see managedtls.Manager.
+type TLSManager interface {
+	api.TLS
+	deploy.TLS
+	domains.TLS
+	certificates
+	// Load reads the stored certificates. It makes no network requests.
+	Load(ctx context.Context) error
+	// Run requests and renews certificates until ctx ends.
+	Run(ctx context.Context)
+	// Close releases the resources of a manager that never ran.
+	Close(ctx context.Context) error
+}
+
+// openTLS returns the certificate service with the stored certificates loaded.
+func openTLS(ctx context.Context, cfg *config.Server, st *store.Store, sites *sitestore.Store, log *slog.Logger, opts Options) (TLSManager, error) {
+	m := opts.TLS
+	if m == nil {
+		opened, err := managedtls.Open(cfg, st, sites, log, opts.Now, tlsprovider.Endpoints{})
+		if err != nil {
+			return nil, err
+		}
+		m = opened
+	}
+	if err := m.Load(ctx); err != nil {
+		return nil, errors.Join(err, m.Close(ctx))
+	}
+	return m, nil
 }
 
 // NewLogger builds the logger from the config.
@@ -104,6 +138,11 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 			return nil, err
 		}
 	}
+	// Previews from before managed TLS need their project's wildcard without another deploy.
+	if _, err := st.RequireActivePreviewWildcards(ctx, opts.Now().Add(-cfg.Previews.TTL.D()).Unix()); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
 	key := cfg.EncryptionKeyBytes()
 	if key == nil {
 		// Without OAuth login nothing long-lived is encrypted; pending logins can use an ephemeral key.
@@ -120,12 +159,22 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 
 	// Construction order follows the dependencies; nothing is patched in afterwards.
 	s := &Server{Cfg: cfg, Log: log, Store: st, now: now}
+	local := cfg.LocalHTTP()
+	if !local {
+		if s.tls, err = openTLS(ctx, cfg, st, sites, log, opts); err != nil {
+			_ = st.Close()
+			return nil, err
+		}
+	}
 	credentials := &creds.Service{Store: st, Cfg: cfg, Forges: forges, Box: box, HTTPClient: client, Now: now}
 	s.Perms = perms.New(credentials, now)
 	observer := &projects.Observer{Store: st, Log: log, Now: now}
 	allowlist := &namespaces.Allowlist{Store: st, Forges: forges}
 	s.Domains = &domains.Service{Store: st, Cfg: cfg, Resolver: opts.Resolver, Log: log, Now: now}
 	s.Deploy = &deploy.Service{Store: st, Sites: sites, Cfg: cfg, Namespaces: allowlist, Domains: s.Domains, Log: log, Now: now}
+	if !local { // a nil TLSManager in another interface type would not be nil
+		s.Domains.TLS, s.Deploy.TLS = s.tls, s.tls
+	}
 	s.Namespaces = namespaces.New(allowlist, credentials, s.Deploy, log, now)
 	s.Accounts = &accounts.Service{
 		Store: st, Creds: credentials, Box: box, Cfg: cfg, Namespaces: s.Namespaces, OnChange: s.Perms.Invalidate,
@@ -139,82 +188,36 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 		Tokens: &deploytokens.Service{Store: st, Creds: credentials, Perms: s.Perms, Observer: observer, Now: now},
 		Auth:   &auth.Authenticator{Accounts: s.Accounts, Creds: credentials, Forges: forges, Verifier: s.Verifier, Store: st, Now: now},
 	}
+	if !local {
+		a.TLS = s.tls
+	}
 	apiHosts := map[string]bool{}
 	if h := hosts.Normalize(cfg.PublicHost()); h != "" {
 		apiHosts[h] = true
 	}
 	s.Public = logRequests(log, &serve.Handler{
-		Store: st, Sites: sites, BaseDomain: cfg.BaseDomain, Scheme: cfg.PublicScheme(), APIHosts: apiHosts, API: a.Handler(), Log: log,
+		Store: st, Sites: sites, Domains: s.Domains, BaseDomain: cfg.BaseDomain, Scheme: cfg.PublicScheme(), APIHosts: apiHosts,
+		LocalHTTP: local, API: a.Handler(), Log: log,
 	})
-
-	internal := http.NewServeMux()
-	internal.Handle("GET /tls/ask", &tlsask.Handler{Store: st, BaseDomain: cfg.BaseDomain, Extra: apiHosts, Log: log})
-	internal.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
-	s.Internal = internal
+	if !local {
+		// Challenges are answered before logging, which would record their tokens.
+		s.Plain = s.tls.HTTPChallengeHandler(logRequests(log, &serve.HTTPSRedirect{
+			Store: st, BaseDomain: cfg.BaseDomain, APIHosts: apiHosts, Port: publicPort(cfg.PublicHost()), Ready: s.tls.Ready, Log: log,
+		}))
+	}
+	s.Internal = s.internalHandler()
 	return s, nil
 }
 
-// Close closes the database.
-func (s *Server) Close() error { return s.Store.Close() }
-
-// Run serves until ctx is cancelled.
-func (s *Server) Run(ctx context.Context) error {
-	cfg := s.Cfg
-	lc := net.ListenConfig{}
-	publicListener, err := lc.Listen(ctx, "tcp", cfg.Listen)
-	if err != nil {
-		return fmt.Errorf("public listener %s: %w", cfg.Listen, err)
-	}
-	defer publicListener.Close()
-	internalListener, err := lc.Listen(ctx, "tcp", cfg.InternalListen)
-	if err != nil {
-		return fmt.Errorf("internal listener %s: %w", cfg.InternalListen, err)
-	}
-	defer internalListener.Close()
-	return s.Serve(ctx, publicListener, internalListener)
-}
-
-// Serve runs the server on already bound public and internal listeners.
-func (s *Server) Serve(ctx context.Context, publicListener, internalListener net.Listener) error {
-	cfg := s.Cfg
-	s.Log.Info("starting forge-pages", "version", version.Get().Version, "listen", cfg.Listen, "internal", cfg.InternalListen,
-		"public_url", cfg.PublicURL, "base_domain", cfg.BaseDomain, "data_dir", cfg.DataDir, "forges", len(cfg.Forges))
-	if !strings.HasPrefix(cfg.InternalListen, "127.") && !strings.HasPrefix(cfg.InternalListen, "localhost:") && !strings.HasPrefix(cfg.InternalListen, "[::1]") {
-		s.Log.Info("internal listener is not bound to loopback; make sure it is not reachable from outside", "internal_listen", cfg.InternalListen)
-	}
-	public := &http.Server{Addr: cfg.Listen, Handler: s.Public, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
-	internal := &http.Server{Addr: cfg.InternalListen, Handler: s.Internal, ReadHeaderTimeout: 5 * time.Second}
-
-	errc := make(chan error, 2)
-	go func() { errc <- serveListener(public, publicListener, "public") }()
-	go func() { errc <- serveListener(internal, internalListener, "internal") }()
-
-	jobs, stopJobs := context.WithCancel(ctx)
-	defer stopJobs()
-	s.Accounts.WarnIfUnclaimed(ctx)
-	go every(jobs, 10*time.Minute, false, func(ctx context.Context) { s.Accounts.WarnIfUnclaimed(ctx) })
-	go every(jobs, cfg.GC.Interval.D(), true, func(ctx context.Context) { s.gc(ctx) })
-	go every(jobs, cfg.Domains.RecheckInterval.D(), false, s.Domains.RecheckAll)
-	go every(jobs, 24*time.Hour, true, s.Namespaces.RefreshGitLab)
-
+// Close releases the certificate service and closes the database.
+func (s *Server) Close() error {
 	var err error
-	select {
-	case err = <-errc:
-	case <-ctx.Done():
+	if s.tls != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		err = s.tls.Close(ctx)
 	}
-	stopJobs()
-	s.Log.Info("shutting down")
-	sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	_ = internal.Shutdown(sctx)
-	return errors.Join(err, public.Shutdown(sctx))
-}
-
-func serveListener(srv *http.Server, listener net.Listener, name string) error {
-	if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("%s listener %s: %w", name, srv.Addr, err)
-	}
-	return nil
+	return errors.Join(err, s.Store.Close())
 }
 
 func (s *Server) gc(ctx context.Context) {

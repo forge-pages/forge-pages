@@ -42,8 +42,8 @@ func (q *Queries) CountPreviewsByProject(ctx context.Context) ([]CountPreviewsBy
 }
 
 const createProject = `-- name: CreateProject :one
-INSERT INTO projects (forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at
+INSERT INTO projects (forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, created_at, updated_at, stable_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16)))) RETURNING id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at, stable_id, preview_wildcard, names_checked
 `
 
 type CreateProjectParams struct {
@@ -83,6 +83,9 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.ActiveDeploymentID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StableID,
+		&i.PreviewWildcard,
+		&i.NamesChecked,
 	)
 	return i, err
 }
@@ -129,7 +132,7 @@ func (q *Queries) GetPreview(ctx context.Context, arg GetPreviewParams) (Preview
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at FROM projects WHERE id = ?
+SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at, stable_id, preview_wildcard, names_checked FROM projects WHERE id = ?
 `
 
 func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
@@ -147,12 +150,15 @@ func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
 		&i.ActiveDeploymentID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StableID,
+		&i.PreviewWildcard,
+		&i.NamesChecked,
 	)
 	return i, err
 }
 
 const getProjectByName = `-- name: GetProjectByName :one
-SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at FROM projects WHERE name = ?
+SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at, stable_id, preview_wildcard, names_checked FROM projects WHERE name = ?
 `
 
 func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, error) {
@@ -170,12 +176,15 @@ func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, e
 		&i.ActiveDeploymentID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StableID,
+		&i.PreviewWildcard,
+		&i.NamesChecked,
 	)
 	return i, err
 }
 
 const getProjectByPath = `-- name: GetProjectByPath :one
-SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at FROM projects WHERE forge = ? AND lower(repo_path) = lower(?2)
+SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at, stable_id, preview_wildcard, names_checked FROM projects WHERE forge = ? AND lower(repo_path) = lower(?2)
 `
 
 type GetProjectByPathParams struct {
@@ -198,12 +207,15 @@ func (q *Queries) GetProjectByPath(ctx context.Context, arg GetProjectByPathPara
 		&i.ActiveDeploymentID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StableID,
+		&i.PreviewWildcard,
+		&i.NamesChecked,
 	)
 	return i, err
 }
 
 const getProjectByRepo = `-- name: GetProjectByRepo :one
-SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at FROM projects WHERE forge = ? AND forge_repo_id = ?
+SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at, stable_id, preview_wildcard, names_checked FROM projects WHERE forge = ? AND forge_repo_id = ?
 `
 
 type GetProjectByRepoParams struct {
@@ -226,12 +238,15 @@ func (q *Queries) GetProjectByRepo(ctx context.Context, arg GetProjectByRepoPara
 		&i.ActiveDeploymentID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StableID,
+		&i.PreviewWildcard,
+		&i.NamesChecked,
 	)
 	return i, err
 }
 
 const listForgeProjects = `-- name: ListForgeProjects :many
-SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at FROM projects WHERE forge = ? ORDER BY name
+SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at, stable_id, preview_wildcard, names_checked FROM projects WHERE forge = ? ORDER BY name
 `
 
 func (q *Queries) ListForgeProjects(ctx context.Context, forge string) ([]Project, error) {
@@ -255,6 +270,9 @@ func (q *Queries) ListForgeProjects(ctx context.Context, forge string) ([]Projec
 			&i.ActiveDeploymentID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.StableID,
+			&i.PreviewWildcard,
+			&i.NamesChecked,
 		); err != nil {
 			return nil, err
 		}
@@ -304,7 +322,7 @@ func (q *Queries) ListPreviews(ctx context.Context, projectID int64) ([]Preview,
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at FROM projects ORDER BY name
+SELECT id, forge, forge_repo_id, repo_path, namespace_id, namespace_path, name, production_branch, active_deployment_id, created_at, updated_at, stable_id, preview_wildcard, names_checked FROM projects ORDER BY name
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -328,6 +346,9 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.ActiveDeploymentID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.StableID,
+			&i.PreviewWildcard,
+			&i.NamesChecked,
 		); err != nil {
 			return nil, err
 		}
@@ -436,23 +457,21 @@ func (q *Queries) ResolvePreviewByName(ctx context.Context, arg ResolvePreviewBy
 }
 
 const resolveProductionByDomain = `-- name: ResolveProductionByDomain :one
-SELECT p.id AS project_id, p.name, d.id AS deployment_id, d.config, pm.domain AS primary_domain
+SELECT p.id AS project_id, p.name, d.id AS deployment_id, d.config
 FROM domains m
 JOIN projects p ON p.id = m.project_id
 JOIN deployments d ON d.id = p.active_deployment_id
-LEFT JOIN domains pm ON pm.project_id = p.id AND pm.position = 0 AND pm.verified = 1 AND pm.id != m.id
 WHERE m.domain = ? AND m.verified = 1
 `
 
 type ResolveProductionByDomainRow struct {
-	ProjectID     int64
-	Name          string
-	DeploymentID  int64
-	Config        string
-	PrimaryDomain *string
+	ProjectID    int64
+	Name         string
+	DeploymentID int64
+	Config       string
 }
 
-// primary_domain is the project's verified primary domain, when the host isn't it (ADR-0010).
+// Whether the domain's certificate is ready, and which domain is primary, is up to the caller.
 func (q *Queries) ResolveProductionByDomain(ctx context.Context, domain string) (ResolveProductionByDomainRow, error) {
 	row := q.db.QueryRowContext(ctx, resolveProductionByDomain, domain)
 	var i ResolveProductionByDomainRow
@@ -461,7 +480,6 @@ func (q *Queries) ResolveProductionByDomain(ctx context.Context, domain string) 
 		&i.Name,
 		&i.DeploymentID,
 		&i.Config,
-		&i.PrimaryDomain,
 	)
 	return i, err
 }
@@ -522,7 +540,7 @@ func (q *Queries) SetProjectActiveDeployment(ctx context.Context, arg SetProject
 }
 
 const setProjectName = `-- name: SetProjectName :exec
-UPDATE projects SET name = ?, updated_at = ? WHERE id = ?
+UPDATE projects SET name = ?, names_checked = 0, updated_at = ? WHERE id = ?
 `
 
 type SetProjectNameParams struct {
@@ -531,6 +549,7 @@ type SetProjectNameParams struct {
 	ID        int64
 }
 
+// The new name hasn't passed the DNS conflict check. CommitRename keeps the result of a reservation.
 func (q *Queries) SetProjectName(ctx context.Context, arg SetProjectNameParams) error {
 	_, err := q.db.ExecContext(ctx, setProjectName, arg.Name, arg.UpdatedAt, arg.ID)
 	return err

@@ -24,6 +24,10 @@ type Project struct {
 	Previews         int      `json:"previews"`
 	Domains          []Domain `json:"domains,omitempty"`
 	Permission       string   `json:"permission,omitempty"` // PermissionRead | PermissionWrite | PermissionAdmin
+	// ProductionTLS covers the standard production URL and PreviewTLS the project's previews.
+	// Both are nil when the server manages no certificates (local HTTP).
+	ProductionTLS *TLSStatus `json:"production_tls,omitempty"`
+	PreviewTLS    *TLSStatus `json:"preview_tls,omitempty"`
 	// Namespace is the forge user or org the repo is in now; NamespaceEnabled is false when it
 	// isn't enabled (e.g. the repo was transferred), so deploys are rejected.
 	Namespace        string    `json:"namespace"`
@@ -43,8 +47,9 @@ func (p Project) CanWrite() bool {
 // IsAdmin reports whether the caller administers the project's repository.
 func (p Project) IsAdmin() bool { return p.Permission == PermissionAdmin }
 
-// Domain is one of a project's custom domains and its verification state. Primary marks the
-// canonical domain; the project's other verified domains redirect to it (ADR-0010).
+// Domain is one of a project's custom domains and its verification state. Primary marks the active
+// primary domain: the production URL, which the project's other ready domains redirect to (ADR-0010).
+// While no domain is active as the primary, it marks the first one in the repo config.
 type Domain struct {
 	Domain    string     `json:"domain"`
 	Primary   bool       `json:"primary"`
@@ -60,6 +65,9 @@ type Domain struct {
 	CNAMETarget  string     `json:"cname_target"`
 	TXTRecord    string     `json:"txt_record"`
 	TXTValue     string     `json:"txt_value"`
+	// TLS is the domain's certificate, independent of its DNS verification. Nil when the server
+	// manages no certificates (local HTTP).
+	TLS *TLSStatus `json:"tls,omitempty"`
 }
 
 // DomainStatus is returned by GET ProjectDomainPath and POST ProjectDomainRecheckPath: the

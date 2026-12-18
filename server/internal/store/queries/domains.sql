@@ -1,9 +1,6 @@
 -- name: ListProjectDomains :many
 SELECT * FROM domains WHERE project_id = ? ORDER BY position, id;
 
--- name: GetPrimaryDomain :one
-SELECT * FROM domains WHERE project_id = ? AND position = 0 AND verified = 1;
-
 -- name: GetVerifiedDomain :one
 SELECT * FROM domains WHERE domain = ? AND verified = 1;
 
@@ -16,9 +13,6 @@ UPDATE domains SET position = ? WHERE id = ?;
 
 -- name: ReleaseDomain :exec
 DELETE FROM domains WHERE id = ?;
-
--- name: DeleteDomain :exec
-DELETE FROM domains WHERE challenge = ? AND failing_since <= ?;
 
 -- name: ListDomains :many
 SELECT * FROM domains ORDER BY project_id, position, id;

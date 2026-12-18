@@ -3,7 +3,6 @@ package server_test
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -28,14 +27,6 @@ func TestCustomDomains(t *testing.T) {
 	if code, _ := e.body("docs.example.org", "/"); code != 404 {
 		t.Fatalf("unverified domain serves: %d", code)
 	}
-	tlsAsk := func(domain string) int {
-		rec := httptest.NewRecorder()
-		e.srv.Internal.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tls/ask?domain="+domain, nil))
-		return rec.Code
-	}
-	if c := tlsAsk("docs.example.org"); c == 200 {
-		t.Fatal("tls ask approved an unverified domain")
-	}
 
 	// The CNAME routes the site but the claim still needs its own TXT challenge.
 	e.dns.setCNAME("docs.example.org", docs)
@@ -57,17 +48,6 @@ func TestCustomDomains(t *testing.T) {
 	}
 	if code, body := e.body("DOCS.example.org.", "/"); code != 200 || body != "docs" {
 		t.Fatalf("host normalisation: %d %q", code, body)
-	}
-	for _, d := range []string{"docs.example.org", docs, "pr-3." + docs} {
-		if c := tlsAsk(d); c != 200 && d != "pr-3."+docs {
-			t.Fatalf("tls ask %s = %d", d, c)
-		}
-	}
-	if c := tlsAsk("evil.example.org"); c == 200 {
-		t.Fatal("tls ask approved an unknown domain")
-	}
-	if c := tlsAsk("nope.pages.test"); c == 200 {
-		t.Fatal("tls ask approved an unknown project")
 	}
 
 	// Another project can't claim a verified domain.
@@ -123,7 +103,7 @@ func TestDomainCheckDoesNotUpdateReplacementClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.dns.setCNAME(old.Domain, "docs.pages.test")
+	e.dns.setCNAME(old.Domain, "docs.pages.localhost")
 	e.dns.mu.Lock()
 	e.dns.txt["_forge-pages."+old.Domain] = []string{old.Challenge}
 	e.dns.mu.Unlock()
@@ -225,13 +205,6 @@ func TestNonPrimaryDomainsRedirectToVerifiedPrimary(t *testing.T) {
 	if code, body := m.body("project.com", "/"); code != 200 || body != "docs" {
 		t.Fatalf("primary: %d %q", code, body)
 	}
-	for _, d := range []string{"project.com", "www.project.com"} {
-		rec := httptest.NewRecorder()
-		m.srv.Internal.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tls/ask?domain="+d, nil))
-		if rec.Code != 200 {
-			t.Errorf("tls ask %s = %d", d, rec.Code)
-		}
-	}
 }
 
 func TestVerifiedPrimaryDomainIsTheProductionURL(t *testing.T) {
@@ -302,7 +275,7 @@ func TestUnclaimableDomainsDontBlockTheRest(t *testing.T) {
 	var blog apitypes.DomainStatus
 	m.must(m.call("GET", "/api/v1/projects/blog/domain", m.alice, nil, &blog))
 	m.dns.setTXT(blog.Domains[0].TXTRecord, blog.Domains[0].TXTValue)
-	m.dns.setCNAME("project.com", "blog.pages.test")
+	m.dns.setCNAME("project.com", "blog.pages.localhost")
 	m.must(m.call("POST", "/api/v1/projects/blog/domain/recheck", m.alice, nil, nil))
 
 	// Six domains, past the default limit of five, and the first one is taken.
@@ -347,7 +320,7 @@ func TestDomainCommands(t *testing.T) {
 	www := strings.Index(out, "docs: www.project.com is verified (last checked ")
 	if primary < 0 || www < primary ||
 		!strings.Contains(out, "\n  Add the TXT record _forge-pages.project.com = \"") ||
-		!strings.Contains(out, "\n  Point project.com to docs.pages.test with a CNAME, or use A record 203.0.113.10.\n") ||
+		!strings.Contains(out, "\n  Point project.com to docs.pages.localhost with a CNAME, or use A record 203.0.113.10.\n") ||
 		!strings.HasSuffix(out, "After changing DNS records, run `git pages domain recheck docs` to check them again.\n") {
 		t.Fatalf("domain status:\n%s", out)
 	}
@@ -364,7 +337,7 @@ func TestDomainCommands(t *testing.T) {
 	m.dns.clear("project.com")
 	m.dns.setTXT("_forge-pages.project.com", m.domains()[0].TXTValue)
 	out, _, err = m.runCLI(vars, "domain", "recheck", "docs", "project.com")
-	if err != nil || !strings.Contains(out, "Point project.com to docs.pages.test") || strings.Contains(out, "Add the TXT record") {
+	if err != nil || !strings.Contains(out, "Point project.com to docs.pages.localhost") || strings.Contains(out, "Add the TXT record") {
 		t.Fatalf("recheck with the TXT record in place: %v\n%s", err, out)
 	}
 
@@ -430,7 +403,7 @@ func TestDeployWarningNamesOnlyTheMissingRecords(t *testing.T) {
 	m.dns.clear("project.com")
 	m.dns.setTXT("_forge-pages.project.com", m.domains()[0].TXTValue)
 	warnings = strings.Join(m.deployDomains("project.com").Warnings, "\n")
-	if !strings.Contains(warnings, "Point project.com to docs.pages.test with a CNAME, or use A record 203.0.113.10.") || strings.Contains(warnings, "Add TXT") {
+	if !strings.Contains(warnings, "Point project.com to docs.pages.localhost with a CNAME, or use A record 203.0.113.10.") || strings.Contains(warnings, "Add TXT") {
 		t.Fatalf("with only the TXT record in place:\n%s", warnings)
 	}
 }

@@ -16,10 +16,12 @@ func TestInstallSnapshotRollback(t *testing.T) {
 		failRollback bool
 	}{
 		{name: "first deployment move", failMove: 1},
-		{name: "original database sidecar", failMove: 5},
-		{name: "snapshot deployment move", failMove: 6},
-		{name: "snapshot database move", failMove: 8},
-		{name: "preserve originals after rollback error", failMove: 8, failRollback: true},
+		{name: "original TLS state", failMove: 3},
+		{name: "original database sidecar", failMove: 6},
+		{name: "snapshot deployment move", failMove: 7},
+		{name: "snapshot TLS state", failMove: 9},
+		{name: "snapshot database move", failMove: 10},
+		{name: "preserve originals after rollback error", failMove: 10, failRollback: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			live := sitestore.New(t.TempDir())
@@ -28,7 +30,10 @@ func TestInstallSnapshotRollback(t *testing.T) {
 				if err := s.Init(); err != nil {
 					t.Fatal(err)
 				}
-				for _, path := range []string{s.DatabasePath(), filepath.Join(s.DeploymentsDir(), "site"), filepath.Join(s.StagingDir(), "upload")} {
+				if err := os.Mkdir(s.TLSDir(), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				for _, path := range []string{filepath.Join(s.TLSDir(), "key"), s.DatabasePath(), filepath.Join(s.DeploymentsDir(), "site"), filepath.Join(s.StagingDir(), "upload")} {
 					if err := os.WriteFile(path, []byte(s.Root()), 0o600); err != nil {
 						t.Fatal(err)
 					}
@@ -63,6 +68,7 @@ func TestInstallSnapshotRollback(t *testing.T) {
 			for _, path := range []string{
 				live.DatabasePath(), live.DatabasePath() + "-wal", live.DatabasePath() + "-shm",
 				filepath.Join(deployments, "site"), filepath.Join(live.StagingDir(), "upload"),
+				filepath.Join(live.TLSDir(), "key"),
 			} {
 				b, err := os.ReadFile(path)
 				if err != nil || string(b) != live.Root() {

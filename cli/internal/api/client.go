@@ -103,15 +103,29 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 
 func (c *Client) send(hc *http.Client, req *http.Request, out any) error {
 	req.Header.Set("Accept", "application/json")
+	resp, err := c.roundTrip(hc, req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return c.decode(req, resp, out)
+}
+
+// roundTrip sends req with the client's credentials. The caller closes the response body.
+func (c *Client) roundTrip(hc *http.Client, req *http.Request) (*http.Response, error) {
 	req.Header.Set("User-Agent", "forge-pages/"+version.Get().Version)
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("can't reach %s: %w", c.server, err)
+		return nil, fmt.Errorf("can't reach %s: %w", c.server, err)
 	}
-	defer resp.Body.Close()
+	return resp, nil
+}
+
+// decode reads a JSON response into out (when not nil), or returns the error it carries.
+func (c *Client) decode(req *http.Request, resp *http.Response, out any) error {
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
 	if err != nil {
 		return err

@@ -11,7 +11,7 @@ import (
 
 const claimDomain = `-- name: ClaimDomain :one
 INSERT INTO domains (project_id, domain, position, created_at, challenge) VALUES (?, ?, ?, ?, ?)
-RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing
+RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing, retained_primary
 `
 
 type ClaimDomainParams struct {
@@ -45,51 +45,13 @@ func (q *Queries) ClaimDomain(ctx context.Context, arg ClaimDomainParams) (Domai
 		&i.Position,
 		&i.NeedsTxt,
 		&i.NeedsRouting,
-	)
-	return i, err
-}
-
-const deleteDomain = `-- name: DeleteDomain :exec
-DELETE FROM domains WHERE challenge = ? AND failing_since <= ?
-`
-
-type DeleteDomainParams struct {
-	Challenge    string
-	FailingSince *int64
-}
-
-func (q *Queries) DeleteDomain(ctx context.Context, arg DeleteDomainParams) error {
-	_, err := q.db.ExecContext(ctx, deleteDomain, arg.Challenge, arg.FailingSince)
-	return err
-}
-
-const getPrimaryDomain = `-- name: GetPrimaryDomain :one
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing FROM domains WHERE project_id = ? AND position = 0 AND verified = 1
-`
-
-func (q *Queries) GetPrimaryDomain(ctx context.Context, projectID int64) (Domain, error) {
-	row := q.db.QueryRowContext(ctx, getPrimaryDomain, projectID)
-	var i Domain
-	err := row.Scan(
-		&i.ID,
-		&i.ProjectID,
-		&i.Domain,
-		&i.Verified,
-		&i.VerifiedAt,
-		&i.LastCheckedAt,
-		&i.FailingSince,
-		&i.LastError,
-		&i.CreatedAt,
-		&i.Challenge,
-		&i.Position,
-		&i.NeedsTxt,
-		&i.NeedsRouting,
+		&i.RetainedPrimary,
 	)
 	return i, err
 }
 
 const getVerifiedDomain = `-- name: GetVerifiedDomain :one
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing FROM domains WHERE domain = ? AND verified = 1
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing, retained_primary FROM domains WHERE domain = ? AND verified = 1
 `
 
 func (q *Queries) GetVerifiedDomain(ctx context.Context, domain string) (Domain, error) {
@@ -109,12 +71,13 @@ func (q *Queries) GetVerifiedDomain(ctx context.Context, domain string) (Domain,
 		&i.Position,
 		&i.NeedsTxt,
 		&i.NeedsRouting,
+		&i.RetainedPrimary,
 	)
 	return i, err
 }
 
 const listDomains = `-- name: ListDomains :many
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing FROM domains ORDER BY project_id, position, id
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing, retained_primary FROM domains ORDER BY project_id, position, id
 `
 
 func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
@@ -140,6 +103,7 @@ func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
 			&i.Position,
 			&i.NeedsTxt,
 			&i.NeedsRouting,
+			&i.RetainedPrimary,
 		); err != nil {
 			return nil, err
 		}
@@ -155,7 +119,7 @@ func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
 }
 
 const listProjectDomains = `-- name: ListProjectDomains :many
-SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing FROM domains WHERE project_id = ? ORDER BY position, id
+SELECT id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing, retained_primary FROM domains WHERE project_id = ? ORDER BY position, id
 `
 
 func (q *Queries) ListProjectDomains(ctx context.Context, projectID int64) ([]Domain, error) {
@@ -181,6 +145,7 @@ func (q *Queries) ListProjectDomains(ctx context.Context, projectID int64) ([]Do
 			&i.Position,
 			&i.NeedsTxt,
 			&i.NeedsRouting,
+			&i.RetainedPrimary,
 		); err != nil {
 			return nil, err
 		}
@@ -198,7 +163,7 @@ func (q *Queries) ListProjectDomains(ctx context.Context, projectID int64) ([]Do
 const markDomainFailing = `-- name: MarkDomainFailing :one
 UPDATE domains SET last_checked_at = ?, failing_since = COALESCE(failing_since, ?), last_error = ?,
     needs_txt = ?, needs_routing = ?
-WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing
+WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing, retained_primary
 `
 
 type MarkDomainFailingParams struct {
@@ -234,6 +199,7 @@ func (q *Queries) MarkDomainFailing(ctx context.Context, arg MarkDomainFailingPa
 		&i.Position,
 		&i.NeedsTxt,
 		&i.NeedsRouting,
+		&i.RetainedPrimary,
 	)
 	return i, err
 }
@@ -241,7 +207,7 @@ func (q *Queries) MarkDomainFailing(ctx context.Context, arg MarkDomainFailingPa
 const markDomainOK = `-- name: MarkDomainOK :one
 UPDATE domains SET verified = 1, verified_at = COALESCE(verified_at, ?), last_checked_at = ?, failing_since = NULL, last_error = '',
     needs_txt = 0, needs_routing = 0
-WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing
+WHERE challenge = ? RETURNING id, project_id, domain, verified, verified_at, last_checked_at, failing_since, last_error, created_at, challenge, position, needs_txt, needs_routing, retained_primary
 `
 
 type MarkDomainOKParams struct {
@@ -267,6 +233,7 @@ func (q *Queries) MarkDomainOK(ctx context.Context, arg MarkDomainOKParams) (Dom
 		&i.Position,
 		&i.NeedsTxt,
 		&i.NeedsRouting,
+		&i.RetainedPrimary,
 	)
 	return i, err
 }

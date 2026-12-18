@@ -47,19 +47,20 @@ type DeploymentSequence struct {
 }
 
 type Domain struct {
-	ID            int64
-	ProjectID     int64
-	Domain        string
-	Verified      int64
-	VerifiedAt    *int64
-	LastCheckedAt *int64
-	FailingSince  *int64
-	LastError     string
-	CreatedAt     int64
-	Challenge     string
-	Position      int64
-	NeedsTxt      int64
-	NeedsRouting  int64
+	ID              int64
+	ProjectID       int64
+	Domain          string
+	Verified        int64
+	VerifiedAt      *int64
+	LastCheckedAt   *int64
+	FailingSince    *int64
+	LastError       string
+	CreatedAt       int64
+	Challenge       string
+	Position        int64
+	NeedsTxt        int64
+	NeedsRouting    int64
+	RetainedPrimary int64
 }
 
 type ForgeIdentity struct {
@@ -107,6 +108,17 @@ type LoginRequest struct {
 	ConfirmationHash *string
 }
 
+type NameReservation struct {
+	Name           string
+	ProjectID      int64
+	Token          string
+	NamesChecked   int64
+	ProjectRecord  int64
+	WildcardRecord int64
+	Certificate    int64
+	CreatedAt      int64
+}
+
 type Namespace struct {
 	ID               int64
 	Forge            string
@@ -145,6 +157,9 @@ type Project struct {
 	ActiveDeploymentID *int64
 	CreatedAt          int64
 	UpdatedAt          int64
+	StableID           string
+	PreviewWildcard    int64
+	NamesChecked       int64
 }
 
 type Session struct {
@@ -154,4 +169,18 @@ type Session struct {
 	CreatedAt  int64
 	ExpiresAt  int64
 	LastUsedAt int64
+}
+
+type TLSCleanup struct {
+	ID             int64
+	Kind           string
+	Name           string
+	Owner          string
+	ProjectRecord  int64
+	WildcardRecord int64
+	Certificate    int64
+	Attempts       int64
+	LastError      string
+	NextAttemptAt  int64
+	CreatedAt      int64
 }

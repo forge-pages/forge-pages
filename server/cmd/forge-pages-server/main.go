@@ -1,18 +1,15 @@
 // Command forge-pages-server runs the forge-pages server: the API, static site serving by Host
-// header and the internal /tls/ask listener. Its subcommands are for the operator on the server's
-// host or container (backup, restore, healthcheck); all administration goes through the CLI and the API.
+// header and managed HTTPS. Its subcommands are for the operator on the server's host or
+// container (backup, restore, tls status, healthcheck); all administration goes through the CLI and the API.
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -35,8 +32,8 @@ func newRoot(stdout, stderr io.Writer) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "forge-pages-server",
 		Short: "Run the forge-pages server",
-		Long: `Run the forge-pages server: the API, static site serving by Host header, and the internal
-/tls/ask listener. Administration (invites, users, namespaces, projects) goes through the
+		Long: `Run the forge-pages server: the API, static site serving by Host header, and HTTPS with managed
+certificates. Administration (invites, users, namespaces, projects) goes through the
 forge-pages CLI on your machine.`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
@@ -59,7 +56,7 @@ forge-pages CLI on your machine.`,
 	}
 	root.PersistentFlags().StringVar(&cfgPath, "config", "", "server config file (env FORGE_PAGES_CONFIG, default "+config.DefaultPath+")")
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(backupCmd(&cfgPath, stdout), restoreCmd(&cfgPath, stdout), healthcheckCmd(), versionCmd(stdout))
+	root.AddCommand(backupCmd(&cfgPath, stdout), restoreCmd(&cfgPath, stdout), checkConfigCmd(&cfgPath, stdout), tlsCmd(&cfgPath, stdout), healthcheckCmd(&cfgPath), versionCmd(stdout))
 	return root
 }
 
@@ -130,38 +127,6 @@ writes nothing.`,
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "only validate the snapshot; write nothing")
-	return cmd
-}
-
-func healthcheckCmd() *cobra.Command {
-	var u string
-	cmd := &cobra.Command{
-		Use: "healthcheck", Short: "Probe the local server's /healthz (for container HEALTHCHECKs)", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if u == "" {
-				u = fpenv.Getenv(nil, "FORGE_PAGES_HEALTHCHECK_URL")
-			}
-			if u == "" {
-				u = "http://127.0.0.1:8080/healthz"
-			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
-			defer cancel()
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-			if err != nil {
-				return err
-			}
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				return err
-			}
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				return fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
-			}
-			return nil
-		},
-	}
-	cmd.Flags().StringVar(&u, "url", "", "health URL (env FORGE_PAGES_HEALTHCHECK_URL, default http://127.0.0.1:8080/healthz)")
 	return cmd
 }
 

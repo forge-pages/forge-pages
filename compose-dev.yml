@@ -4,9 +4,9 @@ name: forge-pages-local-dev
 
 services:
   forge-pages-caddy:
-    # TLS for *.pages.localhost; on-demand certs gated by the server's /tls/ask (dev/Caddyfile).
+    # Local HTTPS for *.localhost with Caddy's own CA (dev/Caddyfile). Loopback only.
     image: caddy:2.10.0
-    ports: ["80:80", "443:443", "443:443/udp"]
+    ports: ["127.0.0.1:80:80", "127.0.0.1:443:443"]
     volumes:
       - ./dev/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

@@ -1,4 +1,4 @@
-# Shared services. Combined with prod.yml or local.yml by ./fp-infra.
+# The server, shared by both variants. Combined with prod.yml or local.yml by ./fp-infra.
 name: forge-pages
 
 services:
@@ -8,15 +8,16 @@ services:
     # The secrets server.yml references as ${VAR}. The whole file is passed, so forges added to
     # server.yml only need their variables in .env.
     env_file: .env
-    # The listeners and the data dir belong to this stack (Caddyfile upstreams, volume), so they are set
+    # The listeners and the data dir belong to this stack (published ports, volume), so they are set
     # here rather than in server.yml; FORGE_PAGES_* overrides win over the file.
     environment:
       FORGE_PAGES_CONFIG: /etc/forge-pages/server.yml
       FORGE_PAGES_LISTEN: ":8080"
-      FORGE_PAGES_INTERNAL_LISTEN: ":8081" # only reachable on the internal network, never published
+      FORGE_PAGES_HTTPS_LISTEN: ":8443" # unused in local.yml, where Caddy handles HTTPS
+      FORGE_PAGES_INTERNAL_LISTEN: "127.0.0.1:8081" # diagnostics, only from inside the container
       FORGE_PAGES_DATA_DIR: /data
     volumes:
-      - forge-pages-data:/data
+      - forge-pages-data:/data # database, deployments, certificates and their keys
       - ./server.yml:/etc/forge-pages/server.yml:ro
     networks: [internal]
     healthcheck:
@@ -26,23 +27,8 @@ services:
       start_period: 10s
       retries: 3
 
-  caddy:
-    image: ${CADDY_IMAGE:?set in versions.env}
-    restart: unless-stopped
-    # Only what the Caddyfile reads; .env also holds the encryption key and OAuth secrets.
-    environment:
-      ACME_EMAIL: ${ACME_EMAIL:-}
-    volumes:
-      - caddy-data:/data
-      - caddy-config:/config
-    networks: [internal]
-    depends_on:
-      forge-pages: { condition: service_healthy }
-
 networks:
   internal:
 
 volumes:
   forge-pages-data:
-  caddy-data:
-  caddy-config:

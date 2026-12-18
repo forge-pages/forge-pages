@@ -203,7 +203,7 @@ func runDeploy(ctx context.Context, g *Globals, env cienv.Env, o *deployOpts, di
 		meta.CommitSHA = g.env("FORGE_PAGES_COMMIT_SHA")
 	}
 
-	res, err := c.Deploy(ctx, meta, func(w io.Writer) error { return WriteArchive(w, dir) })
+	res, err := c.Deploy(ctx, meta, func(w io.Writer) error { return WriteArchive(w, dir) }, g.deployProgress)
 	if err != nil {
 		return err
 	}
@@ -225,6 +225,19 @@ func runDeploy(ctx context.Context, g *Globals, env cienv.Env, o *deployOpts, di
 		}, o.comment)
 	}
 	return nil
+}
+
+// deployProgress prints a step of a deploy that waits. Repeated steps are printed too, so a CI job
+// that waits doesn't look stuck. stdout stays reserved for the result.
+func (g *Globals) deployProgress(p apitypes.DeployProgress) {
+	if g.Quiet {
+		return
+	}
+	msg := p.Message
+	if msg == "" {
+		msg = p.Stage
+	}
+	fmt.Fprintln(g.Stderr, msg)
 }
 
 // previewNumber is the PR/MR number of a preview deploy, 0 for production. Servers that don't

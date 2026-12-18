@@ -1,6 +1,7 @@
-# Try the production stack locally on https://pages.localhost (./fp-infra --local start). The URL is set
-# here only; fp-infra prints the login command the server reports.
-# Caddy uses its local CA; run `docker compose exec caddy caddy trust` or accept the warning.
+# Try the stack locally on https://pages.localhost (./fp-infra --local start). The URL is set here only;
+# fp-infra prints the login command the server reports.
+# The server speaks plain HTTP on .localhost domains and Caddy adds HTTPS with its local CA; run
+# `docker compose exec caddy caddy trust` or accept the warning.
 name: forge-pages-local
 
 services:
@@ -8,10 +9,24 @@ services:
     environment:
       FORGE_PAGES_PUBLIC_URL: https://pages.localhost
       FORGE_PAGES_BASE_DOMAIN: pages.localhost
+    volumes:
+      # server.yml without its tls section, which the server rejects on .localhost domains.
+      - ./server.local.yml:/etc/forge-pages/server.yml:ro
 
   caddy:
+    image: ${CADDY_IMAGE:?set in versions.env}
+    restart: unless-stopped
     ports:
       - "127.0.0.1:80:80"
       - "127.0.0.1:443:443"
     volumes:
       - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [internal]
+    depends_on:
+      forge-pages: { condition: service_healthy }
+
+volumes:
+  caddy-data:
+  caddy-config:

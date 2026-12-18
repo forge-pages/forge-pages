@@ -5,9 +5,7 @@
 public_url: http://localhost:8080
 base_domain: pages.localhost # sites: http://<project>.pages.localhost:8080
 listen: ":8080"
-# Caddy (in Docker) asks host.docker.internal:8081/tls/ask, so listen on all interfaces in dev.
-# Never do this in production.
-internal_listen: ":8081"
+internal_listen: "127.0.0.1:8081"
 data_dir: .data # the container mounts ./.data, so both servers share one database
 # Development-only key. Production keys come from `openssl rand -base64 32`.
 encryption_key: 1Rn1tWRmYxDvh5kk0C319loCbuHxB/k1JQL0RPM5YDc=

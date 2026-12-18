@@ -28,7 +28,7 @@ func tsp(v *int64) *time.Time {
 // projectExtras are the per-project facts a project view shows besides the project row.
 type projectExtras struct {
 	previews map[int64]int64       // preview count by project ID
-	domains  map[int64][]db.Domain // domain claims by project ID, primary first
+	domains  map[int64][]db.Domain // domain claims by project ID, in repo config order
 }
 
 // allExtras loads the extras of every project.
@@ -68,7 +68,7 @@ func (a *API) extrasOf(ctx context.Context, p db.Project) (projectExtras, error)
 func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permission, x projectExtras) (apitypes.Project, error) {
 	v := apitypes.Project{
 		Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, RepoID: p.ForgeRepoID, ProductionBranch: p.ProductionBranch,
-		URL: a.Deploy.ProductionURL(p.Name, x.domains[p.ID]), ActiveDeployment: p.ActiveDeploymentID, Permission: perm.String(),
+		URL: a.Deploy.ProductionURL(ctx, p.Name, x.domains[p.ID]), ActiveDeployment: p.ActiveDeploymentID, Permission: perm.String(),
 		Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: ts(p.CreatedAt), UpdatedAt: ts(p.UpdatedAt),
 		Previews: int(x.previews[p.ID]),
 	}
@@ -76,23 +76,24 @@ func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permissi
 	if v.NamespaceEnabled, err = a.Namespaces.Allowed(ctx, p.Forge, p.NamespaceID, p.NamespacePath); err != nil {
 		return v, err
 	}
-	v.Domains = a.domainViews(p, x.domains[p.ID])
+	v.Domains = a.domainViews(ctx, p, x.domains[p.ID])
+	v.ProductionTLS, v.PreviewTLS = a.projectTLS(p)
 	return v, nil
 }
 
-func (a *API) domainViews(p db.Project, ds []db.Domain) []apitypes.Domain {
+func (a *API) domainViews(ctx context.Context, p db.Project, ds []db.Domain) []apitypes.Domain {
 	out := make([]apitypes.Domain, 0, len(ds))
-	for _, d := range ds {
-		out = append(out, domainStatusView(a.Domains.StatusOf(p, d)))
+	for _, st := range a.Domains.Statuses(ctx, p, ds) {
+		out = append(out, a.domainStatusView(st))
 	}
 	return out
 }
 
-func domainStatusView(st domains.Status) apitypes.Domain {
+func (a *API) domainStatusView(st domains.Status) apitypes.Domain {
 	return apitypes.Domain{
 		Domain: st.Domain, Primary: st.Primary, Verified: st.Verified, CheckedAt: tsp(st.LastCheckedAt),
 		LastError: st.LastError, FailingSince: tsp(st.FailingSince), NeedsTXT: st.NeedsTXT, NeedsRouting: st.NeedsRouting,
-		CNAMETarget: st.CNAMETarget, TXTRecord: st.TXTRecord, TXTValue: st.TXTValue,
+		CNAMETarget: st.CNAMETarget, TXTRecord: st.TXTRecord, TXTValue: st.TXTValue, TLS: a.domainTLS(st),
 	}
 }
 
@@ -319,7 +320,7 @@ func (a *API) domainStatus(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.DomainStatus{Project: p.Name, Domains: a.domainViews(p, ds), ServerAddresses: a.Domains.ServerAddresses(r.ctx())}, nil
+	return apitypes.DomainStatus{Project: p.Name, Domains: a.domainViews(r.ctx(), p, ds), ServerAddresses: a.Domains.ServerAddresses(r.ctx())}, nil
 }
 
 // POST /api/v1/projects/{p}/domain/recheck
@@ -346,7 +347,7 @@ func (a *API) domainRecheck(r *request) (any, error) {
 	}
 	out := apitypes.DomainStatus{Project: p.Name, Domains: make([]apitypes.Domain, 0, len(sts)), ServerAddresses: a.Domains.ServerAddresses(r.ctx())}
 	for _, st := range sts {
-		out.Domains = append(out.Domains, domainStatusView(st))
+		out.Domains = append(out.Domains, a.domainStatusView(st))
 	}
 	return out, nil
 }

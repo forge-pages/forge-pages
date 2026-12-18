@@ -1,6 +1,8 @@
 # Operator guide
 
-How to run a forge-pages server: install, DNS, claiming, backups and upgrades. The reference setup is the docker compose stack in [`infrastructure/`](../../infrastructure/README.md): the forge-pages server plus Caddy for TLS.
+> The [managed TLS design](../spec/10-managed-tls.md) is planned. The current release still uses production Caddy. Use the guide from your installed release for live operations.
+
+Run one active server using the [Compose stack](../../infrastructure/README.md). Forge Pages handles HTTPS directly.
 
 ## 1. Prerequisites
 
@@ -15,7 +17,9 @@ pages.example.com.    A/AAAA  <server IP>
 *.pages.example.com.  A/AAAA  <server IP>
 ```
 
-The wildcard covers projects (`docs.pages.example.com`) and, per RFC 4592, preview hosts two levels down (`pr-42.docs.pages.example.com`). Some DNS providers behave differently; check with `dig pr-1.test.pages.example.com` after setup.
+Configure the authoritative Porkbun zone (`example.com` here) and enable API access for that zone. Restrict the key to DNS operations and that zone where possible. Reserve project names, their wildcards and ACME challenge TXT names for Forge Pages. It repairs address conflicts automatically once a project has passed the DNS conflict check. Never place unrelated services in that subtree. The server leaves parent-domain mail records alone.
+
+The first preview adds two CNAMEs pointing to the base, e.g. `docs.pages.example.com` and `*.docs.pages.example.com`. Keep them through renewal. See [DNS authority](../spec/10-managed-tls.md#102-dns-authority).
 
 ## 3. Install
 
@@ -27,11 +31,11 @@ git checkout "${tag:-$(git -c versionsort.suffix=- tag --sort=-v:refname | head 
 ./fp-infra start
 ```
 
-`setup` creates `server.yml` and `.env` (mode 0600), writes the base domain into `server.yml`, generates `FORGE_PAGES_ENCRYPTION_KEY`, asks for the ACME e-mail, and checks ports 80/443. `server.yml` holds every server setting; `.env` holds only secrets (referenced from `server.yml` as `${VAR}`) and the values Caddy and `fp-infra` read. Remove forges you don't use from `server.yml`. All settings are documented in [spec 5.1](../spec/05-configuration.md#51-server-config); every key can be overridden with `FORGE_PAGES_<KEY>` env vars.
+`setup` creates `server.yml` and `.env` (mode 0600), writes the base domain into `server.yml`, generates `FORGE_PAGES_ENCRYPTION_KEY`, asks for the ACME email, Porkbun zone and credentials, and checks ports 80/443. `server.yml` holds every server setting; `.env` holds only secrets (referenced from `server.yml` as `${VAR}`) and values used by `fp-infra`. Remove forges you don't use from `server.yml`. All settings are documented in [spec 5.1](../spec/05-configuration.md#51-server-config); every key can be overridden with `FORGE_PAGES_<KEY>` env vars.
 
 ### Without docker compose
 
-The server is a single static binary, separate from the CLI: `forge-pages-server --config /etc/forge-pages/server.yml` (release archives `forge-pages-server_<version>_<os>_<arch>.tar.gz`). Put any reverse proxy in front; for custom domains and previews it needs on-demand TLS gated by `GET http://127.0.0.1:8081/tls/ask?domain=<host>` (see `infrastructure/Caddyfile`). Never expose the internal listener.
+Run `forge-pages-server --config /etc/forge-pages/server.yml` as a non-root user. Forward TCP 80 and 443 to its HTTP and HTTPS listeners. Keep the diagnostics listener private and persist the entire data directory.
 
 ## 4. Claim the server
 
@@ -58,7 +62,7 @@ There are no server-local admin commands. If every admin loses access to their f
 ./fp-infra backup-restore backups/…gpg
 ```
 
-A backup captures SQLite and its published deployment files together, in a one-off container of the server image on the same data volume. The server can continue serving sites while the snapshot runs. The snapshot holds a SQLite write lock until it finishes copying files, so database writes can time out during large backups. `fp-infra` adds `.env` and `server.yml` to the archive and encrypts it with `gpg --symmetric`. Set `BACKUP_PASSPHRASE` in `.env` for cron:
+A backup captures SQLite, published deployments and persistent TLS state together, in a one-off container of the server image on the same data volume. The server can continue serving sites while the snapshot runs. The snapshot holds a SQLite write lock until it finishes copying files, so database writes can time out during large backups. `fp-infra` adds `.env` and `server.yml` to the archive and encrypts it with `gpg --symmetric`. Set `BACKUP_PASSPHRASE` in `.env` for cron:
 
 ```cron
 17 3 * * * cd /opt/forge-pages && ./fp-infra backup >> backups/backup.log 2>&1
@@ -77,8 +81,20 @@ The encryption key in `.env` protects stored forge OAuth tokens. Without it, res
 
 `update` takes a backup, checks out the release tag of the compose repo (which pins the image in `versions.env`), pulls and restarts. Database migrations run automatically on startup. Read the changelog for breaking changes before major upgrades.
 
+### First upgrade to managed TLS
+
+Use the manual procedure below for the first upgrade. The new Compose files require a setup marker independent of Porkbun credentials. If you run `./fp-infra update` from the old release, Compose stops at the missing marker and the existing stack keeps running. Return to the old files with `./fp-infra checkout <old tag>` before proceeding.
+
+1. Schedule a maintenance window. Make and verify an encrypted backup, retain the previous release, configuration and Caddy volumes, and inspect DNS for conflicts under registered projects.
+2. Run `./fp-infra stop` while still on the old release, so that Caddy stops too. The volumes stay.
+3. Run `./fp-infra checkout <new tag>`, then `./fp-infra setup`. Confirm the Porkbun zone, credentials and contact email. Setup writes `FP_MANAGED_TLS_READY` to `.env` after confirming the old stack is stopped and validating the configuration. Never set the marker manually. Run `./fp-infra start`.
+4. Allow fresh issuance. No Caddy certificates are imported. Active previews and verified custom domains provision automatically. Check `./fp-infra tls status`. It also lists DNS conflicts of existing projects, which the server reports but doesn't repair. Remove those records yourself. Then test the API, production, an existing preview and custom-domain redirects before reopening traffic.
+5. To roll back, stop the new server and restore the old release, pre-upgrade `.env` without the marker, `server.yml`, database and deployments. Reconnect the retained Caddy volumes. Check DNS changes against the original records. A database restore cannot undo external DNS writes.
+
+Legacy backups without TLS files trigger fresh provisioning. Protect encrypted archives and temporary decrypted snapshots as private keys. Review restored credentials separately before starting.
+
 ## 7. Monitoring
 
-- `GET /healthz` on the public listener (the container healthcheck uses `forge-pages-server healthcheck`).
+- `GET https://<base domain>/healthz` from outside. The container healthcheck runs `forge-pages-server healthcheck` against the private listener.
 - Logs are JSON in the example config (`log.format: json`); `./fp-infra logs forge-pages`.
-- Watch Let's Encrypt rate limits if you expect many previews: each preview host gets its own certificate. Caddy falls back to ZeroSSL automatically.
+- Check `git pages tls status --json` as instance admin or `./fp-infra tls status` locally for expiry and renewal trouble. A TLS failure degrades coverage without failing liveness. After fixing the cause, run `git pages tls retry` and select a name.

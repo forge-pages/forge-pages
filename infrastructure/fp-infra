@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# fp-infra: manage the forge-pages docker compose stack (forge-pages server + Caddy).
+# fp-infra: manage the forge-pages docker compose stack.
 # It only manages containers. Administration (invites, users, namespaces, projects) happens with
 # `git pages …` on your own machine, through the API. Run with --help for usage.
 set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Manage the forge-pages docker compose stack (forge-pages server + Caddy).
+Manage the forge-pages docker compose stack.
 
 Usage: ./fp-infra [--local] <command> [args]
 
 Commands:
-  setup                 create .env and server.yml, generate the encryption key, check ports
+  setup                 create or complete .env and server.yml (encryption key, domain, TLS), check them
   checkout [tag]        check out a release tag (default: newest stable, else newest pre-release)
   start | stop | restart | ps
   logs [service]        follow logs (default: all)
+  tls status [--json]   certificate and DNS state, asked from the running server
   pull                  pull the images pinned in versions.env
   update [tag]          backup → checkout tag → pull → up
   backup                consistent snapshot → backups/forge-pages-<ts>.tar.gz.gpg
@@ -24,7 +25,8 @@ Commands:
   version               print pinned and running versions
 
 Options:
-  --local               use local.yml (https://pages.localhost, Caddy local CA) instead of prod.yml
+  --local               use local.yml (https://pages.localhost, Caddy with a local CA) and server.local.yml
+                        instead of prod.yml and server.yml
 USAGE
 }
 
@@ -44,52 +46,102 @@ shift || true
 
 BACKUP_DIR=${BACKUP_DIR:-./backups}
 WAIT_TIMEOUT=120 # seconds for `up --wait`
+SERVER_YML=server.yml
+LOCAL_FLAG=
+if $LOCAL; then SERVER_YML=server.local.yml LOCAL_FLAG='--local '; fi
+# Compose label on the server of a managed TLS stack (prod.yml). Containers of Caddy releases lack it.
+TLS_LABEL=forge-pages.managed-tls
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 dc() {
-  [[ -f .env ]] || die ".env is missing; run ./fp-infra setup first"
+  [[ -f .env ]] || die ".env is missing; run ./fp-infra ${LOCAL_FLAG}setup first"
+  [[ -f $SERVER_YML ]] || die "$SERVER_YML is missing; run ./fp-infra ${LOCAL_FLAG}setup first"
   local overlay=prod.yml
-  if $LOCAL; then overlay=local.yml; fi
+  if $LOCAL; then
+    overlay=local.yml
+  elif [[ -z ${FP_MANAGED_TLS_READY:-$(env_get FP_MANAGED_TLS_READY)} ]]; then
+    die "managed TLS isn't set up; run ./fp-infra setup first.
+Coming from a release with Caddy? The old stack is untouched. Go back with ./fp-infra checkout <old tag>
+and follow 'First upgrade to managed TLS' in the operator guide:
+https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md"
+  fi
   docker compose --env-file versions.env --env-file .env -f _base.yml -f "$overlay" "$@"
 }
 
-# up starts (or updates) services and waits until they are running and healthy.
+# up starts (or updates) services and waits until they are running and healthy. --remove-orphans removes
+# the Caddy container of older releases, which would keep 80/443. Volumes stay.
 up() {
-  dc up -d --wait --wait-timeout "$WAIT_TIMEOUT" "$@" ||
+  dc up -d --remove-orphans --wait --wait-timeout "$WAIT_TIMEOUT" "$@" ||
     die "the stack didn't become healthy within ${WAIT_TIMEOUT}s; check ./fp-infra logs forge-pages"
 }
 
-env_get() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
-env_set() {
-  local key=$1 value=$2
+env_get() { { grep -E "^$1=" .env 2>/dev/null || true; } | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
+env_unset() {
+  local tmp
+  tmp=$(mktemp)
+  { grep -vE "^$1=" .env || true; } >"$tmp"
+  cat "$tmp" >.env && rm -f "$tmp"
+}
+env_set() { # through the environment, so awk neither interprets backslashes nor shows secrets in ps
+  local key=$1 value=$2 tmp
   if grep -qE "^$key=" .env; then
-    local tmp
     tmp=$(mktemp)
-    awk -v k="$key" -v v="$value" 'BEGIN{FS=OFS="="} $1==k{print k "=" v; next} {print}' .env >"$tmp"
+    K=$key V=$value awk 'index($0, ENVIRON["K"] "=") == 1 { print ENVIRON["K"] "=" ENVIRON["V"]; next } { print }' .env >"$tmp"
     cat "$tmp" >.env && rm -f "$tmp"
   else
+    if [[ -n $(tail -c1 .env) ]]; then echo >>.env; fi # the last line lacks its newline
     echo "$key=$value" >>.env
   fi
 }
 
-# yml_get/yml_set read and replace a top-level `key: value` line in server.yml (trailing comment kept).
-yml_get() { sed -n -E "s/^$1:[[:space:]]*([^#[:space:]]*).*/\1/p" server.yml | tail -1; }
+# yml_get/yml_set read and replace one `key: value` line in server.yml (trailing comment kept). Nested keys
+# are dotted: tls.porkbun.zone. Only block style is understood; the server checks the result.
+YML_AWK='
+  match($0, /^ *[A-Za-z_][A-Za-z0-9_]*:/) {
+    key = substr($0, 1, RLENGTH - 1)
+    indent = match(key, /[^ ]/) - 1
+    while (depth > 0 && indents[depth] >= indent) depth--
+    indents[++depth] = indent
+    keys[depth] = substr(key, indent + 1)
+    path = keys[1]
+    for (i = 2; i <= depth; i++) path = path "." keys[i]
+    if (path == ENVIRON["K"]) { hit($0, key); next }
+  }'
+yml_get() {
+  K=$1 awk "$YML_AWK"'
+    function hit(line, key) {
+      line = substr(line, length(key) + 2)
+      sub(/^ +/, "", line); sub(/(^| +)#.*$/, "", line); sub(/ +$/, "", line)
+      gsub(/^["\047]|["\047]$/, "", line)
+      value = line
+    }
+    END { print value }' server.yml
+}
 yml_set() {
   local key=$1 value=$2 tmp
-  grep -qE "^$key:" server.yml || die "server.yml has no top-level '$key:' line; set it by hand"
   tmp=$(mktemp)
-  awk -v k="$key" -v v="$value" '
-    index($0, k ":") == 1 {
-      c = index($0, " #")
-      print k ": " v (c ? substr($0, c) : "")
-      next
+  K=$key V=$value awk "$YML_AWK"'
+    function hit(line, key,   c) {
+      c = match(line, / +#/)
+      print key ": " ENVIRON["V"] (c ? substr(line, c) : "")
+      found = 1
     }
-    { print }' server.yml >"$tmp"
+    { print }
+    END { exit !found }' server.yml >"$tmp" || { rm -f "$tmp"; die "server.yml has no '$key:' line; set it by hand"; }
   cat "$tmp" >server.yml && rm -f "$tmp"
 }
+# yml_resolved is yml_get, following a ${VAR} value into .env as older setups used for the domain.
+yml_resolved() {
+  local value
+  value=$(yml_get "$1")
+  if [[ $value =~ ^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$ ]]; then value=$(env_get "${BASH_REMATCH[1]}"); fi
+  echo "$value"
+}
+yml_tls_block() { awk '/^tls:/ { in_tls = 1; print; next } /^[^ ]/ { in_tls = 0 } in_tls' "$1"; }
+yml_without_tls() { awk '/^tls:/ { in_tls = 1; next } /^[^ ]/ { in_tls = 0 } !in_tls' "$1"; }
 
 port_in_use() {
   if command -v ss >/dev/null; then [[ -n $(ss -ltnH "sport = :$1") ]]
@@ -108,9 +160,78 @@ gpg_() { # gpg with BACKUP_PASSPHRASE from .env if set, else interactive
   fi
 }
 
+# legacy_containers lists running containers of this compose project that come from a release with Caddy.
+legacy_containers() {
+  local project
+  project=$(FP_MANAGED_TLS_READY=setup dc config | sed -n 's/^name: //p')
+  [[ -n $project ]] || die "can't determine the compose project name"
+  docker ps --filter "label=com.docker.compose.project=$project" --format "{{.Names}} {{.Label \"$TLS_LABEL\"}}" |
+    awk 'NF == 1 { print $1 }'
+}
+
+require_legacy_stopped() {
+  local running
+  running=$(legacy_containers) || die "can't check for a running older stack; is Docker running?"
+  [[ -z $running ]] || die "an older release is still running ($(echo $running)).
+Go back to it with ./fp-infra checkout <old tag>, run ./fp-infra stop there, then check out this release again."
+}
+
+# ask <prompt> <default> sets REPLY; Enter keeps the default.
+ask() {
+  read -r -p "$1 [$2]: " REPLY
+  REPLY=${REPLY:-$2}
+}
+# ask_secret <prompt> <current> is ask without showing either value.
+ask_secret() {
+  read -r -s -p "$1 [${2:+Enter keeps the current one}]: " REPLY
+  if [[ -t 0 ]]; then echo; fi
+  REPLY=${REPLY:-$2}
+}
+
+# setup_prod asks for the domain and TLS settings and writes them to server.yml and .env.
+setup_prod() {
+  local old_base old_url old_zone base email zone api_key secret_key
+  old_base=$(yml_resolved base_domain)
+  old_url=$(yml_resolved public_url)
+  ask "Base domain" "${old_base:-pages.example.com}"
+  base=$REPLY
+
+  email=$(yml_get tls.email)
+  # Releases with Caddy kept the address in .env. The example address can't get certificates.
+  if [[ -z $email || $email == *@example.com ]]; then email=$(env_get ACME_EMAIL); fi
+  ask "Let's Encrypt contact e-mail" "$email"
+  email=$REPLY
+  [[ -n $email ]] || die "Let's Encrypt needs a contact address"
+
+  old_zone=$(yml_get tls.porkbun.zone)
+  if [[ -n $old_zone && .$base == *".$old_zone" ]]; then zone=$old_zone
+  else zone=$(awk -F. 'NF > 2 { print $(NF-1) "." $NF; next } { print }' <<<"$base")
+  fi
+  ask "Porkbun zone (the domain registered or hosted there)" "$zone"
+  zone=$REPLY
+  ask_secret "Porkbun API key" "$(env_get PORKBUN_API_KEY)"
+  api_key=$REPLY
+  ask_secret "Porkbun secret API key" "$(env_get PORKBUN_SECRET_API_KEY)"
+  secret_key=$REPLY
+
+  # From here on the files change, so the last check no longer holds.
+  env_unset FP_MANAGED_TLS_READY
+  if ! grep -q '^tls:' server.yml; then
+    { echo; yml_tls_block server.example.yml; } >>server.yml
+    info "added the tls section to server.yml"
+  fi
+  yml_set base_domain "$base"
+  # Keep an API host that was chosen to differ from the base domain.
+  if [[ -z $old_url || $old_url == "https://$old_base" ]]; then yml_set public_url "https://$base"; fi
+  yml_set tls.email "$email"
+  yml_set tls.porkbun.zone "$zone"
+  env_set PORKBUN_API_KEY "$api_key"
+  env_set PORKBUN_SECRET_API_KEY "$secret_key"
+}
+
 cmd_setup() {
   if [[ ! -f .env ]]; then
-    cp .env.example .env
+    (umask 077 && cp .env.example .env)
     chmod 600 .env
     info "created .env"
   fi
@@ -118,30 +239,39 @@ cmd_setup() {
     env_set FORGE_PAGES_ENCRYPTION_KEY "$(openssl rand -base64 32)"
     info "generated FORGE_PAGES_ENCRYPTION_KEY (keep a copy with your backups)"
   fi
-  if [[ ! -f server.yml ]]; then
-    cp server.example.yml server.yml
-    info "created server.yml"
+  if [[ ! -f $SERVER_YML ]]; then
+    if $LOCAL; then
+      local source=server.example.yml
+      if [[ -f server.yml ]]; then source=server.yml; fi
+      yml_without_tls "$source" >"$SERVER_YML"
+    else
+      cp server.example.yml server.yml
+    fi
+    info "created $SERVER_YML"
   fi
   if ! $LOCAL; then
-    local base email answer
-    base=$(yml_get base_domain)
-    # Older setups kept the domain in .env and referenced it as ${BASE_DOMAIN}.
-    [[ $base != *'${'* ]] || base=$(env_get BASE_DOMAIN)
-    read -r -p "Base domain [${base:-pages.example.com}]: " answer
-    base=${answer:-${base:-pages.example.com}}
-    yml_set base_domain "$base"
-    yml_set public_url "https://$base"
-    email=$(env_get ACME_EMAIL)
-    read -r -p "ACME e-mail [${email}]: " answer
-    env_set ACME_EMAIL "${answer:-$email}"
+    # Before touching server.yml: an older server doesn't know the tls section and wouldn't restart.
+    require_legacy_stopped
+    setup_prod
   fi
   if [[ -t 0 ]]; then
     "${EDITOR:-vi}" .env
-    "${EDITOR:-vi}" server.yml
+    "${EDITOR:-vi}" "$SERVER_YML"
   fi
   for port in 80 443; do
-    if port_in_use "$port"; then warn "port $port is already in use; Caddy needs it"; fi
+    if port_in_use "$port"; then warn "port $port is already in use; the stack needs it (fine if it's this stack)"; fi
   done
+  if $LOCAL; then
+    info "next: ./fp-infra --local start"
+    return
+  fi
+  info "checking the configuration with the server"
+  FP_MANAGED_TLS_READY=setup dc run --rm --no-deps -T forge-pages check-config </dev/null ||
+    die "the configuration isn't valid yet; correct server.yml or .env and run ./fp-infra setup again"
+  require_legacy_stopped
+  # The editor may have brought back an old line.
+  env_unset FP_MANAGED_TLS_READY
+  env_set FP_MANAGED_TLS_READY true
   info "next: point DNS for <base domain> and *.<base domain> at this host, then ./fp-infra start"
 }
 
@@ -190,7 +320,7 @@ cmd_backup() {
   dc run --no-deps -T --name "$container" forge-pages backup "/tmp/$name"
   docker cp "$container:/tmp/$name" "$tmp/$name"
   cp .env "$tmp/$name/env.backup"
-  cp server.yml "$tmp/$name/server.yml"
+  cp "$SERVER_YML" "$tmp/$name/server.yml"
   info "encrypting → $BACKUP_DIR/$name.tar.gz.gpg"
   tar -C "$tmp" -czf - "$name" | gpg_ --symmetric --cipher-algo AES256 -o "$BACKUP_DIR/$name.tar.gz.gpg"
   info "done: $BACKUP_DIR/$name.tar.gz.gpg"
@@ -257,8 +387,14 @@ cmd_update() {
 
 cmd_version() {
   # shellcheck disable=SC1091
-  (set -a; . ./versions.env; echo "pinned: forge-pages $FORGE_PAGES_VERSION, $CADDY_IMAGE")
+  (. ./versions.env; echo "pinned: forge-pages $FORGE_PAGES_VERSION$($LOCAL && echo ", $CADDY_IMAGE")")
   dc exec -T forge-pages forge-pages-server version 2>/dev/null || echo "running: (server not running)"
+}
+
+# cmd_tls asks the running server over its private listener, so it works while the public API has no certificate.
+cmd_tls() {
+  [[ ${1:-} == status ]] || die "usage: ./fp-infra tls status [--json] (to retry: git pages tls retry, on your machine)"
+  dc exec -T forge-pages forge-pages-server tls "$@"
 }
 
 case $CMD in
@@ -269,6 +405,7 @@ case $CMD in
   restart) dc restart && up ;;
   ps) dc ps ;;
   logs) dc logs -f --tail 200 "$@" ;;
+  tls) cmd_tls "$@" ;;
   pull) dc pull ;;
   update) cmd_update "$@" ;;
   backup) cmd_backup ;;

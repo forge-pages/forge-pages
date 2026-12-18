@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
+	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
@@ -82,13 +83,16 @@ func Compile(raw string) (*Compiled, error) {
 type Handler struct {
 	Store      *store.Store
 	Sites      *sitestore.Store
+	Domains    *domains.Service // decides which custom domains serve and where they redirect
 	BaseDomain string
 	// Scheme is the scheme of redirects to a project's primary domain (default https).
 	Scheme string
 	// APIHosts are hosts (besides the base domain) that serve the API, e.g. public_url's host.
 	APIHosts map[string]bool
-	API      http.Handler
-	Log      *slog.Logger
+	// LocalHTTP serves the API to IP addresses and single-label hosts too (spec 5.1).
+	LocalHTTP bool
+	API       http.Handler
+	Log       *slog.Logger
 
 	mu    sync.Mutex
 	cache map[int64]*Compiled
@@ -139,11 +143,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row, err := h.Store.ResolveProductionByDomain(ctx, host)
-	if err == nil && row.PrimaryDomain != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-		h.redirectToPrimary(w, r, *row.PrimaryDomain)
-		return
+	if err == nil && !h.Domains.Ready(host) {
+		err = store.ErrNotFound // verified, but withdrawn until it has a usable certificate
 	}
-	if store.IsNotFound(err) && (!strings.Contains(host, ".") || net.ParseIP(host) != nil) {
+	if err == nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		var primary db.Domain
+		var ok bool
+		if primary, ok, err = h.Domains.ActivePrimary(ctx, row.ProjectID); ok && primary.Domain != host {
+			h.redirectToPrimary(w, r, primary.Domain)
+			return
+		}
+	}
+	if h.LocalHTTP && store.IsNotFound(err) && (!strings.Contains(host, ".") || net.ParseIP(host) != nil) {
 		// Direct access by IP or a single-label name (localhost, a compose service name): the
 		// container healthcheck or a CLI on the same host/network. Custom domains always contain a dot.
 		h.API.ServeHTTP(w, r)
@@ -153,14 +164,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // redirectToPrimary sends a request for one of a project's other custom domains to the same
-// path and query on its verified primary domain (ADR-0010).
+// path and query on its active primary domain (ADR-0010).
 func (h *Handler) redirectToPrimary(w http.ResponseWriter, r *http.Request, primary string) {
 	scheme := h.Scheme
 	if scheme == "" {
 		scheme = "https"
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, scheme+"://"+primary+r.URL.RequestURI(), http.StatusFound) //nolint:gosec // G710: the host is the project's verified primary domain; the request only supplies path and query
+	http.Redirect(w, r, scheme+"://"+primary+r.URL.RequestURI(), http.StatusFound) //nolint:gosec // G710: the host is the project's active primary domain; the request only supplies path and query
 }
 
 // resolved is the outcome of looking up the environment a host serves.
@@ -325,15 +336,25 @@ func serveFile(w http.ResponseWriter, r *http.Request, s *Site, root *os.Root, u
 	if hd.Get("ETag") == "" {
 		hd.Set("ETag", fmt.Sprintf(`"%x-%x-%x"`, s.DeploymentID, fi.Size(), fi.ModTime().UnixNano()))
 	}
+	// The same file is sent compressed, with a weak ETag, or as it is, with ranges.
+	out := w
+	encoding := negotiate(r, hd, fi.Size())
+	if encoding >= 0 {
+		cw := newCompressedWriter(w, encoding, status)
+		defer cw.finish(fi.Size())
+		out = cw
+	}
 	if status == http.StatusOK {
-		http.ServeContent(w, r, "", fi.ModTime(), f)
+		http.ServeContent(out, r, "", fi.ModTime(), f)
 		return true
 	}
-	hd.Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
+	if encoding < 0 {
+		hd.Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
+	}
 	hd.Set("Last-Modified", fi.ModTime().UTC().Format(http.TimeFormat))
-	w.WriteHeader(status)
+	out.WriteHeader(status)
 	if r.Method != http.MethodHead {
-		_, _ = io.Copy(w, f)
+		_, _ = io.Copy(out, f)
 	}
 	return true
 }

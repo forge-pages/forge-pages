@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,9 +29,14 @@ type NamespaceChecker interface {
 	Allowed(ctx context.Context, forgeHost, nsID, nsPath string) (bool, error)
 }
 
-// DomainApplier applies the repo config's domains on production deploys.
+// DomainApplier applies the repo config's domains on production deploys and decides which of them
+// is the production URL.
 type DomainApplier interface {
-	Apply(ctx context.Context, p db.Project, domains []string) ([]string, error)
+	Apply(ctx context.Context, p db.Project, domains []string, beforeDNS func()) ([]string, error)
+	// Primary picks the active primary from a project's claims; ok is false without one.
+	Primary(ctx context.Context, claims []db.Domain) (primary db.Domain, ok bool)
+	// ActivePrimary is Primary for callers that haven't loaded the claims.
+	ActivePrimary(ctx context.Context, projectID int64) (primary db.Domain, ok bool, err error)
 }
 
 // Service runs deploys and manages deployments.
@@ -42,10 +46,21 @@ type Service struct {
 	Cfg        *config.Server
 	Namespaces NamespaceChecker
 	Domains    DomainApplier
+	TLS        TLS // nil when the server manages no certificates (local HTTP): deploys never wait
 	Log        *slog.Logger
 	Now        func() time.Time
+	// ProvisionTimeout limits the wait for DNS records and certificates. 0 means 5 minutes.
+	ProvisionTimeout time.Duration
 
-	locks locks
+	locks       locks
+	generations generations
+}
+
+func (s *Service) provisionTimeout() time.Duration {
+	if s.ProvisionTimeout > 0 {
+		return s.ProvisionTimeout
+	}
+	return defaultProvisionTimeout
 }
 
 // Caller is the authenticated CI principal of a deploy.
@@ -150,8 +165,23 @@ func resolveCITarget(id *oidc.Identity, wantProduction, wantPreview bool, previe
 // repository has no project. A CI identity token must be one that may deploy preview n.
 func (s *Service) AuthorizePreviewDelete(ctx context.Context, c Caller, ref string, n int) (p db.Project, found bool, err error) {
 	repo := c.Repo()
+	key := repoKey{repo.Forge, repo.RepoID}
+	release, err := s.locks.acquire(ctx, key, operation{})
+	if err != nil {
+		return p, false, err
+	}
+	defer release()
 	p, err = s.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: repo.Forge, ForgeRepoID: repo.RepoID})
 	if store.IsNotFound(err) {
+		// A first upload can be checking DNS before the project exists.
+		if ref == "_" {
+			if c.CI != nil {
+				if _, err := resolveCITarget(c.CI, false, true, n); err != nil {
+					return p, false, err
+				}
+			}
+			s.generations.invalidate(key, projects.EnvironmentName(n))
+		}
 		return p, false, nil
 	}
 	if err != nil {
@@ -171,34 +201,39 @@ func (s *Service) AuthorizePreviewDelete(ctx context.Context, c Caller, ref stri
 	return p, true, nil
 }
 
-// Deploy authorizes, extracts and activates a deployment.
-func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployRequest, archive io.Reader) (*apitypes.DeployResult, error) {
+func namespaceNotEnabled(forge, path string) error {
+	return apierr.Forbidden("namespace_not_enabled", "namespace %s/%s is not enabled on this server", forge, path).
+		WithHint("An owner/admin of %s/%s with a forge-pages account can enable it: git pages namespace enable %s/%s", forge, path, forge, path)
+}
+
+// Deploy authorizes an upload, validates it, registers its project, waits for the DNS records and
+// certificates it needs and then publishes it (spec 3.5). progress is called only when the deploy
+// has to wait, after archive was read to its end. It may be nil.
+func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployRequest, archive io.Reader, progress func(apitypes.DeployProgress)) (*apitypes.DeployResult, error) {
 	repo := c.Repo()
-	ok, err := s.Namespaces.Allowed(ctx, repo.Forge, repo.NamespaceID, repo.NamespacePath)
-	if err != nil {
-		return nil, err
+	a := &attempt{
+		s: s, caller: c, req: req, repo: repo, progress: progress,
+		ctx: ctx, covered: map[coverage]bool{},
 	}
-	if !ok {
-		return nil, apierr.Forbidden("namespace_not_enabled", "namespace %s/%s is not enabled on this server", repo.Forge, repo.NamespacePath).
-			WithHint("An owner/admin of %s/%s with a forge-pages account can enable it: git pages namespace enable %s/%s",
-				repo.Forge, repo.NamespacePath, repo.Forge, repo.NamespacePath)
+	if err := a.namespaceEnabled(repo.NamespaceID, repo.NamespacePath); err != nil {
+		return nil, err
 	}
 	pr, err := ResolveTarget(c, req)
 	if err != nil {
 		return nil, err
 	}
+	a.preview, a.env = pr, projects.EnvironmentName(pr)
 	if err := req.Config.Validate(); err != nil {
 		return nil, apierr.BadRequest("invalid_config", "%v", err)
 	}
-	release, err := s.locks.acquire(ctx, repoKey{repo.Forge, repo.RepoID})
-	if err != nil {
+	a.op = s.locks.newDeploy(a.env)
+	defer a.close()
+	if err := a.lock(); err != nil {
 		return nil, err
 	}
-	defer release()
-
 	production := pr == 0
 	if production && c.CI != nil {
-		// Fail before reading the upload; publish checks again in its transaction.
+		// Fail before reading the upload. The check is repeated when publishing.
 		p, err := projectOrDefault(ctx, s.Store.Queries, repo)
 		if err != nil {
 			return nil, err
@@ -208,10 +243,29 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 		}
 	}
 
-	p, d, renamed, err := s.publish(ctx, c, req, pr, archive)
+	upload, err := s.Sites.Stage()
 	if err != nil {
 		return nil, err
 	}
+	defer upload.Close()
+	stats, err := s.extract(archive, upload.Dir)
+	if err != nil {
+		return nil, err
+	}
+	// From here on this deploy supersedes earlier ones for the environment.
+	a.ctx, a.gen = s.generations.start(ctx, a.key(), a.env)
+	if err := a.register(); err != nil {
+		return nil, err
+	}
+	p, err := a.prepare()
+	if err != nil {
+		return nil, err
+	}
+	p, d, renamed, err := a.publish(p, upload, stats)
+	if err != nil {
+		return nil, err
+	}
+
 	var warnings []string
 	if renamed {
 		warnings = append(warnings, fmt.Sprintf("project renamed to %q; the old name is released", p.Name))
@@ -221,13 +275,13 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 	}
 
 	if production {
-		if notes, err := s.Domains.Apply(ctx, p, req.Config.Domains); err != nil {
+		if err := s.PruneProduction(ctx, p.ID); err != nil {
+			s.Log.Error("pruning production deployments", "err", err)
+		}
+		if notes, err := s.Domains.Apply(ctx, p, req.Config.Domains, a.unlock); err != nil {
 			s.Log.Error("applying custom domains", "project", p.Name, "err", err)
 		} else {
 			warnings = append(warnings, notes...)
-		}
-		if err := s.PruneProduction(ctx, p.ID); err != nil {
-			s.Log.Error("pruning production deployments", "err", err)
 		}
 	} else if err := s.Store.Tx(ctx, func(q *db.Queries) error { return s.prunePreview(ctx, q, p.ID, d.Environment, d.ID) }); err != nil {
 		s.Log.Error("pruning preview deployments", "err", err)
@@ -260,100 +314,25 @@ func checkProductionBranch(id *oidc.Identity, p db.Project) error {
 	return nil
 }
 
-// publish stages the upload first, then commits the project, deployment and active pointer together.
-func (s *Service) publish(ctx context.Context, c Caller, req apitypes.DeployRequest, pr int, archive io.Reader) (db.Project, db.Deployment, bool, error) {
-	var p db.Project
-	var d db.Deployment
-	upload, err := s.Sites.Stage()
-	if err != nil {
-		return p, d, false, err
-	}
-	defer upload.Close()
-	stats, err := s.extract(archive, upload.Dir)
-	if err != nil {
-		return p, d, false, err
-	}
-	id, err := s.reserveDeployment(ctx)
-	if err != nil {
-		return p, d, false, err
-	}
-
-	cfgJSON, _ := json.Marshal(req.Config)
-	var prn *int64
-	if pr > 0 {
-		prn = store.Ptr(int64(pr))
-	}
-	ref := req.Ref
-	if c.CI != nil {
-		ref = c.CI.Ref
-	}
-	sha := req.CommitSHA
-	if c.CI != nil && c.CI.SHA != "" && sha == "" {
-		sha = c.CI.SHA
-	}
-	now := s.Now()
-	initialName := ""
-	if pr == 0 {
-		initialName = req.Config.Name
-	}
-	renamed := false
-	err = s.Store.Tx(ctx, func(q *db.Queries) error {
-		var err error
-		p, _, err = projects.Ensure(ctx, q, c.Repo(), initialName, now)
-		if err != nil {
-			return err
-		}
-		if pr == 0 && c.CI != nil {
-			if err := checkProductionBranch(c.CI, p); err != nil {
-				return err
-			}
-		}
-		if initialName != "" && initialName != p.Name {
-			p, err = projects.Rename(ctx, q, p, initialName, now)
-			if err != nil {
-				return err
-			}
-			renamed = true
-		}
-		d, err = q.CreateDeployment(ctx, db.CreateDeploymentParams{
-			ID: id, ProjectID: p.ID, Environment: projects.EnvironmentName(pr), PreviewNumber: prn,
-			CommitSha: sha, Ref: ref, Config: string(cfgJSON), FileCount: int64(stats.Files),
-			SizeBytes: stats.Bytes, CreatedBy: c.Describe(), CreatedAt: now.Unix(),
-		})
-		if err != nil {
-			return err
-		}
-		if err := s.activate(ctx, q, p, d, pr); err != nil {
-			return err
-		}
-		// If the commit fails after the move, GC can remove the directory once it
-		// confirms that the deployment row is absent.
-		return upload.Publish(id)
-	})
-	return p, d, renamed, err
-}
-
-// ProductionURL is production's public URL given the project's domain claims: its verified
-// primary custom domain, else its host under the base domain (ADR-0010).
-func (s *Service) ProductionURL(name string, domains []db.Domain) string {
-	for _, d := range domains {
-		if d.Position == 0 && d.Verified == 1 {
-			return s.Cfg.SiteURL(d.Domain)
-		}
+// ProductionURL is production's public URL given the project's domain claims: its active primary
+// custom domain, else its host under the base domain (ADR-0010).
+func (s *Service) ProductionURL(ctx context.Context, name string, claims []db.Domain) string {
+	if d, ok := s.Domains.Primary(ctx, claims); ok {
+		return s.Cfg.SiteURL(d.Domain)
 	}
 	return s.EnvironmentURL(name, 0)
 }
 
-// ProductionURLOf looks up the verified primary when the caller hasn't loaded the claims.
+// ProductionURLOf looks up the active primary when the caller hasn't loaded the claims.
 func (s *Service) ProductionURLOf(ctx context.Context, p db.Project) (string, error) {
-	d, err := s.Store.GetPrimaryDomain(ctx, p.ID)
-	if store.IsNotFound(err) {
-		return s.EnvironmentURL(p.Name, 0), nil
-	}
+	d, ok, err := s.Domains.ActivePrimary(ctx, p.ID)
 	if err != nil {
 		return "", err
 	}
-	return s.Cfg.SiteURL(d.Domain), nil
+	if ok {
+		return s.Cfg.SiteURL(d.Domain), nil
+	}
+	return s.EnvironmentURL(p.Name, 0), nil
 }
 
 // EnvironmentURL returns the public URL of a preview (pr>0), or of production under the base
@@ -368,6 +347,12 @@ func (s *Service) extract(archive io.Reader, staging string) (Stats, error) {
 		MaxFileSize: int64(s.Cfg.Limits.MaxFileSize), MaxPathLength: s.Cfg.Limits.MaxPathLength,
 	}
 	stats, err := Extract(archive, staging, lim)
+	if err == nil {
+		// Read the rest of the request too: a response may start before the deploy is done.
+		if _, rerr := io.Copy(io.Discard, archive); rerr != nil {
+			err = streamErr(rerr, "reading the upload: %v", rerr)
+		}
+	}
 	if err != nil {
 		var ee *ExtractError
 		if errors.As(err, &ee) {

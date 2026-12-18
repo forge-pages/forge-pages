@@ -58,6 +58,20 @@ jobs:
         with: { go-version-file: go.mod }
       - run: make test
 
+  acme:
+    # Pebble, a fake Porkbun API and nameservers, all in the test process: no credentials, no network.
+    name: local ACME suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: make test-acme
+        env:
+          ACME_REQUIRE: "1" # a missing second nameserver (IPv6 loopback) fails the job instead of skipping a test
+
   generate:
     name: sqlc / generated code
     runs-on: ubuntu-latest

@@ -10,3 +10,5 @@ sql:
         emit_json_tags: false
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        rename:
+          tls_cleanup: TLSCleanup

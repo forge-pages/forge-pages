@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/mail"
 	"net/url"
 	"os"
 	"reflect"
@@ -20,6 +21,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/forge-pages/forge-pages/libs/fpenv"
+	"github.com/forge-pages/forge-pages/libs/repoconfig"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
 )
 
 // DefaultPath is where the server looks for its config when --config is not given.
@@ -39,10 +42,14 @@ type Server struct {
 	PublicURL         string `yaml:"public_url"`
 	BaseDomain        string `yaml:"base_domain"`
 	Listen            string `yaml:"listen"`
+	HTTPSListen       string `yaml:"https_listen"` // ignored in local HTTP mode
 	InternalListen    string `yaml:"internal_listen"`
 	DataDir           string `yaml:"data_dir"`
 	EncryptionKey     string `yaml:"encryption_key"`
 	EncryptionKeyFile string `yaml:"encryption_key_file"`
+
+	// TLS is required outside local HTTP mode, and an error in it (see LocalHTTP).
+	TLS TLS `yaml:"tls"`
 
 	OIDC struct {
 		Audience    string   `yaml:"audience"`
@@ -90,6 +97,23 @@ type Server struct {
 	// Derived values, filled by Validate.
 	encryptionKey []byte
 	publicURL     *url.URL
+	tlsSection    bool // the file has a tls section, even an empty one
+}
+
+// TLS configures the managed certificates (spec 10).
+type TLS struct {
+	Email   string  `yaml:"email"`   // ACME account contact
+	Staging bool    `yaml:"staging"` // use Let's Encrypt staging, with its own storage
+	Porkbun Porkbun `yaml:"porkbun"`
+}
+
+// Porkbun is the DNS zone that contains the base domain, and the API credentials for it.
+type Porkbun struct {
+	Zone             string `yaml:"zone"`
+	APIKey           string `yaml:"api_key"`
+	APIKeyFile       string `yaml:"api_key_file"`
+	SecretAPIKey     string `yaml:"secret_api_key"`
+	SecretAPIKeyFile string `yaml:"secret_api_key_file"`
 }
 
 // Limits for uploads and extraction (spec 3.7).
@@ -155,6 +179,7 @@ func (f Forge) LoginEnabled() bool { return f.OAuth.ClientID != "" }
 func Defaults() *Server {
 	c := &Server{
 		Listen:         ":8080",
+		HTTPSListen:    ":8443",
 		InternalListen: "127.0.0.1:8081",
 		DataDir:        "/data",
 		Limits: Limits{
@@ -222,6 +247,14 @@ func (c *Server) parse(raw []byte) error {
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
 		return friendlyYAMLError(err)
 	}
+	// The decoded struct can't tell an empty tls section from a missing one.
+	var sections struct {
+		TLS yaml.Node `yaml:"tls"`
+	}
+	if err := yaml.Unmarshal(expanded, &sections); err != nil {
+		return friendlyYAMLError(err)
+	}
+	c.tlsSection = sections.TLS.Kind != 0
 	return nil
 }
 
@@ -274,8 +307,12 @@ func splitComment(line []byte) (code, comment []byte) {
 	return line, nil
 }
 
+// yamlValue is the start of a setting's value, which yaml.v3 quotes when it has the wrong type.
+var yamlValue = regexp.MustCompile("(?s)(cannot unmarshal \\S+) `.*` into")
+
 // friendlyYAMLError lists decoding problems one per line. yaml.v3 reports unknown fields only as
-// text ("field x not found in type config.Server"), so their wording is rewritten here.
+// text ("field x not found in type config.Server"), so their wording is rewritten here. Values are
+// left out, because a misplaced one can be a secret.
 func friendlyYAMLError(err error) error {
 	var te *yaml.TypeError
 	if !errors.As(err, &te) {
@@ -283,6 +320,7 @@ func friendlyYAMLError(err error) error {
 	}
 	msgs := make([]string, len(te.Errors))
 	for i, m := range te.Errors {
+		m = yamlValue.ReplaceAllString(m, "$1 into")
 		m = strings.Replace(m, "not found in type config.Server", "is not a known setting", 1)
 		msgs[i] = strings.Replace(m, "not found in type config.", "is not a known setting in ", 1)
 	}
@@ -378,7 +416,11 @@ func (c *Server) normalize() {
 		c.PublicURL = u.String()
 		c.publicURL = u
 	}
-	c.BaseDomain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(c.BaseDomain), "."))
+	c.BaseDomain = normalizeName(c.BaseDomain)
+	c.TLS.Email = strings.TrimSpace(c.TLS.Email)
+	c.TLS.Porkbun.Zone = normalizeName(c.TLS.Porkbun.Zone)
+	c.TLS.Porkbun.APIKey = strings.TrimSpace(c.TLS.Porkbun.APIKey)
+	c.TLS.Porkbun.SecretAPIKey = strings.TrimSpace(c.TLS.Porkbun.SecretAPIKey)
 	if c.OIDC.Audience == "" {
 		c.OIDC.Audience = c.PublicURL
 	}
@@ -400,6 +442,25 @@ func (c *Server) normalize() {
 	}
 }
 
+func normalizeName(s string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s), "."))
+}
+
+// validName reports whether s is a host name with at least min labels that can't be read as an IP
+// address.
+func validName(s string, min int) bool {
+	labels := strings.Split(s, ".")
+	if len(s) > 253 || len(labels) < min {
+		return false
+	}
+	for _, l := range labels {
+		if !repoconfig.ValidLabel(l) {
+			return false
+		}
+	}
+	return strings.Trim(labels[len(labels)-1], "0123456789") != ""
+}
+
 // loadSecrets reads secrets from their *_file settings and decodes the encryption key.
 func (c *Server) loadSecrets() []string {
 	var errs []string
@@ -417,6 +478,22 @@ func (c *Server) loadSecrets() []string {
 			errs = append(errs, "encryption key must be 32 bytes, base64-encoded (generate one with: openssl rand -base64 32)")
 		}
 		c.encryptionKey = key
+	}
+	for _, k := range []struct {
+		name, file string
+		value      *string
+	}{
+		{"api_key", c.TLS.Porkbun.APIKeyFile, &c.TLS.Porkbun.APIKey},
+		{"secret_api_key", c.TLS.Porkbun.SecretAPIKeyFile, &c.TLS.Porkbun.SecretAPIKey},
+	} {
+		if *k.value != "" || k.file == "" {
+			continue
+		}
+		b, err := os.ReadFile(k.file)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("tls.porkbun.%s_file: %v", k.name, err))
+		}
+		*k.value = strings.TrimSpace(string(b))
 	}
 	for i := range c.Forges {
 		f := &c.Forges[i]
@@ -443,10 +520,13 @@ func (c *Server) validate() []string {
 	case c.publicURL == nil:
 		add("public_url must be an absolute http(s) URL, got %q", c.PublicURL)
 	}
-	if c.BaseDomain == "" {
+	switch {
+	case c.BaseDomain == "":
 		add("base_domain is required (e.g. pages.example.com)")
-	} else if strings.Contains(c.BaseDomain, ":") || strings.Contains(c.BaseDomain, "/") {
+	case !validName(c.BaseDomain, 1):
 		add("base_domain must be a bare host name without port or scheme, got %q", c.BaseDomain)
+	default:
+		errs = append(errs, c.validateTLS()...)
 	}
 	if c.DataDir == "" {
 		add("data_dir is required")
@@ -493,6 +573,90 @@ func (c *Server) validate() []string {
 		}
 	}
 	return errs
+}
+
+// validateTLS checks the settings that depend on whether the base domain is local. Its messages never
+// contain the Porkbun keys, or a value that may be one in the wrong place.
+func (c *Server) validateTLS() []string {
+	var errs []string
+	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
+
+	if c.LocalHTTP() {
+		if c.tlsSection || c.TLS != (TLS{}) {
+			add("tls is not supported with the local base_domain %q, which is served over plain HTTP; remove the tls section", c.BaseDomain)
+		}
+		return errs
+	}
+	if c.publicURL != nil {
+		if c.publicURL.Scheme != "https" {
+			add("public_url must use https unless base_domain is localhost or ends in .localhost")
+		}
+		if !validName(hosts.Normalize(c.publicURL.Host), 2) {
+			add("public_url must have a fully qualified host name, which gets a certificate")
+		}
+	}
+	seen := map[string]string{}
+	for _, l := range []struct{ name, addr string }{
+		{"listen", c.Listen}, {"https_listen", c.HTTPSListen}, {"internal_listen", c.InternalListen},
+	} {
+		_, port, err := net.SplitHostPort(l.addr)
+		if err != nil || port == "" {
+			add("%s must be an address like :8443 or 127.0.0.1:8081, got %q", l.name, l.addr)
+			continue
+		}
+		if other := seen[l.addr]; other != "" && port != "0" {
+			add("%s and %s must be different addresses, both are %q", other, l.name, l.addr)
+		}
+		seen[l.addr] = l.name
+	}
+
+	if !c.tlsSection && c.TLS == (TLS{}) {
+		add("a tls section is required unless base_domain is localhost or ends in .localhost")
+		return errs
+	}
+	if c.TLS.Email == "" {
+		add("tls.email is required (the contact for the Let's Encrypt account)")
+	} else if a, err := mail.ParseAddress(c.TLS.Email); err != nil || a.Address != c.TLS.Email {
+		add("tls.email must be a plain email address")
+	}
+	switch zone := c.TLS.Porkbun.Zone; {
+	case zone == "":
+		add("tls.porkbun.zone is required (the domain at Porkbun that contains base_domain, e.g. example.com)")
+	case !validName(zone, 2):
+		add("tls.porkbun.zone must be a domain name like example.com")
+	case !hosts.UnderBase(c.BaseDomain, zone):
+		add("tls.porkbun.zone %q must be base_domain %q or one of its parent domains", zone, c.BaseDomain)
+	}
+	for _, k := range []struct{ name, value string }{
+		{"api_key", c.TLS.Porkbun.APIKey},
+		{"secret_api_key", c.TLS.Porkbun.SecretAPIKey},
+	} {
+		if k.value == "" {
+			add("tls.porkbun.%s or tls.porkbun.%s_file is required and must not be empty", k.name, k.name)
+		} else if strings.ContainsFunc(k.value, func(r rune) bool { return r <= ' ' || r > '~' }) {
+			add("tls.porkbun.%s must not contain spaces or special characters", k.name)
+		}
+	}
+	return errs
+}
+
+// LocalHTTP reports whether the server runs over plain HTTP, without certificates: only when the
+// base domain is localhost or a name below it. Every other server manages TLS (spec 5.1).
+func (c *Server) LocalHTTP() bool { return hosts.UnderBase(c.BaseDomain, "localhost") }
+
+// CertificateNames are the certificates the server always needs: for the base domain, for production
+// sites, and for public_url's host unless one of those covers it. Nil in local HTTP mode.
+func (c *Server) CertificateNames() []string {
+	if c.LocalHTTP() {
+		return nil
+	}
+	names := []string{c.BaseDomain, "*." + c.BaseDomain}
+	public := hosts.Normalize(c.PublicHost())
+	label, below := strings.CutSuffix(public, "."+c.BaseDomain)
+	if public != c.BaseDomain && (!below || strings.Contains(label, ".")) {
+		names = append(names, public)
+	}
+	return names
 }
 
 // LogLevel is the validated log.level.

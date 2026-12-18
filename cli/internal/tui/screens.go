@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/lipgloss"
+
 	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/cli/internal/login"
@@ -21,7 +23,7 @@ func (m *model) isAdmin() bool { return m.me.Account.Role == apitypes.RoleAdmin 
 func (m *model) rootGroup() *group {
 	screens := []*screen{m.projectsScreen(), m.namespacesScreen()}
 	if m.isAdmin() {
-		screens = append(screens, m.invitesScreen(), m.usersScreen())
+		screens = append(screens, m.invitesScreen(), m.usersScreen(), m.tlsScreen())
 	}
 	screens = append(screens, m.accountScreen())
 	return newGroup("forge-pages", screens...)
@@ -84,7 +86,7 @@ func (m *model) overviewScreen(name string) *screen {
 			if err != nil {
 				return nil, err
 			}
-			return fieldRows([][2]string{
+			kv := [][2]string{
 				{"Name", p.Name},
 				{"Repository", p.RepoRef()},
 				{"Namespace", format.NamespaceState(p)},
@@ -95,7 +97,14 @@ func (m *model) overviewScreen(name string) *screen {
 				{"Custom domains", format.DomainState(p.Domains)},
 				{"Your access", p.Permission},
 				{"Created", format.Date(p.CreatedAt)},
-			}, p.URL, p), nil
+			}
+			if p.ProductionTLS != nil {
+				kv = append(kv, [2]string{"Production TLS", format.TLSSummary(*p.ProductionTLS)})
+			}
+			if p.PreviewTLS != nil {
+				kv = append(kv, [2]string{"Preview TLS", format.PreviewTLS(*p.PreviewTLS)})
+			}
+			return fieldRows(kv, p.URL, p), nil
 		},
 		actions: []action{
 			{
@@ -269,8 +278,8 @@ func (m *model) tokensScreen(name string) *screen {
 	}
 }
 
-// domainRows shows each custom domain's state from the last DNS check and, below a failing
-// one, the DNS records that check found missing or wrong. Every row is keyed by its domain, so
+// domainRows shows each custom domain's state from the last DNS check, its TLS status and, for a
+// failing one, the DNS records that check found missing or wrong. Every row is keyed by its domain, so
 // actions apply to the domain it belongs to.
 func domainRows(st apitypes.DomainStatus) []row {
 	var rows []row
@@ -304,6 +313,9 @@ func domainRows(st apitypes.DomainStatus) []row {
 		if d.LastError != "" {
 			add("  Last error", d.LastError)
 		}
+		if s := format.DomainTLS(d); s != "" {
+			add("  TLS", s)
+		}
 	}
 	return rows
 }
@@ -311,25 +323,203 @@ func domainRows(st apitypes.DomainStatus) []row {
 func (m *model) domainScreen(name string) *screen {
 	return &screen{
 		title:   "Domains",
-		columns: []col{{title: "DOMAIN", width: 24}, {title: "STATUS / DNS RECORDS NEEDED", width: 30, flex: true}},
+		columns: []col{{title: "DOMAIN", width: 24}, {title: "DNS STATUS / RECORDS NEEDED / TLS", width: 30, flex: true}},
 		empty:   "No custom domain. Set `domains:` in forge-pages.yml and deploy production.",
 		load: func(ctx context.Context) ([]row, error) {
 			st, err := m.api().Domain(ctx, name)
 			return domainRows(st), err
 		},
-		actions: []action{{
-			key: "c", help: "check DNS now",
-			run: func(ctx context.Context, r row, _ string) (result, error) {
-				st, err := m.api().RecheckDomain(ctx, name, r.key)
-				if err != nil {
-					return result{}, err
+		enter:   func(r row) *group { return newGroup(r.key, m.domainDetailsScreen(name, r.key)) },
+		actions: m.domainActions(name),
+	}
+}
+
+// domainActions check a domain's DNS and, for admins, retry its certificate. They apply to the
+// domain in the row's data.
+func (m *model) domainActions(name string) []action {
+	as := []action{{
+		key: "c", help: "check DNS now",
+		run: func(ctx context.Context, r row, _ string) (result, error) {
+			d, _ := payload[apitypes.Domain](r)
+			st, err := m.api().RecheckDomain(ctx, name, d.Domain)
+			if err != nil {
+				return result{}, err
+			}
+			if len(st.Domains) != 1 {
+				return result{}, fmt.Errorf("expected a DNS check for %s", d.Domain)
+			}
+			return result{status: d.Domain + " " + format.DomainVerification(st.Domains[0]) + "."}, nil
+		},
+	}}
+	if m.isAdmin() {
+		as = append(as, m.retryTLS(func(r row) (string, error) {
+			d, _ := payload[apitypes.Domain](r)
+			switch {
+			case d.TLS == nil:
+				return "", errors.New("this server manages no certificates")
+			case !d.Verified:
+				return "", fmt.Errorf("%s gets a certificate once its DNS is verified", d.Domain)
+			}
+			return d.Domain, nil
+		}))
+	}
+	return as
+}
+
+// domainDetailsScreen shows everything about one custom domain, with long texts in full.
+func (m *model) domainDetailsScreen(name, domain string) *screen {
+	return &screen{
+		title:   "Domain",
+		columns: detailColumns(),
+		empty:   domain + " is no longer a custom domain of " + name + ".",
+		load: func(ctx context.Context) ([]row, error) {
+			st, err := m.api().Domain(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			for _, d := range st.Domains {
+				if d.Domain != domain {
+					continue
 				}
-				if len(st.Domains) != 1 {
-					return result{}, fmt.Errorf("expected a DNS check for %s", r.key)
+				kv := [][2]string{{"DNS", format.DomainStatus(d)}, {"DNS checked", format.DateP(d.CheckedAt)}}
+				if d.FailingSince != nil {
+					kv = append(kv, [2]string{"DNS failing since", format.Date(*d.FailingSince)})
 				}
-				return result{status: r.key + " " + format.DomainVerification(st.Domains[0]) + "."}, nil
-			},
-		}},
+				if d.LastError != "" {
+					kv = append(kv, [2]string{"DNS error", d.LastError})
+				}
+				for _, step := range format.DomainSteps(d, st.ServerAddresses) {
+					kv = append(kv, [2]string{"To do", step})
+				}
+				switch {
+				case d.TLS == nil:
+				case !d.Verified:
+					kv = append(kv, [2]string{"TLS", format.DomainTLS(d)})
+				default:
+					kv = append(kv, tlsFields(*d.TLS)...)
+				}
+				return fieldRows(wrapFields(kv), "https://"+d.Domain, d), nil
+			}
+			return nil, nil
+		},
+		actions: m.domainActions(name),
+	}
+}
+
+// ---- certificates ----
+
+func detailColumns() []col {
+	return []col{{title: "FIELD", width: 18}, {title: "VALUE", width: 30, flex: true}}
+}
+
+// detailWidth is where details wrap long values: with the field column they fit on 80 columns.
+const detailWidth = 56
+
+// wrapFields continues long values on rows of their own.
+func wrapFields(kv [][2]string) [][2]string {
+	var out [][2]string
+	for _, f := range kv {
+		field := f[0]
+		for _, l := range strings.Split(lipgloss.NewStyle().Width(detailWidth).Render(f[1]), "\n") {
+			out = append(out, [2]string{field, strings.TrimRight(l, " ")})
+			field = ""
+		}
+	}
+	return out
+}
+
+// tlsFields are a certificate's details.
+func tlsFields(s apitypes.TLSStatus) [][2]string {
+	kv := [][2]string{{"TLS", format.TLSState(s)}, {"Expires", format.DateP(s.ExpiresAt)}}
+	if s.NextAttempt != nil {
+		kv = append(kv, [2]string{"Next attempt", format.Date(*s.NextAttempt)})
+	}
+	if s.LastError != "" {
+		kv = append(kv, [2]string{"TLS error", s.LastError})
+	}
+	if s.RenewalError != "" {
+		kv = append(kv, [2]string{"Renewal failing", s.RenewalError})
+	}
+	return kv
+}
+
+// retryTLS provisions a row's certificate now (admins); hostname names it.
+func (m *model) retryTLS(hostname func(r row) (string, error)) action {
+	return action{
+		key: "r", help: "retry TLS", needRow: true,
+		run: func(ctx context.Context, r row, _ string) (result, error) {
+			h, err := hostname(r)
+			if err != nil {
+				return result{}, err
+			}
+			s, err := m.api().RetryTLS(ctx, h)
+			if err != nil {
+				return result{}, err
+			}
+			return result{status: format.TLSRetryMessage(s)}, nil
+		},
+	}
+}
+
+// retryCertificate is retryTLS for rows that carry a certificate.
+func (m *model) retryCertificate() action {
+	return m.retryTLS(func(r row) (string, error) {
+		s, _ := payload[apitypes.TLSStatus](r)
+		return s.Hostname, nil
+	})
+}
+
+// tlsScreen lists every certificate the server manages (admins).
+func (m *model) tlsScreen() *screen {
+	return &screen{
+		title: "TLS",
+		columns: []col{
+			{title: "HOSTNAME", width: 24, flex: true},
+			{title: "STATE", width: 13},
+			{title: "EXPIRES", width: 16},
+			{title: "NEXT ATTEMPT", width: 16},
+			{title: "PROBLEM", width: 10, flex: true},
+		},
+		empty: "This server manages no certificates.",
+		load: func(ctx context.Context) ([]row, error) {
+			inv, err := m.api().TLS(ctx)
+			rows := make([]row, 0, len(inv.Certificates))
+			for _, s := range format.SortTLS(inv.Certificates) {
+				rows = append(rows, row{key: s.Hostname, url: certificateURL(s), data: s, cells: []string{
+					s.Hostname, format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s),
+				}})
+			}
+			return rows, err
+		},
+		enter:   func(r row) *group { return newGroup(r.key, m.certificateScreen(r.key)) },
+		actions: []action{m.retryCertificate()},
+	}
+}
+
+// certificateURL is the site a certificate serves; a wildcard names none.
+func certificateURL(s apitypes.TLSStatus) string {
+	if strings.HasPrefix(s.Hostname, "*.") {
+		return ""
+	}
+	return "https://" + s.Hostname
+}
+
+func (m *model) certificateScreen(hostname string) *screen {
+	return &screen{
+		title:   "Certificate",
+		columns: detailColumns(),
+		empty:   "The server no longer needs a certificate for " + hostname + ".",
+		load: func(ctx context.Context) ([]row, error) {
+			inv, err := m.api().TLS(ctx)
+			for _, s := range inv.Certificates {
+				if s.Hostname == hostname {
+					kv := append([][2]string{{"Hostname", s.Hostname}}, tlsFields(s)...)
+					return fieldRows(wrapFields(kv), certificateURL(s), s), nil
+				}
+			}
+			return nil, err
+		},
+		actions: []action{m.retryCertificate()},
 	}
 }
 

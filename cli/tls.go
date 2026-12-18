@@ -1,0 +1,85 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+
+	"github.com/spf13/cobra"
+
+	"github.com/forge-pages/forge-pages/cli/internal/api"
+	"github.com/forge-pages/forge-pages/cli/internal/format"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
+)
+
+func tlsCmd(g *Globals) *cobra.Command {
+	cmd := &cobra.Command{Use: "tls", Short: "Inspect and retry the server's TLS certificates (admins)"}
+	cmd.AddCommand(&cobra.Command{
+		Use: "status", Short: "List the server's certificates, their expiry and any problems", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := g.client(true)
+			if err != nil {
+				return err
+			}
+			inv, err := c.TLS(cmd.Context())
+			if err != nil {
+				return err
+			}
+			g.emit(inv, func(w io.Writer) { printTLS(w, inv) })
+			return nil
+		},
+	})
+	cmd.AddCommand(&cobra.Command{
+		Use: "retry [hostname]", Short: "Try to provision a certificate now",
+		Long: `Try to provision a certificate now, without waiting for the server's next attempt. The limits and
+retry times of the certificate authority still apply, and a healthy certificate isn't reissued.
+
+Without a hostname, pick one from a list, with failed and pending ones first. Quote wildcard names in shells.`,
+		Example: "  git pages tls retry '*.docs.pages.example.com'",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			args, err := g.resolveArgs(cmd, args, certificateArg())
+			if err != nil {
+				return err
+			}
+			c, err := g.client(true)
+			if err != nil {
+				return err
+			}
+			st, err := c.RetryTLS(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			g.emit(st, func(w io.Writer) { fmt.Fprintln(w, format.TLSRetryMessage(st)) })
+			return nil
+		},
+	})
+	return cmd
+}
+
+func printTLS(w io.Writer, inv apitypes.TLSInventory) {
+	if len(inv.Certificates) == 0 {
+		fmt.Fprintln(w, "This server manages no certificates.")
+		return
+	}
+	var rows [][]string
+	for _, s := range format.SortTLS(inv.Certificates) {
+		rows = append(rows, []string{s.Hostname, format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s)})
+	}
+	table(w, "HOSTNAME\tSTATE\tEXPIRES\tNEXT ATTEMPT\tPROBLEM", rows)
+}
+
+// certificateArg picks a certificate name, those needing attention first.
+func certificateArg() argPick {
+	return argPick{
+		Name: "hostname",
+		Hint: "List the names with: git pages tls status (quote wildcards in shells)",
+		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
+			inv, err := c.TLS(cmd.Context())
+			var out []Choice
+			for _, s := range format.SortTLS(inv.Certificates) {
+				out = append(out, Choice{Value: s.Hostname, Label: format.TLSSummary(s)})
+			}
+			return out, err
+		},
+	}
+}

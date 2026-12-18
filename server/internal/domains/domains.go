@@ -27,11 +27,21 @@ type Resolver interface {
 	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
 }
 
-// Service verifies domains.
+// TLS reports which custom domains have a usable certificate and learns about changed claims.
+type TLS interface {
+	// Ready reports whether a currently valid certificate for the domain is loaded. It says nothing
+	// about who owns the domain.
+	Ready(domain string) bool
+	// Changed asks for a new look at the verified claims. It doesn't block.
+	Changed()
+}
+
+// Service verifies domains and decides which of them serve.
 type Service struct {
 	Store    *store.Store
 	Cfg      *config.Server
 	Resolver Resolver
+	TLS      TLS // nil when the server manages no certificates (local HTTP): a verified domain is ready
 	Log      *slog.Logger
 	Now      func() time.Time
 }
@@ -41,7 +51,8 @@ func (s *Service) ProjectHost(p db.Project) string { return hosts.Site(p.Name, 0
 
 // Status is a domain's verification state for the API.
 type Status struct {
-	Domain        string
+	Domain string
+	// Primary marks the active primary domain or, while there is none, the configured one.
 	Primary       bool
 	Verified      bool
 	VerifiedAt    *int64
@@ -56,10 +67,21 @@ type Status struct {
 	TXTValue     string
 }
 
-// StatusOf describes a domain claim.
-func (s *Service) StatusOf(p db.Project, d db.Domain) Status {
+// Statuses describes all of a project's domain claims.
+func (s *Service) Statuses(ctx context.Context, p db.Project, claims []db.Domain) []Status {
+	primary, active := s.Primary(ctx, claims)
+	out := make([]Status, len(claims))
+	for i, d := range claims {
+		out[i] = s.statusOf(p, d)
+		out[i].Primary = d.ID == primary.ID || !active && d.Position == 0
+	}
+	return out
+}
+
+// statusOf describes a domain claim, except for Primary, which depends on the project's other claims.
+func (s *Service) statusOf(p db.Project, d db.Domain) Status {
 	return Status{
-		Domain: d.Domain, Primary: d.Position == 0, Verified: d.Verified == 1, VerifiedAt: d.VerifiedAt,
+		Domain: d.Domain, Verified: d.Verified == 1, VerifiedAt: d.VerifiedAt,
 		LastCheckedAt: d.LastCheckedAt, FailingSince: d.FailingSince, LastError: d.LastError,
 		NeedsTXT: d.NeedsTxt == 1, NeedsRouting: d.NeedsRouting == 1,
 		CNAMETarget: s.ProjectHost(p), TXTRecord: "_forge-pages." + d.Domain, TXTValue: d.Challenge,
@@ -70,7 +92,7 @@ func (s *Service) StatusOf(p db.Project, d db.Domain) Status {
 // deploy (ADR-0010): listed domains keep their claim, new ones are claimed, unlisted ones are
 // released, and a domain's position is its index in the list (0 = primary). A domain that can't
 // be claimed is skipped with a note; the others still apply. It returns human-readable notes.
-func (s *Service) Apply(ctx context.Context, p db.Project, domains []string) ([]string, error) {
+func (s *Service) Apply(ctx context.Context, p db.Project, domains []string, beforeDNS func()) ([]string, error) {
 	var notes []string
 	want := map[string]int64{} // domain → position
 	for i, domain := range domains {
@@ -90,19 +112,33 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domains []string) ([]
 		}
 	}
 
+	before, err := s.Store.ListProjectDomains(ctx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	ready := map[string]bool{} // not asked inside the transaction, which blocks every other writer
+	for _, d := range before {
+		ready[d.Domain] = s.Ready(d.Domain)
+	}
+
 	var claims []db.Domain
-	err := s.Store.Tx(ctx, func(q *db.Queries) error {
+	changed := false
+	err = s.Store.Tx(ctx, func(q *db.Queries) error {
 		cur, err := q.ListProjectDomains(ctx, p.ID)
 		if err != nil {
+			return err
+		}
+		if err := retainPrimary(ctx, q, p.ID, cur, want, func(domain string) bool { return ready[domain] }); err != nil {
 			return err
 		}
 		have := map[string]bool{}
 		for _, d := range cur {
 			pos, ok := want[d.Domain]
 			if !ok {
-				if err := q.ReleaseDomain(ctx, d.ID); err != nil {
+				if err := store.ReleaseDomain(ctx, q, d, s.Now().Unix()); err != nil {
 					return err
 				}
+				changed = true
 				s.Log.Info("custom domain removed", "project", p.Name, "domain", d.Domain)
 				notes = append(notes, fmt.Sprintf("custom domain %s removed", d.Domain))
 				continue
@@ -113,6 +149,7 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domains []string) ([]
 					return err
 				}
 				d.Position = pos
+				changed = true
 			}
 			claims = append(claims, d)
 		}
@@ -128,11 +165,18 @@ func (s *Service) Apply(ctx context.Context, p db.Project, domains []string) ([]
 				return err
 			}
 			claims = append(claims, d)
+			changed = true
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if changed {
+		s.changed()
+	}
+	if beforeDNS != nil {
+		beforeDNS()
 	}
 	slices.SortFunc(claims, func(a, b db.Domain) int { return int(a.Position - b.Position) })
 
@@ -156,6 +200,9 @@ func (s *Service) checkOnDeploy(ctx context.Context, p db.Project, claim db.Doma
 		return fmt.Sprintf("could not check DNS for %s; retry with git pages domain recheck %s %s", claim.Domain, p.Name, claim.Domain)
 	}
 	if d.Verified == 1 && d.FailingSince == nil {
+		if !s.Ready(d.Domain) {
+			return fmt.Sprintf("custom domain %s is verified; it serves once its TLS certificate is issued", d.Domain)
+		}
 		return fmt.Sprintf("custom domain %s is verified", d.Domain)
 	}
 	return s.dnsFailureNote(ctx, p, d)
@@ -177,9 +224,12 @@ func (c dnsCheck) err() error {
 
 // dnsFailureNote describes the failed check and which DNS records to add or fix.
 func (s *Service) dnsFailureNote(ctx context.Context, p db.Project, d db.Domain) string {
-	st := s.StatusOf(p, d)
+	st := s.statusOf(p, d)
 	state := "is not verified yet"
-	if d.Verified == 1 {
+	switch {
+	case d.Verified == 1 && !s.Ready(d.Domain):
+		state = "has no TLS certificate yet and its DNS check failed"
+	case d.Verified == 1:
 		state = "is active but DNS check failed"
 	}
 	note := fmt.Sprintf("custom domain %s %s: %s.", d.Domain, state, d.LastError)
@@ -270,6 +320,9 @@ func (s *Service) Check(ctx context.Context, p db.Project, d db.Domain) (db.Doma
 	}
 	if verr == nil {
 		updated, err := s.Store.MarkDomainOK(ctx, db.MarkDomainOKParams{VerifiedAt: &now, LastCheckedAt: &now, Challenge: d.Challenge})
+		if err == nil && d.Verified == 0 {
+			s.changed()
+		}
 		if !store.IsUniqueViolation(err) {
 			return updated, domainCheckError(err)
 		}
@@ -303,15 +356,21 @@ func (s *Service) Recheck(ctx context.Context, p db.Project, domain string) ([]S
 	if err != nil {
 		return nil, err
 	}
-	var out []Status
-	for _, d := range ds {
+	checked := make([]bool, len(ds))
+	for i, d := range ds {
 		if domain != "" && d.Domain != domain {
 			continue
 		}
-		if d, err = s.Check(ctx, p, d); err != nil {
+		if ds[i], err = s.Check(ctx, p, d); err != nil {
 			return nil, err
 		}
-		out = append(out, s.StatusOf(p, d))
+		checked[i] = true
+	}
+	var out []Status
+	for i, st := range s.Statuses(ctx, p, ds) {
+		if checked[i] {
+			out = append(out, st)
+		}
 	}
 	return out, nil
 }
@@ -323,22 +382,41 @@ func (s *Service) RecheckAll(ctx context.Context) {
 		s.Log.Error("domain recheck", "err", err)
 		return
 	}
+	// A finished change of primary is recorded even if nobody visited the site since.
+	byProject := map[int64][]db.Domain{}
 	for _, d := range ds {
-		p, err := s.Store.GetProject(ctx, d.ProjectID)
+		byProject[d.ProjectID] = append(byProject[d.ProjectID], d)
+	}
+	for _, claims := range byProject {
+		s.Primary(ctx, claims)
+	}
+	for _, claim := range ds {
+		p, err := s.Store.GetProject(ctx, claim.ProjectID)
 		if err != nil {
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		d, err = s.Check(cctx, p, d)
+		d, err := s.Check(cctx, p, claim)
 		cancel()
 		if err != nil {
-			s.Log.Warn("domain check failed", "domain", d.Domain, "err", err)
+			s.Log.Warn("domain check failed", "domain", claim.Domain, "err", err)
 			continue
 		}
 		cutoff := s.Now().Add(-s.Cfg.Domains.DetachAfter.D()).Unix()
-		if d.FailingSince != nil && *d.FailingSince <= cutoff {
-			s.Log.Warn("detaching custom domain: verification failing", "domain", d.Domain, "project", p.Name, "since", time.Unix(*d.FailingSince, 0).UTC())
-			_ = s.Store.DeleteDomain(ctx, db.DeleteDomainParams{Challenge: d.Challenge, FailingSince: &cutoff})
+		if d.FailingSince == nil || *d.FailingSince > cutoff {
+			continue
+		}
+		var detached bool
+		err = s.Store.Tx(ctx, func(q *db.Queries) (err error) {
+			detached, err = store.DetachDomain(ctx, q, d.Challenge, cutoff, s.Now().Unix())
+			return err
+		})
+		switch {
+		case err != nil:
+			s.Log.Error("detaching custom domain", "domain", d.Domain, "project", p.Name, "err", err)
+		case detached:
+			s.Log.Warn("detached custom domain: verification failing", "domain", d.Domain, "project", p.Name, "since", time.Unix(*d.FailingSince, 0).UTC())
+			s.changed()
 		}
 	}
 }

@@ -22,8 +22,10 @@ const (
 	NamespacesPath = "/api/v1/namespaces"
 	// MembershipsPath is where namespace memberships end, see MembershipPath and MemberPath.
 	MembershipsPath = "/api/v1/memberships"
-	InvitesPath     = "/api/v1/invites" // GET: []Invite; POST InviteCreateRequest: Invite (with Code)
-	UsersPath       = "/api/v1/users"   // GET: []User
+	InvitesPath     = "/api/v1/invites"   // GET: []Invite; POST InviteCreateRequest: Invite (with Code)
+	UsersPath       = "/api/v1/users"     // GET: []User
+	TLSPath         = "/api/v1/tls"       // GET: TLSInventory (admins)
+	TLSRetryPath    = "/api/v1/tls/retry" // POST TLSRetryRequest: TLSStatus (admins)
 )
 
 // CurrentRepoProject stands for "the repository of this CI identity or deploy token" in

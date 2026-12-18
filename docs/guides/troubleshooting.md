@@ -1,5 +1,7 @@
 # Troubleshooting
 
+> The [managed TLS design](../spec/10-managed-tls.md) is planned. The current release still uses production Caddy. Use the guide from your installed release for live operations.
+
 ## Start with `git pages doctor`
 
 `git pages doctor` checks your local setup and the server:
@@ -10,7 +12,7 @@
 | `fp` is shadowed by a shell alias               | Run `unalias fp` after the alias loads, or use `forge-pages`    |
 | `fp` or `git-pages` resolves to another program | Run `forge-pages doctor` to identify the conflicting executable |
 | man page installed (`git pages --help`)         | Reinstall with `install.sh`, or use `git pages help`            |
-| server reachable, version                       | Check `--server` / `FORGE_PAGES_SERVER`, DNS, proxy             |
+| server reachable, version                       | Check `--server` / `FORGE_PAGES_SERVER`, DNS, TLS readiness     |
 | logged in, session valid                        | `git pages login`                                               |
 | only one admin on the server                    | `git pages invite create --admin` for a second admin            |
 
@@ -26,7 +28,11 @@
 | `production_not_allowed` / `preview_not_allowed`                                         | The deploy token doesn't allow this target                                                                                                                                       | Create a token with `--allow-production`, or pass `--preview <n>`                                                                                                                      |
 | `name_taken`                                                                             | Another project holds the name                                                                                                                                                   | Set `name: <other>` in `forge-pages.yml` (applies on the next production deploy)                                                                                                       |
 | `invalid_name` / `invalid_config`                                                        | `forge-pages.yml` is invalid (reserved name, bad redirect, forbidden header, …)                                                                                                  | Fix the file; the message names the field                                                                                                                                              |
-| `superseded`                                                                             | A newer deploy for the same project arrived while this one was waiting                                                                                                           | Nothing; the newer deploy wins                                                                                                                                                         |
+| `superseded`                                                                             | A newer deploy, a rollback or a deletion for the same environment arrived while this one was waiting                                                                             | Nothing; the newer action wins                                                                                                                                                         |
+| `dns_conflict`                                                                           | Existing DNS records at the project's name, or at its preview wildcard, conflict with the server                                                                                 | Remove the records, or set another `name:` in `forge-pages.yml`                                                                                                                        |
+| `dns_unavailable`                                                                        | The server can't check the DNS records of a new name                                                                                                                             | Deploy again once the DNS provider is reachable                                                                                                                                        |
+| `tls_unavailable` / `tls_timeout`                                                        | The certificate wasn't ready within five minutes, or the next attempt is later than that. Nothing was published                                                                  | See [certificates](#certificates), then deploy again                                                                                                                                   |
+| `deploy_interrupted`                                                                     | The connection ended while the deploy was waiting for a certificate                                                                                                              | Deploy again                                                                                                                                                                           |
 | `upload_too_large` / `too_large` / `file_too_large` / `too_many_files` / `path_too_long` | Upload, extracted size, single file, file count or path length over `limits`                                                                                                     | Shrink the site, or raise `limits` in the server config                                                                                                                                |
 | `invalid_archive` / `invalid_entry` / `invalid_path`                                     | Links, `..`, absolute paths or device files in the upload                                                                                                                        | Don't ship symlinks in the build output                                                                                                                                                |
 
@@ -55,12 +61,17 @@ The comment is best effort and only produces a warning:
 
 Then `git pages domain recheck <project> [domain]`. Domains failing for 7 days in a row are detached. Domains are only claimed by production deploys.
 
-A non-primary domain that serves the site instead of redirecting means the primary (the first in `domains:`) isn't verified, or wasn't claimed (see the deploy warnings). Full setup and error messages: [custom domains](custom-domains.md).
+A ready alias serves the site directly when there is no active primary. Check both ownership and certificate readiness in [custom domains](custom-domains.md).
 
 ## Certificates
 
-- Caddy only gets certificates for hosts `/tls/ask` approves: the base domain, existing projects and previews, and verified custom domains. A typo'd host gets no certificate by design.
-- Hitting Let's Encrypt rate limits with many previews: Caddy falls back to ZeroSSL. Consider a DNS-01 wildcard for `*.pages.example.com` (production hosts).
+- Check `git pages project show <project>` and `git pages domain status <project>`. DNS verification alone does not mean HTTPS is ready. A 404 for an unknown name covered by a wildcard is expected.
+- If registration fails, check existing records at the project and project wildcard names. Resolve conflicts or choose a free name. For preview failures check the configured zone, API access, project CNAMEs and challenge propagation.
+- If provisioning times out after five minutes, or fails at once because the next attempt is too far away, fix the cause, retry the certificate as an instance admin and deploy again. The failed upload can never go live through a certificate retry.
+- Instance admins can use the TLS tab or `git pages tls status`. If the API certificate is unavailable, inspect `./fp-infra tls status` and server logs locally. For custom names verify public port 80 routing. For untrusted certificates check `tls.staging`.
+- After a `name:` change, previews return certificate errors until the new name's wildcard is ready. Check `git pages project show <project>`.
+- A reported DNS conflict on a project from before managed TLS isn't repaired automatically. Remove the record at Porkbun, then retry.
+- After resolving a failure, use `git pages tls retry '*.docs.pages.example.com'` or select a name interactively. A retry respects CA limits. Avoid deleting certificate storage to force issuance.
 
 ## Login
 
