@@ -72,6 +72,8 @@ func (s *Service) BestRepo(ctx context.Context, accountID int64, host string,
 			}
 		case err != nil:
 			if firstErr == nil {
+				// Forge errors can include private repository paths.
+				s.Log.Warn("repository lookup failed", "forge", host, "err", err)
 				firstErr = apierr.BadGateway("forge_error", "repository lookup failed")
 			}
 		case !res.Found || repo.Permission > res.Repo.Permission:

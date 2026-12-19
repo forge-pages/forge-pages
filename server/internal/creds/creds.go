@@ -6,6 +6,7 @@ package creds
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ var ErrNoForgeIdentity = errors.New("no linked identity on the forge")
 
 // Service hands out forge tokens.
 type Service struct {
+	Log        *slog.Logger
 	Store      *store.Store
 	Cfg        *config.Server
 	Forges     forge.Registry

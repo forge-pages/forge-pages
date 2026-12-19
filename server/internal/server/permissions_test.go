@@ -81,6 +81,32 @@ func TestPermissionMatrix(t *testing.T) {
 	}
 }
 
+func TestDeployTokensWithoutForgeIdentity(t *testing.T) {
+	e := newEnv(t, "")
+	bob := e.mustLogin("bob", "")
+	e.mustDeploy(e.mint("bob/notes", main), apitypes.DeployRequest{}, site{"index.html": "private"})
+	var inv struct{ Code string }
+	e.must(e.call("POST", "/api/v1/invites", bob, map[string]any{}, &inv))
+	dave := e.mustLogin("dave", inv.Code)
+	// Model an account whose only identity belongs to a different forge.
+	if _, err := e.srv.Store.DB.Exec("UPDATE forge_identities SET forge = 'other' WHERE username = 'dave'"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := e.call("GET", "/api/v1/projects/missing", dave, nil, nil)
+	e.wantErr(want, 404, "project_not_found")
+	for _, ref := range []string{"fakeforge/bob/notes", "fakeforge/bob/missing"} {
+		path := "/api/v1/projects/" + url.PathEscape(ref) + "/tokens"
+		for _, method := range []string{"GET", "POST"} {
+			got := e.call(method, path, dave, map[string]any{}, nil)
+			e.wantErr(got, 404, "project_not_found")
+			if *got != *want {
+				t.Errorf("%s %s returned %+v, want %+v", method, path, *got, *want)
+			}
+		}
+	}
+}
+
 func TestDeployTokens(t *testing.T) {
 	e := newEnv(t, "")
 	alice := e.mustLogin("alice", "")

@@ -154,7 +154,7 @@ func (s *Service) forgeRepo(ctx context.Context, acc db.Account, host, id, path 
 		}
 		return repo, err
 	})
-	if errors.Is(err, creds.ErrNoForgeIdentity) && id != "" {
+	if errors.Is(err, creds.ErrNoForgeIdentity) {
 		return Repo{}, projects.NotFound()
 	}
 	if err != nil {

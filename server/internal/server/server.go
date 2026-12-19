@@ -166,7 +166,7 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 			return nil, err
 		}
 	}
-	credentials := &creds.Service{Store: st, Cfg: cfg, Forges: forges, Box: box, HTTPClient: client, Now: now}
+	credentials := &creds.Service{Store: st, Cfg: cfg, Forges: forges, Box: box, HTTPClient: client, Now: now, Log: log}
 	s.Perms = perms.New(credentials, now)
 	observer := &projects.Observer{Store: st, Log: log, Now: now}
 	allowlist := &namespaces.Allowlist{Store: st, Forges: forges}
