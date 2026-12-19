@@ -63,7 +63,7 @@ func (s *Service) Of(ctx context.Context, acc db.Account, r Repo) (Result, error
 	if p, ok := s.cache.Get(k); ok {
 		return Result{Permission: p}, nil
 	}
-	look, err := s.Creds.BestRepo(ctx, acc.ID, r.Forge, r.Path, func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error) {
+	look, err := s.Creds.BestRepo(ctx, acc.ID, r.Forge, func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error) {
 		return f.RepoByID(ctx, token, r.RepoID)
 	})
 	if errors.Is(err, creds.ErrNoForgeIdentity) {
@@ -97,7 +97,7 @@ func (s *Service) Require(ctx context.Context, acc db.Account, r Repo, need forg
 		return res, err // an identity we couldn't ask might have had enough
 	}
 	if res.Permission == forge.None {
-		return res, apierr.NotFound("project_not_found", "project not found (or you can't read %s/%s)", r.Forge, r.Path)
+		return res, projects.NotFound()
 	}
 	return res, apierr.Forbidden("forbidden", "this needs %s permission on %s/%s; you have %s", need, r.Forge, r.Path, res.Permission)
 }

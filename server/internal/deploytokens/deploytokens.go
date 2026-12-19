@@ -122,8 +122,7 @@ func (s *Service) repo(ctx context.Context, acc db.Account, ref string, live boo
 	}
 	host, path, ok := strings.Cut(ref, "/")
 	if !ok {
-		return Repo{}, apierr.NotFound("project_not_found", "project %q not found", ref).
-			WithHint("For a repo that hasn't deployed yet, use <forge host>/<owner>/<repo>.")
+		return Repo{}, projects.NotFound()
 	}
 	return s.forgeRepo(ctx, acc, strings.ToLower(host), "", path)
 }
@@ -142,7 +141,7 @@ func (s *Service) forgeRepo(ctx context.Context, acc db.Account, host, id, path 
 			return Repo{Forge: host, Repo: repo}, nil
 		}
 	}
-	look, err := s.Creds.BestRepo(ctx, acc.ID, host, path, func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error) {
+	look, err := s.Creds.BestRepo(ctx, acc.ID, host, func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error) {
 		var repo forge.Repo
 		var err error
 		if id != "" {
@@ -155,6 +154,9 @@ func (s *Service) forgeRepo(ctx context.Context, acc db.Account, host, id, path 
 		}
 		return repo, err
 	})
+	if errors.Is(err, creds.ErrNoForgeIdentity) {
+		return Repo{}, projects.NotFound()
+	}
 	if err != nil {
 		return Repo{}, err
 	}
@@ -162,8 +164,8 @@ func (s *Service) forgeRepo(ctx context.Context, acc db.Account, host, id, path 
 	if !enough && look.Err != nil {
 		return Repo{}, look.Err // an identity we couldn't use might have access
 	}
-	if !look.Found {
-		return Repo{}, apierr.NotFound("repo_not_found", "%s/%s doesn't exist (or you can't see it)", host, path)
+	if !look.Found || (!serverAdmin && look.Repo.Permission == forge.None) {
+		return Repo{}, projects.NotFound()
 	}
 	if !enough {
 		return Repo{}, apierr.Forbidden("forbidden", "creating deploy tokens needs admin permission on %s/%s", host, look.Repo.Path)

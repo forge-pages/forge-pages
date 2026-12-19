@@ -25,6 +25,11 @@ const Production = apitypes.EnvironmentProduction
 // ErrNotFound marks a project_not_found error.
 var ErrNotFound = errors.New("project not found")
 
+// NotFound hides the distinction between absent and unreadable projects.
+func NotFound() *apierr.Error {
+	return apierr.NotFound("project_not_found", "project not found")
+}
+
 // ErrNameUnavailable marks a name that is taken or invalid, so another one can be tried.
 var ErrNameUnavailable = errors.New("project name unavailable")
 
@@ -48,7 +53,7 @@ func Resolve(ctx context.Context, q *db.Queries, ref string) (db.Project, error)
 		p, err = q.GetProjectByName(ctx, strings.ToLower(ref))
 	}
 	if store.IsNotFound(err) {
-		return p, errs.Tag(apierr.NotFound("project_not_found", "project %q not found", ref), ErrNotFound)
+		return p, errs.Tag(NotFound(), ErrNotFound)
 	}
 	return p, err
 }
