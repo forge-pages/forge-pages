@@ -84,13 +84,13 @@ func TestDeployTokens(t *testing.T) {
 	}
 
 	var prod struct{ Token string }
-	e.must(e.call("POST", "/api/v1/projects/spa/tokens", alice, map[string]any{"allow_production": true}, &prod))
+	e.must(e.call("POST", "/api/v1/projects/spa/tokens", alice, map[string]any{"scopes": []string{"preview:deploy", "production:deploy"}}, &prod))
 	res = e.mustDeploy(prod.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "prod"})
 	if res.Environment != "production" {
 		t.Fatalf("%+v", res)
 	}
 
-	// Deploy tokens can't manage anything.
+	// Project tokens can't manage anything.
 	e.wantErr(e.call("GET", "/api/v1/me", prod.Token, nil, nil), 403, "session_required")
 
 	e.must(e.call("DELETE", fmt.Sprintf("/api/v1/tokens/%d", tok.ID), alice, nil, nil))
@@ -110,7 +110,7 @@ func TestDeployTokenChecksPrivateRepoWithCreatorLogin(t *testing.T) {
 	bob := e.mustLogin("bob", "")
 	var tok struct{ Token string }
 	path := "/api/v1/projects/" + url.PathEscape("fakeforge/bob/notes") + "/tokens"
-	e.must(e.call("POST", path, bob, map[string]any{"allow_production": true}, &tok))
+	e.must(e.call("POST", path, bob, map[string]any{"scopes": []string{"preview:deploy", "production:deploy"}}, &tok))
 	res := e.mustDeploy(tok.Token, apitypes.DeployRequest{}, site{"index.html": "notes"})
 	if res.Project != "notes" {
 		t.Fatalf("unexpected project: %s", res.Project)

@@ -27,11 +27,13 @@ func (g *Globals) emit(v any, human func(w io.Writer)) {
 }
 
 // emitResult is emit for results that are needed even with --quiet: the deploy URL, or a secret
-// that's shown only once (a new deploy token, an invite code). --quiet prints just essential, on
+// that's shown only once (a new project token, an invite code). --quiet prints just essential, on
 // a line of its own, so scripts can capture it.
 func (g *Globals) emitResult(v any, essential string, human func(w io.Writer)) {
 	if g.Quiet && !g.JSON {
-		fmt.Fprintln(g.Stdout, essential)
+		if essential != "" {
+			fmt.Fprintln(g.Stdout, essential)
+		}
 		return
 	}
 	g.emit(v, human)

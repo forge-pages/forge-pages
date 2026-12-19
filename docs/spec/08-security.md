@@ -2,13 +2,13 @@
 
 ## 8.1 Trust model
 
-| Actor                | Trusted for                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------- |
-| Configured forges    | Identity (OAuth), repository/namespace permissions, CI identity tokens                |
-| CI jobs              | Deploying the repository and ref proven by their token, nothing more                  |
-| Deploy token holders | Previews of one repo; production only if explicitly allowed                           |
-| Accounts             | Enabling namespaces they administer on the forge; managing repos per forge permission |
-| Site content         | **Untrusted.** Served as-is, never executed server-side                               |
+| Actor                 | Trusted for                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| Configured forges     | Identity (OAuth), repository/namespace permissions, CI identity tokens                |
+| CI jobs               | Deploying the repository and ref proven by their token, nothing more                  |
+| Project token holders | Only the granted read and deploy scopes for one repo and optional PR                  |
+| Accounts              | Enabling namespaces they administer on the forge; managing repos per forge permission |
+| Site content          | **Untrusted.** Served as-is, never executed server-side                               |
 
 ## 8.2 Threats & mitigations
 
@@ -30,14 +30,14 @@
 
 - Operators should use a **dedicated registered domain** for pages (not their company domain).
 - For public multi-tenant servers, they should consider adding the base domain to the Public Suffix List.
-- The server never sets cookies on site hosts. The API host (`pages.example.com`) only uses bearer tokens, never cookies.
+- Only the server sets viewer session cookies. Use host-only cookies with the `__Host-` prefix on HTTPS. Management endpoints accept bearer tokens only.
 - Previews send `X-Robots-Tag: noindex`.
 
 **Archive attacks (path traversal, symlinks, zip bombs).**
 → Entries with `..`, absolute paths, symlinks, hardlinks or device files are rejected. Extracted size and file count are enforced while streaming.
 
-**Leaked deploy token.**
-→ Repo-scoped, previews-only by default, optional expiry, stored hashed, revocable. Prefer OIDC.
+**Leaked project token.**
+→ Repository-bound, preview deployment by default, optional PR binding and expiry, stored hashed, revocable. Prefer OIDC.
 
 **Stolen session token.**
 → Opaque and revocable (`logout`, admin `user remove`), with a limited TTL. Stored with 0600 permissions.
@@ -49,7 +49,7 @@
 Only configured hosts, authorized projects and verified domain claims determine the certificate inventory. Never derive issuance or DNS writes from incoming host headers. In production the HTTP listener answers only ACME challenges and redirects, never the API. Require instance admin rights for TLS retries and enforce the [DNS ownership boundary](10-managed-tls.md#102-dns-authority) on every write, including retries. Restrict Porkbun credentials to the intended zone and DNS operations where possible. Compromise of the server could affect other records in that zone, including email. Keep secrets out of logs and site files, restrict TLS storage permissions and encrypt backups.
 
 **Unclaimed server.**
-→ First login wins ([ADR-0008](../adr/0008-first-login-becomes-admin.md)). A loud startup warning appears until the server is claimed. Docs say to claim before exposing it.
+→ First management login wins ([ADR-0008](../adr/0008-first-login-becomes-admin.md)). A loud startup warning appears until the server is claimed. Docs say to claim before exposing it.
 
 **Resource exhaustion.**
 → Upload/extract limits, one concurrent deploy per project, and preview TTL. Per-namespace quotas are on the roadmap.
@@ -61,3 +61,7 @@ Only configured hosts, authorized projects and verified domain claims determine 
 - [ ] `aud` equals the configured audience
 - [ ] `exp`, `nbf` and `iat` are checked with ≤ 60 s clock skew, and token age is ≤ 10 min
 - [ ] Repo and namespace IDs come from claims, never from request metadata
+
+## Viewer boundary
+
+Apply [protection](11-protection.md) before serving untrusted files. Protect central forms and state changes against cross-site requests, bind authorization codes to the initiating browser and destination, and keep host cookies isolated even between sibling sites. Never trust a client-supplied host or return URL without checking the active binding. Reserve authentication routes ahead of uploaded content. Test hostile redirects, service workers, cookie shadowing and stale sessions on reused hostnames. A site controls its own content once access is granted. Do not send central credentials or reusable cross-site grants to that origin.

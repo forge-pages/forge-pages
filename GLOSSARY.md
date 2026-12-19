@@ -9,7 +9,7 @@ The person who runs a forge-pages server and owns its server config.
 _Avoid_: Host, owner
 
 **Account**:
-A person known to a forge-pages server. It is created by redeeming an invite, or by the very first login.
+A person known to a forge-pages server. It is created by redeeming an invite, or by the first management login.
 _Avoid_: User (ambiguous with forge users), member, login
 
 **Admin**:
@@ -106,8 +106,17 @@ _Avoid_: Project config, site config, pages config
 The short-lived OIDC token a forge's CI issues to a job, which proves which repository and ref the job runs for.
 _Avoid_: JWT, OIDC token (without context), job token
 
-**Deploy token**:
-A long-lived secret scoped to one repository, used by CI systems that cannot provide a CI identity token.
+**Viewer**:
+Someone visiting a site. Viewing does not require a forge-pages account.
+
+**Access policy**:
+The rule for visiting production or a preview. Its effective mode is public, password or private. An inherited policy follows its parent.
+
+**Explicit read access**:
+Repository read access granted through ownership, collaboration or inherited team or group rights. Visibility alone does not count.
+
+**Project token**:
+A secret scoped to one repository with independent read and deployment permissions for previews and production. Replaces the deploy token in the [protection design](docs/spec/11-protection.md).
 _Avoid_: API key, static token, PAT
 
 **Preview comment**:

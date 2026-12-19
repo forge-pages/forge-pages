@@ -45,14 +45,15 @@ make deploy-preview  # → http://pr-1.docs.pages.localhost:8080
 ## Tests
 
 ```sh
-make test   # go test -race ./..., with and without -tags devseed (unit + integration, in-process fakeforge)
+make test   # builds the viewer UI, then go test -race ./..., with and without -tags devseed (in-process fakeforge)
+make test-web  # the viewer UI's unit tests (Vitest)
 make fuzz   # each fuzz target for FUZZTIME (default 30s)
 make test-acme  # only the certificate tests: local ACME server, DNS and Porkbun fakes; part of make test
 make e2e    # needs make dev-deps-forgejo; E2E_REQUIRE=1 (as in CI) fails instead of skipping
 make lint   # golangci-lint + prettier
 ```
 
-Integration tests use `httptest`, the fake forge as a library and a temp SQLite database; they need no containers. `dev/infratest` runs `fp-infra` against a simulated Docker and is skipped without the `docker compose` CLI. The `.run/` configurations and the CI workflow call the same `make` targets, so a green `make test lint check-generated` locally means the same checks as CI.
+Integration tests use `httptest`, the fake forge as a library and a temp SQLite database; they need no containers. The viewer sign-in tests (`server/internal/server/browser_test.go`) drive a headless Chrome or Chromium through `dev/cdp` against the embedded UI; they skip without a browser (`FORGE_PAGES_CHROME` picks one) or in `-short` mode, and `BROWSER_REQUIRE=1` (CI) fails instead. `dev/infratest` runs `fp-infra` against a simulated Docker and is skipped without the `docker compose` CLI. The `.run/` configurations and the CI workflow call the same `make` targets, so a green `make test lint check-generated` locally means the same checks as CI.
 
 ## Code generation
 

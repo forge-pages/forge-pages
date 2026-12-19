@@ -8,3 +8,6 @@ CHANGELOG.md
 server/internal/store/db/
 **/testdata/
 dev/fakeforge/templates/
+web/.angular/
+web/.nx/
+server/internal/viewerui/dist/app/

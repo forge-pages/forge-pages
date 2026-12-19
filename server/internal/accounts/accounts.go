@@ -263,7 +263,7 @@ func CleanName(name string) (string, error) {
 	return name, nil
 }
 
-// Remove deletes an account: identities, sessions, namespace memberships and the deploy tokens it
+// Remove deletes an account: identities, sessions, namespace memberships and the project tokens it
 // created go with it (foreign-key cascades). Its identities' personal namespaces are disabled; orgs
 // stay enabled, orphaned if it was their last member (ADR-0009).
 func (s *Service) Remove(ctx context.Context, id int64) error {

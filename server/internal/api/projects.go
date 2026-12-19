@@ -2,17 +2,20 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
+	"github.com/forge-pages/forge-pages/server/internal/tokenscope"
 )
 
 func ts(v int64) time.Time { return time.Unix(v, 0).UTC() }
@@ -78,6 +81,13 @@ func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permissi
 	}
 	v.Domains = a.domainViews(ctx, p, x.domains[p.ID])
 	v.ProductionTLS, v.PreviewTLS = a.projectTLS(p)
+	if a.Access != nil {
+		prod, previews, _, err := a.accessViews(ctx, p)
+		if err != nil {
+			return v, err
+		}
+		v.ProductionAccess, v.PreviewAccess = &prod, &previews
+	}
 	return v, nil
 }
 
@@ -146,11 +156,22 @@ func (a *API) fullProjectView(r *request, p db.Project, perm forge.Permission) (
 	if err != nil {
 		return apitypes.Project{}, err
 	}
-	return a.projectView(r.ctx(), p, perm, x)
+	v, err := a.projectView(r.ctx(), p, perm, x)
+	if err != nil || v.ProductionAccess == nil {
+		return v, err
+	}
+	v.RepoPrivate = a.repoPrivate(r.ctx(), p)
+	warnAccess(v.ProductionAccess, "production is", p, v.RepoPrivate)
+	warnAccess(v.PreviewAccess, "previews are", p, v.RepoPrivate)
+	return v, nil
 }
 
-// PATCH /api/v1/projects/{p} {"production_branch": "..."}
+// PATCH /api/v1/projects/{p} {"production_branch": "...", "production_access": {...}, "preview_access": {...}}
 func (a *API) patchProject(r *request) (any, error) {
+	pr, err := r.human()
+	if err != nil {
+		return nil, err
+	}
 	p, err := a.project(r, forge.Admin)
 	if err != nil {
 		return nil, err
@@ -159,12 +180,26 @@ func (a *API) patchProject(r *request) (any, error) {
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	if body.ProductionBranch != nil {
-		if p, err = projects.SetProductionBranch(r.ctx(), a.Store.Queries, p, *body.ProductionBranch, a.Now()); err != nil {
-			return nil, err
-		}
+	u, err := a.prepareAccess(r.ctx(), body.ProductionAccess, body.PreviewAccess)
+	if err != nil {
+		return nil, err
 	}
-	return a.fullProjectView(r, p, forge.Admin)
+	err = a.Store.Tx(r.ctx(), func(q *db.Queries) error {
+		if body.ProductionBranch != nil {
+			if p, err = projects.SetProductionBranch(r.ctx(), q, p, *body.ProductionBranch, a.Now()); err != nil {
+				return err
+			}
+		}
+		return a.applyAccess(r.ctx(), q, p, u, accountRef(pr.Account))
+	})
+	if err != nil {
+		return nil, err
+	}
+	v, err := a.fullProjectView(r, p, forge.Admin)
+	if err != nil {
+		return nil, err
+	}
+	return u.result(v), nil
 }
 
 // DELETE /api/v1/projects/{p}
@@ -231,21 +266,30 @@ func (a *API) listPreviews(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	rows, err := a.Store.ListProjectAccessPolicies(r.ctx(), p.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := []apitypes.Preview{}
 	for _, v := range pvs {
-		out = append(out, apitypes.Preview{
+		pv := apitypes.Preview{
 			Number: v.Number, URL: a.Deploy.EnvironmentURL(p.Name, int(v.Number)), DeploymentID: v.ActiveDeploymentID,
 			UpdatedAt: ts(v.UpdatedAt), ExpiresAt: ts(v.UpdatedAt).Add(a.Cfg.Previews.TTL.D()),
-		})
+		}
+		if a.Access != nil {
+			view := a.Access.View(rows, access.Target{Kind: access.TargetPreview, Preview: int(v.Number)})
+			pv.Access = &view
+		}
+		out = append(out, pv)
 	}
 	return out, nil
 }
 
-// ---- deploy tokens ----
+// ---- project tokens ----
 
 func tokenViewOf(t db.DeployToken) apitypes.DeployToken {
 	return apitypes.DeployToken{
-		ID: t.ID, Repo: t.Forge + "/" + t.RepoPath, Description: t.Description, AllowProduction: t.AllowProduction == 1,
+		ID: t.ID, Repo: t.Forge + "/" + t.RepoPath, Description: t.Description, Scopes: tokenscope.Of(&t), Preview: t.PreviewNumber,
 		CreatedBy: t.CreatedBy, CreatedAt: ts(t.CreatedAt), ExpiresAt: tsp(t.ExpiresAt), LastUsedAt: tsp(t.LastUsedAt),
 	}
 }
@@ -267,17 +311,17 @@ func (a *API) listTokens(r *request) (any, error) {
 	return out, nil
 }
 
-// POST /api/v1/projects/{p}/tokens {"allow_production": false, "expires": "365d", "description": ""}
+// POST /api/v1/projects/{p}/tokens {"scopes": ["preview:deploy"], "preview": 42, "expires": "365d", "description": ""}
 func (a *API) createToken(r *request) (any, error) {
 	pr, err := r.human()
 	if err != nil {
 		return nil, err
 	}
-	var body apitypes.TokenCreateRequest
-	if err := r.decode(&body); err != nil {
+	body, err := decodeTokenCreate(r)
+	if err != nil {
 		return nil, err
 	}
-	opts := deploytokens.Options{AllowProduction: body.AllowProduction, Description: body.Description}
+	opts := deploytokens.Options{Scopes: body.Scopes, Preview: body.Preview, Description: body.Description}
 	if body.Expires != "" && body.Expires != "never" {
 		d, err := config.ParseDuration(body.Expires)
 		if err != nil || d <= 0 {
@@ -293,6 +337,41 @@ func (a *API) createToken(r *request) (any, error) {
 	v.Token = secret
 	r.status = http.StatusCreated
 	return v, nil
+}
+
+// decodeTokenCreate reads a TokenCreateRequest, telling omitted fields from explicit values: an
+// omitted "scopes" means the default scopes and an omitted "preview" an unbound token (what Go
+// clients send with omitempty), but an explicit null, empty list, zero or other invalid value is
+// rejected rather than widened to those defaults. "allow_production" was removed with the
+// protection release and is rejected in any form, even false (spec 11.5).
+func decodeTokenCreate(r *request) (apitypes.TokenCreateRequest, error) {
+	var raw struct {
+		Scopes          json.RawMessage `json:"scopes"`
+		Preview         json.RawMessage `json:"preview"`
+		Expires         string          `json:"expires"`
+		Description     string          `json:"description"`
+		AllowProduction json.RawMessage `json:"allow_production"`
+	}
+	var out apitypes.TokenCreateRequest
+	if err := r.decode(&raw); err != nil {
+		return out, err
+	}
+	if raw.AllowProduction != nil {
+		return out, apierr.BadRequest("obsolete_production_flag", "allow_production was replaced by scopes").
+			WithHint("Request the scopes explicitly, e.g. \"scopes\": [\"preview:deploy\", \"production:deploy\"].")
+	}
+	out.Expires, out.Description = raw.Expires, raw.Description
+	if raw.Scopes != nil {
+		if err := json.Unmarshal(raw.Scopes, &out.Scopes); err != nil || len(out.Scopes) == 0 {
+			return out, apierr.BadRequest("invalid_scope", "scopes must be a non-empty list of scopes; omit it for the default %v", apitypes.DefaultTokenScopes)
+		}
+	}
+	if raw.Preview != nil {
+		if err := json.Unmarshal(raw.Preview, &out.Preview); err != nil || out.Preview <= 0 {
+			return out, apierr.BadRequest("invalid_preview", "preview must be a positive pull/merge request number; omit it for a token that isn't bound to one")
+		}
+	}
+	return out, nil
 }
 
 // DELETE /api/v1/tokens/{id}

@@ -1,0 +1,264 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access"
+	"github.com/forge-pages/forge-pages/server/internal/forge"
+	"github.com/forge-pages/forge-pages/server/internal/projects"
+	"github.com/forge-pages/forge-pages/server/internal/store/db"
+)
+
+// accessViews returns the production and preview default access of a project.
+func (a *API) accessViews(ctx context.Context, p db.Project) (prod, previews apitypes.EnvironmentAccess, rows []db.AccessPolicy, err error) {
+	rows, err = a.Store.ListProjectAccessPolicies(ctx, p.ID)
+	if err != nil {
+		return prod, previews, nil, err
+	}
+	prod = a.Access.View(rows, access.Target{Kind: access.TargetProduction})
+	previews = a.Access.View(rows, access.Target{Kind: access.TargetPreviews})
+	return prod, previews, rows, nil
+}
+
+// repoPrivate tells whether a project's repository is not publicly readable: an anonymous lookup
+// can't see it. Nil when the forge can't be asked.
+func (a *API) repoPrivate(ctx context.Context, p db.Project) *bool {
+	key := p.Forge + "\x00" + p.ForgeRepoID
+	if v, ok := a.privacy().Get(key); ok {
+		return &v
+	}
+	f, ok := a.Forges[p.Forge]
+	if !ok {
+		return nil
+	}
+	_, err := f.RepoByID(ctx, "", p.ForgeRepoID)
+	var private bool
+	switch {
+	case err == nil:
+	case errors.Is(err, forge.ErrNotFound), errors.Is(err, forge.ErrUnauthorized):
+		private = true
+	default:
+		return nil
+	}
+	a.privacy().Set(key, private)
+	return &private
+}
+
+// warnAccess adds the warning for a public environment backed by a private repository.
+func warnAccess(v *apitypes.EnvironmentAccess, what string, p db.Project, private *bool) {
+	if private != nil && *private && v.Effective == access.Public {
+		v.Warnings = append(v.Warnings, fmt.Sprintf("%s public, but %s/%s is private", what, p.Forge, p.RepoPath))
+	}
+}
+
+// GET /api/v1/projects/{p}/access
+func (a *API) getAccess(r *request) (any, error) {
+	p, err := a.project(r, forge.Read)
+	if err != nil {
+		return nil, err
+	}
+	prod, previews, rows, err := a.accessViews(r.ctx(), p)
+	if err != nil {
+		return nil, err
+	}
+	private := a.repoPrivate(r.ctx(), p)
+	warnAccess(&prod, "production is", p, private)
+	warnAccess(&previews, "previews are", p, private)
+	out := apitypes.ProjectAccess{Project: p.Name, RepoPrivate: private, Production: prod, Previews: previews, Overrides: []apitypes.PreviewAccess{}}
+	for _, row := range rows {
+		if row.Target == access.TargetPreview {
+			out.Overrides = append(out.Overrides, apitypes.PreviewAccess{
+				Number: row.PreviewNumber, EnvironmentAccess: a.Access.View(rows, access.Target{Kind: access.TargetPreview, Preview: int(row.PreviewNumber)}),
+			})
+		}
+	}
+	return out, nil
+}
+
+// putAccess applies an update to one target of a project the caller has the permission need on.
+func (a *API) putAccess(r *request, need forge.Permission, target func() (access.Target, error)) (any, error) {
+	pr, err := r.human()
+	if err != nil {
+		return nil, err
+	}
+	p, err := a.project(r, need)
+	if err != nil {
+		return nil, err
+	}
+	t, err := target()
+	if err != nil {
+		return nil, err
+	}
+	var body apitypes.AccessUpdate
+	if err := r.decode(&body); err != nil {
+		return nil, err
+	}
+	u, err := a.Access.Prepare(r.ctx(), body)
+	if err != nil {
+		return nil, err
+	}
+	var rows []db.AccessPolicy
+	err = a.Store.Tx(r.ctx(), func(q *db.Queries) error {
+		if err := a.Access.Apply(r.ctx(), q, p, t, u, accountRef(pr.Account)); err != nil {
+			return err
+		}
+		rows, err = q.ListProjectAccessPolicies(r.ctx(), p.ID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return apitypes.AccessResult{Access: a.Access.View(rows, t), GeneratedPassword: u.Generated}, nil
+}
+
+func accountRef(acc *db.Account) string { return fmt.Sprintf("account %d", acc.ID) }
+
+func fixedTarget(kind string) func() (access.Target, error) {
+	return func() (access.Target, error) { return access.Target{Kind: kind}, nil }
+}
+
+func (r *request) previewTarget() (access.Target, error) {
+	n, err := r.previewPath("n")
+	if err != nil {
+		return access.Target{}, err
+	}
+	if err := access.ValidPreview(int64(n)); err != nil {
+		return access.Target{}, err
+	}
+	return access.Target{Kind: access.TargetPreview, Preview: n}, nil
+}
+
+// PUT /api/v1/projects/{p}/access/production
+func (a *API) putProductionAccess(r *request) (any, error) {
+	return a.putAccess(r, forge.Admin, fixedTarget(access.TargetProduction))
+}
+
+// PUT /api/v1/projects/{p}/access/previews
+func (a *API) putPreviewsAccess(r *request) (any, error) {
+	return a.putAccess(r, forge.Admin, fixedTarget(access.TargetPreviews))
+}
+
+// PUT /api/v1/projects/{p}/previews/{n}/access
+func (a *API) putPreviewAccess(r *request) (any, error) {
+	return a.putAccess(r, forge.Write, r.previewTarget)
+}
+
+// GET /api/v1/projects/{p}/previews/{n}/access
+func (a *API) getPreviewAccess(r *request) (any, error) {
+	p, err := a.project(r, forge.Read)
+	if err != nil {
+		return nil, err
+	}
+	t, err := r.previewTarget()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.Store.ListProjectAccessPolicies(r.ctx(), p.ID)
+	if err != nil {
+		return nil, err
+	}
+	return apitypes.PreviewAccess{Number: int64(t.Preview), EnvironmentAccess: a.Access.View(rows, t)}, nil
+}
+
+// preparedAccess is the access part of a project write, hashed before its transaction.
+type preparedAccess struct {
+	production, previews *access.Update
+}
+
+func (a *API) prepareAccess(ctx context.Context, production, previews *apitypes.AccessUpdate) (preparedAccess, error) {
+	var out preparedAccess
+	for _, x := range []struct {
+		in  *apitypes.AccessUpdate
+		out **access.Update
+	}{{production, &out.production}, {previews, &out.previews}} {
+		if x.in == nil {
+			continue
+		}
+		u, err := a.Access.Prepare(ctx, *x.in)
+		if err != nil {
+			return out, err
+		}
+		*x.out = &u
+	}
+	return out, nil
+}
+
+func (a *API) applyAccess(ctx context.Context, q *db.Queries, p db.Project, u preparedAccess, by string) error {
+	if u.production != nil {
+		if err := a.Access.Apply(ctx, q, p, access.Target{Kind: access.TargetProduction}, *u.production, by); err != nil {
+			return err
+		}
+	}
+	if u.previews != nil {
+		if err := a.Access.Apply(ctx, q, p, access.Target{Kind: access.TargetPreviews}, *u.previews, by); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (u preparedAccess) result(p apitypes.Project) apitypes.ProjectWriteResult {
+	out := apitypes.ProjectWriteResult{Project: p}
+	if u.production != nil {
+		out.ProductionPassword = u.production.Generated
+	}
+	if u.previews != nil {
+		out.PreviewPassword = u.previews.Generated
+	}
+	return out
+}
+
+// POST /api/v1/projects: register a project before its first upload.
+func (a *API) createProject(r *request) (any, error) {
+	pr, err := r.human()
+	if err != nil {
+		return nil, err
+	}
+	var body apitypes.ProjectCreateRequest
+	if err := r.decode(&body); err != nil {
+		return nil, err
+	}
+	ref := strings.Trim(body.Repo, "/")
+	if host, path, ok := strings.Cut(ref, "/"); !ok || host == "" || !strings.Contains(path, "/") {
+		return nil, apierr.BadRequest("invalid_repo", "repo must be <forge host>/<owner>/<repo>, got %q", body.Repo)
+	}
+	if body.ProductionBranch != "" {
+		if err := projects.ValidBranch(body.ProductionBranch); err != nil {
+			return nil, err
+		}
+	}
+	u, err := a.prepareAccess(r.ctx(), body.ProductionAccess, body.PreviewAccess)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := a.Tokens.AdminRepo(r.ctx(), *pr.Account, ref)
+	if err != nil {
+		return nil, err
+	}
+	rr := projects.RepoRef{Forge: repo.Forge, RepoID: repo.ID, RepoPath: repo.Path, NamespaceID: repo.NamespaceID, NamespacePath: repo.NamespacePath}
+	by := accountRef(pr.Account)
+	p, err := a.Deploy.Register(r.ctx(), rr, strings.ToLower(body.Name), func(q *db.Queries, p db.Project) error {
+		if body.ProductionBranch != "" {
+			if _, err := projects.SetProductionBranch(r.ctx(), q, p, body.ProductionBranch, a.Now()); err != nil {
+				return err
+			}
+		}
+		return a.applyAccess(r.ctx(), q, p, u, by)
+	})
+	if err != nil {
+		return nil, err
+	}
+	a.Log.Info("project registered", "project", p.Name, "repo", p.Forge+"/"+p.RepoPath, "by", pr.Account.ID)
+	v, err := a.fullProjectView(r, p, forge.Admin)
+	if err != nil {
+		return nil, err
+	}
+	r.status = http.StatusCreated
+	return u.result(v), nil
+}

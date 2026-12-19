@@ -128,11 +128,11 @@ func (e Env) IDToken(ctx context.Context, audience string) (string, error) {
 		case GitHub:
 			return "", errors.New("no CI identity token available: add `permissions: id-token: write` to the workflow (fork PRs never get one)")
 		case Forgejo:
-			return "", errors.New("no CI identity token available: set `enable-openid-connect: true` (Forgejo ≥ 15) or `permissions: id-token: write` (Gitea), or use a deploy token")
+			return "", errors.New("no CI identity token available: set `enable-openid-connect: true` (Forgejo ≥ 15) or `permissions: id-token: write` (Gitea), or use a project token")
 		case GitLab:
 			return "", errors.New("no CI identity token: declare it with `id_tokens: FORGE_PAGES_ID_TOKEN: aud: <server URL>`")
 		}
-		return "", errors.New("no credentials: set FORGE_PAGES_TOKEN (deploy token) or FORGE_PAGES_ID_TOKEN")
+		return "", errors.New("no credentials: set FORGE_PAGES_TOKEN (project token) or FORGE_PAGES_ID_TOKEN")
 	}
 	u, err := url.Parse(reqURL)
 	if err != nil {
@@ -170,8 +170,11 @@ type Outputs struct {
 	URL         string
 	Project     string
 	Environment string
-	Deleted     bool
-	Warnings    []string
+	// Access is the environment's effective access mode after the deploy (public, private or
+	// password); empty from servers without protection.
+	Access   string
+	Deleted  bool
+	Warnings []string
 }
 
 // dotenvFile is the GitLab dotenv report written for later jobs (FORGE_PAGES_URL, …).
@@ -182,7 +185,7 @@ func (e Env) WriteOutputs(o Outputs) error {
 	switch {
 	case e.IsActions():
 		if p := e.Getenv("GITHUB_OUTPUT"); p != "" {
-			if err := appendFile(p, fmt.Sprintf("url=%s\nproject=%s\nenvironment=%s\n", o.URL, o.Project, o.Environment)); err != nil {
+			if err := appendFile(p, fmt.Sprintf("url=%s\nproject=%s\nenvironment=%s\naccess=%s\n", o.URL, o.Project, o.Environment, o.Access)); err != nil {
 				return err
 			}
 		}
@@ -196,7 +199,7 @@ func (e Env) WriteOutputs(o Outputs) error {
 }
 
 func writeDotenv(path string, o Outputs) error {
-	body := fmt.Sprintf("FORGE_PAGES_URL=%s\nFORGE_PAGES_PROJECT=%s\nFORGE_PAGES_ENVIRONMENT=%s\n", o.URL, o.Project, o.Environment)
+	body := fmt.Sprintf("FORGE_PAGES_URL=%s\nFORGE_PAGES_PROJECT=%s\nFORGE_PAGES_ENVIRONMENT=%s\nFORGE_PAGES_ACCESS=%s\n", o.URL, o.Project, o.Environment, o.Access)
 	return os.WriteFile(path, []byte(body), 0o600)
 }
 
@@ -207,6 +210,9 @@ func summary(o Outputs) string {
 		return b.String()
 	}
 	fmt.Fprintf(&b, "### forge-pages\n\n| | |\n|---|---|\n| Project | `%s` |\n| Environment | `%s` |\n| URL | %s |\n", o.Project, o.Environment, o.URL)
+	if o.Access != "" {
+		fmt.Fprintf(&b, "| Access | %s |\n", AccessLabel(o.Access))
+	}
 	for _, w := range o.Warnings {
 		fmt.Fprintf(&b, "\n> [!NOTE]\n> %s\n", w)
 	}
@@ -223,4 +229,18 @@ func appendFile(path, s string) error {
 		return err
 	}
 	return f.Close()
+}
+
+// AccessLabel describes an effective access mode for CI summaries and comments. It never includes a
+// password or a credential.
+func AccessLabel(mode string) string {
+	switch mode {
+	case "private":
+		return "🔒 private: sign in with the forge, repository read access required"
+	case "password":
+		return "🔑 password protected: ask the maintainers for the password"
+	case "public":
+		return "public"
+	}
+	return mode
 }

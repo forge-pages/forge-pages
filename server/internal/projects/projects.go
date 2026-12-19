@@ -54,7 +54,7 @@ func Resolve(ctx context.Context, q *db.Queries, ref string) (db.Project, error)
 }
 
 // Refresh records the repository's current path and namespace on its project, and returns the
-// project if there is one. Deploy tokens follow path changes within their original namespace.
+// project if there is one. Project tokens follow path changes within their original namespace.
 // Transfers require new tokens.
 func Refresh(ctx context.Context, q *db.Queries, r RepoRef, now time.Time) (p db.Project, found bool, err error) {
 	if r.RepoPath == "" || r.NamespaceID == "" || r.NamespacePath == "" {
@@ -83,7 +83,7 @@ type Observer struct {
 	Now   func() time.Time
 }
 
-// Observe refreshes the repository's project and deploy tokens and returns the project, if any.
+// Observe refreshes the repository's project and project tokens and returns the project, if any.
 // Failures are logged: the caller's action doesn't depend on them.
 func (o *Observer) Observe(ctx context.Context, r RepoRef) (db.Project, bool) {
 	p, found, err := Refresh(ctx, o.Store.Queries, r, o.Now())

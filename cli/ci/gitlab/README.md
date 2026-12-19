@@ -33,6 +33,6 @@ build:
 
 **Preview comment (optional):** add a masked CI/CD variable `FORGE_PAGES_GITLAB_TOKEN` with a project access token (`api` scope, Reporter or higher). Without it, a warning is printed and the MR widget still links the preview.
 
-The deploy job writes `forge-pages.env` (`FORGE_PAGES_URL`, `FORGE_PAGES_PROJECT`, `FORGE_PAGES_ENVIRONMENT`) as a dotenv report for later jobs.
+The deploy job writes `forge-pages.env` (`FORGE_PAGES_URL`, `FORGE_PAGES_PROJECT`, `FORGE_PAGES_ENVIRONMENT`, `FORGE_PAGES_ACCESS`) as a dotenv report for later jobs. `FORGE_PAGES_ACCESS` is `public`, `private` or `password`.
 
 Self-managed GitLab: mirror this project to your instance, or use the CLI directly (see the forge-pages CI guide).

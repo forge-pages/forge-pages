@@ -72,6 +72,9 @@ type Server struct {
 		TTL Duration `yaml:"ttl"`
 	} `yaml:"sessions"`
 
+	// Access holds the viewer protection defaults and limits (spec 11).
+	Access Access `yaml:"access"`
+
 	Domains struct {
 		RecheckInterval Duration `yaml:"recheck_interval"`
 		DetachAfter     Duration `yaml:"detach_after"`
@@ -98,6 +101,31 @@ type Server struct {
 	encryptionKey []byte
 	publicURL     *url.URL
 	tlsSection    bool // the file has a tls section, even an empty one
+}
+
+// Access modes a server default can have.
+const (
+	AccessPublic  = "public"
+	AccessPrivate = "private"
+)
+
+// Access configures environment protection (spec 5.1 "viewer settings", spec 11). Server defaults
+// impose no restriction on project or PR overrides.
+type Access struct {
+	Production struct {
+		Default string `yaml:"default"`
+	} `yaml:"production"`
+	Previews struct {
+		Default string `yaml:"default"`
+	} `yaml:"previews"`
+	Sessions struct {
+		Password Duration `yaml:"password"`
+		OAuth    Duration `yaml:"oauth"`
+	} `yaml:"sessions"`
+	PasswordAttempts struct {
+		PerIPAndPolicyPerMinute int `yaml:"per_ip_and_policy_per_minute"`
+		PerIPPerMinute          int `yaml:"per_ip_per_minute"`
+	} `yaml:"password_attempts"`
 }
 
 // TLS configures the managed certificates (spec 10).
@@ -132,7 +160,7 @@ type Forge struct {
 	URL        string `yaml:"url"`     // default https://<host>
 	APIURL     string `yaml:"api_url"` // default per type
 	OIDCIssuer string `yaml:"oidc_issuer"`
-	OIDC       *bool  `yaml:"oidc"` // false: no CI identity tokens (deploy tokens only)
+	OIDC       *bool  `yaml:"oidc"` // false: no CI identity tokens (project tokens only)
 	OAuth      OAuth  `yaml:"oauth"`
 }
 
@@ -194,6 +222,12 @@ func Defaults() *Server {
 	c.Production.KeepDeployments = 3
 	c.Previews.TTL = Duration(14 * 24 * time.Hour)
 	c.Sessions.TTL = Duration(2160 * time.Hour)
+	c.Access.Production.Default = AccessPublic
+	c.Access.Previews.Default = AccessPublic
+	c.Access.Sessions.Password = Duration(7 * 24 * time.Hour)
+	c.Access.Sessions.OAuth = Duration(7 * 24 * time.Hour)
+	c.Access.PasswordAttempts.PerIPAndPolicyPerMinute = 5
+	c.Access.PasswordAttempts.PerIPPerMinute = 30
 	c.Domains.RecheckInterval = Duration(6 * time.Hour)
 	c.Domains.DetachAfter = Duration(7 * 24 * time.Hour)
 	c.Domains.MaxPerProject = 5
@@ -425,6 +459,8 @@ func (c *Server) normalize() {
 		c.OIDC.Audience = c.PublicURL
 	}
 	c.Log.Level = strings.ToLower(c.Log.Level)
+	c.Access.Production.Default = strings.ToLower(strings.TrimSpace(c.Access.Production.Default))
+	c.Access.Previews.Default = strings.ToLower(strings.TrimSpace(c.Access.Previews.Default))
 	for i := range c.Forges {
 		f := &c.Forges[i]
 		f.Host = strings.ToLower(strings.TrimSpace(f.Host))
@@ -564,6 +600,7 @@ func (c *Server) validate() []string {
 			add("forge %q has OAuth login configured, so encryption_key or encryption_key_file is required", f.Host)
 		}
 	}
+	errs = append(errs, c.validateAccess()...)
 	if c.Domains.MaxPerProject < 1 {
 		add("domains.max_per_project must be at least 1")
 	}
@@ -571,6 +608,30 @@ func (c *Server) validate() []string {
 		if net.ParseIP(a) == nil {
 			add("domains.server_addresses: %q is not an IP address", a)
 		}
+	}
+	return errs
+}
+
+// validateAccess checks the protection defaults: only public and private can be server defaults.
+func (c *Server) validateAccess() []string {
+	var errs []string
+	for _, d := range []struct{ name, value string }{
+		{"access.production.default", c.Access.Production.Default},
+		{"access.previews.default", c.Access.Previews.Default},
+	} {
+		switch d.value {
+		case AccessPublic, AccessPrivate:
+		case "password":
+			errs = append(errs, fmt.Sprintf("%s can't be password: a server default has no password; use public or private, and set passwords per project", d.name))
+		default:
+			errs = append(errs, fmt.Sprintf("%s must be public or private, got %q", d.name, d.value))
+		}
+	}
+	if c.Access.Sessions.Password <= 0 || c.Access.Sessions.OAuth <= 0 {
+		errs = append(errs, "access.sessions.password and access.sessions.oauth must be positive durations")
+	}
+	if c.Access.PasswordAttempts.PerIPAndPolicyPerMinute < 1 || c.Access.PasswordAttempts.PerIPPerMinute < 1 {
+		errs = append(errs, "access.password_attempts limits must be positive")
 	}
 	return errs
 }

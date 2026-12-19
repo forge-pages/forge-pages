@@ -42,6 +42,7 @@ type Info struct {
 	URL         string
 	Project     string
 	Environment string
+	Access      string // effective access mode; empty from servers without protection
 	SHA         string
 	Time        time.Time
 	Notes       []string
@@ -59,6 +60,9 @@ func Body(i Info) string {
 	fmt.Fprintf(&b, "**forge-pages preview:** %s\n\n", i.URL)
 	b.WriteString("| | |\n|---|---|\n")
 	fmt.Fprintf(&b, "| Project | `%s` |\n", i.Project)
+	if i.Access != "" {
+		fmt.Fprintf(&b, "| Access | %s |\n", cienv.AccessLabel(i.Access))
+	}
 	if i.SHA != "" {
 		fmt.Fprintf(&b, "| Commit | `%s` |\n", format.ShortSHA(i.SHA))
 	}
