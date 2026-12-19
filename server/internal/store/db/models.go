@@ -4,6 +4,19 @@
 
 package db
 
+type AccessPolicy struct {
+	ID            int64
+	ProjectID     int64
+	Target        string
+	PreviewNumber int64
+	Mode          string
+	PasswordHash  *string
+	Revision      string
+	PendingUntil  *int64
+	CreatedAt     int64
+	UpdatedAt     int64
+}
+
 type Account struct {
 	ID        int64
 	Name      string
@@ -12,19 +25,20 @@ type Account struct {
 }
 
 type DeployToken struct {
-	ID              int64
-	TokenHash       string
-	Forge           string
-	ForgeRepoID     string
-	RepoPath        string
-	NamespaceID     string
-	NamespacePath   string
-	Description     string
-	AllowProduction int64
-	CreatedBy       int64
-	CreatedAt       int64
-	ExpiresAt       *int64
-	LastUsedAt      *int64
+	ID            int64
+	TokenHash     string
+	Forge         string
+	ForgeRepoID   string
+	RepoPath      string
+	NamespaceID   string
+	NamespacePath string
+	Description   string
+	CreatedBy     int64
+	CreatedAt     int64
+	ExpiresAt     *int64
+	LastUsedAt    *int64
+	Scopes        string
+	PreviewNumber *int64
 }
 
 type Deployment struct {
@@ -183,4 +197,81 @@ type TLSCleanup struct {
 	LastError      string
 	NextAttemptAt  int64
 	CreatedAt      int64
+}
+
+type ViewerBrowser struct {
+	ID        int64
+	TokenHash string
+	CreatedAt int64
+	ExpiresAt int64
+}
+
+type ViewerIdentity struct {
+	ID           int64
+	BrowserID    int64
+	Forge        string
+	ForgeUserID  string
+	Username     string
+	AccessToken  []byte
+	RefreshToken []byte
+	TokenExpiry  *int64
+	CreatedAt    int64
+	ExpiresAt    int64
+}
+
+type ViewerLogoutTicket struct {
+	ID        string
+	SessionID int64
+	CreatedAt int64
+	ExpiresAt int64
+}
+
+type ViewerPasswordGrant struct {
+	ID        int64
+	BrowserID int64
+	ProjectID int64
+	PolicyKey string
+	CreatedAt int64
+	ExpiresAt int64
+}
+
+type ViewerPolicyLogout struct {
+	BrowserID int64
+	PolicyKey string
+	CreatedAt int64
+}
+
+type ViewerSession struct {
+	ID              int64
+	TokenHash       string
+	Host            string
+	ProjectID       int64
+	PreviewNumber   int64
+	PolicyKey       string
+	BrowserID       int64
+	PasswordGrantID *int64
+	IdentityID      *int64
+	CreatedAt       int64
+	ExpiresAt       int64
+}
+
+type ViewerTransaction struct {
+	ID                  string
+	BindingHash         string
+	BrowserHash         *string
+	Host                string
+	ProjectID           int64
+	PreviewNumber       int64
+	ReturnPath          string
+	OauthState          *string
+	PkceVerifier        *string
+	OauthReturn         []byte
+	CodeHash            *string
+	CodeExpiresAt       *int64
+	CodePolicyKey       *string
+	CodeBrowserID       *int64
+	CodePasswordGrantID *int64
+	CodeIdentityID      *int64
+	CreatedAt           int64
+	ExpiresAt           int64
 }

@@ -1,5 +1,5 @@
-# .woodpecker/pages.yml: generic CI with a deploy token.
-# Create it with: git pages token create <host>/<owner>/<repo> [--allow-production]
+# .woodpecker/pages.yml: generic CI with a project token.
+# Create it with: git pages token create <host>/<owner>/<repo> --scope preview:deploy --scope production:deploy
 # and store it as the Woodpecker secret `forge_pages_token`.
 when:
   - event: push

@@ -89,6 +89,7 @@ type action struct {
 	key, help string
 	needRow   bool
 	input     func(r row) (prompt, initial string) // asks for a value first (an empty prompt uses initial as is)
+	secret    bool                                 // the input is a password: never echoed
 	confirm   func(r row, input string) string     // asks y/N first
 	run       func(ctx context.Context, r row, input string) (result, error)
 }
@@ -559,6 +560,10 @@ func (m *model) trigger(st *screenState, a action) tea.Cmd {
 			return m.proceed(p)
 		}
 		d := newInputDialog(p, prompt, initial)
+		if a.secret {
+			d.input.EchoMode = textinput.EchoPassword
+			d.input.EchoCharacter = '•'
+		}
 		m.dialog = d
 		return d.input.Focus()
 	}

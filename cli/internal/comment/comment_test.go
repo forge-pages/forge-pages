@@ -54,6 +54,26 @@ func TestUpsertPages(t *testing.T) {
 	}
 }
 
+func TestBodyAccess(t *testing.T) {
+	for mode, want := range map[string]string{
+		"private":  "| Access | 🔒 private: sign in with the forge",
+		"password": "| Access | 🔑 password protected: ask the maintainers for the password |",
+		"public":   "| Access | public |",
+	} {
+		b := Body(Info{URL: "https://pr-1.docs.example.com", Project: "docs", Environment: "pr-1", Access: mode})
+		if !strings.Contains(b, want) {
+			t.Errorf("%s: %q", mode, b)
+		}
+		// The comment links the clean URL only: no codes, tokens or passwords.
+		if strings.Contains(b, "?") || strings.Contains(b, "fp_") {
+			t.Errorf("%s: credentials in %q", mode, b)
+		}
+	}
+	if b := Body(Info{URL: "https://x", Project: "docs"}); strings.Contains(b, "Access") {
+		t.Errorf("an older server's result shows access: %q", b)
+	}
+}
+
 func TestBodyShortensSHA(t *testing.T) {
 	if b := Body(Info{SHA: "0123456789abcdef0123"}); !strings.Contains(b, "`0123456789ab`") {
 		t.Fatal(b)

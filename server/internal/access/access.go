@@ -1,0 +1,391 @@
+// Package access stores and resolves the live protection policies of environments (spec 11.1,
+// 11.2, ADR-0011). Policies are kept apart from deployments and resolved on every request, so a
+// change applies without a deployment and an upload can't undo it.
+package access
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access/passwords"
+	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/secretbox"
+	"github.com/forge-pages/forge-pages/server/internal/store"
+	"github.com/forge-pages/forge-pages/server/internal/store/db"
+)
+
+// Modes and sources, see apitypes.
+const (
+	Inherit  = apitypes.AccessInherit
+	Public   = apitypes.AccessPublic
+	Private  = apitypes.AccessPrivate
+	Password = apitypes.AccessPassword
+
+	SourceServer  = apitypes.AccessSourceServer
+	SourceProject = apitypes.AccessSourceProject
+	SourcePreview = apitypes.AccessSourcePreview
+)
+
+// Targets of access_policies rows.
+const (
+	TargetProduction = "production" // the project's production
+	TargetPreviews   = "previews"   // the project's preview default
+	TargetPreview    = "preview"    // one pull/merge request
+)
+
+// MaxPreview is the highest PR number a preview host can carry (hosts.Parse).
+const MaxPreview = 9_999_999_999
+
+// Defaults are the server's default modes (public or private).
+type Defaults struct {
+	Production string
+	Previews   string
+}
+
+// Policy is the effective protection of an environment.
+type Policy struct {
+	Mode   string           // Public, Private or Password
+	Source string           // SourceServer, SourceProject or SourcePreview
+	Row    *db.AccessPolicy // the row that decides it; nil for a server default
+	// serverTarget is TargetProduction or TargetPreviews for a server default.
+	serverTarget string
+}
+
+// Protected reports whether the environment needs credentials.
+func (p Policy) Protected() bool { return p.Mode != Public }
+
+// Key identifies the policy and its revision, scoped to the project for server defaults. Grants
+// record it, and are only accepted while the environment still resolves to the same key: a
+// rewritten, rotated, reset or recreated policy has another one.
+func (p Policy) Key(projectStableID string) string {
+	if p.Row != nil {
+		return "r:" + p.Row.Revision
+	}
+	return "s:" + projectStableID + ":" + p.serverTarget + ":" + p.Mode
+}
+
+// Resolve picks an environment's effective policy (preview 0: production) from the project's
+// policy rows: production → server production default; a PR → its override → the project's preview
+// default → the server preview default.
+func Resolve(d Defaults, rows []db.AccessPolicy, preview int) Policy {
+	find := func(target string, n int) *db.AccessPolicy {
+		for i := range rows {
+			if rows[i].Target == target && rows[i].PreviewNumber == int64(n) {
+				return &rows[i]
+			}
+		}
+		return nil
+	}
+	if preview == 0 {
+		if r := find(TargetProduction, 0); r != nil {
+			return Policy{Mode: r.Mode, Source: SourceProject, Row: r}
+		}
+		return Policy{Mode: d.Production, Source: SourceServer, serverTarget: TargetProduction}
+	}
+	if r := find(TargetPreview, preview); r != nil {
+		return Policy{Mode: r.Mode, Source: SourcePreview, Row: r}
+	}
+	return previewDefault(d, find(TargetPreviews, 0))
+}
+
+func previewDefault(d Defaults, r *db.AccessPolicy) Policy {
+	if r != nil {
+		return Policy{Mode: r.Mode, Source: SourceProject, Row: r}
+	}
+	return Policy{Mode: d.Previews, Source: SourceServer, serverTarget: TargetPreviews}
+}
+
+// Service manages policies.
+type Service struct {
+	Store *store.Store
+	Cfg   *config.Server
+	Log   *slog.Logger
+	Now   func() time.Time
+	// HashParams overrides the Argon2id parameters (tests). Nil: passwords.Default.
+	HashParams *passwords.Params
+}
+
+// Defaults returns the server's default modes.
+func (s *Service) Defaults() Defaults {
+	return Defaults{Production: s.Cfg.Access.Production.Default, Previews: s.Cfg.Access.Previews.Default}
+}
+
+// Environment returns the live policy of a project's production (preview 0) or of one preview.
+func (s *Service) Environment(ctx context.Context, q *db.Queries, projectID int64, preview int) (Policy, error) {
+	rows, err := q.ListEnvironmentAccessPolicies(ctx, db.ListEnvironmentAccessPoliciesParams{ProjectID: projectID, PreviewNumber: int64(preview)})
+	if err != nil {
+		return Policy{}, err
+	}
+	return Resolve(s.Defaults(), rows, preview), nil
+}
+
+// EffectiveMode returns an environment's effective mode.
+func (s *Service) EffectiveMode(ctx context.Context, projectID int64, preview int) (string, error) {
+	p, err := s.Environment(ctx, s.Store.Queries, projectID, preview)
+	return p.Mode, err
+}
+
+// Update is a validated access update with its password already hashed.
+type Update struct {
+	Mode      string
+	hash      string
+	Generated string // the password the server generated, shown once
+}
+
+// Prepare validates an update and hashes its password. It runs before the transaction that applies
+// the update, because hashing is slow.
+func (s *Service) Prepare(ctx context.Context, u apitypes.AccessUpdate) (Update, error) {
+	if !apitypes.ValidAccessMode(u.Mode) {
+		return Update{}, apierr.BadRequest("invalid_access_mode", "access mode must be inherit, public, private or password, got %q", u.Mode)
+	}
+	out := Update{Mode: u.Mode}
+	if u.Mode != Password {
+		if u.Password != "" || u.GeneratePassword {
+			return out, apierr.BadRequest("password_not_allowed", "only access mode password takes a password")
+		}
+		return out, nil
+	}
+	pw := u.Password
+	switch {
+	case pw != "" && u.GeneratePassword:
+		return out, apierr.BadRequest("conflicting_password_sources", "give a password or ask for a generated one, not both")
+	case u.GeneratePassword:
+		pw = passwords.Generate()
+		out.Generated = pw
+	case pw == "":
+		return out, apierr.BadRequest("password_required", "access mode password needs a new password").
+			WithHint("Give one, or ask the server to generate one (--generate-password).")
+	default:
+		if err := passwords.Validate(pw); err != nil {
+			return out, err
+		}
+	}
+	params := passwords.Default
+	if s.HashParams != nil {
+		params = *s.HashParams
+	}
+	var err error
+	out.hash, err = passwords.HashWith(ctx, pw, params)
+	return out, err
+}
+
+// Target is one policy slot of a project.
+type Target struct {
+	Kind    string // TargetProduction, TargetPreviews or TargetPreview
+	Preview int    // the PR of a TargetPreview
+}
+
+// ValidPreview checks the number of a PR policy.
+func ValidPreview(n int64) error {
+	if n <= 0 || n > MaxPreview {
+		return apierr.BadRequest("invalid_preview", "the pull/merge request number must be between 1 and %d", int64(MaxPreview))
+	}
+	return nil
+}
+
+// effective is the policy a target's grants are bound to. For the preview default it is the policy
+// of a PR without an override.
+func (s *Service) effective(ctx context.Context, q *db.Queries, projectID int64, t Target) (Policy, error) {
+	if t.Kind == TargetPreviews {
+		r, err := q.GetAccessPolicy(ctx, db.GetAccessPolicyParams{ProjectID: projectID, Target: TargetPreviews})
+		if store.IsNotFound(err) {
+			return previewDefault(s.Defaults(), nil), nil
+		}
+		if err != nil {
+			return Policy{}, err
+		}
+		return previewDefault(s.Defaults(), &r), nil
+	}
+	return s.Environment(ctx, q, projectID, t.Preview)
+}
+
+// Apply writes an update in the caller's transaction. Grants of the policy it replaces end in the
+// same transaction: a rotated password, a mode change or a reset never leaves an old grant valid.
+// by names the account for the log.
+func (s *Service) Apply(ctx context.Context, q *db.Queries, p db.Project, t Target, u Update, by string) error {
+	key := db.GetAccessPolicyParams{ProjectID: p.ID, Target: t.Kind, PreviewNumber: int64(t.Preview)}
+	before, err := s.effective(ctx, q, p.ID, t)
+	if err != nil {
+		return err
+	}
+	old, err := q.GetAccessPolicy(ctx, key)
+	exists := err == nil
+	if err != nil && !store.IsNotFound(err) {
+		return err
+	}
+	now := s.Now()
+	switch {
+	case u.Mode == Inherit:
+		if exists {
+			if _, err := q.DeleteAccessPolicy(ctx, db.DeleteAccessPolicyParams(key)); err != nil {
+				return err
+			}
+		}
+	case exists && old.Mode == u.Mode && u.Mode != Password:
+		// Unchanged: grants stay valid.
+	default:
+		var pending *int64
+		if t.Kind == TargetPreview {
+			if _, err := q.GetPreview(ctx, db.GetPreviewParams{ProjectID: p.ID, Number: int64(t.Preview)}); store.IsNotFound(err) {
+				pending = store.Ptr(now.Add(s.Cfg.Previews.TTL.D()).Unix())
+			} else if err != nil {
+				return err
+			}
+		}
+		var hash *string
+		if u.Mode == Password {
+			if u.hash == "" {
+				return errors.New("access: password update without a hash")
+			}
+			hash = &u.hash
+		}
+		created := now.Unix()
+		if exists {
+			created = old.CreatedAt
+		}
+		if _, err := q.UpsertAccessPolicy(ctx, db.UpsertAccessPolicyParams{
+			ProjectID: p.ID, Target: t.Kind, PreviewNumber: int64(t.Preview), Mode: u.Mode, PasswordHash: hash,
+			Revision: secretbox.RandomID(16), PendingUntil: pending, CreatedAt: created, UpdatedAt: now.Unix(),
+		}); err != nil {
+			return err
+		}
+	}
+	after, err := s.effective(ctx, q, p.ID, t)
+	if err != nil {
+		return err
+	}
+	if oldKey := before.Key(p.StableID); oldKey != after.Key(p.StableID) {
+		if err := s.revokeReplaced(ctx, q, p, t, before, oldKey); err != nil {
+			return err
+		}
+	}
+	attrs := []any{"project", p.Name, "target", t.Kind, "mode", u.Mode, "effective", after.Mode, "by", by}
+	if t.Kind == TargetPreview {
+		attrs = append(attrs, "preview", t.Preview)
+	}
+	s.Log.Info("access policy changed", attrs...)
+	if u.Mode == Password {
+		s.Log.Info("access password set", append(attrs[:6:6], "generated", u.Generated != "", "by", by)...)
+	}
+	return nil
+}
+
+// revokeReplaced ends the authorizations an update took away. A policy that only this target used
+// (production, the preview default for its inheritors, a PR's own override) is revoked everywhere.
+// A PR that leaves a policy it shared with other PRs by getting its own override only loses its own
+// local sessions: the siblings and the shared central password grants stay valid.
+func (s *Service) revokeReplaced(ctx context.Context, q *db.Queries, p db.Project, t Target, before Policy, oldKey string) error {
+	if t.Kind == TargetPreview && before.Source != SourcePreview {
+		_, err := q.DeleteEnvironmentPolicySessions(ctx, db.DeleteEnvironmentPolicySessionsParams{
+			ProjectID: p.ID, PreviewNumber: int64(t.Preview), PolicyKey: oldKey,
+		})
+		return err
+	}
+	return RevokeGrants(ctx, q, oldKey)
+}
+
+// RevokeGrants ends every viewer session and central password grant issued for a policy key.
+func RevokeGrants(ctx context.Context, q *db.Queries, key string) error {
+	if _, err := q.DeleteViewerSessionsByPolicy(ctx, key); err != nil {
+		return err
+	}
+	_, err := q.DeleteViewerPasswordGrantsByPolicy(ctx, key)
+	return err
+}
+
+// DeletePreviewState removes what belongs to one PR besides its deployments: its policy override and
+// the grants issued for it, viewer sessions on its host and the project tokens bound to it (spec
+// 11.2). A reopened PR starts with inheritance.
+func DeletePreviewState(ctx context.Context, q *db.Queries, p db.Project, n int) error {
+	row, err := q.DeleteAccessPolicy(ctx, db.DeleteAccessPolicyParams{ProjectID: p.ID, Target: TargetPreview, PreviewNumber: int64(n)})
+	switch {
+	case err == nil:
+		if err := RevokeGrants(ctx, q, Policy{Row: &row}.Key(p.StableID)); err != nil {
+			return err
+		}
+	case !store.IsNotFound(err):
+		return err
+	}
+	if _, err := q.DeleteEnvironmentViewerSessions(ctx, db.DeleteEnvironmentViewerSessionsParams{ProjectID: p.ID, PreviewNumber: int64(n)}); err != nil {
+		return err
+	}
+	_, err = q.DeletePreviewDeployTokens(ctx, db.DeletePreviewDeployTokensParams{Forge: p.Forge, ForgeRepoID: p.ForgeRepoID, PreviewNumber: store.Ptr(int64(n))})
+	return err
+}
+
+// GC removes PR overrides that never saw a deployment within the preview TTL, with their grants and
+// PR-bound tokens, and PR-bound tokens whose PR never deployed.
+func (s *Service) GC(ctx context.Context) {
+	now := s.Now()
+	expired, err := s.Store.ListExpiredPendingAccessPolicies(ctx, store.Ptr(now.Unix()))
+	if err != nil {
+		s.Log.Error("gc: listing pending access policies", "err", err)
+	}
+	for _, row := range expired {
+		err := s.Store.Tx(ctx, func(q *db.Queries) error {
+			cur, err := q.GetAccessPolicy(ctx, db.GetAccessPolicyParams{ProjectID: row.ProjectID, Target: TargetPreview, PreviewNumber: row.PreviewNumber})
+			if store.IsNotFound(err) || err == nil && (cur.PendingUntil == nil || *cur.PendingUntil >= now.Unix()) {
+				return nil // deployed or rewritten meanwhile
+			}
+			if err != nil {
+				return err
+			}
+			p, err := q.GetProject(ctx, row.ProjectID)
+			if err != nil {
+				return err
+			}
+			return DeletePreviewState(ctx, q, p, int(row.PreviewNumber))
+		})
+		if err != nil {
+			s.Log.Error("gc: removing a pending access policy", "project_id", row.ProjectID, "preview", row.PreviewNumber, "err", err)
+		} else {
+			s.Log.Info("gc: pending preview access expired", "project_id", row.ProjectID, "preview", row.PreviewNumber)
+		}
+	}
+	if n, err := s.Store.DeleteOrphanPreviewTokens(ctx, now.Add(-s.Cfg.Previews.TTL.D()).Unix()); err != nil {
+		s.Log.Error("gc: removing PR-bound tokens", "err", err)
+	} else if n > 0 {
+		s.Log.Info("gc: PR-bound project tokens of PRs that never deployed revoked", "count", n)
+	}
+}
+
+// View describes one target for the API. rows are the project's policy rows.
+func (s *Service) View(rows []db.AccessPolicy, t Target) apitypes.EnvironmentAccess {
+	var row *db.AccessPolicy
+	for i := range rows {
+		if rows[i].Target == t.Kind && rows[i].PreviewNumber == int64(t.Preview) {
+			row = &rows[i]
+		}
+	}
+	var eff Policy
+	switch t.Kind {
+	case TargetPreviews:
+		eff = previewDefault(s.Defaults(), row)
+	case TargetPreview:
+		eff = Resolve(s.Defaults(), rows, t.Preview)
+	default:
+		eff = Resolve(s.Defaults(), rows, 0)
+	}
+	v := apitypes.EnvironmentAccess{Configured: Inherit, Effective: eff.Mode, Source: eff.Source}
+	if row != nil {
+		v.Configured = row.Mode
+		v.UpdatedAt = tsp(&row.UpdatedAt)
+		if row.PendingUntil != nil {
+			v.Pending = true
+			v.PendingExpiresAt = tsp(row.PendingUntil)
+		}
+	}
+	return v
+}
+
+func tsp(v *int64) *time.Time {
+	if v == nil {
+		return nil
+	}
+	t := time.Unix(*v, 0).UTC()
+	return &t
+}

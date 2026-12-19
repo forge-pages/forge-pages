@@ -105,6 +105,36 @@ Before the first rollout, confirm the local ACME job passes on hosted CI. Separa
 
 Coordinate publication of `infrastructure/` with the release because pushes to main mirror it to the public Compose repository. Follow the [first upgrade procedure](#first-upgrade-to-managed-tls), verify live URLs and logs, and remove planned-feature notices only once shipped.
 
-## Planned protection upgrade
+## Protection upgrade
 
-Use the [protection guide](protection.md) when the feature ships. Back up the database and configuration. Automatic migrations preserve existing URLs, public access under unchanged defaults and deployment credentials. No additional OAuth callback is required. Update scripts that create tokens before upgrading the CLI. Check inherited policies before setting either server default to private, as existing sites follow that change immediately.
+The protection release lets projects make production and previews [private or password protected](protection.md). The upgrade needs no configuration change and no new OAuth callback: viewer sign-in reuses each forge's OAuth app and its `/auth/<forge>/callback` URL. Migrations keep URLs, public access and every deploy token's secret and deploy rights (as `preview:deploy`, plus `production:deploy` where production was allowed). Tokens get no read access.
+
+1. Make and verify a backup (`./fp-infra backup`, then `backup-verify`). Keep the previous release tag.
+2. Update scripts that create tokens: `--allow-production` is removed (use `--scope preview:deploy --scope production:deploy`). Upgrade CLIs and CI images together with the server.
+3. Run `./fp-infra update <tag>`. Then open an existing site and a preview and check they are still public, and that `git pages token list <project>` shows the expected scopes.
+4. Register a test project with `git pages project create <host>/<owner>/<repo> --preview-access private` and deploy a preview to check sign-in before relying on it.
+
+The binary embeds the sign-in page under `/auth/viewer/` on the public URL: no Node.js or external assets are needed at runtime.
+
+### Server defaults
+
+All settings are optional ([reference](../spec/05-configuration.md#planned-viewer-settings)):
+
+```yaml
+access:
+  production: { default: public } # public or private
+  previews: { default: public } # public or private
+  sessions: { password: 7d, oauth: 7d } # how long a viewer stays signed in
+  password_attempts: { per_ip_and_policy_per_minute: 5, per_ip_per_minute: 30 }
+```
+
+A default applies to every environment without its own setting, immediately and without redeploying. Check `git pages project access <project>` for inherited environments before switching a default to `private`. Repository admins can still make their production or previews public or password protected.
+
+### Rolling back
+
+The previous release ignores protection and serves every site publicly. Never roll back while traffic reaches protected content.
+
+1. Block public traffic to the server (stop it, or close ports 80/443 at the firewall).
+2. Restore a verified pre-upgrade backup of database, configuration and deployments with the previous release (`./fp-infra backup-restore`, then `./fp-infra update <previous tag>`).
+3. Before reopening traffic, delete protected content (`git pages preview delete`, `git pages project delete`) or protect it externally, for example with a proxy in front of the affected hostnames.
+4. Project tokens revoked since the backup are valid again in the restored database: revoke them again. Tokens created since the backup are lost; recreate them.

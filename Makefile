@@ -28,9 +28,9 @@ COMPOSE_ALL := docker compose -f compose-dev.yml -f compose-server.yml
 TOOL := go tool -modfile=tools/go.mod
 FUZZTIME ?= 30s
 
-.PHONY: help dev-deps dev-deps-forgejo dev-down run run-container fakeforge deploy-example deploy-preview \
-        test test-acme e2e fuzz lint lint-go format-check fmt generate check-generated sqlc man \
-        build build-cli build-server build-fakeforge image image-server image-cli clean clean-data
+.PHONY: help dev-deps dev-deps-forgejo dev-down run run-container web-dev fakeforge deploy-example deploy-preview \
+        test test-acme test-web e2e fuzz lint lint-go format-check fmt generate check-generated sqlc man \
+        web-deps web build build-cli build-server build-fakeforge image image-server image-cli clean clean-data
 
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*## "} /^[a-z0-9-]+:.*## /{printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -47,11 +47,14 @@ dev-deps-forgejo: ## Start dependencies + local Forgejo, seed it and register it
 dev-down: ## Stop all dev containers
 	$(COMPOSE_ALL) --profile forgejo --profile forgejo-runner --profile gitlab --profile cli down
 
-run: ## Run the server on the host (dev config, devseed; loads dev/forgejo.local.env if present)
+run: web ## Run the server on the host (dev config, devseed; loads dev/forgejo.local.env if present)
 	$(LOAD_FORGEJO_ENV) go run -tags $(DEV_TAGS) ./server/cmd/forge-pages-server --config $(DEV_CONFIG)
 
 run-container: ## Run dependencies + containerised server
 	$(COMPOSE_ALL) up --build
+
+web-dev: web-deps ## Serve the viewer UI with live reload on :4200, proxying the API to `make run` (:8080)
+	pnpm --filter web start
 
 fakeforge: ## Run the fake forge on the host (:9000)
 	go run ./dev/fakeforge/cmd/fakeforge
@@ -64,14 +67,17 @@ deploy-preview: ## Deploy examples/spa as preview #1 (http://pr-1.docs.pages.loc
 
 # ── tests and checks ─────────────────────────────────────────────────────────────────────────────
 
-test: ## Unit + integration tests, with and without the devseed tag
-	go test -race ./...
+test: web ## Unit + integration tests, with and without the devseed tag (embeds a fresh viewer UI build)
+	VIEWERUI_REQUIRE=1 go test -race ./...
 	go test -race -tags $(DEV_TAGS) ./...
 
 test-acme: ## Certificate tests against a local ACME server and DNS (part of `make test`; ACME_REQUIRE=1 fails instead of skipping)
 	go test -race -count=1 ./server/internal/tlsprovider/...
 
-e2e: ## End-to-end tests (needs `make dev-deps-forgejo`; E2E_REQUIRE=1 fails instead of skipping)
+test-web: web-deps ## Viewer UI unit tests (Vitest)
+	pnpm --filter web test
+
+e2e: web ## End-to-end tests (needs `make dev-deps-forgejo`; E2E_REQUIRE=1 fails instead of skipping)
 	$(LOAD_FORGEJO_ENV) go test -tags e2e -count=1 -v ./server/e2e/...
 
 fuzz: ## Run each fuzz target for FUZZTIME (default 30s)
@@ -110,6 +116,12 @@ man: ## Generate the forge-pages(1) man pages into ./man
 
 # ── builds ───────────────────────────────────────────────────────────────────────────────────────
 
+web-deps: ## Install the pnpm workspace (viewer UI and tooling) from the lockfile
+	pnpm install --frozen-lockfile
+
+web: web-deps ## Build the viewer UI into server/internal/viewerui/dist/app (embedded by the server)
+	pnpm --filter web build
+
 build: build-cli build-server ## Build release-mode binaries (no devseed) into ./dist
 
 build-cli: ## Build the CLI (forge-pages, git-pages, fp) into ./dist
@@ -117,7 +129,7 @@ build-cli: ## Build the CLI (forge-pages, git-pages, fp) into ./dist
 	ln -sf forge-pages dist/git-pages
 	ln -sf forge-pages dist/fp
 
-build-server: ## Build the server (forge-pages-server) into ./dist
+build-server: web ## Build the server (forge-pages-server) into ./dist
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/forge-pages-server ./server/cmd/forge-pages-server
 
 build-fakeforge: ## Build the fake forge (dev only) into ./dist/dev
@@ -132,7 +144,7 @@ image-cli: ## Build the CLI image (CLI_IMAGE)
 	docker build --build-arg LDFLAGS="$(LDFLAGS)" -f cli/Dockerfile -t $(CLI_IMAGE) .
 
 clean: ## Remove build output (keeps the dev data in ./.data)
-	$(RM) -r dist man
+	$(RM) -r dist man server/internal/viewerui/dist/app web/.angular
 
 clean-data: ## Delete the dev data (./.data, shared by `make run` and `make run-container`)
 	$(RM) -r .data

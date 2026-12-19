@@ -501,7 +501,7 @@ func TestAuthorizationIsRepeatedAfterTheWait(t *testing.T) {
 		}
 		tok, err := f.Store.CreateDeployToken(ctx, db.CreateDeployTokenParams{
 			TokenHash: "h", Forge: "forge.example", ForgeRepoID: "1", RepoPath: "acme/docs", NamespaceID: "7", NamespacePath: "acme",
-			AllowProduction: 1, CreatedBy: acc.ID,
+			Scopes: "preview:deploy production:deploy", CreatedBy: acc.ID,
 		})
 		if err != nil {
 			t.Fatal(err)

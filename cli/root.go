@@ -34,6 +34,8 @@ type Globals struct {
 	// Choose replaces the terminal picker for missing arguments. Setting it also makes prompts
 	// available without a terminal (tests).
 	Choose func(prompt string, choices []Choice) (string, error)
+	// ReadSecret replaces reading a password without echo from the terminal (tests).
+	ReadSecret func(prompt string) (string, error)
 
 	creds  *session
 	prompt *prompter

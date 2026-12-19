@@ -65,6 +65,10 @@ type Repo struct {
 	NamespaceID   string
 	NamespacePath string
 	Permission    Permission
+	// ExplicitRead is evidence that the caller reads the repository through ownership, direct
+	// collaboration or inherited team or group access, never through visibility (spec 11.3). Only
+	// RepoAccess sets it; an ordinary lookup leaves it false.
+	ExplicitRead bool
 }
 
 // ErrNotFound means the forge returned 404 (or the caller can't see the object).
@@ -90,7 +94,14 @@ type Forge interface {
 	IsNamespaceAdmin(ctx context.Context, token string, u User, ns Namespace) (bool, error)
 	RepoByPath(ctx context.Context, token, path string) (Repo, error)
 	RepoByID(ctx context.Context, token, id string) (Repo, error)
+	// RepoAccess is RepoByID for a viewer: it also establishes ExplicitRead for user u, the owner of
+	// token, asking the forge for more only when the permission alone isn't evidence. ErrNotFound
+	// means the user can't see the repository, ErrUnauthorized that the token is no longer valid.
+	RepoAccess(ctx context.Context, token string, u User, id string) (Repo, error)
 }
+
+// maxEvidencePages bounds the pages of a paginated list read while looking for access evidence.
+const maxEvidencePages = 10
 
 // New creates the client for a forge config.
 func New(cfg config.Forge, client *http.Client) Forge {
@@ -170,6 +181,34 @@ func (b *base) get(ctx context.Context, token, url string, out any) error {
 		return fmt.Errorf("%s API %s: HTTP %d: %s", b.cfg.Host, strings.TrimPrefix(url, b.cfg.APIURL), resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+}
+
+// exists performs an authenticated GET and reports whether the object exists: true for 2xx, false
+// for 404. The response body is ignored.
+func (b *base) exists(ctx context.Context, token, url string) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Accept", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", b.cfg.Host, err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return false, nil
+	case resp.StatusCode == http.StatusUnauthorized:
+		return false, ErrUnauthorized
+	case resp.StatusCode >= 300:
+		return false, fmt.Errorf("%s API %s: HTTP %d", b.cfg.Host, strings.TrimPrefix(url, b.cfg.APIURL), resp.StatusCode)
+	}
+	return true, nil
 }
 
 // flexID decodes numeric or string IDs.

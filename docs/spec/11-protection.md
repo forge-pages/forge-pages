@@ -1,6 +1,6 @@
 # 11. Production and preview protection
 
-**Agreed design, pending implementation.** Until the protection release ships, deployed content is public even for private repositories.
+**Unreleased.** Earlier releases serve deployments publicly even for private repositories.
 
 ## 11.1 Who can visit
 

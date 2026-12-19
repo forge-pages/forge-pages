@@ -59,7 +59,10 @@ func (d *inputDialog) update(m *model, k tea.KeyMsg) tea.Cmd {
 		return nil
 	case tea.KeyEnter:
 		m.dialog = nil
-		d.p.input = strings.TrimSpace(d.input.Value())
+		d.p.input = d.input.Value()
+		if !d.p.act.secret {
+			d.p.input = strings.TrimSpace(d.p.input)
+		}
 		return m.proceed(d.p)
 	}
 	var cmd tea.Cmd

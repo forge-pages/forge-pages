@@ -120,12 +120,17 @@ func (s *Server) repoJSON(r Repo, login string) map[string]any {
 	if _, ok := s.org(r.Owner); ok {
 		ownerType = "Organization"
 	}
+	visibility := "public"
+	if r.Private {
+		visibility = "private"
+	}
 	return map[string]any{
-		"id":        r.ID,
-		"name":      r.Name,
-		"full_name": r.Owner + "/" + r.Name,
-		"private":   r.Private,
-		"owner":     map[string]any{"id": ownerID, "login": r.Owner, "type": ownerType},
+		"id":         r.ID,
+		"name":       r.Name,
+		"full_name":  r.Owner + "/" + r.Name,
+		"private":    r.Private,
+		"visibility": visibility,
+		"owner":      map[string]any{"id": ownerID, "login": r.Owner, "type": ownerType},
 		"permissions": map[string]bool{
 			"admin": perm == "admin",
 			"push":  perm == "admin" || perm == "write",
@@ -156,6 +161,40 @@ func (s *Server) apiRepoByID(w http.ResponseWriter, r *http.Request, c apiCtx) {
 		}
 	}
 	apiError(w, http.StatusNotFound, "Not Found")
+}
+
+// apiUserRepos lists the repositories the user owns or collaborates on (affiliation owner and
+// collaborator; organization membership grants aren't modelled).
+func (s *Server) apiUserRepos(w http.ResponseWriter, r *http.Request, c apiCtx) {
+	if c.login == "" {
+		apiError(w, http.StatusUnauthorized, "Requires authentication")
+		return
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []map[string]any{}
+	if page <= 1 {
+		for _, repo := range s.state.Repos {
+			explicit := strings.EqualFold(repo.Owner, c.login)
+			for u := range repo.Permissions {
+				explicit = explicit || strings.EqualFold(u, c.login)
+			}
+			if explicit {
+				out = append(out, s.repoJSON(repo, c.login))
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// apiUserTeams lists the user's teams: the fake forge has none.
+func (s *Server) apiUserTeams(w http.ResponseWriter, _ *http.Request, c apiCtx) {
+	if c.login == "" {
+		apiError(w, http.StatusUnauthorized, "Requires authentication")
+		return
+	}
+	writeJSON(w, http.StatusOK, []any{})
 }
 
 func (s *Server) commentAuthor(c apiCtx) User {

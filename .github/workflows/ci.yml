@@ -56,7 +56,25 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: pnpm }
+      # Builds and embeds the viewer UI first; VIEWERUI_REQUIRE fails without it. The viewer browser
+      # tests drive the runner's preinstalled Chrome; BROWSER_REQUIRE fails instead of skipping.
       - run: make test
+        env: { BROWSER_REQUIRE: "1" }
+
+  web:
+    name: viewer UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: make test-web
+      - run: make web
 
   acme:
     # Pebble, a fake Porkbun API and nameservers, all in the test process: no credentials, no network.
@@ -90,8 +108,11 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: pnpm }
       - run: make build-server
-      - run: dist/forge-pages-server version --json | jq -e '.devseed == false'
+      - run: dist/forge-pages-server version --json | jq -e '.devseed == false and .viewer_ui == true'
       - name: a devseed section is rejected by release builds
         run: |
           printf 'public_url: http://localhost:8080\nbase_domain: pages.localhost\ndata_dir: %s\nencryption_key: %s\ndevseed: {}\n' \
@@ -110,6 +131,9 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, cache: pnpm }
       - name: start dependency containers + Forgejo
         run: make dev-deps-forgejo
       - name: e2e tests

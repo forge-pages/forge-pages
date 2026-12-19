@@ -6,6 +6,9 @@ project_name: forge-pages
 before:
   hooks:
     - go mod download
+    # The server embeds the viewer UI (server/internal/viewerui); build it before compiling.
+    - pnpm install --frozen-lockfile
+    - pnpm --filter web build
     - go run ./cli/cmd/forge-pages __man man/
 
 builds:

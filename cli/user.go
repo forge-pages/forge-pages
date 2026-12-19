@@ -89,7 +89,7 @@ func userCmd(g *Globals) *cobra.Command {
 	})
 	var yes bool
 	rm := &cobra.Command{
-		Use: "remove <id>", Short: "Remove an account (revokes its sessions and deploy tokens, disables its personal namespaces)", Args: cobra.MaximumNArgs(1),
+		Use: "remove <id>", Short: "Remove an account (revokes its sessions and project tokens, disables its personal namespaces)", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := g.resolveArgs(cmd, args, userArg(""))
 			if err != nil {

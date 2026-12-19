@@ -3,6 +3,7 @@ package forge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -91,14 +92,27 @@ func (g *github) IsNamespaceAdmin(ctx context.Context, token string, u User, ns 
 
 type ghRepo struct {
 	ID          flexID    `json:"id"`
+	Name        string    `json:"name"`
 	FullName    string    `json:"full_name"`
+	Private     bool      `json:"private"`
+	Visibility  string    `json:"visibility"` // public | private | internal (GHES, GHEC)
 	Owner       ghAccount `json:"owner"`
 	Permissions struct {
 		Admin    bool `json:"admin"`
 		Maintain bool `json:"maintain"`
 		Push     bool `json:"push"`
+		Triage   bool `json:"triage"`
 		Pull     bool `json:"pull"`
 	} `json:"permissions"`
+}
+
+// visibleToNonMembers reports whether pull access can come from visibility alone: public
+// repositories, and internal ones every enterprise member reads.
+func (r ghRepo) visibleToNonMembers() bool {
+	if r.Visibility != "" {
+		return r.Visibility != "private"
+	}
+	return !r.Private
 }
 
 func (r ghRepo) repo() Repo {
@@ -132,4 +146,95 @@ func (g *github) RepoByID(ctx context.Context, token, id string) (Repo, error) {
 		return Repo{}, err
 	}
 	return r.repo(), nil
+}
+
+// RepoAccess: GitHub reports pull for every reader of a public or internal repository, so pull is
+// evidence only on private repositories. Otherwise ownership, a higher permission (triage and up come
+// only from grants), direct collaboration or a team grant is required. Organization base
+// permissions alone aren't checked: only organization owners can read them.
+func (g *github) RepoAccess(ctx context.Context, token string, u User, id string) (Repo, error) {
+	var r ghRepo
+	if err := g.get(ctx, token, g.api("/repositories/"+url.PathEscape(id)), &r); err != nil {
+		return Repo{}, err
+	}
+	repo := r.repo()
+	p := r.Permissions
+	switch {
+	case string(r.Owner.ID) == u.ID && u.ID != "":
+		repo.ExplicitRead = true
+	case p.Admin || p.Maintain || p.Push || p.Triage:
+		repo.ExplicitRead = true
+	case !p.Pull:
+	case !r.visibleToNonMembers():
+		repo.ExplicitRead = true
+	default:
+		ok, err := g.collaborator(ctx, token, string(r.ID))
+		if err == nil && !ok && r.Owner.Type == "Organization" {
+			ok, err = g.teamGrant(ctx, token, r)
+		}
+		if err != nil {
+			return Repo{}, err
+		}
+		repo.ExplicitRead = ok
+	}
+	return repo, nil
+}
+
+// collaborator reports whether the token's user was added to the repository as a collaborator.
+func (g *github) collaborator(ctx context.Context, token, id string) (bool, error) {
+	for page := 1; page <= maxEvidencePages; page++ {
+		var rs []struct {
+			ID flexID `json:"id"`
+		}
+		u := g.api(fmt.Sprintf("/user/repos?affiliation=owner,collaborator&per_page=100&page=%d", page))
+		if err := g.get(ctx, token, u, &rs); err != nil {
+			return false, err
+		}
+		for _, r := range rs {
+			if string(r.ID) == id {
+				return true, nil
+			}
+		}
+		if len(rs) < 100 {
+			return false, nil
+		}
+	}
+	return false, nil
+}
+
+// teamGrant reports whether one of the token user's teams in the repository's organization has
+// been granted access to it.
+func (g *github) teamGrant(ctx context.Context, token string, r ghRepo) (bool, error) {
+	owner := r.Owner.Login
+	name := r.Name
+	if name == "" {
+		_, name, _ = strings.Cut(r.FullName, "/")
+	}
+	for page := 1; page <= maxEvidencePages; page++ {
+		var teams []struct {
+			Slug         string `json:"slug"`
+			Organization struct {
+				ID    flexID `json:"id"`
+				Login string `json:"login"`
+			} `json:"organization"`
+		}
+		if err := g.get(ctx, token, g.api(fmt.Sprintf("/user/teams?per_page=100&page=%d", page)), &teams); err != nil {
+			return false, err
+		}
+		for _, t := range teams {
+			// The organization's immutable ID, when reported, decides; a renamed or reused login can't.
+			if o := t.Organization; o.ID != "" && r.Owner.ID != "" && o.ID != r.Owner.ID ||
+				(o.ID == "" || r.Owner.ID == "") && !strings.EqualFold(o.Login, owner) {
+				continue
+			}
+			ok, err := g.exists(ctx, token, g.api("/orgs/"+url.PathEscape(owner)+"/teams/"+url.PathEscape(t.Slug)+"/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name)))
+			if err != nil || ok {
+				return ok, err
+			}
+		}
+		if len(teams) < 100 {
+			return false, nil
+		}
+	}
+	return false, nil
 }

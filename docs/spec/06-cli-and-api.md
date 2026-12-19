@@ -69,10 +69,11 @@ CI detection and outputs:
 | `git pages invite create [--expires 7d] [--admin]` · `invite list` · `invite revoke <id>`                                                                                                                                                              | admin                                                   |
 | `git pages user list` · `user promote/demote/remove <id>` · `user rename <id> <name>`                                                                                                                                                                  | admin                                                   |
 | `git pages namespace list` · `namespace enable <host>/<path>` (joins if already enabled) · `namespace leave <host>/<path>` · `namespace disable <host>/<path> [--delete-projects]` · `namespace member remove <host>/<path> <host>/<username>` (admin) | see [2.3](02-accounts-and-permissions.md#23-namespaces) |
-| `git pages project list` · `project show <name>`                                                                                                                                                                                                       | repo read                                               |
-| `git pages project set <name> --production-branch <b>`                                                                                                                                                                                                 | repo admin                                              |
+| `git pages project list` · `project show <name>` · `project access <name>`                                                                                                                                                                             | repo read                                               |
+| `git pages project create <host>/<owner>/<repo> [--name <n>] [--production-branch <b>] [--production-access <mode>] [--preview-access <mode>]`                                                                                                         | repo admin                                              |
+| `git pages project set <name> [--production-branch <b>] [--production-access <mode>] [--preview-access <mode>]`                                                                                                                                        | repo admin                                              |
 | `git pages project delete <name>`                                                                                                                                                                                                                      | repo admin                                              |
-| `git pages preview list <project>` · `preview delete <project> <n>`                                                                                                                                                                                    | repo read / write                                       |
+| `git pages preview list <project>` · `preview delete <project> <n>` · `preview set <project> <n> --access <mode>`                                                                                                                                      | repo read / write                                       |
 | `git pages deployment list <project>` · `rollback <project> [<deployment-id>]`                                                                                                                                                                         | repo read / write                                       |
 | `git pages token create <host>/<repo-path> [--scope <scope>]... [--preview <n>] [--expires 365d]` · `token list <project>` · `token revoke <id>`                                                                                                       | repo admin                                              |
 | `git pages domain status <project>` · `domain recheck <project> [domain]`                                                                                                                                                                              | repo read / admin                                       |
@@ -95,18 +96,18 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 - Top level tabs: Projects, Namespaces, for admins Invites, Users and TLS, and Account (your forge identities).
 - `enter` on a project opens its tabs: Overview, Deployments, Previews, Tokens, Domains.
 - Actions are the commands above, keyed per screen and shown in the footer:
-  - Overview shows production and preview TLS status and expiry. `b` production branch, `D` delete project.
+  - Overview shows production and preview TLS status and expiry, and production and preview access with their source and warnings. `b` production branch, `a` production access, `v` preview access, `D` delete project.
   - Deployments: `R` rollback to the selected production deployment.
-  - Previews: `d` delete.
-  - Tokens: `n` new scoped project token, `d` revoke.
+  - Previews show each preview's access. `a` sets the selected preview's access, `A` any PR number's (also before it deploys), `d` delete.
+  - Tokens: `n` new project token (scopes, optional PR, description), `d` revoke.
   - Domains show DNS, TLS state and expiry. `c` checks DNS, `enter` opens details and instance admins can retry TLS with `r`.
   - TLS (instance admins only) lists all certificates. `enter` shows details and `r` retries the selected name.
   - Namespaces: `n` enable or join (prefilled with the forge host when there's one), `x` leave, `d` disable, `D` disable and delete its projects. The list has a members column with warnings (`⚠ no members`, `⚠ no longer owner`, `⚠ unverified`); `enter` lists the members, where admins remove one with `D`. For admins, the Users tab shows each account's personal namespaces.
   - Invites: `n` member invite, `A` admin invite, `d` revoke.
   - Users: `p` promote, `m` demote, `e` rename, `D` remove.
   - Account: `n` link an identity (shows the device code or opens the browser, then waits; `esc` cancels), `d` unlink.
-- Destructive actions ask for confirmation. New tokens and invite commands are shown once, in a
-  dialog.
+- Destructive actions ask for confirmation. New tokens, generated passwords and invite commands are
+  shown once, in a dialog. Passwords are typed without echo and asked twice; an empty one is generated.
 - Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` filters the rows, `o` opens the selected URL in
   the browser, `r` reloads (only `ctrl+r` where `r` retries TLS), `esc` goes back, `?` lists the keys, `q` quits.
 - The TUI only shows what the API returns for the caller. The server enforces permissions as for any

@@ -52,7 +52,7 @@ forges:
   #   type: github
   #   oauth: { client_id: ..., client_secret: ... }
 
-  # Gitea without CI identity tokens → deploy tokens only
+  # Gitea without CI identity tokens → project tokens only
   # - host: git.company.com
   #   type: gitea
   #   oidc: false
