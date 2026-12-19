@@ -2,15 +2,16 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/cli/internal/format"
+	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
@@ -21,9 +22,12 @@ func projectCmd(g *Globals) *cobra.Command {
 		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]apitypes.Project, error) {
 			return c.Projects(ctx)
 		},
-		header: "NAME\tREPO\tBRANCH\tPREVIEWS\tACCESS\tURL",
+		header: "NAME\tREPO\tBRANCH\tPREVIEWS\tPERMISSION\tPRODUCTION ACCESS\tPREVIEW ACCESS\tURL",
 		row: func(p apitypes.Project) []string {
-			row := []string{p.Name, p.RepoRef(), p.ProductionBranch, strconv.Itoa(p.Previews), p.Permission, p.URL}
+			row := []string{
+				p.Name, p.RepoRef(), p.ProductionBranch, strconv.Itoa(p.Previews), p.Permission,
+				format.Access(p.ProductionAccess), format.Access(p.PreviewAccess), p.URL,
+			}
 			if w := format.ProjectWarning(p); w != "" {
 				row = append(row, w)
 			}
@@ -49,34 +53,10 @@ func projectCmd(g *Globals) *cobra.Command {
 			return nil
 		},
 	})
-	var branch string
-	set := &cobra.Command{
-		Use: "set <project> --production-branch <branch>", Short: "Change project settings (repo admins)", Args: cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if branch == "" {
-				return errors.New("nothing to set; pass --production-branch")
-			}
-			args, err := g.resolveArgs(cmd, args, projectArg(apitypes.Project.IsAdmin))
-			if err != nil {
-				return err
-			}
-			c, err := g.client(true)
-			if err != nil {
-				return err
-			}
-			p, err := c.PatchProject(cmd.Context(), args[0], apitypes.ProjectPatch{ProductionBranch: &branch})
-			if err != nil {
-				return err
-			}
-			g.emit(p, func(w io.Writer) { fmt.Fprintf(w, "%s: production branch is now %q\n", p.Name, p.ProductionBranch) })
-			return nil
-		},
-	}
-	set.Flags().StringVar(&branch, "production-branch", "", "the only branch allowed to deploy production")
-	cmd.AddCommand(set)
+	cmd.AddCommand(projectCreateCmd(g), projectSetCmd(g), projectAccessCmd(g))
 	var yes bool
 	del := &cobra.Command{
-		Use: "delete <project>", Short: "Delete a project, its deployments, previews and deploy tokens (repo admins)", Args: cobra.MaximumNArgs(1),
+		Use: "delete <project>", Short: "Delete a project, its deployments, previews and project tokens (repo admins)", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := g.resolveArgs(cmd, args, projectArg(apitypes.Project.IsAdmin))
 			if err != nil {
@@ -124,8 +104,14 @@ func printProject(w io.Writer, p apitypes.Project) {
 	if p.PreviewTLS != nil {
 		fmt.Fprintf(w, "Preview TLS:        %s\n", format.PreviewTLS(*p.PreviewTLS))
 	}
-	fmt.Fprintf(w, "Your access:        %s\n", p.Permission)
+	fmt.Fprintf(w, "Production access:  %s\n", format.AccessLong(p.ProductionAccess))
+	fmt.Fprintf(w, "Preview access:     %s\n", format.AccessLong(p.PreviewAccess))
+	if p.RepoPrivate != nil {
+		fmt.Fprintf(w, "Repository is:      %s\n", map[bool]string{true: "private", false: "public"}[*p.RepoPrivate])
+	}
+	fmt.Fprintf(w, "Your permission:    %s\n", p.Permission)
 	fmt.Fprintf(w, "Created:            %s\n", format.Date(p.CreatedAt))
+	printAccessWarnings(w, p.ProductionAccess, p.PreviewAccess)
 }
 
 // ---- deployments & rollback ----
@@ -174,4 +160,229 @@ func rollbackCmd(g *Globals) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// ---- project registration and access ----
+
+// projectAccessFlags are the access options of project create and project set. At most one of the two
+// environments can be set to password mode per command, so one password source serves it.
+type projectAccessFlags struct {
+	production, preview string
+	pw                  passwordFlags
+}
+
+func (f *projectAccessFlags) register(cmd *cobra.Command) {
+	modes := strings.Join(apitypes.ConfiguredAccessModes, ", ")
+	cmd.Flags().StringVar(&f.production, "production-access", "", "who can view production: "+modes)
+	cmd.Flags().StringVar(&f.preview, "preview-access", "", "who can view previews by default: "+modes)
+	_ = cmd.RegisterFlagCompletionFunc("production-access", accessModes)
+	_ = cmd.RegisterFlagCompletionFunc("preview-access", accessModes)
+	f.pw.register(cmd)
+}
+
+// updates turns the flags into the request fields. project names the project in prompts.
+func (f *projectAccessFlags) updates(g *Globals, project string) (production, preview *apitypes.AccessUpdate, err error) {
+	if f.production == apitypes.AccessPassword && f.preview == apitypes.AccessPassword {
+		return nil, nil, apierr.New("one_password_target", "set one environment to password mode at a time").
+			WithHint("Run the command once for --production-access and once for --preview-access.")
+	}
+	if f.pw.given() && f.production != apitypes.AccessPassword && f.preview != apitypes.AccessPassword {
+		return nil, nil, apierr.New("password_not_allowed", "--password-stdin and --generate-password need --production-access password or --preview-access password")
+	}
+	if f.production != "" {
+		pw := f.pw
+		if f.production != apitypes.AccessPassword {
+			pw = passwordFlags{plaintext: f.pw.plaintext}
+		}
+		if production, err = g.accessUpdate("production-access", f.production, "production of "+project, &pw); err != nil {
+			return nil, nil, err
+		}
+	}
+	if f.preview != "" {
+		pw := f.pw
+		if f.preview != apitypes.AccessPassword {
+			pw = passwordFlags{plaintext: f.pw.plaintext}
+		}
+		if preview, err = g.accessUpdate("preview-access", f.preview, "the previews of "+project, &pw); err != nil {
+			return nil, nil, err
+		}
+	}
+	if production == nil && preview == nil && f.pw.plaintext != "" {
+		return nil, nil, apierr.New("password_argument", "passwords aren't accepted as arguments")
+	}
+	return production, preview, nil
+}
+
+func printProjectWrite(w io.Writer, r apitypes.ProjectWriteResult, verb string) {
+	fmt.Fprintf(w, "%s %s (%s).\n", verb, r.Name, r.RepoRef())
+	fmt.Fprintf(w, "Production access:  %s\n", format.AccessLong(r.ProductionAccess))
+	fmt.Fprintf(w, "Preview access:     %s\n", format.AccessLong(r.PreviewAccess))
+	if r.ProductionPassword != "" {
+		fmt.Fprint(w, "\nProduction password.")
+		printGeneratedPassword(w, r.ProductionPassword)
+	}
+	if r.PreviewPassword != "" {
+		fmt.Fprint(w, "\nPreview password.")
+		printGeneratedPassword(w, r.PreviewPassword)
+	}
+	printAccessWarnings(w, r.ProductionAccess, r.PreviewAccess)
+}
+
+// generatedPassword is what --quiet prints: the one generated password, if any.
+func generatedPassword(r apitypes.ProjectWriteResult) string {
+	return r.ProductionPassword + r.PreviewPassword // at most one is set
+}
+
+func projectCreateCmd(g *Globals) *cobra.Command {
+	var (
+		req    apitypes.ProjectCreateRequest
+		access projectAccessFlags
+	)
+	cmd := &cobra.Command{
+		Use:     "create <host>/<owner>/<repo>",
+		Aliases: []string{"register"},
+		Short:   "Register a repository's project before its first deploy, e.g. to protect it from the first byte (repo admins)",
+		Args:    cobra.MaximumNArgs(1),
+		Example: "  git pages project create github.com/acme/docs --production-access public --preview-access private",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return missingArg(cmd, repoArg())
+			}
+			req.Repo = args[0]
+			if err := explicitlyEmpty(cmd, "invalid_access_mode", "production-access", "preview-access"); err != nil {
+				return err
+			}
+			var err error
+			if req.ProductionAccess, req.PreviewAccess, err = access.updates(g, req.Repo); err != nil {
+				return err
+			}
+			c, err := g.client(true)
+			if err != nil {
+				return err
+			}
+			r, err := c.CreateProject(cmd.Context(), req)
+			if err != nil {
+				return err
+			}
+			g.emitResult(r, generatedPassword(r), func(w io.Writer) { printProjectWrite(w, r, "Registered") })
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&req.Name, "name", "", "project name (default: derived from the repository, as on the first deploy)")
+	cmd.Flags().StringVar(&req.ProductionBranch, "production-branch", "", "the only branch allowed to deploy production")
+	access.register(cmd)
+	return cmd
+}
+
+func projectSetCmd(g *Globals) *cobra.Command {
+	var (
+		branch string
+		access projectAccessFlags
+	)
+	cmd := &cobra.Command{
+		Use:   "set <project> [--production-branch <branch>] [--production-access <mode>] [--preview-access <mode>]",
+		Short: "Change project settings and access (repo admins)",
+		Long: `Change project settings and access.
+
+Access modes: public (anyone), private (forge sign-in with repository read access), password (a
+shared password) and inherit (follow the server default). Production and previews are set
+independently; previews inherit the preview access unless a pull/merge request has its own
+(git pages preview set).
+
+Password mode prompts twice for the password without echo. Use --password-stdin to read it from
+standard input, or --generate-password for a three-word passphrase that is shown once. Setting
+password mode again rotates the password and signs out everyone who used the old one.`,
+		Example: "  git pages project set docs --production-access public --preview-access private\n" +
+			"  git pages project set docs --preview-access password --generate-password",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := explicitlyEmpty(cmd, "invalid_access_mode", "production-access", "preview-access"); err != nil {
+				return err
+			}
+			if branch == "" && access.production == "" && access.preview == "" {
+				return apierr.New("nothing_to_set", "nothing to set").
+					WithHint("Pass --production-branch, --production-access or --preview-access.")
+			}
+			args, err := g.resolveArgs(cmd, args, projectArg(apitypes.Project.IsAdmin))
+			if err != nil {
+				return err
+			}
+			var patch apitypes.ProjectPatch
+			if branch != "" {
+				patch.ProductionBranch = &branch
+			}
+			if patch.ProductionAccess, patch.PreviewAccess, err = access.updates(g, args[0]); err != nil {
+				return err
+			}
+			c, err := g.client(true)
+			if err != nil {
+				return err
+			}
+			r, err := c.PatchProject(cmd.Context(), args[0], patch)
+			if err != nil {
+				return err
+			}
+			g.emitResult(r, generatedPassword(r), func(w io.Writer) {
+				if branch != "" {
+					fmt.Fprintf(w, "%s: production branch is now %q\n", r.Name, r.ProductionBranch)
+				}
+				if patch.ProductionAccess != nil || patch.PreviewAccess != nil {
+					printProjectWrite(w, r, "Updated")
+				}
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&branch, "production-branch", "", "the only branch allowed to deploy production")
+	access.register(cmd)
+	return cmd
+}
+
+func projectAccessCmd(g *Globals) *cobra.Command {
+	return &cobra.Command{
+		Use:   "access <project>",
+		Short: "Show who can view production, previews and each pull/merge request with its own access",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			args, err := g.resolveArgs(cmd, args, projectArg(nil))
+			if err != nil {
+				return err
+			}
+			c, err := g.client(true)
+			if err != nil {
+				return err
+			}
+			a, err := c.Access(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			g.emit(a, func(w io.Writer) { printProjectAccess(w, a) })
+			return nil
+		},
+	}
+}
+
+func printProjectAccess(w io.Writer, a apitypes.ProjectAccess) {
+	fmt.Fprintf(w, "Project:            %s\n", a.Project)
+	if a.RepoPrivate != nil {
+		fmt.Fprintf(w, "Repository is:      %s\n", map[bool]string{true: "private", false: "public"}[*a.RepoPrivate])
+	}
+	fmt.Fprintf(w, "Production:         %s\n", format.AccessLong(&a.Production))
+	fmt.Fprintf(w, "Previews (default): %s\n", format.AccessLong(&a.Previews))
+	all := []*apitypes.EnvironmentAccess{&a.Production, &a.Previews}
+	if len(a.Overrides) > 0 {
+		fmt.Fprintln(w)
+		rows := make([][]string, 0, len(a.Overrides))
+		for i := range a.Overrides {
+			o := &a.Overrides[i]
+			state := "deployed"
+			if o.Pending {
+				state = "pending, expires " + format.DateP(o.PendingExpiresAt)
+			}
+			rows = append(rows, []string{format.PreviewName(o.Number), o.Effective, state, format.DateP(o.UpdatedAt)})
+			all = append(all, &o.EnvironmentAccess)
+		}
+		table(w, "PREVIEW\tACCESS\tSTATE\tUPDATED", rows)
+	}
+	printAccessWarnings(w, all...)
 }

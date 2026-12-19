@@ -24,7 +24,7 @@ const DefaultTimeout = 60 * time.Second
 const maxResponse = 16 << 20
 
 // Client talks to one forge-pages server, optionally with a bearer token (a login session, a
-// CI identity token or a deploy token). Its methods are safe for concurrent use.
+// CI identity token or a project token). Its methods are safe for concurrent use.
 type Client struct {
 	server    string
 	token     string

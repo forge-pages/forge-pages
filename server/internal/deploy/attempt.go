@@ -233,7 +233,7 @@ func (a *attempt) register() error {
 }
 
 // authorize repeats the checks that can change while a deploy waits, see also Deploy. CI and
-// deploy tokens may expire meanwhile, but not be revoked.
+// project tokens may expire meanwhile, but not be revoked.
 func (a *attempt) authorize(q *db.Queries, p db.Project) error {
 	if a.preview == 0 && a.caller.CI != nil {
 		if err := checkProductionBranch(a.caller.CI, p); err != nil {
@@ -243,7 +243,7 @@ func (a *attempt) authorize(q *db.Queries, p db.Project) error {
 	if t := a.caller.Token; t != nil {
 		cur, err := q.GetDeployToken(a.ctx, t.ID)
 		if store.IsNotFound(err) || err == nil && cur.TokenHash != t.TokenHash {
-			return apierr.Unauthorized("invalid_token", "the deploy token was revoked while the deploy was waiting")
+			return apierr.Unauthorized("invalid_token", "the project token was revoked while the deploy was waiting")
 		}
 		return err
 	}

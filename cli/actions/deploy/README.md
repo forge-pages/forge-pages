@@ -61,7 +61,7 @@ jobs:
           dir: dist
 ```
 
-Forgejo 15 tokens carry no repository IDs, so the server looks the repository up by path; that works for public repositories. Private repositories on such versions, and instances that can't issue CI identity tokens, use a deploy token: `token: ${{ secrets.FORGE_PAGES_TOKEN }}`.
+Forgejo 15 tokens carry no repository IDs, so the server looks the repository up by path; that works for public repositories. Private repositories on such versions, and instances that can't issue CI identity tokens, use a project token with a deploy scope: `token: ${{ secrets.FORGE_PAGES_TOKEN }}`.
 
 > **Never** run this action in `pull_request_target` workflows: they run untrusted PR code with the base repository's credentials.
 
@@ -73,13 +73,15 @@ Forgejo 15 tokens carry no repository IDs, so the server looks the repository up
 | `dir`         | `.`               | Directory with the built site                                               |
 | `config`      | `forge-pages.yml` | Repo config path                                                            |
 | `comment`     | `true`            | Upsert the sticky preview comment                                           |
-| `token`       | —                 | Deploy token fallback (`fp_…`)                                              |
+| `token`       | —                 | Project token fallback (`fp_…`)                                             |
 | `production`  | `false`           | Force a production deploy (the server still enforces the production branch) |
-| `preview`     | —                 | Force a preview number (deploy tokens only)                                 |
+| `preview`     | —                 | Force a preview number (project tokens only)                                |
 | `audience`    | server URL        | OIDC audience to request                                                    |
 | `version`     | `latest`          | CLI version, or `local` to build from the workspace                         |
 | `forge-token` | `github.token`    | Token for the preview comment                                               |
 
 ## Outputs
 
-`url`, `project`, `environment` (`production` or `pr-<n>`).
+`url`, `project`, `environment` (`production` or `pr-<n>`), `access` (`public`, `private` or `password`).
+
+The preview comment and job summary say how a protected preview is accessed. They never contain a password, token or sign-in code.

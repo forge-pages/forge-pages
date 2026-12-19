@@ -3,6 +3,10 @@
 .idea
 .run
 node_modules
+**/node_modules
+web/.angular
+web/.nx
+server/internal/viewerui/dist/app
 dist
 man
 docs

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/server/internal/access"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -37,6 +38,11 @@ func (s *Service) deletePreview(ctx context.Context, p db.Project, n int, expire
 		if expiresBefore != nil && (store.IsNotFound(err) || err == nil && pv.UpdatedAt >= *expiresBefore) {
 			return nil
 		}
+		// Deletion and expiry end the PR's policy override, its grants and PR-bound tokens, also
+		// when the PR never deployed (spec 11.2).
+		if err := access.DeletePreviewState(ctx, q, p, n); err != nil {
+			return err
+		}
 		if err == nil {
 			existed = true
 			if err := q.DeletePreview(ctx, pv.ID); err != nil {
@@ -67,7 +73,7 @@ func (s *Service) deletePreview(ctx context.Context, p db.Project, n int, expire
 	return existed, nil
 }
 
-// DeleteProject deletes a project, its deployments, previews, domain and deploy tokens.
+// DeleteProject deletes a project, its deployments, previews, domain and project tokens.
 // Its name is released immediately. DNS records and certificates are cleaned up in the background.
 func (s *Service) DeleteProject(ctx context.Context, p db.Project) error {
 	repo := repoKey{p.Forge, p.ForgeRepoID}

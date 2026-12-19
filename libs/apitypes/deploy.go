@@ -32,7 +32,10 @@ type DeployResult struct {
 	Environment  string `json:"environment"`
 	DeploymentID int64  `json:"deployment_id"`
 	// Preview is the pull/merge request number of a preview deploy, 0 for production.
-	Preview  int      `json:"preview,omitempty"`
+	Preview int `json:"preview,omitempty"`
+	// Access is the environment's effective access mode (AccessPublic, AccessPrivate or
+	// AccessPassword), for CI comments.
+	Access   string   `json:"access,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
 }
 

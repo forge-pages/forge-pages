@@ -81,7 +81,7 @@ func previewArg() argPick {
 	}
 }
 
-// tokenArg picks a deploy token id of the project in prev[0].
+// tokenArg picks a project token id of the project in prev[0].
 func tokenArg() argPick {
 	return argPick{
 		Name: "token",
@@ -90,7 +90,7 @@ func tokenArg() argPick {
 			ts, err := c.Tokens(cmd.Context(), prev[0])
 			var out []Choice
 			for _, t := range ts {
-				label := fmt.Sprintf("%s, expires %s, last used %s", format.TokenScope(t.AllowProduction), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt))
+				label := fmt.Sprintf("%s, expires %s, last used %s", format.TokenScopes(t), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt))
 				if t.Description != "" {
 					label = t.Description + "  " + label
 				}

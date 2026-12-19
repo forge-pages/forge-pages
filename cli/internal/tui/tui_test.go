@@ -287,7 +287,7 @@ func TestNamespaceActions(t *testing.T) {
 
 func TestNamespaceMembers(t *testing.T) {
 	h := newHarness(t, "admin")
-	h.wantView("⚠ fakeforge/globex/spa (nam") // truncated at this width
+	h.wantView("⚠ fakeforge/globex/spa") // the warning comes first, so truncation keeps it
 	h.press("2")
 	h.wantView("MEMBERS", "dave ⚠ no longer owner, alice", "⚠ no members")
 
@@ -372,13 +372,22 @@ func TestProjectActions(t *testing.T) {
 	}
 	h.wantView("Deleted preview pr-4.")
 
-	// A new token is revealed once. "4n" typed quickly arrives as one message.
+	// A new token asks for scopes, a PR and a description, and is revealed once. "4n" typed quickly
+	// arrives as one message.
 	h.press("4n")
+	h.input("preview:deploy").SetValue("preview:read, preview:deploy")
+	h.press("enter")
+	h.input("").SetValue("pr-4")
+	h.press("enter")
 	h.input("").SetValue("ci")
 	h.press("enter")
 	h.wantView("fp_secret_value", "shown only once")
-	if b := h.c.body("POST /api/v1/projects/docs-acme/tokens"); b["description"] != "ci" || b["allow_production"] != false || b["expires"] != "365d" {
+	b := h.c.body("POST /api/v1/projects/docs-acme/tokens")
+	if b["description"] != "ci" || b["expires"] != "365d" || b["preview"] != float64(4) || b["allow_production"] != nil {
 		t.Fatalf("token body %+v", b)
+	}
+	if scopes, _ := b["scopes"].([]any); len(scopes) != 2 || scopes[0] != "preview:read" || scopes[1] != "preview:deploy" {
+		t.Fatalf("token scopes %+v", b["scopes"])
 	}
 	h.press("enter")
 
@@ -617,4 +626,153 @@ func TestOverviewKeepsSelectedDomainOnRefresh(t *testing.T) {
 	if r, ok := h.m.current().selected(); !ok || r.cells[0] != "" || r.cells[1] != "b.dev (verified)" {
 		t.Fatalf("expected selection to follow b.dev, got %v", r.cells)
 	}
+}
+
+func TestTokenScopes(t *testing.T) {
+	h := newHarness(t, "member")
+	h.press("enter", "4")
+
+	// Production scopes skip the PR question and confirm first.
+	h.press("n")
+	h.input("preview:deploy").SetValue("preview:deploy,production:deploy")
+	h.press("enter")
+	h.input("").SetValue("release")
+	h.press("enter")
+	h.wantView("Create a token that can deploy production?")
+	h.press("y")
+	h.wantView("fp_secret_value")
+	if b := h.c.body("POST /api/v1/projects/docs-acme/tokens"); b["preview"] != nil || len(b["scopes"].([]any)) != 2 {
+		t.Fatalf("token body %+v", b)
+	}
+	h.press("enter")
+
+	// Unknown scopes are rejected before any request.
+	delete(h.c.bodies, "POST /api/v1/projects/docs-acme/tokens")
+	h.press("n")
+	h.input("preview:deploy").SetValue("everything")
+	h.press("enter")
+	h.wantView(`unknown scope "everything"`)
+	if h.c.body("POST /api/v1/projects/docs-acme/tokens") != nil {
+		t.Fatal("an invalid scope reached the server")
+	}
+
+	// A cleared scope field or PR 0 must not turn into the server's broader defaults.
+	for _, tc := range []struct{ scopes, pr, want string }{
+		{"", "", "no scope given"},
+		{" , ", "", "empty scope"},
+		{"preview:read", "0", "must be positive"},
+		{"preview:read", "pr-0", "must be positive"},
+		{"preview:read", "-3", "must be positive"},
+	} {
+		h.press("n")
+		h.input("preview:deploy").SetValue(tc.scopes)
+		h.press("enter")
+		if tc.pr != "" {
+			h.input("").SetValue(tc.pr)
+			h.press("enter")
+		}
+		h.wantView(tc.want)
+		if h.c.body("POST /api/v1/projects/docs-acme/tokens") != nil {
+			t.Fatalf("%+v reached the server", tc)
+		}
+	}
+}
+
+func TestAccess(t *testing.T) {
+	h := newHarness(t, "member")
+	access := func(configured, effective, source string) map[string]any {
+		return map[string]any{"configured": configured, "effective": effective, "source": source}
+	}
+	project := h.c.responses["GET /api/v1/projects/docs-acme"].(map[string]any)
+	project["production_access"] = map[string]any{
+		"configured": "public", "effective": "public", "source": "project",
+		"warnings": []string{"production is public, but fakeforge/acme/docs is private"},
+	}
+	project["preview_access"] = access("inherit", "public", "server")
+	h.c.responses["GET /api/v1/projects/docs-acme/previews"] = []map[string]any{
+		{"number": 4, "url": "https://pr-4.docs-acme.pages.test", "access": access("inherit", "private", "project")},
+	}
+	h.c.responses["PUT /api/v1/projects/docs-acme/access/previews"] = map[string]any{"access": access("private", "private", "project")}
+	h.c.responses["PUT /api/v1/projects/docs-acme/access/production"] = map[string]any{
+		"access": access("password", "password", "project"), "generated_password": "maple-orbit-sunny",
+	}
+	h.c.responses["PUT /api/v1/projects/docs-acme/previews/4/access"] = map[string]any{"access": access("password", "password", "preview")}
+	h.c.responses["PUT /api/v1/projects/docs-acme/previews/9/access"] = map[string]any{
+		"access": map[string]any{"configured": "public", "effective": "public", "source": "preview", "pending": true},
+	}
+
+	h.press("enter")
+	h.wantView("Production access", "public, set here", "Preview access", "public, inherited from the server default",
+		"production is public, but fakeforge/acme/docs is private")
+
+	// v: the preview default, starting from the configured mode.
+	h.press("v")
+	h.input("inherit").SetValue("private")
+	h.press("enter")
+	if b := h.c.body("PUT /api/v1/projects/docs-acme/access/previews"); b["mode"] != "private" || b["password"] != nil {
+		t.Fatalf("preview default body %+v", b)
+	}
+
+	// a: production to password with a generated password, revealed once.
+	h.press("a")
+	h.input("public").SetValue("password")
+	h.press("enter")
+	d := h.input("")
+	if d.EchoMode != textinput.EchoPassword {
+		t.Fatal("the password input echoes")
+	}
+	h.press("enter")
+	h.wantView("maple-orbit-sunny", "shown only once")
+	if b := h.c.body("PUT /api/v1/projects/docs-acme/access/production"); b["mode"] != "password" || b["generate_password"] != true {
+		t.Fatalf("production body %+v", b)
+	}
+	h.press("enter")
+
+	// Previews show their access; a sets the selected one's password, asked twice.
+	h.press("3")
+	h.wantView("ACCESS", "private (project)")
+	h.press("a")
+	h.input("inherit").SetValue("password")
+	h.press("enter")
+	h.input("").SetValue("correct horse")
+	h.press("enter")
+	h.input("").SetValue("correct horse")
+	h.press("enter")
+	if b := h.c.body("PUT /api/v1/projects/docs-acme/previews/4/access"); b["mode"] != "password" || b["password"] != "correct horse" {
+		t.Fatalf("preview body %+v", b)
+	}
+	if v := h.m.View(); strings.Contains(v, "correct horse") {
+		t.Fatalf("the password is shown:\n%s", v)
+	}
+
+	// A mismatch changes nothing.
+	delete(h.c.bodies, "PUT /api/v1/projects/docs-acme/previews/4/access")
+	h.press("a")
+	h.input("inherit").SetValue("password")
+	h.press("enter")
+	h.input("").SetValue("correct horse")
+	h.press("enter")
+	h.input("").SetValue("correct house")
+	h.press("enter")
+	h.wantView("the passwords don't match")
+	if h.c.body("PUT /api/v1/projects/docs-acme/previews/4/access") != nil {
+		t.Fatal("a mismatched password was sent")
+	}
+
+	// A: any PR number, also before its first deploy.
+	h.press("A")
+	h.input("").SetValue("9")
+	h.press("enter")
+	h.input("inherit").SetValue("public")
+	h.press("enter")
+	h.wantView("pr-9 of docs-acme: public, set here; pending until the first deploy")
+	if b := h.c.body("PUT /api/v1/projects/docs-acme/previews/9/access"); b["mode"] != "public" {
+		t.Fatalf("pr-9 body %+v", b)
+	}
+
+	// Unknown modes fail without a request.
+	h.press("a")
+	h.input("inherit").SetValue("secret")
+	h.press("enter")
+	h.wantView("access must be one of")
 }

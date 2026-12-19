@@ -85,15 +85,34 @@ func TestWriteOutputs(t *testing.T) {
 	dir := t.TempDir()
 	out, sum := filepath.Join(dir, "out"), filepath.Join(dir, "sum")
 	e := Detect(vars(map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_OUTPUT": out, "GITHUB_STEP_SUMMARY": sum}))
-	if err := e.WriteOutputs(Outputs{URL: "https://docs.p.org", Project: "docs", Environment: "production", Warnings: []string{"dns"}}); err != nil {
+	if err := e.WriteOutputs(Outputs{URL: "https://docs.p.org", Project: "docs", Environment: "production", Access: "private", Warnings: []string{"dns"}}); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(out)
-	if string(raw) != "url=https://docs.p.org\nproject=docs\nenvironment=production\n" {
+	if string(raw) != "url=https://docs.p.org\nproject=docs\nenvironment=production\naccess=private\n" {
 		t.Fatalf("GITHUB_OUTPUT: %q", raw)
 	}
 	raw, _ = os.ReadFile(sum)
-	if !strings.Contains(string(raw), "https://docs.p.org") || !strings.Contains(string(raw), "dns") {
+	if !strings.Contains(string(raw), "https://docs.p.org") || !strings.Contains(string(raw), "dns") || !strings.Contains(string(raw), "| Access | 🔒 private") {
 		t.Fatalf("summary: %q", raw)
+	}
+
+	// GitLab: a dotenv report for later jobs.
+	t.Chdir(dir)
+	gl := Detect(vars(map[string]string{"GITLAB_CI": "true"}))
+	if err := gl.WriteOutputs(Outputs{URL: "https://pr-1.docs.p.org", Project: "docs", Environment: "pr-1", Access: "password"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(filepath.Join(dir, dotenvFile))
+	if !strings.Contains(string(raw), "FORGE_PAGES_ACCESS=password\n") {
+		t.Fatalf("dotenv: %q", raw)
+	}
+}
+
+func TestAccessLabelNeverHoldsSecrets(t *testing.T) {
+	for _, mode := range []string{"public", "private", "password", ""} {
+		if l := AccessLabel(mode); strings.Contains(l, "fp_") || strings.Contains(l, "?") || strings.Contains(l, "://") {
+			t.Errorf("%s: %q", mode, l)
+		}
 	}
 }

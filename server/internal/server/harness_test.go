@@ -112,6 +112,8 @@ type env struct {
 	t     *testing.T
 	ff    *fakeforge.Server
 	ffURL string
+	// forge serves the fake forge; tests may wrap it to simulate outages.
+	forge *swap
 	srv   *server.Server
 	url   string // public_url (the API)
 	port  string
@@ -155,7 +157,7 @@ domains:
 		t.Fatal(err)
 	}
 	e := &env{
-		t: t, ff: ff, ffURL: ffTS.URL, cfg: cfg, url: gpTS.URL, clock: &clock{},
+		t: t, ff: ff, ffURL: ffTS.URL, forge: ffSwap, cfg: cfg, url: gpTS.URL, clock: &clock{},
 		dns: &fakeDNS{cname: map[string]string{}, txt: map[string][]string{}, ips: map[string][]string{}},
 	}
 	ff.Now = e.clock.Now

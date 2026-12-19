@@ -347,7 +347,7 @@ func (a *API) patchUser(r *request) (any, error) {
 	return accountViewOf(acc), nil
 }
 
-// DELETE /api/v1/users/{id}: revokes its sessions and the deploy tokens it created, disables its
+// DELETE /api/v1/users/{id}: revokes its sessions and the project tokens it created, disables its
 // personal namespaces and ends its namespace memberships.
 func (a *API) removeUser(r *request) (any, error) {
 	if _, err := r.admin(); err != nil {

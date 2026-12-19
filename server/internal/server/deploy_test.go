@@ -335,7 +335,7 @@ func TestProjectFollowsRepoTransfer(t *testing.T) {
 	e.enable(alice, "fakeforge/acme")
 	e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"index.html": "x"})
 	var tok struct{ Token string }
-	e.must(e.call("POST", "/api/v1/projects/docs/tokens", alice, map[string]any{"allow_production": true}, &tok))
+	e.must(e.call("POST", "/api/v1/projects/docs/tokens", alice, map[string]any{"scopes": []string{"preview:deploy", "production:deploy"}}, &tok))
 	var inv struct{ Code string }
 	e.must(e.call("POST", "/api/v1/invites", alice, map[string]any{}, &inv))
 	bob := e.mustLogin("bob", inv.Code)
@@ -352,7 +352,7 @@ func TestProjectFollowsRepoTransfer(t *testing.T) {
 	e.wantErr(err, 403, "deploy_repo_transferred")
 	// An admin can issue a replacement by the project's existing name before a display refresh.
 	var replacement struct{ Token string }
-	e.must(e.call("POST", "/api/v1/projects/docs/tokens", alice, map[string]any{"allow_production": true}, &replacement))
+	e.must(e.call("POST", "/api/v1/projects/docs/tokens", alice, map[string]any{"scopes": []string{"preview:deploy", "production:deploy"}}, &replacement))
 	_, err = e.deploy(replacement.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetProduction}, site{"index.html": "y"})
 	e.wantErr(err, 403, "namespace_not_enabled")
 	e.clock.Advance(61 * time.Second)
@@ -390,7 +390,7 @@ func TestForgejoTokensResolveByPath(t *testing.T) {
 	e.enable(bob, "fakeforge/bob")
 	_, err := e.deploy(e.mint("bob/notes", main, forgejo), apitypes.DeployRequest{}, site{"index.html": "x"})
 	e.wantErr(err, 401, "invalid_token")
-	if !strings.Contains(err.Hint, "deploy token") {
+	if !strings.Contains(err.Hint, "project token") {
 		t.Fatalf("hint %q", err.Hint)
 	}
 	// Renaming a repository on the forge moves the identity with it (the project stays bound by ID).

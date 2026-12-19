@@ -20,14 +20,14 @@ import (
 func ciCaller(p *auth.Principal) (deploy.Caller, error) {
 	switch {
 	case p == nil:
-		return deploy.Caller{}, apierr.Unauthorized("unauthenticated", "deploys need a CI identity token or a deploy token")
+		return deploy.Caller{}, apierr.Unauthorized("unauthenticated", "deploys need a CI identity token or a project token")
 	case p.CI != nil:
 		return deploy.Caller{CI: p.CI}, nil
 	case p.Token != nil:
 		return deploy.Caller{Token: p.Token}, nil
 	}
-	return deploy.Caller{}, apierr.Forbidden("ci_token_required", "deploys need a CI identity token or a deploy token, not a login session").
-		WithHint("For manual deploys, create a deploy token: git pages token create <host>/<repo>")
+	return deploy.Caller{}, apierr.Forbidden("ci_token_required", "deploys need a CI identity token or a project token, not a login session").
+		WithHint("For manual deploys, create a project token: git pages token create <host>/<repo>")
 }
 
 // POST /api/v1/deployments: multipart with a "meta" JSON part followed by an "archive" part (tar.gz).
@@ -129,7 +129,7 @@ func (r *archiveReader) finish() error {
 	return io.EOF
 }
 
-// DELETE /api/v1/projects/{p}/previews/{n}. {p} may be "_" for "the repo of this CI/deploy token".
+// DELETE /api/v1/projects/{p}/previews/{n}. {p} may be "_" for "the repo of this CI identity or project token".
 func (a *API) deletePreview(r *request) (any, error) {
 	n, err := r.previewPath("n")
 	if err != nil {

@@ -50,7 +50,7 @@ func (m *commentMode) Set(s string) error {
 
 // ciOpts are the options of CI commands.
 type ciOpts struct {
-	token    string // deploy token; default FORGE_PAGES_TOKEN, else the CI identity token
+	token    string // project token; default FORGE_PAGES_TOKEN, else the CI identity token
 	audience string // OIDC audience to request; default the server's
 	preview  int    // PR/MR number; default the pipeline's
 	comment  commentMode
@@ -100,7 +100,7 @@ func deployCmd(g *Globals) *cobra.Command {
 branch, a preview pr-<n> in a pull/merge request pipeline. The server enforces who may deploy where.
 
 Credentials: the CI identity token of GitHub Actions, Forgejo/Gitea Actions (requested automatically)
-or GitLab CI ($FORGE_PAGES_ID_TOKEN), or a deploy token (--token / $FORGE_PAGES_TOKEN).`,
+or GitLab CI ($FORGE_PAGES_ID_TOKEN), or a project token (--token / $FORGE_PAGES_TOKEN).`,
 		Example: `  forge-pages deploy ./dist
   forge-pages deploy --delete                         # on PR close
   FORGE_PAGES_TOKEN=fp_… forge-pages deploy dist --preview 42`,
@@ -122,14 +122,14 @@ or GitLab CI ($FORGE_PAGES_ID_TOKEN), or a deploy token (--token / $FORGE_PAGES_
 	f.BoolVar(&o.production, "production", false, "force a production deploy")
 	f.IntVar(&o.preview, "preview", 0, "force a preview deploy for PR/MR `n`")
 	f.StringVar(&o.config, "config", "", "repo config path (default ./forge-pages.yml)")
-	f.StringVar(&o.token, "token", "", "deploy token (env FORGE_PAGES_TOKEN)")
+	f.StringVar(&o.token, "token", "", "project token (env FORGE_PAGES_TOKEN)")
 	f.StringVar(&o.audience, "audience", "", "OIDC audience to request (default: the server's configured audience)")
 	o.commentFlags(cmd)
 	cmd.MarkFlagsMutuallyExclusive("production", "preview")
 	return cmd
 }
 
-// ciClient is an API client for a CI command, authenticated with a deploy token (--token,
+// ciClient is an API client for a CI command, authenticated with a project token (--token,
 // FORGE_PAGES_TOKEN) or else the CI identity token for the audience (--audience, else the
 // server's configured one).
 func ciClient(ctx context.Context, g *Globals, env cienv.Env, o ciOpts) (*api.Client, error) {
@@ -211,7 +211,10 @@ func runDeploy(ctx context.Context, g *Globals, env cienv.Env, o *deployOpts, di
 		g.warnf("%s", w)
 	}
 	g.emitResult(res, res.URL, func(w io.Writer) { fmt.Fprintln(w, res.URL) })
-	if err := env.WriteOutputs(cienv.Outputs{URL: res.URL, Project: res.Project, Environment: res.Environment, Warnings: res.Warnings}); err != nil {
+	if res.Access != "" && res.Access != apitypes.AccessPublic && !g.Quiet && !g.JSON {
+		fmt.Fprintf(g.Stderr, "Access: %s\n", cienv.AccessLabel(res.Access))
+	}
+	if err := env.WriteOutputs(cienv.Outputs{URL: res.URL, Project: res.Project, Environment: res.Environment, Access: res.Access, Warnings: res.Warnings}); err != nil {
 		g.warnf("writing CI outputs: %v", err)
 	}
 	if pr := previewNumber(res); meta.Target == apitypes.DeployTargetPreview && pr > 0 && o.comment != commentNever {
@@ -221,7 +224,7 @@ func runDeploy(ctx context.Context, g *Globals, env cienv.Env, o *deployOpts, di
 			notes = append(notes, "`name`/`domains` in forge-pages.yml only take effect on production deploys, after merging.")
 		}
 		postComment(ctx, g, env, comment.Info{
-			URL: res.URL, Project: res.Project, Environment: res.Environment, SHA: meta.CommitSHA, Time: time.Now(), Notes: notes,
+			URL: res.URL, Project: res.Project, Environment: res.Environment, Access: res.Access, SHA: meta.CommitSHA, Time: time.Now(), Notes: notes,
 		}, o.comment)
 	}
 	return nil
