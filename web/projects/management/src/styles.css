@@ -90,8 +90,60 @@ small,
   color: var(--muted-foreground);
   font-size: 13px;
 }
-.crumbs {
-  text-transform: capitalize;
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crumbs li + li::before {
+  content: '/';
+  margin-right: 0.4rem;
+}
+.crumbs a {
+  display: inline-block;
+  padding: 0.2rem 0;
+  color: inherit;
+  font-weight: 500;
+}
+.skip {
+  position: absolute;
+  left: 0.5rem;
+  top: -4rem;
+  z-index: 10;
+  padding: 0.5rem 0.8rem;
+  background: var(--background);
+  border: 1px solid var(--border);
+}
+.skip:focus {
+  top: 0.5rem;
+}
+#content:focus {
+  outline: none !important;
+}
+kbd {
+  font: 12px var(--font-mono, monospace);
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--border);
+}
+.keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.6rem 1.2rem;
+  margin: 0;
+}
+.keys dd {
+  margin: 0;
+}
+ul {
+  padding-left: 1.2rem;
+  list-style: disc;
+}
+li > a {
+  display: inline-block;
+  padding: 0.2rem 0;
 }
 h1,
 h2,
@@ -251,7 +303,7 @@ dialog::backdrop {
 }
 @media (min-width: 761px) {
   .compact aside,
-  .mobile {
+  label.mobile {
     display: none;
   }
   .compact {

@@ -1,4 +1,5 @@
 import { Component, inject, input, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormField, form } from '@angular/forms/signals';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -7,14 +8,20 @@ import { State } from '../core/state';
 import { List, listing } from '../core/list';
 @Component({
   selector: 'fp-tokens',
-  imports: [HlmButton, HlmInput, FormField, List],
+  imports: [HlmButton, HlmInput, FormField, List, DatePipe],
   template: `
     <h2>Project tokens</h2>
     <fp-list [list]="list" [page]="tokens.data()" [error]="tokens.error()">
       @for (t of tokens.data()?.items; track t.id) {
         <div class="row">
           <strong
-            >{{ t.description || 'Token' }} #{{ t.id }}<small>{{ t.expires_at || 'Never expires' }}</small></strong
+            >{{ t.description || 'Token' }} #{{ t.id
+            }}<small
+              >Created {{ t.created_at | date: 'medium' }} ·
+              {{ t.expires_at ? 'Expires ' + (t.expires_at | date: 'medium') : 'Never expires' }}</small
+            ><small>{{
+              t.last_used_at ? 'Last used ' + (t.last_used_at | date: 'medium') : 'Never used'
+            }}</small></strong
           >
           <div>
             {{ t.scopes.join(', ') }}

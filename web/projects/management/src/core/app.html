@@ -1,6 +1,8 @@
 @if (s.account(); as account) {
+  <a class="skip" href="#content" (click)="$event.preventDefault(); skip()">Skip to main content</a>
   <header>
     <button
+      #toggle
       hlmBtn
       variant="ghost"
       aria-label="Toggle navigation"
@@ -35,14 +37,19 @@
         <button hlmBtn variant="outline" [disabled]="s.pending()" (click)="s.logout()">Sign out</button>
       </nav>
     </aside>
-    <main [attr.inert]="drawer() && narrow.matches ? '' : null">
-      <nav aria-label="Breadcrumb" class="line crumbs">
-        @for (c of crumbs(); track $index) {
-          @if (!$first) {
-            /
+    <main id="content" tabindex="-1" [attr.inert]="drawer() && narrow.matches ? '' : null">
+      <nav aria-label="Breadcrumb" class="crumbs">
+        <ol>
+          @for (c of crumbs(); track $index) {
+            <li>
+              @if (c.url) {
+                <a [routerLink]="c.url">{{ c.label }}</a>
+              } @else {
+                <span [attr.aria-current]="$last ? 'page' : null">{{ c.label }}</span>
+              }
+            </li>
           }
-          {{ c }}
-        }
+        </ol>
       </nav>
       @if (s.me.data()?.admins === 1 && s.admin()) {
         <p class="warning">⚠ Only one administrator remains. <a routerLink="/admin/invites">Invite another</a></p>
@@ -53,11 +60,13 @@
 } @else {
   <router-outlet />
 }
-@if (s.notice()) {
-  <div class="notice line" role="status">
-    {{ s.notice() }} <button hlmBtn variant="outline" (click)="s.notice.set('')">Dismiss</button>
-  </div>
-}
+<div role="status" aria-live="polite">
+  @if (s.notice()) {
+    <div class="notice line">
+      {{ s.notice() }} <button hlmBtn variant="outline" (click)="s.notice.set('')">Dismiss</button>
+    </div>
+  }
+</div>
 <dialog #palette aria-label="Quick navigation" (close)="searching.set(false)">
   <input
     autofocus
@@ -86,10 +95,10 @@
   </nav>
   <button hlmBtn variant="outline" (click)="palette.close()">Close</button>
 </dialog>
-<dialog #confirm aria-labelledby="confirm-title" (cancel)="s.answer(false)">
+<dialog #confirm aria-labelledby="confirm-title" aria-describedby="confirm-detail" (cancel)="s.answer(false)">
   @if (s.confirmation(); as c) {
     <h2 id="confirm-title">{{ c.title }}</h2>
-    <p>{{ c.detail }}</p>
+    <p id="confirm-detail">{{ c.detail }}</p>
     @if (c.name) {
       <label>Type {{ c.name }} to confirm<input hlmInput (input)="typed.set($event.target.value)" /></label>
     }
@@ -99,9 +108,9 @@
     </div>
   }
 </dialog>
-<dialog #secret aria-labelledby="credentials" (cancel)="$event.preventDefault()">
+<dialog #secret aria-labelledby="credentials" aria-describedby="credentials-detail" (cancel)="$event.preventDefault()">
   <h2 id="credentials">Save your credentials</h2>
-  <p>Shown once. If lost, rotate the password or replace and revoke the credential.</p>
+  <p id="credentials-detail">Shown once. If lost, rotate the password or replace and revoke the credential.</p>
   @for (entry of s.secrets(); track entry[0]; let i = $index) {
     <label
       >{{ entry[0]

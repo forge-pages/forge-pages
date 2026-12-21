@@ -3,10 +3,11 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
 import { provideRouter } from '@angular/router';
-import { firstValueFrom, throwError } from 'rxjs';
+import { firstValueFrom, of, throwError } from 'rxjs';
 import { inviteFragment, management, State } from './state';
 import { normalize } from './list';
 import { passwordError, Access } from '../features/access';
+import { breadcrumbs } from './app';
 
 describe('Management', () => {
   it('accepts invitation fragments only on login', () => {
@@ -84,5 +85,56 @@ describe('Management', () => {
     );
     expect(attempts).toBe(1);
     expect(s.cache.getMutationCache().getAll()).toHaveLength(0);
+  });
+  it('names fixed sections and links only ancestors that are pages', () => {
+    expect(breadcrumbs('/projects/settings/deployments/7')).toEqual([
+      { label: 'Projects', url: '/projects' },
+      { label: 'settings', url: '/projects/settings' },
+      { label: 'Deployments', url: '/projects/settings/deployments' },
+      { label: '7', url: null },
+    ]);
+    expect(breadcrumbs('/projects/register/new').map((c) => c.url)).toEqual(['/projects', null, null]);
+    expect(breadcrumbs('/namespaces/fakeforge/tls/sub%20group')).toEqual([
+      { label: 'Namespaces', url: '/namespaces' },
+      { label: 'fakeforge', url: null },
+      { label: 'tls', url: '/namespaces/fakeforge/tls' },
+      { label: 'sub group', url: null },
+    ]);
+    expect(breadcrumbs('/admin/tls').map((c) => [c.label, c.url])).toEqual([
+      ['Administration', null],
+      ['TLS', null],
+    ]);
+  });
+  it('returns focus to the opener after a confirmed write, or to the main region when it is gone', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideTanStackQuery(() => new QueryClient()),
+      ],
+    });
+    const s = TestBed.inject(State);
+    vi.spyOn(s.cache, 'invalidateQueries').mockResolvedValue();
+    const opener = document.body.appendChild(document.createElement('button'));
+    const main = document.body.appendChild(
+      Object.assign(document.createElement('main'), { id: 'content', tabIndex: -1 }),
+    );
+    opener.focus();
+    const answer = s.confirm('Revoke?', '');
+    opener.blur();
+    s.answer(true);
+    expect(await answer).toBe(true);
+    await s.write(of(null));
+    TestBed.tick();
+    expect(document.activeElement).toBe(opener);
+    opener.focus();
+    void s.confirm('Delete?', '');
+    s.answer(true);
+    opener.remove();
+    await s.write(of(null));
+    TestBed.tick();
+    expect(document.activeElement).toBe(main);
+    main.remove();
   });
 });

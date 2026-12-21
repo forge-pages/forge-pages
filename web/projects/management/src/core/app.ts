@@ -1,4 +1,5 @@
-import { Component, computed, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { afterRenderEffect, Component, computed, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Title } from '@angular/platform-browser';
 import { RouterLink, RouterLinkActive, RouterOutlet, NavigationEnd } from '@angular/router';
 import { ThemeService } from 'dfx-theme';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -20,6 +21,98 @@ import { State } from './state';
 export class Help {
   readonly s = inject(State);
 }
+
+const labels: Record<string, string> = {
+  projects: 'Projects',
+  namespaces: 'Namespaces',
+  account: 'Account',
+  admin: 'Administration',
+  register: 'Register',
+  new: 'New project',
+  deployments: 'Deployments',
+  previews: 'Previews',
+  domains: 'Domains',
+  tokens: 'Tokens',
+  settings: 'Settings',
+  identities: 'Identities',
+  sessions: 'Sessions',
+  accounts: 'Accounts',
+  invites: 'Invites',
+  tls: 'TLS',
+  help: 'Help',
+  about: 'About',
+};
+
+// Breadcrumbs name fixed sections and link to every ancestor that is a page of its own.
+export function breadcrumbs(path: string) {
+  const parts = path.split('/').filter(Boolean);
+  return parts.map((part, i) => {
+    const url = '/' + parts.slice(0, i + 1).join('/');
+    const page =
+      i < parts.length - 1 &&
+      url !== '/admin' &&
+      url !== '/projects/register' &&
+      !(parts[0] === 'namespaces' && i === 1);
+    const fixed =
+      i === 0 || (parts[0] !== 'namespaces' && !(parts[0] === 'projects' && i === 1 && part !== 'register'));
+    return { label: (fixed && labels[part]) || decodeURIComponent(part), url: page ? url : null };
+  });
+}
+
+@Component({
+  selector: 'fp-help',
+  imports: [Help],
+  template: `
+    <h1>Help</h1>
+    <section>
+      <h2>Keyboard</h2>
+      <dl class="keys">
+        <dt><kbd>Ctrl K</kbd> or <kbd>⌘ K</kbd></dt>
+        <dd>Open quick navigation for pages, projects, namespaces and actions</dd>
+        <dt><kbd>Esc</kbd></dt>
+        <dd>Close a dialog or the navigation drawer</dd>
+        <dt><kbd>Tab</kbd></dt>
+        <dd>Move between controls. The first stop skips to the main content.</dd>
+      </dl>
+    </section>
+    <section>
+      <h2>Guides</h2>
+      <p>
+        Uploads and builds run in CI or the <code>git pages</code> CLI. The dashboard and the terminal UI manage the
+        same server.
+      </p>
+      <ul>
+        <li><a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/ci.md">CI setup guide</a></li>
+        <li>
+          <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md">Operator guide</a>
+        </li>
+        <li>
+          <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/spec/12-web-management.md"
+            >Dashboard reference</a
+          >
+        </li>
+      </ul>
+    </section>
+    <section><fp-about /></section>
+  `,
+})
+export class HelpPage {}
+
+@Component({
+  imports: [Help],
+  template: `<h1>About</h1>
+    <section><fp-about /></section>`,
+})
+export class AboutPage {}
+
+@Component({
+  imports: [RouterLink],
+  template: `
+    <h1>Page not found</h1>
+    <p>This page does not exist or is no longer available. <a routerLink="/projects">Open projects</a></p>
+  `,
+})
+export class NotFound {}
 
 @Component({
   imports: [Logo, HlmButton, HlmInput, Help],
@@ -89,12 +182,14 @@ export class App {
   readonly palette = viewChild.required<ElementRef<HTMLDialogElement>>('palette');
   readonly confirm = viewChild.required<ElementRef<HTMLDialogElement>>('confirm');
   readonly secret = viewChild.required<ElementRef<HTMLDialogElement>>('secret');
+  readonly toggleButton = viewChild<ElementRef<HTMLButtonElement>>('toggle');
+  readonly title = inject(Title);
   readonly filter = signal('');
   readonly typed = signal('');
   readonly ack = signal(false);
   readonly revealed = signal<number[]>([]);
   readonly path = signal(location.pathname);
-  readonly crumbs = computed(() => this.path().split('/').filter(Boolean));
+  readonly crumbs = computed(() => breadcrumbs(this.path()));
   readonly pages = computed(() => [
     ['Projects', '/projects'],
     ['Namespaces', '/namespaces'],
@@ -131,28 +226,52 @@ export class App {
   constructor() {
     this.s.router.events.subscribe((event) => {
       if (event instanceof NavigationEnd) {
-        this.path.set(event.urlAfterRedirects.split('?')[0]);
+        const path = event.urlAfterRedirects.split(/[?#]/)[0];
+        const moved = path !== this.path();
+        this.path.set(path);
         this.drawer.set(false);
         this.palette().nativeElement.close();
+        const labels = this.crumbs().map((c) => c.label);
+        this.title.setTitle([...labels.reverse(), 'forge-pages'].join(' · '));
+        // Move focus to the new page so screen readers announce it; filters and paging keep focus.
+        if (moved && event.id > 1) setTimeout(() => document.getElementById('content')?.focus());
       }
     });
     effect(() => {
-      if (this.s.confirmation()) {
-        this.typed.set('');
-        this.confirm().nativeElement.showModal();
-      } else this.confirm().nativeElement.close();
+      if (this.s.confirmation()) this.typed.set('');
     });
     effect(() => {
       if (this.s.secrets().length) {
         this.ack.set(false);
         this.revealed.set([]);
-        this.secret().nativeElement.showModal();
-      } else this.secret().nativeElement.close();
+      }
+    });
+    // Open dialogs after their content renders so autofocus and the first control receive focus.
+    afterRenderEffect(() => {
+      const dialog = this.confirm().nativeElement;
+      if (this.s.confirmation()) {
+        if (!dialog.open) dialog.showModal();
+      } else dialog.close();
+    });
+    let shown = false;
+    afterRenderEffect(() => {
+      const dialog = this.secret().nativeElement;
+      if (this.s.secrets().length) {
+        if (!dialog.open) dialog.showModal();
+        shown = true;
+      } else {
+        dialog.close();
+        if (shown) this.s.restoreFocus();
+        shown = false;
+      }
     });
   }
   toggleNavigation() {
     if (this.narrow.matches) this.drawer.update((v) => !v);
     else this.compact.update((v) => !v);
+  }
+  skip() {
+    document.getElementById('content')?.focus();
   }
   toggle(i: number) {
     this.revealed.update((a) => (a.includes(i) ? a.filter((x) => x !== i) : [...a, i]));
@@ -164,7 +283,10 @@ export class App {
     if (event.persisted) location.reload();
   }
   shortcut(e: KeyboardEvent) {
-    if (e.key === 'Escape') this.drawer.set(false);
+    if (e.key === 'Escape' && this.drawer()) {
+      this.drawer.set(false);
+      this.toggleButton()?.nativeElement.focus();
+    }
     if (
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === 'k' &&

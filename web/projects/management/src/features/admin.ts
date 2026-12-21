@@ -77,8 +77,14 @@ class Invites {
       @for (a of accounts.data()?.items; track a.id) {
         <section>
           <h2>{{ a.name }} · #{{ a.id }} · {{ a.role }}</h2>
-          @for (i of a.identities; track i.id) {
-            <p>{{ i.forge }}/{{ i.username }}</p>
+          <p>
+            Identities ·
+            @for (i of a.identities; track i.id) {
+              {{ i.forge }}/{{ i.username }}{{ $last ? '' : ', ' }}
+            }
+          </p>
+          @if (a.personal_namespaces.length) {
+            <p>Personal namespaces · {{ a.personal_namespaces.join(', ') }}</p>
           }
           <label>Account name<input hlmInput #name [value]="a.name" /></label>
           <div class="line">

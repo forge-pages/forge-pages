@@ -11,7 +11,7 @@ import { State } from '../core/state';
             <option value="">All eligible identities</option>
           }
           @for (id of identities(); track id) {
-            <option [value]="id">{{ id }}</option>
+            <option [value]="id" [selected]="choice() === id">{{ id }}</option>
           }
         </select></label
       >

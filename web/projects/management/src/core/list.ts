@@ -50,7 +50,7 @@ export function listing<const S extends string>(...sorts: S[]) {
       >
         <option value="">Default sort</option>
         @for (s of list().sorts; track s) {
-          <option [value]="s">{{ s.replaceAll('_', ' ') }}</option>
+          <option [value]="s" [selected]="list().query().sort === s">{{ s.replaceAll('_', ' ') }}</option>
         }
       </select>
       <select

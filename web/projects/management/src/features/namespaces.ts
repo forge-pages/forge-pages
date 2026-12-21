@@ -1,6 +1,7 @@
 import { Owner } from './owner';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
+import { DatePipe } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -8,7 +9,7 @@ import { List, listing } from '../core/list';
 import { State, message } from '../core/state';
 
 @Component({
-  imports: [Owner, List, RouterLink, HlmButton, HlmInput],
+  imports: [Owner, List, RouterLink, HlmButton, HlmInput, DatePipe],
   template: `
     <h1>Namespaces</h1>
     <p>Membership vouches for ownership and grants no project rights. Use an identity with ownership on the forge.</p>
@@ -22,7 +23,9 @@ import { State, message } from '../core/state';
       @for (n of namespaces.data()?.items; track n.namespace) {
         <div class="row">
           <a [routerLink]="'/namespaces/' + n.namespace">{{ n.namespace }}</a><span
-            >{{ n.kind }} · {{ n.member_count }} members</span
+            >{{ n.kind }} · {{ n.member_count }} members<small
+              >Enabled by {{ n.enabled_by_name || 'unknown' }} · {{ n.enabled_at | date: 'medium' }}</small
+            ></span
           >
           @if (!n.member_count) {
             <strong>⚠ Orphaned</strong>

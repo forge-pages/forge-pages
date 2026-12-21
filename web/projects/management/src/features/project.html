@@ -8,15 +8,20 @@
     }
   </div>
   <a [href]="'https://' + p.forge + '/' + p.repo">{{ p.forge }}/{{ p.repo }}</a>
-  <nav class="tabs">
+  <nav class="tabs" aria-label="Project sections">
     @for (tab of tabs(); track tab) {
-      <a [routerLink]="url(tab)" [class.current]="section === tab">{{ tab }}</a>
+      <a
+        [routerLink]="url(tab)"
+        [class.current]="section === tab"
+        [attr.aria-current]="section === tab ? 'page' : null"
+        >{{ title(tab) }}</a
+      >
     }
   </nav>
   <label class="mobile"
     >Project section<select [value]="section" (change)="s.router.navigateByUrl(url($any($event.target).value))">
       @for (tab of tabs(); track tab) {
-        <option>{{ tab }}</option>
+        <option [value]="tab" [selected]="section === tab">{{ title(tab) }}</option>
       }
     </select></label
   >
@@ -208,7 +213,13 @@
             <button hlmBtn (click)="recheck(d.domain)">Recheck DNS</button>
           }
           @if (d.tls; as t) {
-            <p>TLS {{ t.state }} · {{ t.expires_at }} {{ t.last_error }} {{ t.renewal_error }} {{ t.next_attempt }}</p>
+            <p>
+              TLS {{ t.state }} · Expires {{ (t.expires_at | date: 'medium') || 'unknown' }} · Next attempt
+              {{ (t.next_attempt | date: 'medium') || 'unscheduled' }}
+            </p>
+            @if (t.last_error || t.renewal_error) {
+              <p class="warning">⚠ {{ t.last_error }} {{ t.renewal_error }}</p>
+            }
             @if (s.admin()) {
               <button hlmBtn (click)="retry(t.hostname)">Retry TLS</button>
             }

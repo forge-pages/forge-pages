@@ -180,6 +180,9 @@ class Project {
       );
     return 'git pages deploy --server ' + server + ' dist';
   });
+  title(tab: string) {
+    return tab.charAt(0).toUpperCase() + tab.slice(1);
+  }
   url(tab: string) {
     return '/projects/' + this.name() + (tab === 'overview' ? '' : '/' + tab);
   }

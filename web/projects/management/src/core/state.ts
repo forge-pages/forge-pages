@@ -1,4 +1,4 @@
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { afterNextRender, computed, inject, Injectable, Injector, signal } from '@angular/core';
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { injectQuery, QueryClient } from '@tanstack/angular-query';
@@ -49,6 +49,9 @@ export class State {
   readonly api = injectApi();
   readonly cache = inject(QueryClient);
   readonly router = inject(Router);
+  readonly injector = inject(Injector);
+  // The control that started the current confirmation or write; focus returns to it afterwards.
+  private opener: Element | null = null;
   readonly session = signal<Wire['BrowserSession'] | undefined>(undefined);
   readonly account = computed(() => this.session()?.account);
   readonly admin = computed(() => this.account()?.role === 'admin');
@@ -113,9 +116,11 @@ export class State {
     }));
   }
   confirm(title: string, detail: string, name = '') {
+    this.opener = document.activeElement;
     return new Promise<boolean>((resolve) => this.confirmation.set({ title, detail, name, resolve }));
   }
   answer(ok: boolean) {
+    if (!ok) this.opener = null;
     this.confirmation()?.resolve(ok);
     this.confirmation.set(undefined);
   }
@@ -127,9 +132,22 @@ export class State {
       this.notice.set('Clipboard unavailable. Select the value to copy it.');
     }
   }
+  // Return focus to the opener once it is enabled again, or to the main region when it is gone.
+  restoreFocus(opener = this.opener) {
+    this.opener = null;
+    afterNextRender(
+      () => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        if (opener instanceof HTMLElement && opener.isConnected && !opener.matches(':disabled')) opener.focus();
+        else document.getElementById('content')?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
   // Secret-bearing requests bypass the mutation cache entirely, including mutation variables.
   async write<T>(request: Observable<T>, success?: (data: T) => void) {
     if (this.pending()) return;
+    const opener = this.opener ?? document.activeElement;
     const session = this.session();
     this.pending.set(true);
     this.notice.set('');
@@ -149,6 +167,9 @@ export class State {
     } finally {
       await this.cache.invalidateQueries();
       this.pending.set(false);
+      // The credentials dialog restores focus itself when it closes.
+      if (this.secrets().length) this.opener = opener;
+      else this.restoreFocus(opener);
     }
   }
   login(forge: string, link = false) {

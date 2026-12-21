@@ -5,7 +5,7 @@ import { provideRouter, Routes } from '@angular/router';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
 import { provideTheme, withThemeStorage } from 'dfx-theme';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
-import { App, Login, Help } from './core/app';
+import { App, Login, HelpPage, AboutPage, NotFound } from './core/app';
 import { State, management } from './core/state';
 
 const routes: Routes = [
@@ -27,8 +27,9 @@ const routes: Routes = [
         canActivate: [() => inject(State).admin() || inject(State).router.parseUrl('/projects')],
         loadChildren: () => import('./features/admin').then((m) => m.routes),
       },
-      { path: 'about', component: Help },
-      { path: 'help', component: Help },
+      { path: 'about', component: AboutPage },
+      { path: 'help', component: HelpPage },
+      { path: '**', component: NotFound },
     ],
   },
 ];
