@@ -115,12 +115,14 @@ type env struct {
 	ffURL string
 	// forge serves the fake forge; tests may wrap it to simulate outages.
 	forge *swap
-	srv   *server.Server
-	url   string // public_url (the API)
-	port  string
-	cfg   *config.Server
-	clock *clock
-	dns   *fakeDNS
+	// public serves the server's public handler; fixtures may route some requests elsewhere.
+	public *swap
+	srv    *server.Server
+	url    string // public_url (the API)
+	port   string
+	cfg    *config.Server
+	clock  *clock
+	dns    *fakeDNS
 }
 
 func newEnv(t *testing.T, extraYAML string) *env {
@@ -174,6 +176,7 @@ domains:
 	t.Cleanup(func() { _ = srv.Close() })
 	e.srv = srv
 	gpSwap.h = srv.Public
+	e.public = gpSwap
 	return e
 }
 

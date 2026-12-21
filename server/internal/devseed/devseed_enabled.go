@@ -135,6 +135,17 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 			if err != nil {
 				return err
 			}
+			switch project.ProductionAccess {
+			case "", "public":
+			case "private":
+				if _, err := q.UpsertAccessPolicy(ctx, db.UpsertAccessPolicyParams{
+					ProjectID: row.ID, Target: "production", Mode: "private", Revision: secretbox.NewToken(""), CreatedAt: now, UpdatedAt: now,
+				}); err != nil {
+					return err
+				}
+			default:
+				return fmt.Errorf("devseed: project %s: production_access must be public or private, not %q", project.Name, project.ProductionAccess)
+			}
 			if project.PendingPR > 0 {
 				until := now + 86400
 				_, err = q.UpsertAccessPolicy(ctx, db.UpsertAccessPolicyParams{

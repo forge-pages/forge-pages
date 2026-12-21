@@ -44,6 +44,8 @@ type Seed struct {
 		Namespace   string `yaml:"namespace"`
 		NamespaceID string `yaml:"namespace_id"`
 		PendingPR   int64  `yaml:"pending_pr"`
+		// ProductionAccess is "private" for a private production; passwords need the CLI or API.
+		ProductionAccess string `yaml:"production_access"`
 	} `yaml:"projects"`
 	Invites []struct {
 		Code string `yaml:"code"`

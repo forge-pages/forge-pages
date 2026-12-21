@@ -44,6 +44,8 @@ func TestPlaywright(t *testing.T) {
 		alice = e.mustLogin("alice", "")
 		e.enable(alice, "fakeforge/acme")
 		e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{Config: repoconfig.Repo{Domains: []string{"docs.example.org", "other.example.org"}}}, site{"index.html": "docs"})
+	case "variety":
+		e, alice = varietySetup(t) // see varietySetup for the accounts, namespaces and projects
 	case "enabled":
 		e = newEnv(t, "web: {enabled: true}")
 	case "disabled":
