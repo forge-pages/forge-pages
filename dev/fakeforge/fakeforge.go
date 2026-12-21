@@ -205,6 +205,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v3/user/memberships/orgs/{org}", s.api(s.apiMembership))
 	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}", s.api(s.apiRepo))
 	m.HandleFunc("GET /api/v3/repositories/{id}", s.api(s.apiRepoByID))
+	m.HandleFunc("GET /api/v3/user/repos", s.api(s.apiUserRepos))
+	m.HandleFunc("GET /api/v3/user/teams", s.api(s.apiUserTeams))
 	m.HandleFunc("GET /api/v3/repos/{owner}/{repo}/issues/{n}/comments", s.api(s.apiListComments))
 	m.HandleFunc("POST /api/v3/repos/{owner}/{repo}/issues/{n}/comments", s.api(s.apiCreateComment))
 	m.HandleFunc("PATCH /api/v3/repos/{owner}/{repo}/issues/comments/{id}", s.api(s.apiUpdateComment))
@@ -237,6 +239,23 @@ func (s *Server) Comments(repo string, number int) []Comment {
 		}
 	}
 	return out
+}
+
+// RevokeTokens invalidates every access and refresh token of a user, as if they revoked the OAuth
+// app (tests).
+func (s *Server) RevokeTokens(login string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for t, l := range s.tokens {
+		if strings.EqualFold(l, login) {
+			delete(s.tokens, t)
+		}
+	}
+	for t, l := range s.refresh {
+		if strings.EqualFold(l, login) {
+			delete(s.refresh, t)
+		}
+	}
 }
 
 // IssueToken returns an access token for a user, as if they had logged in (tests).

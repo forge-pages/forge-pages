@@ -11,6 +11,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/errs"
 	"github.com/forge-pages/forge-pages/server/internal/hosts"
@@ -19,6 +20,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
+	"github.com/forge-pages/forge-pages/server/internal/tokenscope"
 )
 
 // StatusActive is the status of the deployment an environment serves; replaced ones are "inactive".
@@ -46,9 +48,11 @@ type Service struct {
 	Cfg        *config.Server
 	Namespaces NamespaceChecker
 	Domains    DomainApplier
-	TLS        TLS // nil when the server manages no certificates (local HTTP): deploys never wait
-	Log        *slog.Logger
-	Now        func() time.Time
+	// Access resolves the access mode a deploy result reports. Nil reports none.
+	Access *access.Service
+	TLS    TLS // nil when the server manages no certificates (local HTTP): deploys never wait
+	Log    *slog.Logger
+	Now    func() time.Time
 	// ProvisionTimeout limits the wait for DNS records and certificates. 0 means 5 minutes.
 	ProvisionTimeout time.Duration
 
@@ -108,18 +112,21 @@ func ResolveTarget(c Caller, req apitypes.DeployRequest) (int, error) {
 	return resolveCITarget(c.CI, want == apitypes.DeployTargetProduction, wantPreview, req.Preview)
 }
 
-// resolveTokenTarget: deploy tokens deploy the preview the request names, or production if the
-// token allows it.
+// resolveTokenTarget: project tokens deploy the preview the request names if they have
+// preview:deploy (and, when bound to a PR, only that one), or production with production:deploy.
 func resolveTokenTarget(t *db.DeployToken, wantPreview bool, preview int) (int, error) {
-	switch {
-	case wantPreview:
+	if wantPreview {
 		if preview <= 0 {
 			return 0, apierr.BadRequest("invalid_preview", "a preview deploy needs a PR number (--preview <n>)")
 		}
-		return preview, nil
-	case t.AllowProduction == 0:
-		return 0, apierr.Forbidden("production_not_allowed", "this deploy token may only deploy previews").
-			WithHint("Pass --preview <n>, or create a token with --allow-production.")
+		return preview, tokenscope.Require(t, tokenscope.PreviewDeploy, preview)
+	}
+	if !tokenscope.Has(t, tokenscope.ProductionDeploy) {
+		if tokenscope.Has(t, tokenscope.PreviewDeploy) {
+			return 0, apierr.Forbidden("production_not_allowed", "this project token may only deploy previews").
+				WithHint("Pass --preview <n>, or create a token with --scope %s.", tokenscope.ProductionDeploy)
+		}
+		return 0, tokenscope.Require(t, tokenscope.ProductionDeploy, 0)
 	}
 	return 0, nil
 }
@@ -174,11 +181,15 @@ func (s *Service) AuthorizePreviewDelete(ctx context.Context, c Caller, ref stri
 	p, err = s.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: repo.Forge, ForgeRepoID: repo.RepoID})
 	if store.IsNotFound(err) {
 		// A first upload can be checking DNS before the project exists.
+		if err := authorizeDelete(c, n); err != nil {
+			return p, false, err
+		}
 		if ref == "_" {
-			if c.CI != nil {
-				if _, err := resolveCITarget(c.CI, false, true, n); err != nil {
-					return p, false, err
-				}
+			// PR-bound tokens can exist before a project is registered.
+			if _, err := s.Store.DeletePreviewProjectTokens(ctx, db.DeletePreviewProjectTokensParams{
+				Forge: repo.Forge, ForgeRepoID: repo.RepoID, PreviewNumber: store.Ptr(int64(n)),
+			}); err != nil {
+				return p, false, err
 			}
 			s.generations.invalidate(key, projects.EnvironmentName(n))
 		}
@@ -193,12 +204,20 @@ func (s *Service) AuthorizePreviewDelete(ctx context.Context, c Caller, ref stri
 			return p, false, apierr.Forbidden("forbidden", "this token may only manage %s/%s", repo.Forge, repo.RepoPath)
 		}
 	}
-	if c.CI != nil {
-		if _, err := resolveCITarget(c.CI, false, true, n); err != nil {
-			return p, false, err
-		}
+	if err := authorizeDelete(c, n); err != nil {
+		return p, false, err
 	}
 	return p, true, nil
+}
+
+// authorizeDelete: a CI identity token may delete the preview it may deploy, a project token
+// needs preview:deploy for that PR.
+func authorizeDelete(c Caller, n int) error {
+	if c.CI != nil {
+		_, err := resolveCITarget(c.CI, false, true, n)
+		return err
+	}
+	return tokenscope.Require(c.Token, tokenscope.PreviewDeploy, n)
 }
 
 func namespaceNotEnabled(forge, path string) error {
@@ -293,7 +312,14 @@ func (s *Service) Deploy(ctx context.Context, c Caller, req apitypes.DeployReque
 			return nil, err
 		}
 	}
-	return &apitypes.DeployResult{URL: url, Project: p.Name, Environment: d.Environment, DeploymentID: d.ID, Preview: pr, Warnings: warnings}, nil
+	res := &apitypes.DeployResult{URL: url, Project: p.Name, Environment: d.Environment, DeploymentID: d.ID, Preview: pr, Warnings: warnings}
+	if s.Access != nil {
+		if res.Access, err = s.Access.EffectiveMode(ctx, p.ID, pr); err != nil {
+			s.Log.Error("resolving access mode", "project", p.Name, "err", err)
+			res.Access = ""
+		}
+	}
+	return res, nil
 }
 
 // projectOrDefault returns the repo's project, or what Ensure would create for it.
@@ -386,8 +412,14 @@ func (s *Service) activate(ctx context.Context, q *db.Queries, p db.Project, d d
 		return err
 	}
 	if pr > 0 {
-		_, err := q.UpsertPreview(ctx, db.UpsertPreviewParams{ProjectID: p.ID, Number: int64(pr), ActiveDeploymentID: &d.ID, CreatedAt: now, UpdatedAt: now})
-		return err
+		if err := access.ExpirePendingPreview(ctx, q, p.ID, int64(pr), now); err != nil {
+			return err
+		}
+		if _, err := q.UpsertPreview(ctx, db.UpsertPreviewParams{ProjectID: p.ID, Number: int64(pr), ActiveDeploymentID: &d.ID, CreatedAt: now, UpdatedAt: now}); err != nil {
+			return err
+		}
+		// A PR policy set before the first deployment now follows the preview's retention.
+		return q.ClearPendingAccessPolicy(ctx, db.ClearPendingAccessPolicyParams{ProjectID: p.ID, PreviewNumber: int64(pr)})
 	}
 	return q.SetProjectActiveDeployment(ctx, db.SetProjectActiveDeploymentParams{ActiveDeploymentID: &d.ID, UpdatedAt: now, ID: p.ID})
 }

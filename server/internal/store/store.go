@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -178,3 +179,14 @@ func (s *Store) Backup(ctx context.Context, dest string) error {
 
 // Ptr returns a pointer to v (handy for nullable columns).
 func Ptr[T any](v T) *T { return &v }
+
+// Time converts a Unix-seconds column to UTC time.
+func Time(v int64) time.Time { return time.Unix(v, 0).UTC() }
+
+// TimePtr converts a nullable Unix-seconds column; nil stays nil.
+func TimePtr(v *int64) *time.Time {
+	if v == nil {
+		return nil
+	}
+	return Ptr(Time(*v))
+}

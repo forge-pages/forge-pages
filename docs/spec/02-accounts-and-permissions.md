@@ -9,7 +9,7 @@ Core principle: **forge-pages accounts decide which namespaces may use this serv
 - An account may link **several forge identities**: on different forges (a github.com user and a self-hosted Forgejo user) or on the same one (a personal and a work GitHub user). A forge identity belongs to at most one account. With several identities on a forge, the account may do what **any** of them may do there (2.3, 2.4).
 - Identities are stored by **immutable forge user ID**, with the username kept only for display (it's refreshed on login).
 
-### Bootstrap: first login wins
+### Bootstrap: first management login wins
 
 If the server has no accounts, the first successful `git pages login` creates an **admin** account ([ADR-0008](../adr/0008-first-login-becomes-admin.md)).
 
@@ -27,7 +27,7 @@ If the server has no accounts, the first successful `git pages login` creates an
 ### Admin operations
 
 - `git pages user list`, `user promote <id>`, `user demote <id>`, `user rename <id> <name>`, `user remove <id>`.
-- Removing an account unlinks its forge identities, revokes its sessions and **revokes every deploy token it created**. As with unlinking, its identities' personal namespaces are disabled and their memberships end. Orgs it enabled **stay enabled**, possibly orphaned (see 2.3).
+- Removing an account unlinks its forge identities, revokes its sessions and **revokes every project token it created**. As with unlinking, its identities' personal namespaces are disabled and their memberships end. Orgs it enabled **stay enabled**, possibly orphaned (see 2.3).
 - The last admin cannot be demoted or removed.
 
 ## 2.2 Login (human CLI)
@@ -79,12 +79,16 @@ Projects have **no owner inside forge-pages**. Each human action is authorized b
 | `project delete`                                                           | admin                                                   |
 | any action                                                                 | server **admin** (override)                             |
 
-Repository readers can see TLS readiness for their project's production host, previews and custom domains. Only an authenticated instance administrator can list the entire certificate inventory or retry TLS provisioning, including through the TUI. Repository admin rights allow DNS rechecks but confer no TLS retry privileges. CI identities and deploy tokens cannot use these administrative endpoints.
+Repository readers can see TLS readiness for their project's production host, previews and custom domains. Only an authenticated instance administrator can list the entire certificate inventory or retry TLS provisioning, including through the TUI. Repository admin rights allow DNS rechecks but confer no TLS retry privileges. CI identities and project tokens cannot use these administrative endpoints.
 
-A project follows its repository across renames and transfers. A deploy token can follow a rename within its original namespace. Each use checks current ownership by repository ID, and a transfer requires a new token. For private repositories the token creator needs a usable linked forge login with repository access. If the destination namespace is disabled, deploys are rejected and the existing site keeps serving at its current project name.
+A project follows its repository across renames and transfers. A project token can follow a rename within its original namespace. Deployments and preview deletions check current ownership by repository ID on each use. [Protected site reads](11-protection.md#115-project-tokens) may reuse a successful check for up to 60 seconds. A transfer requires a new token. For private repositories the token creator needs a usable linked forge login with repository access. If the destination namespace is disabled, deploys are rejected and the existing site keeps serving at its current project name.
 
 Rotate old tokens for repositories transferred before these checks were introduced. Earlier releases could rewrite the stored owner, so the server cannot reconstruct the original binding during upgrade.
 
 Sharing between forge-pages accounts therefore needs no extra feature. If two people both have accounts and both have push access to `acme/docs` on the forge, both can manage it.
 
-CI deploys are authorized separately, by the CI identity token or deploy token (see [Deployments](03-deployments.md)).
+CI deploys are authorized separately, by the CI identity token or project token (see [Deployments](03-deployments.md)).
+
+## 2.5 Viewer access
+
+[Protection](11-protection.md) separates viewing from management. Use a combined repository access result with ordinary permission and explicit read evidence. Preserve management checks across linked identities. Resolve private viewing with the selected viewer identity only. A server admin override applies to policy management only. Read shows access, write manages a PR override and admin manages project defaults, production and tokens.

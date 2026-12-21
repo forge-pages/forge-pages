@@ -3,27 +3,34 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/version"
+	"github.com/forge-pages/forge-pages/server/internal/access"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/auth"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/deploy"
 	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
+	"github.com/forge-pages/forge-pages/server/internal/forge"
+	"github.com/forge-pages/forge-pages/server/internal/httpjson"
 	"github.com/forge-pages/forge-pages/server/internal/namespaces"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
+	"github.com/forge-pages/forge-pages/server/internal/repoaccess"
 	"github.com/forge-pages/forge-pages/server/internal/store"
+	"github.com/forge-pages/forge-pages/server/internal/ttlcache"
+	"github.com/forge-pages/forge-pages/server/internal/viewer"
+	"github.com/forge-pages/forge-pages/server/internal/viewerui"
 )
 
 // API holds the services behind the HTTP handlers.
@@ -38,9 +45,24 @@ type API struct {
 	Deploy     *deploy.Service
 	Domains    *domains.Service
 	Tokens     *deploytokens.Service
+	Repos      *repoaccess.Service
 	TLS        TLS // nil when the server manages no certificates (local HTTP)
+	Access     *access.Service
+	Viewer     *viewer.Service
+	Forges     forge.Registry
 	Log        *slog.Logger
 	Now        func() time.Time
+
+	privacyOnce  sync.Once
+	privacyCache *ttlcache.Cache[string, bool]
+}
+
+// privacyTTL bounds how long a repository's visibility is reused for warnings.
+const privacyTTL = 5 * time.Minute
+
+func (a *API) privacy() *ttlcache.Cache[string, bool] {
+	a.privacyOnce.Do(func() { a.privacyCache = ttlcache.New[string, bool](privacyTTL, a.Now) })
+	return a.privacyCache
 }
 
 // Handler returns the router for the API host.
@@ -69,7 +91,13 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("DELETE /api/v1/me/identities/{id}", a.wrap(a.unlinkIdentity))
 	m.HandleFunc("GET /api/v1/projects", a.wrap(a.listProjects))
 	m.HandleFunc("GET /api/v1/projects/{p}", a.wrap(a.getProject))
+	m.HandleFunc("POST /api/v1/projects", a.wrap(a.createProject))
 	m.HandleFunc("PATCH /api/v1/projects/{p}", a.wrap(a.patchProject))
+	m.HandleFunc("GET /api/v1/projects/{p}/access", a.wrap(a.getAccess))
+	m.HandleFunc("PUT /api/v1/projects/{p}/access/production", a.wrap(a.putProductionAccess))
+	m.HandleFunc("PUT /api/v1/projects/{p}/access/previews", a.wrap(a.putPreviewsAccess))
+	m.HandleFunc("GET /api/v1/projects/{p}/previews/{n}/access", a.wrap(a.getPreviewAccess))
+	m.HandleFunc("PUT /api/v1/projects/{p}/previews/{n}/access", a.wrap(a.putPreviewAccess))
 	m.HandleFunc("DELETE /api/v1/projects/{p}", a.wrap(a.deleteProject))
 	m.HandleFunc("GET /api/v1/projects/{p}/deployments", a.wrap(a.listDeployments))
 	m.HandleFunc("POST /api/v1/projects/{p}/rollback", a.wrap(a.rollback))
@@ -95,7 +123,14 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("/api/", a.wrap(func(*request) (any, error) {
 		return nil, apierr.NotFound("not_found", "no such API endpoint")
 	}))
-	return noCookies(m)
+	if a.Viewer == nil {
+		return noCookies(m)
+	}
+	// The viewer sign-in pages are the only part of the API host that sets cookies (spec 11.4).
+	top := http.NewServeMux()
+	top.Handle(viewerui.Prefix, a.Viewer.Handler(viewerui.Handler()))
+	top.Handle("/", noCookies(m))
+	return top
 }
 
 // noCookies guarantees the API host never sets cookies (spec 8.2).
@@ -136,7 +171,7 @@ func (r *request) human() (*auth.Principal, error) {
 		return nil, apierr.Unauthorized("unauthenticated", "you are not logged in").WithHint("Run: git pages login")
 	}
 	if !r.principal.IsHuman() {
-		return nil, apierr.Forbidden("session_required", "this endpoint needs a login session, not a CI or deploy token")
+		return nil, apierr.Forbidden("session_required", "this endpoint needs a login session, not a CI identity or project token")
 	}
 	return r.principal, nil
 }
@@ -153,18 +188,7 @@ func (r *request) admin() (*auth.Principal, error) {
 	return p, nil
 }
 
-func (r *request) decode(v any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return apierr.TooLarge("request_too_large", "request body is larger than %d bytes", tooLarge.Limit)
-		}
-		return apierr.BadRequest("invalid_request", "invalid JSON body: %v", err)
-	}
-	return nil
-}
+func (r *request) decode(v any) error { return httpjson.Decode(r.Request, v, 1<<20) }
 
 // previewPath parses the pull/merge request number {name} of a preview.
 func (r *request) previewPath(name string) (int, error) {
@@ -215,13 +239,7 @@ func (a *API) wrap(h handlerFunc) http.HandlerFunc {
 	}
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(v)
-}
+func writeJSON(w http.ResponseWriter, status int, v any) { httpjson.Write(w, status, v) }
 
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if e := a.clientError(r, err); e != nil {
@@ -237,14 +255,7 @@ func (a *API) clientError(r *http.Request, err error) *apierr.Error {
 	if errors.As(err, &mbe) {
 		return apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)
 	}
-	if e, ok := apierr.As(err); ok {
-		return e
-	}
-	if errors.Is(err, context.Canceled) {
-		return nil
-	}
-	a.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	return &apierr.Error{Status: http.StatusInternalServerError, Code: "internal", Message: "internal server error"}
+	return httpjson.ClientError(a.Log, r, err)
 }
 
 func (a *API) healthz(w http.ResponseWriter, r *http.Request) {

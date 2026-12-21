@@ -13,6 +13,7 @@ import (
 	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/cli/internal/login"
+	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
@@ -50,7 +51,8 @@ func (m *model) projectsScreen() *screen {
 			{title: "REPOSITORY", width: 24, flex: true},
 			{title: "BRANCH", width: 10},
 			{title: "PREVIEWS", width: 8},
-			{title: "ACCESS", width: 6},
+			{title: "ROLE", width: 5},
+			{title: "ACCESS PROD/PR", width: 14},
 			{title: "URL", width: 24, flex: true},
 		},
 		empty: "No projects you can read. Projects appear after a repository's first deploy.",
@@ -63,7 +65,8 @@ func (m *model) projectsScreen() *screen {
 					repo = "⚠ " + repo + " (namespace not enabled)" // flagged up front: it survives truncation
 				}
 				rows = append(rows, row{key: p.Name, url: p.URL, data: p, cells: []string{
-					p.Name, repo, p.ProductionBranch, strconv.Itoa(p.Previews), p.Permission, p.URL,
+					p.Name, repo, p.ProductionBranch, strconv.Itoa(p.Previews), p.Permission,
+					effective(p.ProductionAccess) + "/" + effective(p.PreviewAccess), p.URL,
 				}})
 			}
 			return rows, err
@@ -101,7 +104,14 @@ func (m *model) overviewScreen(name string) *screen {
 				kv = append(kv, [2]string{label, domain})
 				label = ""
 			}
-			kv = append(kv, [2]string{"Your access", p.Permission}, [2]string{"Created", format.Date(p.CreatedAt)})
+			kv = append(kv,
+				[2]string{"Production access", format.AccessLong(p.ProductionAccess)},
+				[2]string{"Preview access", format.AccessLong(p.PreviewAccess)},
+			)
+			for _, w := range format.AccessWarnings(p.ProductionAccess, p.PreviewAccess) {
+				kv = append(kv, [2]string{"⚠ Warning", w})
+			}
+			kv = append(kv, [2]string{"Your permission", p.Permission}, [2]string{"Created", format.Date(p.CreatedAt)})
 			if p.ProductionTLS != nil {
 				kv = append(kv, [2]string{"Production TLS", format.TLSSummary(*p.ProductionTLS)})
 			}
@@ -133,9 +143,33 @@ func (m *model) overviewScreen(name string) *screen {
 				},
 			},
 			{
+				key: "a", help: "production access",
+				input: func(r row) (string, string) {
+					p, _ := payload[apitypes.Project](r)
+					return accessPrompt("production of "+name, p.ProductionAccess)
+				},
+				run: func(ctx context.Context, _ row, mode string) (result, error) {
+					return accessFlow(ctx, "Production of "+name, mode, func(ctx context.Context, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
+						return m.api().SetProductionAccess(ctx, name, u)
+					})
+				},
+			},
+			{
+				key: "v", help: "preview access",
+				input: func(r row) (string, string) {
+					p, _ := payload[apitypes.Project](r)
+					return accessPrompt("the previews of "+name, p.PreviewAccess)
+				},
+				run: func(ctx context.Context, _ row, mode string) (result, error) {
+					return accessFlow(ctx, "Previews of "+name, mode, func(ctx context.Context, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
+						return m.api().SetPreviewDefaultAccess(ctx, name, u)
+					})
+				},
+			},
+			{
 				key: "D", help: "delete project",
 				confirm: func(row, string) string {
-					return fmt.Sprintf("Delete project %s with all its deployments, previews and deploy tokens?\nThe site stops serving immediately.", name)
+					return fmt.Sprintf("Delete project %s with all its deployments, previews and project tokens?\nThe site stops serving immediately.", name)
 				},
 				run: func(ctx context.Context, _ row, _ string) (result, error) {
 					if err := m.api().DeleteProject(ctx, name); err != nil {
@@ -199,87 +233,130 @@ func (m *model) deploymentsScreen(name string) *screen {
 }
 
 func (m *model) previewsScreen(name string) *screen {
+	setPreview := func(n int64) setAccess {
+		return func(ctx context.Context, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
+			return m.api().SetPreviewAccess(ctx, name, n, u)
+		}
+	}
 	return &screen{
-		title:   "Previews",
-		columns: []col{{title: "PREVIEW", width: 8}, {title: "URL", width: 30, flex: true}, {title: "UPDATED", width: 16}, {title: "EXPIRES", width: 16}},
-		empty:   "No previews. Pull/merge requests get one when their pipeline deploys.",
+		title: "Previews",
+		columns: []col{
+			{title: "PREVIEW", width: 8},
+			{title: "ACCESS", width: 18},
+			{title: "URL", width: 30, flex: true},
+			{title: "UPDATED", width: 16},
+			{title: "EXPIRES", width: 16},
+		},
+		empty: "No previews. Pull/merge requests get one when their pipeline deploys; A sets one's access before that.",
 		load: func(ctx context.Context) ([]row, error) {
 			ps, err := m.api().Previews(ctx, name)
 			rows := make([]row, 0, len(ps))
 			for _, p := range ps {
 				rows = append(rows, row{key: format.PreviewName(p.Number), url: p.URL, data: p, cells: []string{
-					format.PreviewName(p.Number), p.URL, format.Date(p.UpdatedAt), format.Date(p.ExpiresAt),
-				}})
-			}
-			return rows, err
-		},
-		actions: []action{{
-			key: "d", help: "delete preview", needRow: true,
-			confirm: func(r row, _ string) string { return fmt.Sprintf("Delete preview %s of %s?", r.key, name) },
-			run: func(ctx context.Context, r row, _ string) (result, error) {
-				p, _ := payload[apitypes.Preview](r)
-				if _, err := m.api().DeletePreview(ctx, name, p.Number); err != nil {
-					return result{}, err
-				}
-				return result{status: fmt.Sprintf("Deleted preview %s.", r.key)}, nil
-			},
-		}},
-	}
-}
-
-func (m *model) tokensScreen(name string) *screen {
-	create := func(prod bool) func(context.Context, row, string) (result, error) {
-		return func(ctx context.Context, _ row, desc string) (result, error) {
-			t, err := m.api().CreateToken(ctx, name, apitypes.TokenCreateRequest{AllowProduction: prod, Expires: api.DefaultTokenExpiry, Description: desc})
-			if err != nil {
-				return result{}, err
-			}
-			return result{
-				status:      fmt.Sprintf("Created deploy token %d.", t.ID),
-				revealTitle: fmt.Sprintf("Deploy token %d for %s (%s, expires %s)", t.ID, t.Repo, format.TokenScopeLong(prod), format.DateP(t.ExpiresAt)),
-				reveal:      t.Token + "\n\nUse it as FORGE_PAGES_TOKEN in CI.",
-			}, nil
-		}
-	}
-	descInput := func(row) (string, string) { return "Description (shown in the token list):", "" }
-	return &screen{
-		title: "Tokens",
-		columns: []col{
-			{title: "ID", width: 5},
-			{title: "SCOPE", width: 19},
-			{title: "DESCRIPTION", width: 14, flex: true},
-			{title: "CREATED", width: 16},
-			{title: "EXPIRES", width: 16},
-			{title: "LAST USED", width: 16},
-		},
-		empty: "No deploy tokens. CI with identity tokens (GitHub, GitLab, Forgejo) doesn't need any.",
-		load: func(ctx context.Context) ([]row, error) {
-			ts, err := m.api().Tokens(ctx, name)
-			rows := make([]row, 0, len(ts))
-			for _, t := range ts {
-				rows = append(rows, row{key: id(t.ID), data: t, cells: []string{
-					id(t.ID), format.TokenScope(t.AllowProduction), t.Description, format.Date(t.CreatedAt), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt),
+					format.PreviewName(p.Number), format.Access(p.Access), p.URL, format.Date(p.UpdatedAt), format.Date(p.ExpiresAt),
 				}})
 			}
 			return rows, err
 		},
 		actions: []action{
-			{key: "n", help: "new (previews)", input: descInput, run: create(false)},
 			{
-				key: "N", help: "new (incl. production)", input: descInput, run: create(true),
-				confirm: func(row, string) string {
-					return "Create a token that can also deploy production?\nAnyone holding it can replace the live site."
+				key: "a", help: "access", needRow: true,
+				input: func(r row) (string, string) {
+					p, _ := payload[apitypes.Preview](r)
+					return accessPrompt(r.key+" of "+name, p.Access)
+				},
+				run: func(ctx context.Context, r row, mode string) (result, error) {
+					p, _ := payload[apitypes.Preview](r)
+					return accessFlow(ctx, r.key+" of "+name, mode, setPreview(p.Number))
 				},
 			},
 			{
-				key: "d", help: "revoke", needRow: true,
-				confirm: func(r row, _ string) string { return fmt.Sprintf("Revoke deploy token %s?", r.key) },
+				key: "A", help: "access by PR number",
+				input: func(row) (string, string) {
+					return "Pull/merge request number (it doesn't need to be deployed yet):", ""
+				},
+				run: func(_ context.Context, _ row, input string) (result, error) {
+					n, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(input), "pr-"), 10, 64)
+					if err != nil || n <= 0 {
+						return result{}, apierr.New("invalid_preview", "%q is not a pull/merge request number", input)
+					}
+					target := format.PreviewName(n) + " of " + name
+					return result{prompt: &action{
+						input: func(row) (string, string) { return accessPrompt(target, nil) },
+						run: func(ctx context.Context, _ row, mode string) (result, error) {
+							return accessFlow(ctx, target, mode, setPreview(n))
+						},
+					}}, nil
+				},
+			},
+			{
+				key: "d", help: "delete preview", needRow: true,
+				confirm: func(r row, _ string) string { return fmt.Sprintf("Delete preview %s of %s?", r.key, name) },
 				run: func(ctx context.Context, r row, _ string) (result, error) {
-					t, _ := payload[apitypes.DeployToken](r)
+					p, _ := payload[apitypes.Preview](r)
+					if _, err := m.api().DeletePreview(ctx, name, p.Number); err != nil {
+						return result{}, err
+					}
+					return result{status: fmt.Sprintf("Deleted preview %s.", r.key)}, nil
+				},
+			},
+		},
+	}
+}
+
+// effective is an environment's effective mode for narrow columns.
+func effective(a *apitypes.EnvironmentAccess) string {
+	if a == nil {
+		return "-"
+	}
+	return a.Effective
+}
+
+func (m *model) tokensScreen(name string) *screen {
+	create := func(ctx context.Context, req apitypes.TokenCreateRequest) (result, error) {
+		req.Expires = api.DefaultTokenExpiry
+		t, err := m.api().CreateToken(ctx, name, req)
+		if err != nil {
+			return result{}, err
+		}
+		return result{
+			status:      fmt.Sprintf("Created project token %d.", t.ID),
+			revealTitle: fmt.Sprintf("Project token %d for %s (%s; expires %s)", t.ID, t.Repo, format.TokenScopesLong(t), format.DateP(t.ExpiresAt)),
+			reveal:      t.Token + "\n\nUse it as FORGE_PAGES_TOKEN. Send it only to the site's final hostname.",
+		}, nil
+	}
+	return &screen{
+		title: "Tokens",
+		columns: []col{
+			{title: "ID", width: 5},
+			{title: "SCOPES", width: 24},
+			{title: "DESCRIPTION", width: 14, flex: true},
+			{title: "CREATED", width: 16},
+			{title: "EXPIRES", width: 16},
+			{title: "LAST USED", width: 16},
+		},
+		empty: "No project tokens. CI with identity tokens needs none to deploy; jobs reading protected sites do.",
+		load: func(ctx context.Context) ([]row, error) {
+			ts, err := m.api().Tokens(ctx, name)
+			rows := make([]row, 0, len(ts))
+			for _, t := range ts {
+				rows = append(rows, row{key: id(t.ID), data: t, cells: []string{
+					id(t.ID), format.TokenScopes(t), t.Description, format.Date(t.CreatedAt), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt),
+				}})
+			}
+			return rows, err
+		},
+		actions: []action{
+			tokenFlow(create),
+			{
+				key: "d", help: "revoke", needRow: true,
+				confirm: func(r row, _ string) string { return fmt.Sprintf("Revoke project token %s?", r.key) },
+				run: func(ctx context.Context, r row, _ string) (result, error) {
+					t, _ := payload[apitypes.ProjectToken](r)
 					if err := m.api().RevokeToken(ctx, t.ID); err != nil {
 						return result{}, err
 					}
-					return result{status: "Revoked deploy token " + r.key + "."}, nil
+					return result{status: "Revoked project token " + r.key + "."}, nil
 				},
 			},
 		},
@@ -775,7 +852,7 @@ func (m *model) usersScreen() *screen {
 			{
 				key: "D", help: "remove account", needRow: true,
 				confirm: func(r row, _ string) string {
-					return fmt.Sprintf("Remove %s?\nTheir sessions and the deploy tokens they created are revoked, their personal namespaces disabled.", user(r).Name)
+					return fmt.Sprintf("Remove %s?\nTheir sessions and the project tokens they created are revoked, their personal namespaces disabled.", user(r).Name)
 				},
 				run: func(ctx context.Context, r row, _ string) (result, error) {
 					u := user(r)

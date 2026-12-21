@@ -22,7 +22,7 @@ inputs:
     required: false
     default: "true"
   token:
-    description: Deploy token (fp_…) for instances that can't issue CI identity tokens. Prefer OIDC.
+    description: Project token (fp_…) with a deploy scope, for instances that can't issue CI identity tokens. Prefer OIDC.
     required: false
     default: ""
   production:
@@ -30,7 +30,7 @@ inputs:
     required: false
     default: "false"
   preview:
-    description: Force a preview deploy for this PR number (deploy tokens only; OIDC tokens carry the PR number).
+    description: Force a preview deploy for this PR number (project tokens only; OIDC tokens carry the PR number).
     required: false
     default: ""
   audience:
@@ -56,6 +56,9 @@ outputs:
   environment:
     description: "`production` or `pr-<n>`"
     value: ${{ steps.deploy.outputs.environment }}
+  access:
+    description: "Who can view the deployed environment: `public`, `private` or `password` (empty from servers without protection)"
+    value: ${{ steps.deploy.outputs.access }}
 
 runs:
   using: composite

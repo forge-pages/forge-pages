@@ -2,7 +2,9 @@
 package format
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,20 +71,102 @@ func AccountLabel(id *int64, name string) string {
 // PreviewName is how a preview is shown: "pr-<n>".
 func PreviewName(n int64) string { return apitypes.PreviewEnvironment(n) }
 
-// TokenScope is a deploy token's scope for tables.
-func TokenScope(allowProduction bool) string {
-	if allowProduction {
-		return "previews+production"
+// TokenScopes is a project token's scopes for tables: "preview:read,preview:deploy", plus the PR it is
+// bound to.
+func TokenScopes(t apitypes.ProjectToken) string {
+	s := strings.Join(t.Scopes, ",")
+	if s == "" {
+		s = "-"
 	}
-	return "previews"
+	if t.Preview != nil {
+		s += " (" + PreviewName(*t.Preview) + ")"
+	}
+	return s
 }
 
-// TokenScopeLong is a deploy token's scope for sentences.
-func TokenScopeLong(allowProduction bool) string {
-	if allowProduction {
-		return "previews and production"
+// TokenScopesLong is a project token's scopes for sentences.
+func TokenScopesLong(t apitypes.ProjectToken) string {
+	s := strings.Join(t.Scopes, ", ")
+	if s == "" {
+		s = "no scopes"
 	}
-	return "previews only"
+	if t.Preview != nil {
+		s += ", only " + PreviewName(*t.Preview)
+	}
+	return s
+}
+
+// ---- access ----
+
+// accessSources names where an inherited mode comes from.
+var accessSources = map[string]string{
+	apitypes.AccessSourceServer:  "server default",
+	apitypes.AccessSourceProject: "project",
+	apitypes.AccessSourcePreview: "this preview",
+}
+
+// Access shows an environment's effective access with its source: "private", "public (server
+// default)", "password (pending)". nil (an older server) is "-".
+func Access(a *apitypes.EnvironmentAccess) string {
+	if a == nil {
+		return "-"
+	}
+	s := a.Effective
+	if a.Configured == apitypes.AccessInherit || a.Configured == "" {
+		s += " (" + cmp.Or(accessSources[a.Source], a.Source) + ")"
+	}
+	if a.Pending {
+		s += " (pending)"
+	}
+	return s
+}
+
+// RepoVisibility describes whether a repository is private.
+func RepoVisibility(private bool) string {
+	if private {
+		return "private"
+	}
+	return "public"
+}
+
+// AccessLong describes an environment's access for detail views, e.g. "private, set on this
+// project" or "public, inherited from the server default".
+func AccessLong(a *apitypes.EnvironmentAccess) string {
+	if a == nil {
+		return "- (the server doesn't report access)"
+	}
+	var s string
+	switch {
+	case a.Configured != apitypes.AccessInherit && a.Configured != "":
+		s = a.Effective + ", set here"
+	case a.Source == apitypes.AccessSourceProject:
+		s = a.Effective + ", inherited from the project"
+	default:
+		s = a.Effective + ", inherited from the server default"
+	}
+	if a.Pending {
+		s += "; pending until the first deploy"
+		if a.PendingExpiresAt != nil {
+			s += ", expires " + Date(*a.PendingExpiresAt)
+		}
+	}
+	return s
+}
+
+// AccessWarnings returns the warnings of every given environment, each once.
+func AccessWarnings(as ...*apitypes.EnvironmentAccess) []string {
+	var out []string
+	for _, a := range as {
+		if a == nil {
+			continue
+		}
+		for _, w := range a.Warnings {
+			if !slices.Contains(out, w) {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
 }
 
 // Identities lists identities as "host/username, …".

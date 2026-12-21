@@ -70,12 +70,42 @@ func (c *Client) Project(ctx context.Context, ref string) (apitypes.Project, err
 	return get[apitypes.Project](ctx, c, apitypes.ProjectPath(ref))
 }
 
-// PatchProject changes a project's settings.
-func (c *Client) PatchProject(ctx context.Context, ref string, patch apitypes.ProjectPatch) (apitypes.Project, error) {
-	return call[apitypes.Project](ctx, c, http.MethodPatch, apitypes.ProjectPath(ref), patch)
+// PatchProject changes a project's settings. The result holds passwords the server generated, once.
+func (c *Client) PatchProject(ctx context.Context, ref string, patch apitypes.ProjectPatch) (apitypes.ProjectWriteResult, error) {
+	return call[apitypes.ProjectWriteResult](ctx, c, http.MethodPatch, apitypes.ProjectPath(ref), patch)
 }
 
-// DeleteProject deletes a project with its deployments, previews and deploy tokens.
+// CreateProject registers a repository's project before its first deploy.
+func (c *Client) CreateProject(ctx context.Context, req apitypes.ProjectCreateRequest) (apitypes.ProjectWriteResult, error) {
+	return call[apitypes.ProjectWriteResult](ctx, c, http.MethodPost, apitypes.ProjectsPath, req)
+}
+
+// Access is a project's access configuration, including PR overrides set before their first deploy.
+func (c *Client) Access(ctx context.Context, ref string) (apitypes.ProjectAccess, error) {
+	return get[apitypes.ProjectAccess](ctx, c, apitypes.ProjectAccessPath(ref))
+}
+
+// SetProductionAccess sets production's access (repo admins).
+func (c *Client) SetProductionAccess(ctx context.Context, ref string, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
+	return call[apitypes.AccessResult](ctx, c, http.MethodPut, apitypes.ProjectProductionAccessPath(ref), u)
+}
+
+// SetPreviewDefaultAccess sets the access previews inherit (repo admins).
+func (c *Client) SetPreviewDefaultAccess(ctx context.Context, ref string, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
+	return call[apitypes.AccessResult](ctx, c, http.MethodPut, apitypes.ProjectPreviewDefaultAccessPath(ref), u)
+}
+
+// PreviewAccess is one PR's access, also before its first deploy.
+func (c *Client) PreviewAccess(ctx context.Context, ref string, n int64) (apitypes.PreviewAccess, error) {
+	return get[apitypes.PreviewAccess](ctx, c, apitypes.ProjectPreviewAccessPath(ref, n))
+}
+
+// SetPreviewAccess sets one PR's access (repo writers), also before its first deploy.
+func (c *Client) SetPreviewAccess(ctx context.Context, ref string, n int64, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
+	return call[apitypes.AccessResult](ctx, c, http.MethodPut, apitypes.ProjectPreviewAccessPath(ref, n), u)
+}
+
+// DeleteProject deletes a project with its deployments, previews and project tokens.
 func (c *Client) DeleteProject(ctx context.Context, ref string) error {
 	return c.Do(ctx, http.MethodDelete, apitypes.ProjectPath(ref), nil, nil)
 }
@@ -101,17 +131,17 @@ func (c *Client) DeletePreview(ctx context.Context, ref string, n int64) (apityp
 	return call[apitypes.PreviewDeleted](ctx, c, http.MethodDelete, apitypes.ProjectPreviewPath(ref, n), nil)
 }
 
-// Tokens lists a repository's deploy tokens.
-func (c *Client) Tokens(ctx context.Context, ref string) ([]apitypes.DeployToken, error) {
-	return get[[]apitypes.DeployToken](ctx, c, apitypes.ProjectTokensPath(ref))
+// Tokens lists a repository's project tokens.
+func (c *Client) Tokens(ctx context.Context, ref string) ([]apitypes.ProjectToken, error) {
+	return get[[]apitypes.ProjectToken](ctx, c, apitypes.ProjectTokensPath(ref))
 }
 
-// CreateToken creates a deploy token; the result holds the secret, shown only once.
-func (c *Client) CreateToken(ctx context.Context, ref string, req apitypes.TokenCreateRequest) (apitypes.DeployToken, error) {
-	return call[apitypes.DeployToken](ctx, c, http.MethodPost, apitypes.ProjectTokensPath(ref), req)
+// CreateToken creates a project token; the result holds the secret, shown only once.
+func (c *Client) CreateToken(ctx context.Context, ref string, req apitypes.TokenCreateRequest) (apitypes.ProjectToken, error) {
+	return call[apitypes.ProjectToken](ctx, c, http.MethodPost, apitypes.ProjectTokensPath(ref), req)
 }
 
-// RevokeToken revokes a deploy token.
+// RevokeToken revokes a project token.
 func (c *Client) RevokeToken(ctx context.Context, id int64) error {
 	return c.Do(ctx, http.MethodDelete, apitypes.TokenPath(id), nil, nil)
 }

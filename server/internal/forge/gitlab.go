@@ -14,6 +14,7 @@ type gitlab struct{ base }
 
 // GitLab access levels.
 const (
+	glReporter   = 20 // the lowest level that reads a private project's repository
 	glDeveloper  = 30
 	glMaintainer = 40
 )
@@ -152,4 +153,45 @@ func (g *gitlab) RepoByID(ctx context.Context, token, id string) (Repo, error) {
 		return Repo{}, err
 	}
 	return p.repo(), nil
+}
+
+// RepoAccess: GitLab's project and group grants are checked before its visibility fallback. The
+// project's own permissions show direct and parent group membership; members/all adds inherited and
+// shared group access. Reporter is the lowest level that reads a private project's repository.
+func (g *gitlab) RepoAccess(ctx context.Context, token string, u User, id string) (Repo, error) {
+	var p glProject
+	if err := g.get(ctx, token, g.api("/projects/"+url.PathEscape(id)), &p); err != nil {
+		return Repo{}, err
+	}
+	repo := p.repo()
+	if a := p.Permissions.ProjectAccess; a != nil && a.AccessLevel >= glReporter {
+		repo.ExplicitRead = true
+		return repo, nil
+	}
+	if a := p.Permissions.GroupAccess; a != nil && a.AccessLevel >= glReporter {
+		repo.ExplicitRead = true
+		return repo, nil
+	}
+	if u.ID == "" {
+		return repo, nil
+	}
+	var m struct {
+		AccessLevel int    `json:"access_level"`
+		State       string `json:"state"`
+	}
+	err := g.get(ctx, token, g.api("/projects/"+url.PathEscape(id)+"/members/all/"+url.PathEscape(u.ID)), &m)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return repo, nil
+	case err != nil:
+		return Repo{}, err
+	}
+	repo.ExplicitRead = m.AccessLevel >= glReporter && (m.State == "" || m.State == "active")
+	return repo, nil
+}
+
+func (g *gitlab) DisplayName() string { return "GitLab" }
+
+func (g *gitlab) SwitchAccountOptions() []oauth2.AuthCodeOption {
+	return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "login")}
 }

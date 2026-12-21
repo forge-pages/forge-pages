@@ -72,6 +72,20 @@ func FuzzDomainLimit(f *testing.F) {
 	})
 }
 
+func TestTrustedProxies(t *testing.T) {
+	c, err := Parse([]byte(minimal + "access:\n  trusted_proxies: [127.0.0.1, 10.1.2.3/8, \"::1\", \"::ffff:192.0.2.1\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range c.TrustedProxies() {
+		got = append(got, p.String())
+	}
+	if want := "127.0.0.1/32 10.0.0.0/8 ::1/128 192.0.2.1/32"; strings.Join(got, " ") != want {
+		t.Fatalf("trusted proxies %v, want %s", got, want)
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	for name, tc := range map[string]struct{ yaml, want string }{
 		"unknown key":        {minimal + "colour: blue\n", "field colour is not a known setting"},
@@ -84,6 +98,7 @@ func TestParseErrors(t *testing.T) {
 		"oauth without key":  {local + "forges:\n  - host: github.com\n    type: github\n    oauth: {client_id: a, client_secret: b}\n", "encryption_key"},
 		"bad duration":       {minimal + "previews:\n  ttl: soon\n", "soon"},
 		"no custom domains":  {minimal + "domains:\n  max_per_project: 0\n", "domains.max_per_project must be at least 1"},
+		"bad trusted proxy":  {minimal + "access:\n  trusted_proxies: [caddy]\n", "access.trusted_proxies"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.yaml))

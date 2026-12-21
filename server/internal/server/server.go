@@ -3,7 +3,9 @@ package server
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"log/slog"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/forge-pages/forge-pages/server/internal/access"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/api"
 	"github.com/forge-pages/forge-pages/server/internal/auth"
@@ -27,11 +30,13 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
+	"github.com/forge-pages/forge-pages/server/internal/repoaccess"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/serve"
 	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/tlsprovider"
+	"github.com/forge-pages/forge-pages/server/internal/viewer"
 )
 
 // Options inject dependencies for tests. Zero values select the production defaults.
@@ -67,6 +72,8 @@ type Server struct {
 	Domains    *domains.Service
 	Perms      *perms.Service
 	Verifier   *oidc.Verifier
+	Access     *access.Service
+	Viewer     *viewer.Service
 
 	// Public serves the API and the sites: over HTTPS, or over HTTP in local HTTP mode.
 	Public http.Handler
@@ -154,6 +161,14 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 		_ = st.Close()
 		return nil, err
 	}
+	// Viewer OAuth tokens are sealed with a key of their own, derived from the same secret.
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("forge-pages viewer oauth tokens"))
+	viewerBox, err := secretbox.New(mac.Sum(nil))
+	if err != nil {
+		_ = st.Close()
+		return nil, err
+	}
 	client, now := opts.HTTPClient, opts.Now
 	forges := forge.NewRegistry(cfg, client)
 
@@ -171,7 +186,8 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	observer := &projects.Observer{Store: st, Log: log, Now: now}
 	allowlist := &namespaces.Allowlist{Store: st, Forges: forges}
 	s.Domains = &domains.Service{Store: st, Cfg: cfg, Resolver: opts.Resolver, Log: log, Now: now}
-	s.Deploy = &deploy.Service{Store: st, Sites: sites, Cfg: cfg, Namespaces: allowlist, Domains: s.Domains, Log: log, Now: now}
+	s.Access = &access.Service{Store: st, Cfg: cfg, Log: log, Now: now}
+	s.Deploy = &deploy.Service{Store: st, Sites: sites, Cfg: cfg, Namespaces: allowlist, Domains: s.Domains, Access: s.Access, Log: log, Now: now}
 	if !local { // a nil TLSManager in another interface type would not be nil
 		s.Domains.TLS, s.Deploy.TLS = s.tls, s.tls
 	}
@@ -182,11 +198,17 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	}
 	s.Verifier = oidc.NewVerifier(cfg, client, now)
 
+	authn := &auth.Authenticator{Accounts: s.Accounts, Creds: credentials, Forges: forges, Verifier: s.Verifier, Store: st, Now: now}
+	s.Viewer = viewer.New(viewer.Service{
+		Store: st, Cfg: cfg, Access: s.Access, Forges: forges, Box: viewerBox, HTTPClient: client, Tokens: authn, Log: log, Now: now,
+	})
+	repos := &repoaccess.Service{Store: st, Creds: credentials, Perms: s.Perms, Observer: observer}
 	a := &api.API{
 		Cfg: cfg, Store: st, Accounts: s.Accounts, Perms: s.Perms, Observer: observer, Namespaces: s.Namespaces,
-		Deploy: s.Deploy, Domains: s.Domains, Log: log, Now: now,
-		Tokens: &deploytokens.Service{Store: st, Creds: credentials, Perms: s.Perms, Observer: observer, Now: now},
-		Auth:   &auth.Authenticator{Accounts: s.Accounts, Creds: credentials, Forges: forges, Verifier: s.Verifier, Store: st, Now: now},
+		Deploy: s.Deploy, Domains: s.Domains, Access: s.Access, Viewer: s.Viewer, Forges: forges, Log: log, Now: now,
+		Tokens: &deploytokens.Service{Store: st, Repos: repos, Log: log, Now: now},
+		Repos:  repos,
+		Auth:   authn,
 	}
 	if !local {
 		a.TLS = s.tls
@@ -197,7 +219,7 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	}
 	s.Public = logRequests(log, &serve.Handler{
 		Store: st, Sites: sites, Domains: s.Domains, BaseDomain: cfg.BaseDomain, Scheme: cfg.PublicScheme(), APIHosts: apiHosts,
-		LocalHTTP: local, API: a.Handler(), Log: log,
+		LocalHTTP: local, API: a.Handler(), Guard: s.Viewer, Log: log,
 	})
 	if !local {
 		// Challenges are answered before logging, which would record their tokens.
@@ -222,6 +244,8 @@ func (s *Server) Close() error {
 
 func (s *Server) gc(ctx context.Context) {
 	s.Deploy.GC(ctx)
+	s.Access.GC(ctx)
+	s.Viewer.GC(ctx)
 	now := s.now().Unix()
 	if n, err := s.Store.DeleteExpiredSessions(ctx, now); err == nil && n > 0 {
 		s.Log.Info("gc: expired sessions removed", "count", n)

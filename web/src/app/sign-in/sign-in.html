@@ -1,0 +1,202 @@
+<fp-page>
+  <section hlmCard [attr.aria-busy]="view() === 'loading' || view() === 'redirecting'" data-testid="sign-in">
+    @switch (view()) {
+      @case ('loading') {
+        <div hlmCardHeader>
+          <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">Checking access…</h1>
+        </div>
+        <div hlmCardContent class="flex justify-center py-4" role="status">
+          <hlm-spinner aria-label="Loading" />
+        </div>
+      }
+
+      @case ('redirecting') {
+        <div hlmCardHeader>
+          <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">Opening the site…</h1>
+        </div>
+        <div hlmCardContent class="flex justify-center py-4" role="status">
+          <hlm-spinner aria-label="Redirecting" />
+        </div>
+      }
+
+      @case ('expired') {
+        <div hlmCardHeader>
+          <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">This sign-in link has expired</h1>
+          <p hlmCardDescription>
+            Sign-in links work once, for a few minutes, in the browser that opened them. Go back to the site and open
+            the page again to get a new one.
+          </p>
+        </div>
+      }
+
+      @case ('password') {
+        <div hlmCardHeader>
+          <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">Enter the password</h1>
+          <p hlmCardDescription>
+            <span class="font-medium break-all text-foreground">{{ host() }}</span> is protected. Enter the password you
+            were given to view it.
+          </p>
+        </div>
+        <form hlmCardContent class="flex flex-col gap-4" (submit)="submitPassword($event)" novalidate>
+          @if (notice(); as message) {
+            <div hlmAlert role="alert">
+              <ng-icon name="lucideCircleAlert" />
+              <p hlmAlertDescription>{{ message }}</p>
+            </div>
+          }
+          <div hlmField>
+            <label hlmFieldLabel for="password">Password</label>
+            <input
+              hlmInput
+              #passwordInput
+              id="password"
+              type="password"
+              autocomplete="current-password"
+              autocapitalize="none"
+              spellcheck="false"
+              [formField]="passwordForm.password"
+              [attr.aria-invalid]="passwordError() ? true : null"
+              [attr.aria-describedby]="passwordError() ? 'password-error' : null"
+            />
+            @if (passwordForm.password().touched()) {
+              @for (error of passwordForm.password().errors(); track error.kind) {
+                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
+              }
+            }
+            @if (passwordError(); as message) {
+              <p id="password-error" class="text-destructive text-sm" role="alert">{{ message }}</p>
+            }
+          </div>
+          @if (waitSeconds() > 0) {
+            <div hlmAlert variant="destructive" role="alert" data-testid="throttled">
+              <ng-icon name="lucideCircleAlert" />
+              <h2 hlmAlertTitle>Too many attempts</h2>
+              <p hlmAlertDescription>Wait {{ waitSeconds() }} seconds before trying again.</p>
+            </div>
+          }
+          <button hlmBtn type="submit" class="w-full" [disabled]="busy() || waitSeconds() > 0">
+            @if (busy()) {
+              <hlm-spinner />
+            } @else {
+              <ng-icon name="lucideKeyRound" />
+            }
+            Continue
+          </button>
+        </form>
+      }
+
+      @case ('private') {
+        <div hlmCardHeader>
+          <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">Sign in to continue</h1>
+          <p hlmCardDescription>
+            <span class="font-medium break-all text-foreground">{{ host() }}</span> is private. Sign in with
+            {{ forgeName() }} using an account that can read its repository.
+          </p>
+        </div>
+        <div hlmCardContent class="flex flex-col gap-3">
+          @if (notice(); as message) {
+            <div hlmAlert role="alert">
+              <ng-icon name="lucideCircleAlert" />
+              <p hlmAlertDescription>{{ message }}</p>
+            </div>
+          }
+          @if (tx()?.signed_in_as; as identity) {
+            <button hlmBtn type="button" class="w-full" [disabled]="busy()" (click)="complete()">
+              <ng-icon name="lucideUserRound" />
+              Continue as {{ identity.username }}
+            </button>
+            <button
+              hlmBtn
+              variant="outline"
+              type="button"
+              class="w-full"
+              [disabled]="busy()"
+              (click)="signInWithForge(true)"
+            >
+              Use another account
+            </button>
+          } @else {
+            <button hlmBtn type="button" class="w-full" [disabled]="busy()" (click)="signInWithForge(false)">
+              @if (busy()) {
+                <hlm-spinner />
+              } @else {
+                <ng-icon name="lucideLockKeyhole" />
+              }
+              Continue with {{ forgeName() }}
+            </button>
+          }
+        </div>
+      }
+
+      @case ('denied') {
+        <div hlmCardHeader>
+          <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">You can't view this site</h1>
+          <p hlmCardDescription>
+            @if (tx()?.signed_in_as; as identity) {
+              The {{ forgeName() }} account <span class="font-medium text-foreground">{{ identity.username }}</span>
+              doesn't have access to
+            } @else {
+              Your {{ forgeName() }} account doesn't have access to
+            }
+            <span class="font-medium break-all text-foreground">{{ host() }}</span>. Ask the site's maintainers for
+            access, or sign in with another account.
+          </p>
+        </div>
+        <div hlmCardFooter>
+          <button
+            hlmBtn
+            variant="outline"
+            type="button"
+            class="w-full"
+            [disabled]="busy()"
+            (click)="signInWithForge(true)"
+          >
+            Use another account
+          </button>
+        </div>
+      }
+
+      @case ('unavailable') {
+        <div hlmCardHeader>
+          <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">Couldn't verify access</h1>
+          <p hlmCardDescription>
+            {{ forgeName() }} could not be reached to check your access. This is usually temporary.
+          </p>
+        </div>
+        <div hlmCardFooter>
+          <button hlmBtn type="button" class="w-full" [disabled]="waitSeconds() > 0" (click)="retry()">
+            <ng-icon name="lucideRotateCw" />
+            @if (waitSeconds() > 0) {
+              Try again in {{ waitSeconds() }} s
+            } @else {
+              Try again
+            }
+          </button>
+        </div>
+      }
+
+      @case ('login-unavailable') {
+        <div hlmCardHeader>
+          <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">Sign-in is not available</h1>
+          <p hlmCardDescription>
+            This site is private, but sign-in with {{ forgeName() }} is not set up on this server. Contact the server's
+            operator.
+          </p>
+        </div>
+      }
+
+      @case ('error') {
+        <div hlmCardHeader>
+          <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">Something went wrong</h1>
+          <p hlmCardDescription role="alert">{{ errorMessage() }}</p>
+        </div>
+        <div hlmCardFooter>
+          <button hlmBtn variant="outline" type="button" class="w-full" (click)="retry()">
+            <ng-icon name="lucideRotateCw" />
+            Try again
+          </button>
+        </div>
+      }
+    }
+  </section>
+</fp-page>

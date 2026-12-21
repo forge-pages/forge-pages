@@ -9,6 +9,7 @@ import (
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
+	"github.com/forge-pages/forge-pages/server/internal/viewer"
 )
 
 const loginBodyLimit = 2048
@@ -134,6 +135,10 @@ func (a *API) browserStart(w http.ResponseWriter, r *http.Request) {
 
 // GET /auth/{forge}/callback?code=…&state=…
 func (a *API) browserCallback(w http.ResponseWriter, r *http.Request) {
+	if a.Viewer != nil && viewer.IsCallback(r) {
+		a.Viewer.HandleCallback(w, r)
+		return
+	}
 	q := r.URL.Query()
 	confirmation, err := a.Accounts.BrowserCallback(r.Context(), r.PathValue("forge"), q.Get("state"), q.Get("code"), q.Get("error"))
 	if err != nil {

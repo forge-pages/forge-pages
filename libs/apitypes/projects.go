@@ -30,10 +30,16 @@ type Project struct {
 	PreviewTLS    *TLSStatus `json:"preview_tls,omitempty"`
 	// Namespace is the forge user or org the repo is in now; NamespaceEnabled is false when it
 	// isn't enabled (e.g. the repo was transferred), so deploys are rejected.
-	Namespace        string    `json:"namespace"`
-	NamespaceEnabled bool      `json:"namespace_enabled"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	Namespace        string `json:"namespace"`
+	NamespaceEnabled bool   `json:"namespace_enabled"`
+	// ProductionAccess and PreviewAccess (the preview default) are how the project is protected.
+	ProductionAccess *EnvironmentAccess `json:"production_access,omitempty"`
+	PreviewAccess    *EnvironmentAccess `json:"preview_access,omitempty"`
+	// RepoPrivate tells whether the repository isn't publicly readable. Only GET ProjectPath fills
+	// it; nil when unknown.
+	RepoPrivate *bool     `json:"repo_private,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // RepoRef is the project's repository as <host>/<owner>/<repo>.
@@ -86,9 +92,11 @@ type DomainRecheckRequest struct {
 	Domain string `json:"domain,omitempty"`
 }
 
-// ProjectPatch contains the optional fields accepted by PATCH.
+// ProjectPatch contains the optional fields accepted by PATCH (ProjectWriteResult).
 type ProjectPatch struct {
-	ProductionBranch *string `json:"production_branch,omitempty"`
+	ProductionBranch *string       `json:"production_branch,omitempty"`
+	ProductionAccess *AccessUpdate `json:"production_access,omitempty"`
+	PreviewAccess    *AccessUpdate `json:"preview_access,omitempty"` // the preview default
 }
 
 // Deployment statuses.
@@ -132,6 +140,8 @@ type Preview struct {
 	DeploymentID *int64    `json:"deployment_id,omitempty"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	ExpiresAt    time.Time `json:"expires_at"`
+	// Access is how the preview is protected.
+	Access *EnvironmentAccess `json:"access,omitempty"`
 }
 
 // PreviewDeleted is returned by DELETE ProjectPreviewPath. Project and Environment are empty when
@@ -143,22 +153,32 @@ type PreviewDeleted struct {
 	Project     string `json:"project,omitempty"`
 }
 
-// DeployToken is a repository's deploy token. Token is only set in the response that created it.
-type DeployToken struct {
-	ID              int64      `json:"id"`
-	Repo            string     `json:"repo"` // <host>/<owner>/<repo>
-	Description     string     `json:"description,omitempty"`
-	AllowProduction bool       `json:"allow_production"`
-	CreatedBy       int64      `json:"created_by"`
-	CreatedAt       time.Time  `json:"created_at"`
-	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
-	LastUsedAt      *time.Time `json:"last_used_at,omitempty"`
-	Token           string     `json:"token,omitempty"`
+// ProjectToken is a repository's project token (spec 11.5). Token is only set in the response that
+// created it.
+type ProjectToken struct {
+	ID          int64    `json:"id"`
+	Repo        string   `json:"repo"` // <host>/<owner>/<repo>
+	Description string   `json:"description,omitempty"`
+	Scopes      []string `json:"scopes"` // ScopePreviewRead, ScopePreviewDeploy, ScopeProductionRead, ScopeProductionDeploy
+	// Preview restricts every preview operation to one pull/merge request.
+	Preview    *int64     `json:"preview,omitempty"`
+	CreatedBy  int64      `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Token      string     `json:"token,omitempty"`
 }
 
-// TokenCreateRequest creates a deploy token (POST ProjectTokensPath).
+// DeployToken is the name project tokens had before the protection release.
+//
+// Deprecated: use ProjectToken.
+type DeployToken = ProjectToken
+
+// TokenCreateRequest creates a project token (POST ProjectTokensPath). Without scopes the token gets
+// DefaultTokenScopes. The obsolete allow_production field is rejected even when false.
 type TokenCreateRequest struct {
-	AllowProduction bool   `json:"allow_production"`
-	Expires         string `json:"expires"` // a duration such as "90d", or "never"; empty: never
-	Description     string `json:"description"`
+	Scopes      []string `json:"scopes,omitempty"`
+	Preview     int64    `json:"preview,omitempty"` // a positive PR number, or 0 for none
+	Expires     string   `json:"expires"`           // a duration such as "90d", or "never"; empty: never
+	Description string   `json:"description"`
 }

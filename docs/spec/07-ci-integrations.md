@@ -50,7 +50,7 @@ jobs:
 
 The action doesn't delete previews: they expire after the server's preview TTL (default 14 days without an update), or a human deletes them with `git pages preview delete <project> <n>`.
 
-Action inputs include `server` (required), `dir`, `config`, `comment` (default `true`), `token` (deploy token fallback), and `version` (CLI version). Outputs are `url`, `project`, and `environment`.
+Action inputs include `server` (required), `dir`, `config`, `comment` (default `true`), `token` (project token fallback), and `version` (CLI version). Outputs are `url`, `project`, and `environment`.
 
 ## 7.3 Forgejo / Gitea Actions
 
@@ -74,7 +74,7 @@ jobs:
 ```
 
 - Set `enable-openid-connect` per job. Runners before v12.5 reject the key ("Unknown Property"); the workflow-level form needs runner ≥ v12.10.
-- **Forgejo 15 tokens carry no IDs** (verified against a real token): only `repository`, `repository_owner`, `ref`, `sha`, `event_name`, … and `sub: repo:<owner>/<repo>:ref:<ref>`. The server then looks the repository up **anonymously** on the forge by path to get its repository and owner IDs, and binds by those. Consequences: it works for **public** repositories; private repositories need a deploy token on such versions. IDs are never derived from names. If a future Forgejo adds `repository_id`/`repository_owner_id` claims, they are used directly.
+- **Forgejo 15 tokens carry no IDs** (verified against a real token): only `repository`, `repository_owner`, `ref`, `sha`, `event_name`, … and `sub: repo:<owner>/<repo>:ref:<ref>`. The server then looks the repository up **anonymously** on the forge by path to get its repository and owner IDs, and binds by those. Consequences: it works for **public** repositories; private repositories need a project token on such versions. IDs are never derived from names. If a future Forgejo adds `repository_id`/`repository_owner_id` claims, they are used directly.
 - Gitea versions that support OIDC use GitHub's `permissions: id-token: write` syntax.
 - Operators can mirror the composite action to their Forgejo instance. The runner needs `curl` and access to github.com to download the CLI release.
 - If the instance can't issue CI identity tokens, set `token: ${{ secrets.FORGE_PAGES_TOKEN }}` instead.
@@ -142,3 +142,7 @@ forge-pages deploy ./dist --production     # or: --preview "$PR_NUMBER"
 ```
 
 There's no preview comment. The URL is printed to stdout (and as JSON with `--json`).
+
+## Preview protection
+
+On each deployment, include the effective mode from the server in the sticky comment. Use a normal preview URL with “Public”, “Password required” or “Repository access required”. Never include secrets, bearer links or login transactions. The label reflects the last deployment. A subsequent policy change takes effect immediately on the server even when the comment is stale.

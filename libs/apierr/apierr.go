@@ -65,8 +65,20 @@ func TooLarge(code, format string, args ...any) *Error {
 	return newf(http.StatusRequestEntityTooLarge, code, format, args...)
 }
 
+func TooManyRequests(code, format string, args ...any) *Error {
+	return newf(http.StatusTooManyRequests, code, format, args...)
+}
+
 func BadGateway(code, format string, args ...any) *Error {
 	return newf(http.StatusBadGateway, code, format, args...)
+}
+
+func Unavailable(code, format string, args ...any) *Error {
+	return newf(http.StatusServiceUnavailable, code, format, args...)
+}
+
+func GatewayTimeout(code, format string, args ...any) *Error {
+	return newf(http.StatusGatewayTimeout, code, format, args...)
 }
 
 // As extracts an *Error.

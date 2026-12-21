@@ -22,7 +22,13 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/sitestore"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
+	"github.com/forge-pages/forge-pages/server/internal/viewer"
 )
+
+// Guard decides whether a request may see an environment, see viewer.Service.Guard.
+type Guard interface {
+	Guard(w http.ResponseWriter, r *http.Request, env viewer.Environment) (serve, protected bool)
+}
 
 // Site is a resolved environment to serve.
 type Site struct {
@@ -92,7 +98,10 @@ type Handler struct {
 	// LocalHTTP serves the API to IP addresses and single-label hosts too (spec 5.1).
 	LocalHTTP bool
 	API       http.Handler
-	Log       *slog.Logger
+	// Guard protects environments (spec 11.6): it runs after host resolution and before anything
+	// the site's content or config decides. Nil serves every environment publicly.
+	Guard Guard
+	Log   *slog.Logger
 
 	mu    sync.Mutex
 	cache map[int64]*Compiled
@@ -131,11 +140,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case hosts.Production:
 		row, err := h.Store.ResolveProductionByName(ctx, name)
-		h.serveResolved(w, r, resolved{err: err, deploymentID: row.DeploymentID, config: row.Config})
+		h.serveResolved(w, r, resolved{err: err, host: host, projectID: row.ProjectID, deploymentID: row.DeploymentID, config: row.Config})
 		return
 	case hosts.Preview:
 		row, err := h.Store.ResolvePreviewByName(ctx, db.ResolvePreviewByNameParams{Name: name, Number: int64(pr)})
-		h.serveResolved(w, r, resolved{err: err, deploymentID: row.DeploymentID, config: row.Config, preview: true})
+		h.serveResolved(w, r, resolved{err: err, host: host, projectID: row.ProjectID, deploymentID: row.DeploymentID, config: row.Config, preview: pr})
 		return
 	}
 	if h.APIHosts[host] {
@@ -160,7 +169,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.API.ServeHTTP(w, r)
 		return
 	}
-	h.serveResolved(w, r, resolved{err: err, deploymentID: row.DeploymentID, config: row.Config})
+	h.serveResolved(w, r, resolved{err: err, host: host, projectID: row.ProjectID, deploymentID: row.DeploymentID, config: row.Config})
 }
 
 // redirectToPrimary sends a request for one of a project's other custom domains to the same
@@ -177,9 +186,11 @@ func (h *Handler) redirectToPrimary(w http.ResponseWriter, r *http.Request, prim
 // resolved is the outcome of looking up the environment a host serves.
 type resolved struct {
 	err          error // store.ErrNotFound when the host serves nothing
+	host         string
+	projectID    int64
 	deploymentID int64
 	config       string // the deployment's repo config, as stored
-	preview      bool
+	preview      int    // the PR number of a preview, 0 for production
 }
 
 func (h *Handler) serveResolved(w http.ResponseWriter, r *http.Request, res resolved) {
@@ -192,14 +203,47 @@ func (h *Handler) serveResolved(w http.ResponseWriter, r *http.Request, res reso
 		builtin404(w, r)
 		return
 	}
+	if h.Guard != nil {
+		serve, protected := h.Guard.Guard(w, r, viewer.Environment{Host: res.host, ProjectID: res.projectID, Preview: res.preview})
+		if !serve {
+			return
+		}
+		if protected {
+			w = &protectedWriter{ResponseWriter: w}
+		}
+	}
 	cfg, err := h.compiled(res.deploymentID, res.config)
 	if err != nil {
 		h.Log.Error("compiling deployment config", "deployment", res.deploymentID, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	h.ServeSite(w, r, &Site{DeploymentID: res.deploymentID, Preview: res.preview, Config: cfg})
+	h.ServeSite(w, r, &Site{DeploymentID: res.deploymentID, Preview: res.preview > 0, Config: cfg})
 }
+
+// protectedWriter forces the headers of protected environments onto every response, over the
+// defaults, repo header rules and error pages.
+type protectedWriter struct {
+	http.ResponseWriter
+	done bool
+}
+
+func (p *protectedWriter) WriteHeader(status int) {
+	if !p.done {
+		p.done = true
+		viewer.SetProtectedHeaders(p.Header())
+	}
+	p.ResponseWriter.WriteHeader(status)
+}
+
+func (p *protectedWriter) Write(b []byte) (int, error) {
+	if !p.done {
+		p.WriteHeader(http.StatusOK)
+	}
+	return p.ResponseWriter.Write(b)
+}
+
+func (p *protectedWriter) Unwrap() http.ResponseWriter { return p.ResponseWriter }
 
 // ServeSite resolves the request path in the order of spec 4.5 and serves the result.
 func (h *Handler) ServeSite(w http.ResponseWriter, r *http.Request, s *Site) {

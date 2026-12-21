@@ -16,8 +16,8 @@ func TestResolveTarget(t *testing.T) {
 	glPush := &oidc.Identity{Ref: "refs/heads/main", PipelineSource: "push", PRNumberFromRequest: true}
 	glMR := &oidc.Identity{Ref: "refs/heads/x", PipelineSource: "merge_request_event", PRNumberFromRequest: true, PullRequest: true, MergeRequestPipeline: true}
 	glExternal := &oidc.Identity{Ref: "refs/heads/x", PipelineSource: "external_pull_request_event", PRNumberFromRequest: true, PullRequest: true}
-	previewToken := &db.DeployToken{}
-	prodToken := &db.DeployToken{AllowProduction: 1}
+	previewToken := &db.DeployToken{Scopes: "preview:deploy"}
+	prodToken := &db.DeployToken{Scopes: "preview:deploy production:deploy"}
 
 	for _, tt := range []struct {
 		name   string

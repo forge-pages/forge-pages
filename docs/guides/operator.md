@@ -98,3 +98,46 @@ Legacy backups without TLS files trigger fresh provisioning. Protect encrypted a
 - `GET https://<base domain>/healthz` from outside. The container healthcheck runs `forge-pages-server healthcheck` against the private listener.
 - Logs are JSON in the example config (`log.format: json`); `./fp-infra logs forge-pages`.
 - Check `git pages tls status --json` as instance admin or `./fp-infra tls status` locally for expiry and renewal trouble. A TLS failure degrades coverage without failing liveness. After fixing the cause, run `git pages tls retry` and select a name.
+
+## Managed TLS release checks
+
+Before the first rollout, confirm the local ACME job passes on hosted CI. Separately, use a disposable Porkbun subtree and Let's Encrypt staging to check propagation, individual HTTP-01, nested previews, renewal and cleanup. Confirm production cannot select staging credentials or certificates. Keep live provider tests outside CI.
+
+Coordinate publication of `infrastructure/` with the release because pushes to main mirror it to the public Compose repository. Follow the [first upgrade procedure](#first-upgrade-to-managed-tls), verify live URLs and logs, and remove planned-feature notices only once shipped.
+
+## Protection upgrade
+
+The protection release lets projects make production and previews [private or password protected](protection.md). The upgrade needs no configuration change and no new OAuth callback: viewer sign-in reuses each forge's OAuth app and its `/auth/<forge>/callback` URL. Migrations keep URLs, public access and every deploy token's secret and deploy rights (as `preview:deploy`, plus `production:deploy` where production was allowed). Tokens get no read access.
+
+1. Make and verify a backup (`./fp-infra backup`, then `backup-verify`). Keep the previous release tag.
+2. Update scripts that create tokens: `--allow-production` is removed (use `--scope preview:deploy --scope production:deploy`). Upgrade CLIs and CI images together with the server.
+3. Run `./fp-infra update <tag>`. Then open an existing site and a preview and check they are still public, and that `git pages token list <project>` shows the expected scopes.
+4. Register a test project with `git pages project create <host>/<owner>/<repo> --preview-access private` and deploy a preview to check sign-in before relying on it.
+
+The binary embeds the sign-in page under `/auth/viewer/` on the public URL: no Node.js or external assets are needed at runtime.
+
+### Server defaults
+
+All settings are optional ([reference](../spec/05-configuration.md#planned-viewer-settings)):
+
+```yaml
+access:
+  production: { default: public } # public or private
+  previews: { default: public } # public or private
+  sessions: { password: 7d, oauth: 7d } # how long a viewer stays signed in
+  password_attempts: { per_ip_and_policy_per_minute: 5, per_ip_per_minute: 30 }
+  trusted_proxies: [] # reverse proxies in front of the server, e.g. [127.0.0.1]
+```
+
+Behind a reverse proxy such as Caddy, list its address in `trusted_proxies`. Otherwise every visitor shares the proxy's address for the sign-in limits, and five wrong passwords lock a policy for everyone behind it. Only list proxies you run: the server then trusts their `X-Forwarded-For` header.
+
+A default applies to every environment without its own setting, immediately and without redeploying. Check `git pages project access <project>` for inherited environments before switching a default to `private`. Repository admins can still make their production or previews public or password protected.
+
+### Rolling back
+
+The previous release ignores protection and serves every site publicly. Never roll back while traffic reaches protected content.
+
+1. Block public traffic to the server (stop it, or close ports 80/443 at the firewall).
+2. Restore a verified pre-upgrade backup of database, configuration and deployments with the previous release (`./fp-infra backup-restore`, then `./fp-infra update <previous tag>`).
+3. Before reopening traffic, delete protected content (`git pages preview delete`, `git pages project delete`) or protect it externally, for example with a proxy in front of the affected hostnames.
+4. Project tokens revoked since the backup are valid again in the restored database: revoke them again. Tokens created since the backup are lost; recreate them.

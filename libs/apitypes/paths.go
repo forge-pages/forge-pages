@@ -15,7 +15,8 @@ const (
 	LogoutPath      = "/api/v1/auth/logout" // POST: 204
 	MePath          = "/api/v1/me"          // GET: Me
 	DeploymentsPath = "/api/v1/deployments" // POST multipart (meta: DeployRequest, archive): DeployResult
-	// ProjectsPath is the project collection endpoint. GET: []Project.
+	// ProjectsPath is the project collection endpoint. GET: []Project; POST ProjectCreateRequest:
+	// ProjectWriteResult (registers a project before its first upload).
 	ProjectsPath = "/api/v1/projects"
 	// NamespacesPath is the namespace collection endpoint: GET lists ([]Namespace), POST
 	// (NamespaceEnableRequest) enables or joins (Namespace).
@@ -28,12 +29,12 @@ const (
 	TLSRetryPath    = "/api/v1/tls/retry" // POST TLSRetryRequest: TLSStatus (admins)
 )
 
-// CurrentRepoProject stands for "the repository of this CI identity or deploy token" in
+// CurrentRepoProject stands for "the repository of this CI identity or project token" in
 // ProjectPreviewPath, for CI jobs that don't know their project's name.
 const CurrentRepoProject = "_"
 
 // ProjectPath escapes a project name or a forge/repository reference as one segment.
-// GET: Project; PATCH ProjectPatch: Project; DELETE: 204.
+// GET: Project; PATCH ProjectPatch: ProjectWriteResult; DELETE: 204.
 func ProjectPath(ref string) string { return ProjectsPath + "/" + url.PathEscape(ref) }
 
 // ProjectDeploymentsPath lists a project's retained deployments. GET: []Deployment.
@@ -50,12 +51,27 @@ func ProjectPreviewPath(ref string, number int64) string {
 	return ProjectPreviewsPath(ref) + "/" + strconv.FormatInt(number, 10)
 }
 
-// ProjectTokensPath lists and creates a repository's deploy tokens; ref may name a repository
+// ProjectAccessPath is a project's access configuration. GET: ProjectAccess.
+func ProjectAccessPath(ref string) string { return ProjectPath(ref) + "/access" }
+
+// ProjectProductionAccessPath sets production's access (admins). PUT AccessUpdate: AccessResult.
+func ProjectProductionAccessPath(ref string) string { return ProjectAccessPath(ref) + "/production" }
+
+// ProjectPreviewDefaultAccessPath sets the preview default (admins). PUT AccessUpdate: AccessResult.
+func ProjectPreviewDefaultAccessPath(ref string) string { return ProjectAccessPath(ref) + "/previews" }
+
+// ProjectPreviewAccessPath is one PR's access, also before its first deploy. GET: PreviewAccess;
+// PUT AccessUpdate (writers): AccessResult.
+func ProjectPreviewAccessPath(ref string, number int64) string {
+	return ProjectPreviewPath(ref, number) + "/access"
+}
+
+// ProjectTokensPath lists and creates a repository's project tokens; ref may name a repository
 // without a project yet (<host>/<owner>/<repo>). GET: []DeployToken; POST TokenCreateRequest:
 // DeployToken (with Token).
 func ProjectTokensPath(ref string) string { return ProjectPath(ref) + "/tokens" }
 
-// TokenPath is one deploy token. DELETE: 204.
+// TokenPath is one project token. DELETE: 204.
 func TokenPath(id int64) string { return "/api/v1/tokens/" + strconv.FormatInt(id, 10) }
 
 // ProjectDomainPath is a project's custom domain. GET: DomainStatus.

@@ -10,22 +10,23 @@ import (
 )
 
 const createDeployToken = `-- name: CreateDeployToken :one
-INSERT INTO deploy_tokens (token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, allow_production, created_by, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, allow_production, created_by, created_at, expires_at, last_used_at
+INSERT INTO deploy_tokens (token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, scopes, preview_number, created_by, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, created_by, created_at, expires_at, last_used_at, scopes, preview_number
 `
 
 type CreateDeployTokenParams struct {
-	TokenHash       string
-	Forge           string
-	ForgeRepoID     string
-	RepoPath        string
-	NamespaceID     string
-	NamespacePath   string
-	Description     string
-	AllowProduction int64
-	CreatedBy       int64
-	CreatedAt       int64
-	ExpiresAt       *int64
+	TokenHash     string
+	Forge         string
+	ForgeRepoID   string
+	RepoPath      string
+	NamespaceID   string
+	NamespacePath string
+	Description   string
+	Scopes        string
+	PreviewNumber *int64
+	CreatedBy     int64
+	CreatedAt     int64
+	ExpiresAt     *int64
 }
 
 func (q *Queries) CreateDeployToken(ctx context.Context, arg CreateDeployTokenParams) (DeployToken, error) {
@@ -37,7 +38,8 @@ func (q *Queries) CreateDeployToken(ctx context.Context, arg CreateDeployTokenPa
 		arg.NamespaceID,
 		arg.NamespacePath,
 		arg.Description,
-		arg.AllowProduction,
+		arg.Scopes,
+		arg.PreviewNumber,
 		arg.CreatedBy,
 		arg.CreatedAt,
 		arg.ExpiresAt,
@@ -52,11 +54,12 @@ func (q *Queries) CreateDeployToken(ctx context.Context, arg CreateDeployTokenPa
 		&i.NamespaceID,
 		&i.NamespacePath,
 		&i.Description,
-		&i.AllowProduction,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
+		&i.Scopes,
+		&i.PreviewNumber,
 	)
 	return i, err
 }
@@ -68,6 +71,46 @@ DELETE FROM deploy_tokens WHERE id = ?
 func (q *Queries) DeleteDeployToken(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deleteDeployToken, id)
 	return err
+}
+
+const deleteOrphanPreviewTokens = `-- name: DeleteOrphanPreviewTokens :execrows
+DELETE FROM deploy_tokens
+WHERE deploy_tokens.preview_number IS NOT NULL AND deploy_tokens.created_at < ?1
+    AND NOT EXISTS (
+        SELECT 1 FROM projects p JOIN previews v ON v.project_id = p.id
+        WHERE p.forge = deploy_tokens.forge AND p.forge_repo_id = deploy_tokens.forge_repo_id AND v.number = deploy_tokens.preview_number)
+    AND NOT EXISTS (
+        SELECT 1 FROM projects p JOIN access_policies a ON a.project_id = p.id
+        WHERE p.forge = deploy_tokens.forge AND p.forge_repo_id = deploy_tokens.forge_repo_id
+            AND a.target = 'preview' AND a.preview_number = deploy_tokens.preview_number)
+`
+
+// PR-bound tokens whose PR never deployed and has no pending policy expire like a pending policy.
+func (q *Queries) DeleteOrphanPreviewTokens(ctx context.Context, before int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteOrphanPreviewTokens, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deletePreviewProjectTokens = `-- name: DeletePreviewProjectTokens :execrows
+DELETE FROM deploy_tokens WHERE forge = ? AND forge_repo_id = ? AND preview_number = ?
+`
+
+type DeletePreviewProjectTokensParams struct {
+	Forge         string
+	ForgeRepoID   string
+	PreviewNumber *int64
+}
+
+// Tokens bound to a pull/merge request end with its preview.
+func (q *Queries) DeletePreviewProjectTokens(ctx context.Context, arg DeletePreviewProjectTokensParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deletePreviewProjectTokens, arg.Forge, arg.ForgeRepoID, arg.PreviewNumber)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteRepoDeployTokens = `-- name: DeleteRepoDeployTokens :exec
@@ -85,7 +128,7 @@ func (q *Queries) DeleteRepoDeployTokens(ctx context.Context, arg DeleteRepoDepl
 }
 
 const getDeployToken = `-- name: GetDeployToken :one
-SELECT id, token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, allow_production, created_by, created_at, expires_at, last_used_at FROM deploy_tokens WHERE id = ?
+SELECT id, token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, created_by, created_at, expires_at, last_used_at, scopes, preview_number FROM deploy_tokens WHERE id = ?
 `
 
 func (q *Queries) GetDeployToken(ctx context.Context, id int64) (DeployToken, error) {
@@ -100,17 +143,18 @@ func (q *Queries) GetDeployToken(ctx context.Context, id int64) (DeployToken, er
 		&i.NamespaceID,
 		&i.NamespacePath,
 		&i.Description,
-		&i.AllowProduction,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
+		&i.Scopes,
+		&i.PreviewNumber,
 	)
 	return i, err
 }
 
 const getDeployTokenByHash = `-- name: GetDeployTokenByHash :one
-SELECT id, token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, allow_production, created_by, created_at, expires_at, last_used_at FROM deploy_tokens WHERE token_hash = ?
+SELECT id, token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, created_by, created_at, expires_at, last_used_at, scopes, preview_number FROM deploy_tokens WHERE token_hash = ?
 `
 
 func (q *Queries) GetDeployTokenByHash(ctx context.Context, tokenHash string) (DeployToken, error) {
@@ -125,17 +169,18 @@ func (q *Queries) GetDeployTokenByHash(ctx context.Context, tokenHash string) (D
 		&i.NamespaceID,
 		&i.NamespacePath,
 		&i.Description,
-		&i.AllowProduction,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
+		&i.Scopes,
+		&i.PreviewNumber,
 	)
 	return i, err
 }
 
 const listRepoDeployTokens = `-- name: ListRepoDeployTokens :many
-SELECT id, token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, allow_production, created_by, created_at, expires_at, last_used_at FROM deploy_tokens WHERE forge = ? AND forge_repo_id = ? ORDER BY id
+SELECT id, token_hash, forge, forge_repo_id, repo_path, namespace_id, namespace_path, description, created_by, created_at, expires_at, last_used_at, scopes, preview_number FROM deploy_tokens WHERE forge = ? AND forge_repo_id = ? ORDER BY id
 `
 
 type ListRepoDeployTokensParams struct {
@@ -161,11 +206,12 @@ func (q *Queries) ListRepoDeployTokens(ctx context.Context, arg ListRepoDeployTo
 			&i.NamespaceID,
 			&i.NamespacePath,
 			&i.Description,
-			&i.AllowProduction,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.LastUsedAt,
+			&i.Scopes,
+			&i.PreviewNumber,
 		); err != nil {
 			return nil, err
 		}
@@ -181,16 +227,19 @@ func (q *Queries) ListRepoDeployTokens(ctx context.Context, arg ListRepoDeployTo
 }
 
 const touchDeployToken = `-- name: TouchDeployToken :exec
-UPDATE deploy_tokens SET last_used_at = ? WHERE id = ?
+UPDATE deploy_tokens SET last_used_at = CAST(?1 AS INTEGER)
+WHERE id = ?2 AND (last_used_at IS NULL OR last_used_at < CAST(?3 AS INTEGER))
 `
 
 type TouchDeployTokenParams struct {
-	LastUsedAt *int64
-	ID         int64
+	Now    int64
+	ID     int64
+	Before int64
 }
 
+// Recorded at most once per interval: before is now minus the interval.
 func (q *Queries) TouchDeployToken(ctx context.Context, arg TouchDeployTokenParams) error {
-	_, err := q.db.ExecContext(ctx, touchDeployToken, arg.LastUsedAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, touchDeployToken, arg.Now, arg.ID, arg.Before)
 	return err
 }
 
