@@ -304,12 +304,15 @@ func (m *model) current() *screenState { g := m.group(); return g.screens[g.acti
 
 func (m *model) Init() tea.Cmd { return tea.Batch(m.spinner.Tick, m.load(m.current())) }
 
-func (m *model) load(st *screenState) tea.Cmd {
+func (m *model) load(st *screenState) tea.Cmd { return m.loadPage(st, st.page) }
+
+// loadPage loads one page of a screen. The screen moves to it only when it loads.
+func (m *model) loadPage(st *screenState, page int) tea.Cmd {
 	st.loading = true
 	st.generation++
 	generation := st.generation
 	opts := st.filters
-	opts.Page = max(1, st.page)
+	opts.Page = max(1, page)
 	opts.Search = st.filter
 	ctx := api.WithListOptions(m.ctx, &opts)
 	rows := func() tea.Msg {
@@ -485,11 +488,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	st, g := m.current(), m.group()
 	switch {
 	case k.String() == "[" && st.page > 1 && !st.loading:
-		st.page--
-		return m.load(st)
+		return m.loadPage(st, st.page-1)
 	case k.String() == "]" && st.page*25 < st.total && !st.loading:
-		st.page++
-		return m.load(st)
+		return m.loadPage(st, st.page+1)
 	case key.Matches(k, keys.quit):
 		if len(m.stack) == 1 {
 			return tea.Quit

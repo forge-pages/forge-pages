@@ -876,6 +876,18 @@ func TestPageNavigation(t *testing.T) {
 	h.c.responses["GET /api/v1/projects?page=2"] = apitypes.Page[apitypes.Project]{Page: 2, PageSize: 25, Total: 25, Items: []apitypes.Project{}}
 	h.press("r")
 	h.wantView("first")
+
+	// A page that fails to load leaves the position where it was, so ] tries the same page again.
+	h.c.responses["GET /api/v1/projects"] = apitypes.Page[apitypes.Project]{Page: 1, PageSize: 25, Total: 26, Items: []apitypes.Project{{Name: "first"}}}
+	h.c.responses["GET /api/v1/projects?page=2"] = apierr.BadGateway("forge_error", "the forge is down")
+	h.press("r", "]")
+	h.wantView("the forge is down")
+	if st := h.m.current(); st.page != 1 {
+		t.Fatalf("page %d after a failed load", st.page)
+	}
+	h.c.responses["GET /api/v1/projects?page=2"] = apitypes.Page[apitypes.Project]{Page: 2, PageSize: 25, Total: 26, Items: []apitypes.Project{{Name: "last"}}}
+	h.press("]")
+	h.wantView("last", "26–26 of 26")
 }
 
 func TestSessionControlsAndRegistration(t *testing.T) {
