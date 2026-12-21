@@ -1,5 +1,5 @@
 {
-  "componentsPath": "src/libs/ui",
+  "componentsPath": "libs/ui",
   "importAlias": "@spartan-ng/helm",
-  "style": "vega"
+  "style": "lyra"
 }

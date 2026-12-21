@@ -1,0 +1,169 @@
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { Router } from '@angular/router';
+import { injectQuery, QueryClient } from '@tanstack/angular-query';
+import { Observable, firstValueFrom, catchError, throwError } from 'rxjs';
+import { injectApi, Wire } from '@shared/api/client';
+
+export const management: HttpInterceptorFn = (req, next) => {
+  const state = inject(State);
+  const key = state.session()?.csrf_token;
+  if (!req.url.startsWith('/api/v1/')) throw Error('Invalid API path');
+  const setHeaders: Record<string, string> = {};
+  if (key && req.method !== 'GET') setHeaders['X-Forge-Pages-CSRF'] = key;
+  return next(req.clone({ credentials: 'same-origin', cache: 'no-store', setHeaders })).pipe(
+    catchError((err: HttpErrorResponse) => {
+      if (
+        key &&
+        key === state.session()?.csrf_token &&
+        (err.status === 401 || err.error?.error?.code === 'invalid_csrf')
+      )
+        state.end();
+      return throwError(() => err);
+    }),
+  );
+};
+
+export function inviteFragment(url: URL) {
+  if (url.pathname !== '/login' || !url.hash) return '';
+  const code = new URLSearchParams(url.hash.slice(1)).get('invite');
+  return code && /^[a-zA-Z0-9_-]{1,64}$/.test(code) ? code : null;
+}
+export function readInvite() {
+  const url = new URL(location.href);
+  const code = inviteFragment(url);
+  if (url.hash) history.replaceState(null, '', url.pathname + url.search);
+  return code;
+}
+export function message(e: unknown) {
+  const detail = e instanceof HttpErrorResponse ? e.error?.error : undefined;
+  if (detail?.code?.includes('invite'))
+    return 'Invalid, expired or already used invitation. Ask an administrator for a new code.';
+  return detail?.message
+    ? [detail.message, detail.hint].filter(Boolean).join(' ')
+    : 'Could not reach the server. Check your connection.';
+}
+
+@Injectable({ providedIn: 'root' })
+export class State {
+  readonly api = injectApi();
+  readonly cache = inject(QueryClient);
+  readonly router = inject(Router);
+  readonly session = signal<Wire['BrowserSession'] | undefined>(undefined);
+  readonly account = computed(() => this.session()?.account);
+  readonly admin = computed(() => this.account()?.role === 'admin');
+  readonly notice = signal('');
+  readonly pending = signal(false);
+  readonly invite = signal(readInvite());
+  readonly secrets = signal<[string, string][]>([]);
+  readonly confirmation = signal<
+    { title: string; detail: string; name: string; resolve: (ok: boolean) => void } | undefined
+  >(undefined);
+  readonly info = injectQuery(() => ({
+    queryKey: ['server'],
+    queryFn: () => firstValueFrom(this.api.get('/api/v1/server')),
+  }));
+  readonly forges = injectQuery(() => ({
+    queryKey: ['forges'],
+    queryFn: () => firstValueFrom(this.api.get('/api/v1/forges')),
+  }));
+  readonly providers = computed(() => this.forges.data()?.filter((f) => f.login) ?? []);
+  readonly command = computed(() => 'git pages login --server ' + (this.info.data()?.public_url ?? location.origin));
+  readonly me = this.query(
+    ['me'],
+    () => this.api.get('/api/v1/me'),
+    () => !!this.account(),
+  );
+  async init() {
+    try {
+      const next = await firstValueFrom(this.api.get('/api/v1/auth/session'));
+      if (this.session() && next.csrf_token !== this.session()?.csrf_token) {
+        this.end();
+        return;
+      }
+      if (this.session() && next.account.role !== this.account()?.role) {
+        this.cache.clear();
+        location.reload();
+        return;
+      }
+      this.session.set(next);
+    } catch (e) {
+      if (!(e instanceof HttpErrorResponse && e.status === 401)) this.notice.set(message(e));
+    }
+  }
+  end() {
+    this.session.set(undefined);
+    this.cache.clear();
+    this.secrets.set([]);
+    this.invite.set('');
+    this.answer(false);
+    location.replace('/login');
+  }
+  query<T>(
+    resource: string[] | (() => unknown[]),
+    request: () => Observable<T>,
+    enabled = () => true,
+    poll?: (v: T) => boolean,
+  ) {
+    return injectQuery(() => ({
+      queryKey: [this.account()?.id, ...(typeof resource === 'function' ? resource() : resource)],
+      enabled: !!this.account() && enabled(),
+      queryFn: () => firstValueFrom(request()),
+      refetchInterval: (q) => (q.state.data && poll?.(q.state.data) ? 15000 : false),
+    }));
+  }
+  confirm(title: string, detail: string, name = '') {
+    return new Promise<boolean>((resolve) => this.confirmation.set({ title, detail, name, resolve }));
+  }
+  answer(ok: boolean) {
+    this.confirmation()?.resolve(ok);
+    this.confirmation.set(undefined);
+  }
+  async copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      this.notice.set('Copied.');
+    } catch {
+      this.notice.set('Clipboard unavailable. Select the value to copy it.');
+    }
+  }
+  // Secret-bearing requests bypass the mutation cache entirely, including mutation variables.
+  async write<T>(request: Observable<T>, success?: (data: T) => void) {
+    if (this.pending()) return;
+    const session = this.session();
+    this.pending.set(true);
+    this.notice.set('');
+    try {
+      const data = await firstValueFrom(request);
+      if (this.session()?.csrf_token !== session?.csrf_token) return;
+      this.notice.set('Saved.');
+      success?.(data);
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && e.status === 403) await this.init();
+      this.notice.set(
+        message(e) +
+          (e instanceof HttpErrorResponse && e.status > 0 && e.status < 500
+            ? ''
+            : ' Check the result before retrying. Rotate any lost password or replace and revoke a lost credential.'),
+      );
+    } finally {
+      await this.cache.invalidateQueries();
+      this.pending.set(false);
+    }
+  }
+  login(forge: string, link = false) {
+    const route =
+      location.pathname === '/login' || location.pathname === '/' ? '/projects' : location.pathname + location.search;
+    const invite = link ? undefined : this.invite()?.trim() || undefined;
+    this.invite.set('');
+    return this.write(
+      this.api.post('/api/v1/auth/browser', {
+        body: { forge, intent: link ? 'link' : 'login', invite, return_to: route },
+      }),
+      (result) => location.assign(result.authorization_url),
+    );
+  }
+  logout() {
+    return this.write(this.api.post('/api/v1/auth/logout'), () => this.end());
+  }
+}

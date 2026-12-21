@@ -1,0 +1,69 @@
+<h1>Register project</h1>
+<p>Choose a repository you administer, or enter its full path below. Registration uploads nothing.</p>
+<fp-list [list]="list" [page]="repos.data()" [error]="repos.error()">
+  <input
+    filters
+    aria-label="Forge"
+    placeholder="Forge"
+    [value]="filters().forge ?? ''"
+    (change)="list.change('forge', $event.target.value)"
+  />
+  <input
+    filters
+    aria-label="Namespace"
+    placeholder="Namespace"
+    [value]="filters().namespace ?? ''"
+    (change)="list.change('namespace', $event.target.value)"
+  />
+  <label filters class="line"
+    ><input
+      type="checkbox"
+      [checked]="filters().eligible"
+      (change)="list.change('eligible', $event.target.checked ? 'true' : '')"
+    />Eligible only</label
+  >
+  @for (f of repos.data()?.failures; track f) {
+    <p class="warning">{{ f }} · Try manual entry.</p>
+  }
+  @for (r of repos.data()?.items; track r.forge + r.repo_id) {
+    <div class="row">
+      <strong>{{ r.repo }}</strong
+      ><small>{{ r.reason || 'Available' }}</small>
+      @if (r.eligible) {
+        <button hlmBtn variant="outline" (click)="select(r)">Choose</button>
+      }
+      @if (r.can_enable) {
+        <div>
+          <fp-owner #owner [namespace]="r.namespace" /><button hlmBtn (click)="enable(r, owner.choice())">
+            Enable namespace
+          </button>
+        </div>
+      }
+    </div>
+  } @empty {
+    <p>No repositories found. Check your linked identities or enter a path manually.</p>
+  }
+</fp-list>
+<section>
+  <h2>Repository details</h2>
+  <label
+    >Repository<input
+      hlmInput
+      placeholder="host/owner/repository"
+      [value]="model().repo"
+      (input)="fields.repo().value.set($event.target.value)"
+  /></label>
+  <label>Project name (optional)<input hlmInput [placeholder]="suggested()" [formField]="fields.name" /></label>
+  @if (suggested()) {
+    <p>
+      Expected hostname <code>{{ model().name || suggested() }}.{{ s.info.data()?.base_domain }}</code
+      >. If taken, try {{ suggested() }}-{{ model().repo.split('/').at(-2) }}.
+    </p>
+  }
+  <label>Production branch<input hlmInput [formField]="fields.branch" /></label>
+  <fp-access #prod label="Production" /><fp-access #preview label="Preview default" />
+  <p class="warning">{{ warning }}</p>
+  <button hlmBtn [disabled]="!model().repo || !!prod.error() || !!preview.error()" (click)="register()">
+    Register project
+  </button>
+</section>

@@ -1,0 +1,117 @@
+@if (s.account(); as account) {
+  <header>
+    <button
+      hlmBtn
+      variant="ghost"
+      aria-label="Toggle navigation"
+      (click)="drawer.set(!drawer()); compact.set(!compact())"
+    >
+      ☰
+    </button>
+    <a routerLink="/projects" class="brand"><fp-logo />forge-pages</a>
+    <button hlmBtn variant="outline" class="push" (click)="open()">Search <kbd>⌘ K</kbd></button>
+    <button hlmBtn variant="ghost" (click)="s.cache.invalidateQueries()">Refresh</button>
+  </header>
+  <div class="layout" [class.compact]="compact()" [class.open]="drawer()">
+    <aside>
+      <nav aria-label="Main">
+        @for (item of pages(); track item[1]) {
+          <a [routerLink]="item[1]" routerLinkActive="current">{{ item[0] }}</a>
+        }
+      </nav>
+      <nav aria-label="Account">
+        <strong>{{ account.name }}</strong
+        ><small>{{ account.role }} · #{{ account.id }}</small> <a routerLink="/account">Profile</a
+        ><a routerLink="/account/identities">Identities</a><a routerLink="/account/sessions">Sessions</a>
+        <label
+          >Appearance<select [value]="theme.theme()" (change)="theme.setTheme($any($event.target).value)">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select></label
+        >
+        <button hlmBtn variant="outline" [disabled]="s.pending()" (click)="s.logout()">Sign out</button>
+      </nav>
+    </aside>
+    <main [attr.inert]="drawer() && narrow.matches ? '' : null">
+      <nav aria-label="Breadcrumb" class="line crumbs">
+        @for (c of crumbs(); track $index) {
+          @if (!$first) {
+            /
+          }
+          {{ c }}
+        }
+      </nav>
+      @if (s.me.data()?.admins === 1 && s.admin()) {
+        <p class="warning">⚠ Only one administrator remains. <a routerLink="/admin/invites">Invite another</a></p>
+      }
+      <fieldset [disabled]="s.pending()"><router-outlet /></fieldset>
+    </main>
+  </div>
+} @else {
+  <router-outlet />
+}
+@if (s.notice()) {
+  <div class="notice line" role="status">
+    {{ s.notice() }} <button hlmBtn variant="outline" (click)="s.notice.set('')">Dismiss</button>
+  </div>
+}
+<dialog #palette aria-label="Quick navigation" (close)="searching.set(false)">
+  <input
+    autofocus
+    hlmInput
+    placeholder="Find a page, project or namespace"
+    aria-label="Search destinations"
+    [value]="filter()"
+    (input)="filter.set($event.target.value)"
+  />
+  <nav>
+    @for (item of actions(); track item[1]) {
+      <a [routerLink]="item[1]">{{ item[0] }}</a>
+    }
+    @for (p of projects.data()?.items; track p.name) {
+      <a [routerLink]="['/projects', p.name]">Project · {{ p.name }}</a>
+    }
+    @for (n of namespaces.data()?.items; track n.namespace) {
+      <a [routerLink]="'/namespaces/' + n.namespace">Namespace · {{ n.namespace }}</a>
+    }
+  </nav>
+  <button hlmBtn variant="outline" (click)="palette.close()">Close</button>
+</dialog>
+<dialog #confirm aria-labelledby="confirm-title" (cancel)="s.answer(false)">
+  @if (s.confirmation(); as c) {
+    <h2 id="confirm-title">{{ c.title }}</h2>
+    <p>{{ c.detail }}</p>
+    @if (c.name) {
+      <label>Type {{ c.name }} to confirm<input hlmInput (input)="typed.set($event.target.value)" /></label>
+    }
+    <div class="line">
+      <button autofocus hlmBtn variant="outline" (click)="s.answer(false)">Cancel</button
+      ><button hlmBtn [disabled]="typed() !== c.name" (click)="s.answer(true)">Confirm</button>
+    </div>
+  }
+</dialog>
+<dialog #secret aria-labelledby="credentials" (cancel)="$event.preventDefault()">
+  <h2 id="credentials">Save your credentials</h2>
+  <p>Shown once. If lost, rotate the password or replace and revoke the credential.</p>
+  @for (entry of s.secrets(); track entry[0]; let i = $index) {
+    <label
+      >{{ entry[0]
+      }}<input
+        hlmInput
+        readonly
+        autocomplete="off"
+        [type]="revealed().includes(i) ? 'text' : 'password'"
+        [value]="revealed().includes(i) ? entry[1] : '••••••••••••'"
+    /></label>
+    <div class="line">
+      <button hlmBtn variant="outline" (click)="toggle(i)">{{ revealed().includes(i) ? 'Hide' : 'Reveal' }}</button
+      ><button hlmBtn (click)="s.copy(entry[1])">Copy</button>
+    </div>
+  }
+  <label class="line"
+    ><input type="checkbox" [checked]="ack()" (change)="ack.set($event.target.checked)" />I saved these
+    credentials</label
+  >
+  <button hlmBtn [disabled]="!ack()" (click)="s.secrets.set([])">Done</button>
+</dialog>
