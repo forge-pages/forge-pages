@@ -2,6 +2,10 @@ package server_test
 
 import (
 	"cmp"
+	"fmt"
+	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -135,6 +139,7 @@ func TestRepositoryDiscovery(t *testing.T) {
 		"fakeforge/bob/notes": "eligible",
 	})
 	e.ff.RevokeTokens("carol")
+	e.clock.Advance(21 * time.Second) // past what carol's identity reported
 	got := discover(sessions["bob"], "q=fakeforge/")
 	want(got, map[string]string{
 		"fakeforge/acme/docs": "already_registered",
@@ -146,4 +151,43 @@ func TestRepositoryDiscovery(t *testing.T) {
 		t.Fatalf("failures %q", got["failures"])
 	}
 	e.wantErr(e.call("GET", "/api/v1/repositories?sort=namespace", sessions["bob"], nil, nil), 400, "invalid_pagination")
+}
+
+// TestDiscoveryCrawlsOncePerCredential: search, filters, sort and paging reuse one crawl of the
+// forge, and concurrent requests share a crawl in progress, so a stream of new search terms can't
+// spend the caller's forge rate limit.
+func TestDiscoveryCrawlsOncePerCredential(t *testing.T) {
+	e := newEnv(t, "")
+	var crawls atomic.Int64
+	ff := e.forge.h
+	e.forge.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v3/user/repos" && r.URL.Query().Get("page") == "1" {
+			crawls.Add(1)
+		}
+		ff.ServeHTTP(w, r)
+	})
+	alice := e.mustLogin("alice", "")
+	for n, query := range []string{"", "q=1", "q=2", "q=acme&sort=forge&order=desc", "page=2&page_size=1", "namespace=fakeforge/acme", "eligible=true"} {
+		e.must(e.call("GET", "/api/v1/repositories?"+query, alice, nil, nil))
+		if got := crawls.Load(); got != 1 {
+			t.Fatalf("request %d (%q): %d crawls", n, query, got)
+		}
+	}
+	e.clock.Advance(21 * time.Second)
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/v1/repositories?q=%d", e.url, i), nil)
+			req.Header.Set("Authorization", "Bearer "+alice)
+			if resp, err := http.DefaultClient.Do(req); err == nil {
+				resp.Body.Close()
+			}
+		}()
+	}
+	wg.Wait()
+	if got := crawls.Load(); got != 2 {
+		t.Fatalf("%d crawls after the cache expired, want 2", got)
+	}
 }

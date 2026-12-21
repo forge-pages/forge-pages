@@ -21,24 +21,26 @@ func (s *Service) BeginManagement(ctx context.Context, host, invite, destination
 	if len(invite) > 64 {
 		return "", apierr.BadRequest("invite_invalid", "invite too long")
 	}
-	if !s.allowLoginStart() {
+	if !s.browserStarts.allow(s.Now()) {
 		return "", loginBusy()
 	}
 	state := ManagementState + secretbox.RandomID(24)
 	now := s.Now()
-	p := db.CreateBrowserLoginParams{StateHash: secretbox.Hash(state), BindingHash: secretbox.Hash(binding), Forge: f.Host(), Verifier: oauth2.GenerateVerifier(), ReturnTo: destination, ExpiresAt: now.Add(loginTTL).Unix(), Now: now.Unix(), MaxPending: maxPendingLogins}
+	p := db.CreateBrowserLoginParams{StateHash: secretbox.Hash(state), BindingHash: secretbox.Hash(binding), Forge: f.Host(), Verifier: oauth2.GenerateVerifier(), ReturnTo: destination, ExpiresAt: now.Add(loginTTL).Unix()}
 	if invite != "" {
 		p.InviteHash = store.Ptr(secretbox.Hash(invite))
 	}
 	if link != nil {
 		p.LinkSession = &link.TokenHash
 	}
-	n, err := s.Store.CreateBrowserLogin(ctx, p)
+	err = s.Store.Tx(ctx, func(q *db.Queries) error {
+		if err := q.CreateBrowserLogin(ctx, p); err != nil {
+			return err
+		}
+		return q.TrimBrowserLogins(ctx, db.TrimBrowserLoginsParams{Now: now.Unix(), MaxPending: maxPendingLogins})
+	})
 	if err != nil {
 		return "", err
-	}
-	if n == 0 {
-		return "", loginBusy()
 	}
 	return f.OAuthConfig(s.Cfg.OAuthCallbackURL(f.Host())).AuthCodeURL(state, oauth2.S256ChallengeOption(p.Verifier)), nil
 }

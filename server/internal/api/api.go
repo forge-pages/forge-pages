@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/version"
@@ -56,10 +58,12 @@ type API struct {
 	Log        *slog.Logger
 	Now        func() time.Time
 
-	discoveryOnce  sync.Once
-	discoveryCache *ttlcache.Cache[discoveryKey, []forge.Repo]
-	privacyOnce    sync.Once
-	privacyCache   *ttlcache.Cache[string, bool]
+	discoveryOnce   sync.Once
+	discoveryCache  *ttlcache.Cache[discoveryKey, []forge.Repo]
+	discoveryFlight singleflight.Group
+	canEnableCache  *ttlcache.Cache[canEnableKey, bool]
+	privacyOnce     sync.Once
+	privacyCache    *ttlcache.Cache[string, bool]
 }
 
 // privacyTTL bounds how long a repository's visibility is reused for warnings.

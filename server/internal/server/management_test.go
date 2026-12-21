@@ -472,3 +472,117 @@ func TestInviteBrowserLink(t *testing.T) {
 		})
 	}
 }
+
+// TestBrowserLoginFlood: unauthenticated login starts can't lock the dashboard or the CLI out. A
+// flood displaces the oldest pending logins instead of filling a cap, and dashboard starts have
+// a rate limit of their own.
+func TestBrowserLoginFlood(t *testing.T) {
+	e := newEnv(t, "web: { enabled: true }")
+	e.ff.AutoApprove = "alice"
+	browser := func() *http.Client {
+		jar, _ := cookiejar.New(nil)
+		return &http.Client{Jar: jar, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+			if req.URL.Path == "/projects" || req.URL.Path == "/login" {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		}}
+	}
+	start := func(c *http.Client) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, e.url+"/api/v1/auth/browser", strings.NewReader(`{"forge":"fakeforge","intent":"login"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", e.url)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out wire.BrowserStart
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out.AuthorizationUrl
+	}
+	finish := func(c *http.Client, target string) string {
+		t.Helper()
+		resp, err := c.Get(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.Header.Get("Location")
+	}
+
+	early := browser()
+	_, earlyURL := start(early)
+	attacker := &http.Client{}
+	for i := range 600 {
+		if i%30 == 29 {
+			e.clock.Advance(time.Second)
+		}
+		if code, _ := start(attacker); code != http.StatusOK {
+			t.Fatalf("start %d: %d", i, code)
+		}
+	}
+	var pending int
+	if err := e.srv.Store.DB.QueryRow("SELECT COUNT(*) FROM browser_logins").Scan(&pending); err != nil || pending != 512 {
+		t.Fatalf("%d pending logins, %v", pending, err)
+	}
+	// The earliest login was displaced; a new one completes.
+	if got := finish(early, earlyURL); got != "/login?error=login_expired" {
+		t.Fatalf("displaced login: %q", got)
+	}
+	late := browser()
+	if code, target := start(late); code != http.StatusOK || finish(late, target) != "/projects" {
+		t.Fatalf("login after the flood: %d", code)
+	}
+
+	// Exhausting the dashboard's per-second limit leaves CLI logins alone.
+	e.clock.Advance(time.Second)
+	for range 30 {
+		start(attacker)
+	}
+	if code, _ := start(attacker); code != http.StatusTooManyRequests {
+		t.Fatalf("31st start in a second: %d", code)
+	}
+	if _, err := e.login("bob", ""); err != nil && err.Code == "login_busy" {
+		t.Fatalf("CLI login throttled by dashboard starts: %v", err)
+	}
+}
+
+// TestCookieSessionRefusesCrossSiteRequests: hosted sites share the registrable domain, so the
+// browser sends the SameSite=Strict cookie with their requests. Fetch metadata tells them apart.
+func TestCookieSessionRefusesCrossSiteRequests(t *testing.T) {
+	e := newEnv(t, "web: { enabled: true }")
+	bearer := e.mustLogin("alice", "")
+	c, _ := browserLogin(t, e, "alice")
+	get := func(site, token string) int {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, e.url+apitypes.MePath, nil)
+		if site != "" {
+			req.Header.Set("Sec-Fetch-Site", site)
+		}
+		client := c
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+			client = http.DefaultClient
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for site, want := range map[string]int{"": 200, "same-origin": 200, "none": 200, "same-site": 403, "cross-site": 403} {
+		if got := get(site, ""); got != want {
+			t.Errorf("cookie with Sec-Fetch-Site %q: %d, want %d", site, got, want)
+		}
+		if got := get(site, bearer); got != 200 {
+			t.Errorf("bearer with Sec-Fetch-Site %q: %d", site, got)
+		}
+	}
+	// The repository search behind an <img> on a hosted site is refused before it reaches the forge.
+	req, _ := http.NewRequest(http.MethodGet, e.url+"/api/v1/repositories?q=x", nil)
+	req.Header.Set("Sec-Fetch-Site", "same-site")
+	browserJSON(t, c, req, 403, nil)
+}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -15,11 +16,42 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/ttlcache"
 )
 
+const (
+	// discoveryTTL is how long what a forge reported is reused.
+	discoveryTTL = 20 * time.Second
+	// discoveryTimeout bounds one crawl, which outlives the request that started it.
+	discoveryTimeout = 2 * time.Minute
+	// discoveryPages bounds the provider pages one crawl follows.
+	discoveryPages = 500
+)
+
+// discoveryKey identifies what one credential of one identity sees. Filters, search, sort and
+// paging are applied to the cached list, so they never cause another crawl.
 type discoveryKey struct {
-	account, identity         int64
-	host, credential, filters string
+	account, identity int64
+	host, credential  string
 }
 
+// canEnableKey caches whether an account may enable a namespace from the discovery list.
+type canEnableKey struct {
+	account         int64
+	namespace, nsID string
+}
+
+type discovered struct {
+	rows []forge.Repo
+	ok   bool
+}
+
+func (a *API) discoveryCaches() {
+	a.discoveryOnce.Do(func() {
+		a.discoveryCache = ttlcache.New[discoveryKey, []forge.Repo](discoveryTTL, a.Now)
+		a.canEnableCache = ttlcache.New[canEnableKey, bool](discoveryTTL, a.Now)
+	})
+}
+
+// discover lists the repositories an identity sees. At most one crawl per credential runs at a
+// time; concurrent requests share its result.
 func (a *API) discover(r *request, i db.ForgeIdentity) ([]forge.Repo, bool) {
 	provider, ok := a.Forges[i.Forge].(forge.Discovery)
 	if !ok {
@@ -29,24 +61,38 @@ func (a *API) discover(r *request, i db.ForgeIdentity) ([]forge.Repo, bool) {
 	if err != nil {
 		return nil, false
 	}
-	q := r.URL.Query()
-	q.Del("page")
-	q.Del("page_size")
-	key := discoveryKey{i.AccountID, i.ID, i.Forge, secretbox.Hash(cred.Token), q.Encode()}
-	a.discoveryOnce.Do(func() { a.discoveryCache = ttlcache.New[discoveryKey, []forge.Repo](20*time.Second, a.Now) })
+	a.discoveryCaches()
+	key := discoveryKey{i.AccountID, i.ID, i.Forge, secretbox.Hash(cred.Token)}
 	if rows, found := a.discoveryCache.Get(key); found {
 		return rows, true
 	}
+	flight := fmt.Sprintf("%d/%d/%s/%s", key.account, key.identity, key.host, key.credential)
+	v, _, _ := a.discoveryFlight.Do(flight, func() (any, error) {
+		if rows, found := a.discoveryCache.Get(key); found {
+			return discovered{rows, true}, nil
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx()), discoveryTimeout)
+		defer cancel()
+		rows, ok := crawl(ctx, provider, cred.Token)
+		if ok {
+			a.discoveryCache.Set(key, rows)
+		}
+		return discovered{rows, ok}, nil
+	})
+	d := v.(discovered)
+	return d.rows, d.ok
+}
+
+// crawl follows numbered provider pages to exhaustion. Some installations cap the requested size.
+func crawl(ctx context.Context, provider forge.Discovery, token string) ([]forge.Repo, bool) {
 	var rows []forge.Repo
-	// Follow numbered provider pages to exhaustion. Some installations cap the requested size.
 	seen := map[string]bool{}
-	for n := 1; n <= 500; n++ {
-		batch, err := provider.Repositories(r.ctx(), cred.Token, n)
+	for n := 1; n <= discoveryPages; n++ {
+		batch, err := provider.Repositories(ctx, token, n)
 		if err != nil {
 			return rows, false
 		}
 		if len(batch) == 0 {
-			a.discoveryCache.Set(key, rows)
 			return rows, true
 		}
 		before := len(rows)
@@ -63,6 +109,63 @@ func (a *API) discover(r *request, i db.ForgeIdentity) ([]forge.Repo, bool) {
 	return rows, false
 }
 
+// eligibility explains, for one request, why discovered repositories can or can't be registered.
+// It remembers what it looked up, so each namespace is checked once.
+type eligibility struct {
+	a       *API
+	r       *request
+	account *db.Account
+	allowed map[string]bool
+}
+
+func (e *eligibility) explain(v *wire.Repository, repo forge.Repo, withCanEnable bool) error {
+	ctx := e.r.ctx()
+	if repo.Permission < forge.Admin && e.account.Role != accounts.RoleAdmin {
+		v.Reason = store.Ptr("admin_required")
+		return nil
+	}
+	_, err := e.a.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: v.Forge, ForgeRepoID: v.RepoId})
+	switch {
+	case err == nil:
+		v.Reason = store.Ptr("already_registered")
+		return nil
+	case !store.IsNotFound(err):
+		return err
+	}
+	nsKey := v.Forge + "\x00" + repo.NamespaceID + "\x00" + repo.NamespacePath
+	enabled, seen := e.allowed[nsKey]
+	if !seen {
+		if enabled, err = e.a.Namespaces.Allowed(ctx, v.Forge, repo.NamespaceID, repo.NamespacePath); err != nil {
+			return err
+		}
+		e.allowed[nsKey] = enabled
+	}
+	if enabled {
+		v.Eligible = true
+		return nil
+	}
+	v.Reason = store.Ptr("namespace_disabled")
+	if !withCanEnable {
+		return nil
+	}
+	k := canEnableKey{e.account.ID, v.Namespace, repo.NamespaceID}
+	can, cached := e.a.canEnableCache.Get(k)
+	if !cached {
+		check, err := e.a.Auth.Creds.NamespaceAdmins(ctx, e.account.ID, v.Forge, v.Namespace, func(ctx context.Context, f forge.Forge, token string) (forge.Namespace, error) {
+			return f.Namespace(ctx, token, repo.NamespacePath)
+		})
+		can = err == nil && len(check.Admins) > 0 && check.Namespace.ID == repo.NamespaceID
+		if err == nil {
+			e.a.canEnableCache.Set(k, can)
+		}
+	}
+	v.CanEnable = can
+	return nil
+}
+
+// GET /api/v1/repositories: what the caller's identities see on their forges, with whether each
+// repository can be registered. Search, filters and paging work on the cached provider lists; the
+// eligibility of rows is worked out only for the returned page, unless eligible=true filters on it.
 func (a *API) listRepositories(r *request) (any, error) {
 	pr, err := r.human()
 	if err != nil {
@@ -91,8 +194,9 @@ func (a *API) listRepositories(r *request) (any, error) {
 			}
 		}
 	}
+	e := &eligibility{a: a, r: r, account: pr.Account, allowed: map[string]bool{}}
+	onlyEligible := q.Get("eligible") == "true"
 	out := []wire.Repository{}
-	canEnable := map[string]bool{}
 	for k, repo := range repos {
 		v := wire.Repository{Forge: k.host, Repo: k.host + "/" + repo.Path, RepoId: k.id, Namespace: k.host + "/" + repo.NamespacePath}
 		if ns := q.Get("namespace"); ns != "" && ns != v.Namespace && ns != repo.NamespacePath {
@@ -101,39 +205,29 @@ func (a *API) listRepositories(r *request) (any, error) {
 		if !strings.Contains(strings.ToLower(v.Repo), strings.ToLower(q.Get("q"))) {
 			continue
 		}
-		if repo.Permission < forge.Admin && pr.Account.Role != accounts.RoleAdmin {
-			v.Reason = store.Ptr("admin_required")
-		} else {
-			_, err = a.Store.GetProjectByRepo(r.ctx(), db.GetProjectByRepoParams{Forge: k.host, ForgeRepoID: k.id})
-			switch {
-			case err == nil:
-				v.Reason = store.Ptr("already_registered")
-			case !store.IsNotFound(err):
+		if onlyEligible {
+			// Only eligible rows remain, so whether a namespace could be enabled doesn't matter.
+			if err := e.explain(&v, repo, false); err != nil {
 				return nil, err
-			default:
-				enabled, err := a.Namespaces.Allowed(r.ctx(), k.host, repo.NamespaceID, repo.NamespacePath)
-				if err != nil {
-					return nil, err
-				}
-				if enabled {
-					v.Eligible = true
-				} else {
-					v.Reason = store.Ptr("namespace_disabled")
-					if _, seen := canEnable[v.Namespace]; !seen {
-						check, err := a.Auth.Creds.NamespaceAdmins(r.ctx(), pr.Account.ID, k.host, v.Namespace, func(ctx context.Context, f forge.Forge, token string) (forge.Namespace, error) {
-							return f.Namespace(ctx, token, repo.NamespacePath)
-						})
-						canEnable[v.Namespace] = err == nil && len(check.Admins) > 0 && check.Namespace.ID == repo.NamespaceID
-					}
-					v.CanEnable = canEnable[v.Namespace]
-				}
+			}
+			if !v.Eligible {
+				continue
 			}
 		}
-		if v.Eligible || q.Get("eligible") != "true" {
-			out = append(out, v)
-		}
+		out = append(out, v)
 	}
 	result, err := page(r, out, "repo forge", "asc")
+	if err != nil {
+		return result, err
+	}
+	if !onlyEligible {
+		for i := range result.Items {
+			v := &result.Items[i]
+			if err := e.explain(v, repos[key{v.Forge, v.RepoId}], true); err != nil {
+				return nil, err
+			}
+		}
+	}
 	result.Failures = failures
-	return result, err
+	return result, nil
 }

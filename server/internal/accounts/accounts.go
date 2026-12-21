@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -58,9 +57,9 @@ type Service struct {
 	// HTTPClient is used for OAuth requests the oauth2 package doesn't make (device polling).
 	HTTPClient *http.Client
 
-	loginStartMu     sync.Mutex
-	loginStartSecond int64
-	loginStarts      int
+	// CLI logins and dashboard logins have their own start limits, so a flood of one can't
+	// block the other.
+	cliStarts, browserStarts startLimiter
 }
 
 func (s *Service) changed(accountID int64) {

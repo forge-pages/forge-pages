@@ -182,9 +182,9 @@ func (q *Queries) CountAccountSessions(ctx context.Context, arg CountAccountSess
 	return count, err
 }
 
-const createBrowserLogin = `-- name: CreateBrowserLogin :execrows
+const createBrowserLogin = `-- name: CreateBrowserLogin :exec
 INSERT INTO browser_logins(state_hash,binding_hash,forge,verifier,invite_hash,link_session,return_to,expires_at)
-SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE (SELECT COUNT(*) FROM browser_logins AS pending WHERE pending.expires_at > ?9) < ?10
+VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
 `
 
 type CreateBrowserLoginParams struct {
@@ -196,12 +196,10 @@ type CreateBrowserLoginParams struct {
 	LinkSession *string
 	ReturnTo    string
 	ExpiresAt   int64
-	Now         int64
-	MaxPending  int64
 }
 
-func (q *Queries) CreateBrowserLogin(ctx context.Context, arg CreateBrowserLoginParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, createBrowserLogin,
+func (q *Queries) CreateBrowserLogin(ctx context.Context, arg CreateBrowserLoginParams) error {
+	_, err := q.db.ExecContext(ctx, createBrowserLogin,
 		arg.StateHash,
 		arg.BindingHash,
 		arg.Forge,
@@ -210,13 +208,8 @@ func (q *Queries) CreateBrowserLogin(ctx context.Context, arg CreateBrowserLogin
 		arg.LinkSession,
 		arg.ReturnTo,
 		arg.ExpiresAt,
-		arg.Now,
-		arg.MaxPending,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return err
 }
 
 const createLoginRequest = `-- name: CreateLoginRequest :execrows
@@ -588,5 +581,24 @@ type TouchSessionParams struct {
 
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
 	_, err := q.db.ExecContext(ctx, touchSession, arg.LastUsedAt, arg.ID)
+	return err
+}
+
+const trimBrowserLogins = `-- name: TrimBrowserLogins :exec
+DELETE FROM browser_logins WHERE browser_logins.expires_at <= ?1 OR browser_logins.state_hash IN (
+    SELECT pending.state_hash FROM browser_logins AS pending
+    ORDER BY pending.expires_at DESC, pending.rowid DESC LIMIT -1 OFFSET ?2
+)
+`
+
+type TrimBrowserLoginsParams struct {
+	Now        int64
+	MaxPending int64
+}
+
+// Drops expired logins and, beyond max_pending, the oldest pending ones: a flood of starts
+// displaces earlier logins instead of refusing new ones.
+func (q *Queries) TrimBrowserLogins(ctx context.Context, arg TrimBrowserLoginsParams) error {
+	_, err := q.db.ExecContext(ctx, trimBrowserLogins, arg.Now, arg.MaxPending)
 	return err
 }

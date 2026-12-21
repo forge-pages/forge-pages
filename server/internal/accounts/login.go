@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -72,7 +73,7 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 	if mode == LoginDevice && !useDevice {
 		return nil, apierr.BadRequest("device_flow_unsupported", "%s doesn't support the device flow on this server", f.Host())
 	}
-	if !s.allowLoginStart() {
+	if !s.cliStarts.allow(s.Now()) {
 		return nil, loginBusy()
 	}
 	id := secretbox.RandomID(loginIDLength / 2)
@@ -131,17 +132,24 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 	}, nil
 }
 
-func (s *Service) allowLoginStart() bool {
-	second := s.Now().Unix()
-	s.loginStartMu.Lock()
-	defer s.loginStartMu.Unlock()
-	if second != s.loginStartSecond {
-		s.loginStartSecond, s.loginStarts = second, 0
+// startLimiter allows maxStartsPerSecond login starts per second.
+type startLimiter struct {
+	mu     sync.Mutex
+	second int64
+	starts int
+}
+
+func (l *startLimiter) allow(now time.Time) bool {
+	second := now.Unix()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if second != l.second {
+		l.second, l.starts = second, 0
 	}
-	if s.loginStarts >= maxStartsPerSecond {
+	if l.starts >= maxStartsPerSecond {
 		return false
 	}
-	s.loginStarts++
+	l.starts++
 	return true
 }
 

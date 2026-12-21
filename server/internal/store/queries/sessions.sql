@@ -74,9 +74,17 @@ SELECT * FROM sessions WHERE account_id = ? AND expires_at > sqlc.arg(now) ORDER
 -- name: DeleteOtherSessions :exec
 DELETE FROM sessions WHERE account_id = ? AND id != sqlc.arg(keep_id);
 
--- name: CreateBrowserLogin :execrows
+-- name: CreateBrowserLogin :exec
 INSERT INTO browser_logins(state_hash,binding_hash,forge,verifier,invite_hash,link_session,return_to,expires_at)
-SELECT sqlc.arg(state_hash),sqlc.arg(binding_hash),sqlc.arg(forge),sqlc.arg(verifier),sqlc.narg(invite_hash),sqlc.narg(link_session),sqlc.arg(return_to),sqlc.arg(expires_at) WHERE (SELECT COUNT(*) FROM browser_logins AS pending WHERE pending.expires_at > sqlc.arg(now)) < sqlc.arg(max_pending);
+VALUES (sqlc.arg(state_hash),sqlc.arg(binding_hash),sqlc.arg(forge),sqlc.arg(verifier),sqlc.narg(invite_hash),sqlc.narg(link_session),sqlc.arg(return_to),sqlc.arg(expires_at));
+
+-- name: TrimBrowserLogins :exec
+-- Drops expired logins and, beyond max_pending, the oldest pending ones: a flood of starts
+-- displaces earlier logins instead of refusing new ones.
+DELETE FROM browser_logins WHERE browser_logins.expires_at <= sqlc.arg(now) OR browser_logins.state_hash IN (
+    SELECT pending.state_hash FROM browser_logins AS pending
+    ORDER BY pending.expires_at DESC, pending.rowid DESC LIMIT -1 OFFSET sqlc.arg(max_pending)
+);
 
 -- name: ConsumeManagementLogin :one
 DELETE FROM browser_logins WHERE state_hash = ? AND binding_hash = ? AND forge = ? AND expires_at > sqlc.arg(now) RETURNING *;

@@ -61,6 +61,12 @@ func (a *API) authenticate(r *request) (*auth.Principal, error) {
 		}
 		return nil, apierr.Unauthorized("session_invalid", "browser session expired")
 	}
+	// Sites share the server's registrable domain, so SameSite=Strict still sends the cookie with
+	// their requests. Browsers say where a request came from: only the dashboard itself, or the
+	// person typing a URL, may use the session.
+	if site := r.Header.Values("Sec-Fetch-Site"); len(site) > 1 || (len(site) == 1 && site[0] != "same-origin" && site[0] != "none") {
+		return nil, apierr.Forbidden("cross_site", "the browser session only works from the dashboard itself")
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && (len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != a.Cfg.PublicURL || len(r.Header.Values("X-Forge-Pages-CSRF")) != 1 || subtle.ConstantTimeCompare([]byte(csrf(cookie.Value)), []byte(r.Header.Get("X-Forge-Pages-CSRF"))) != 1) {
 		return nil, apierr.Forbidden("invalid_csrf", "invalid origin or CSRF token")
 	}
