@@ -585,6 +585,23 @@ func TestProtectionBearer(t *testing.T) {
 	// Read tokens can't deploy.
 	_, err := e.deploy(pr3, apitypes.DeployRequest{Target: apitypes.DeployTargetPreview, Preview: 3}, site{"index.html": "x"})
 	e.wantErr(err, 403, "scope_missing")
+
+	// Site reads reuse the verified owner for one minute, even across a transfer.
+	e.ff.UpdateState(func(st *fakeforge.State) {
+		st.Orgs = append(st.Orgs, fakeforge.Org{ID: 102, Login: "globex", Owners: []string{"carol"}})
+		for i := range st.Repos {
+			if st.Repos[i].Name == "docs" {
+				st.Repos[i].Owner = "globex"
+			}
+		}
+	})
+	if got := get(docs, prod); got != 200 {
+		t.Fatalf("cached owner after transfer: %d", got)
+	}
+	e.clock.Advance(61 * time.Second)
+	if got := get(docs, prod); got != 403 {
+		t.Fatalf("transferred token after cache expiry: %d", got)
+	}
 }
 
 func TestAccessAPI(t *testing.T) {
@@ -753,5 +770,69 @@ func TestProtectionSiblingPreviews(t *testing.T) {
 	e.must(b.api("GET", apitypes.ViewerTransactionPath(tx), nil, &info))
 	if info.PasswordGranted || info.AutoContinue {
 		t.Fatalf("grant survived rotation: %+v", info)
+	}
+}
+
+func TestExpiredOverrideAtFirstDeploy(t *testing.T) {
+	e, alice := protectedSetup(t)
+	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
+	e.putAccess(alice, apitypes.ProjectPreviewAccessPath("docs", 7), apitypes.AccessUpdate{Mode: "public"})
+	var tok apitypes.DeployToken
+	e.must(e.call("POST", apitypes.ProjectTokensPath("docs"), alice, apitypes.TokenCreateRequest{Preview: 7, Scopes: []string{"preview:read"}}, &tok))
+	e.clock.Advance(e.cfg.Previews.TTL.D())
+	d := e.mustDeploy(e.mint("acme/docs", pr(7)), apitypes.DeployRequest{}, site{"index.html": "pr7"})
+	if d.Access != "private" {
+		t.Fatalf("first deployment inherited %q", d.Access)
+	}
+	if code, _ := e.body("pr-7."+docs, "/"); code != 401 {
+		t.Fatalf("first request: %d", code)
+	}
+	if p := e.browser().do("GET", e.siteURL("pr-7."+docs)+"/", nil, map[string]string{"Authorization": "Bearer " + tok.Token}); p.status != 401 {
+		t.Fatalf("expired PR token: %d", p.status)
+	}
+}
+
+func TestDeleteBeforeRegistration(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	e.enable(alice, "fakeforge/acme")
+	path := apitypes.ProjectTokensPath("fakeforge/acme/docs")
+	for _, n := range []int64{42, 43} {
+		e.must(e.call("POST", path, alice, apitypes.TokenCreateRequest{Preview: n}, nil))
+	}
+	e.must(e.call("DELETE", "/api/v1/projects/_/previews/42", e.mint("acme/docs", pr(42)), nil, nil))
+	var tokens []apitypes.DeployToken
+	e.must(e.call("GET", path, alice, nil, &tokens))
+	if len(tokens) != 1 || tokens[0].Preview == nil || *tokens[0].Preview != 43 {
+		t.Fatal("expected only the PR 43 token to remain")
+	}
+	e.wantErr(e.call("GET", apitypes.ProjectPath("docs"), alice, nil, nil), 404, "project_not_found")
+}
+
+func TestViewerCodeLifetime(t *testing.T) {
+	e, alice := protectedSetup(t)
+	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "shared secret"})
+	b := e.browser()
+	b.passwordSignIn("pr-4."+docs, "/", "shared secret")
+	tx := b.startLogin("pr-3."+docs, "/")
+	r, err := b.complete(tx)
+	e.must(err)
+	e.must(e.call("DELETE", "/api/v1/projects/docs/previews/3", alice, nil, nil))
+	e.mustDeploy(e.mint("acme/docs", pr(3)), apitypes.DeployRequest{}, site{"index.html": "new"})
+	if p := b.open(r.RedirectURL); p.status != 400 {
+		t.Fatalf("code from deleted preview: %d", p.status)
+	}
+	if p := b.open(e.siteURL("pr-4."+docs) + "/"); p.status != 200 {
+		t.Fatalf("sibling session: %d", p.status)
+	}
+	tx = b.startLogin("pr-3."+docs, "/")
+	var info apitypes.ViewerTransaction
+	e.must(b.api("GET", apitypes.ViewerTransactionPath(tx), nil, &info))
+	e.clock.Advance(info.ExpiresAt.Sub(e.clock.Now()) - 5*time.Second)
+	r, err = b.complete(tx)
+	e.must(err)
+	e.clock.Advance(10 * time.Second)
+	if p := b.open(r.RedirectURL); p.status != 400 {
+		t.Fatalf("code from expired transaction: %d", p.status)
 	}
 }

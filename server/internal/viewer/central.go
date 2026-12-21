@@ -273,7 +273,7 @@ func loginRequired(p db.Project) error {
 func (v *Service) issueCode(ctx context.Context, q *db.Queries, t *txContext, browserID int64, grantID, identityID *int64) (apitypes.ViewerRedirect, error) {
 	code := secretbox.NewToken("fpvc_")
 	n, err := q.IssueViewerCode(ctx, db.IssueViewerCodeParams{
-		CodeHash: store.Ptr(secretbox.Hash(code)), CodeExpiresAt: store.Ptr(v.Now().Add(codeTTL).Unix()),
+		CodeHash: store.Ptr(secretbox.Hash(code)), CodeExpiresAt: store.Ptr(min(t.tx.ExpiresAt, v.Now().Add(codeTTL).Unix())),
 		CodePolicyKey: &t.key, CodeBrowserID: &browserID, CodePasswordGrantID: grantID, CodeIdentityID: identityID,
 		ID: t.tx.ID, BrowserHash: t.tx.BrowserHash, Now: v.Now().Unix(),
 	})

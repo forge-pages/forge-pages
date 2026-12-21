@@ -70,7 +70,9 @@ Use the existing `fp_` bearer format, hashed storage, token commands and `FORGE_
 | `production:read`   | Fetch protected production |
 | `production:deploy` | Deploy production          |
 
-Combine scopes explicitly. Omitted scopes default to `preview:deploy` only. An optional positive PR number restricts every preview operation to that PR and excludes production scopes. Reject unknown scopes and invalid combinations. Replace a token to change its grants. Read scopes authorize both protected modes independently of viewer sessions and password rotation. Never grant a cookie, management rights or implicit read access on deployment. Check credentials on each use.
+Combine scopes explicitly. Omitted scopes default to `preview:deploy` only. An optional positive PR number restricts every preview operation to that PR and excludes production scopes. Reject unknown scopes and invalid combinations. Replace a token to change its grants. Read scopes authorize both protected modes independently of viewer sessions and password rotation. Never grant a cookie, management rights or implicit read access on deployment.
+
+Check token existence, expiry, scope and PR binding on every request. Deployments and preview deletions verify repository ownership live. For protected site reads, cache a successful ownership check per token for at most 60 seconds, including verification of the creator's forge access for private repositories. A transfer or loss of that access can therefore take up to 60 seconds to block reads. Never reuse an expired result when the forge is unavailable. Explicit token revocation takes effect immediately.
 
 Migrate existing tokens in place, retaining hashes and expiry. Every old token gets `preview:deploy`. Only those with production enabled also get `production:deploy`. Remove the old production flag. Never silently narrow an old production request to the preview default.
 

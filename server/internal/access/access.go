@@ -37,9 +37,6 @@ const (
 	TargetPreview    = "preview"    // one pull/merge request
 )
 
-// MaxPreview is the highest PR number a preview host can carry (hosts.Parse).
-const MaxPreview = 9_999_999_999
-
 // Defaults are the server's default modes (public or private).
 type Defaults struct {
 	Production string
@@ -181,8 +178,8 @@ type Target struct {
 
 // ValidPreview checks the number of a PR policy.
 func ValidPreview(n int64) error {
-	if n <= 0 || n > MaxPreview {
-		return apierr.BadRequest("invalid_preview", "the pull/merge request number must be between 1 and %d", int64(MaxPreview))
+	if !apitypes.ValidPreviewNumber(n) {
+		return apierr.BadRequest("invalid_preview", "the pull/merge request number must be between 1 and %d", apitypes.MaxPreviewNumber)
 	}
 	return nil
 }
@@ -310,11 +307,33 @@ func DeletePreviewState(ctx context.Context, q *db.Queries, p db.Project, n int)
 	case !store.IsNotFound(err):
 		return err
 	}
+	if err := q.DeleteEnvironmentViewerTransactions(ctx, db.DeleteEnvironmentViewerTransactionsParams{ProjectID: p.ID, PreviewNumber: int64(n)}); err != nil {
+		return err
+	}
 	if _, err := q.DeleteEnvironmentViewerSessions(ctx, db.DeleteEnvironmentViewerSessionsParams{ProjectID: p.ID, PreviewNumber: int64(n)}); err != nil {
 		return err
 	}
 	_, err = q.DeletePreviewDeployTokens(ctx, db.DeletePreviewDeployTokensParams{Forge: p.Forge, ForgeRepoID: p.ForgeRepoID, PreviewNumber: store.Ptr(int64(n))})
 	return err
+}
+
+// ExpirePendingPreview rechecks the deadline in the same transaction as cleanup or activation.
+func ExpirePendingPreview(ctx context.Context, q *db.Queries, projectID, number, now int64) error {
+	row, err := q.GetAccessPolicy(ctx, db.GetAccessPolicyParams{ProjectID: projectID, Target: TargetPreview, PreviewNumber: number})
+	if store.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if row.PendingUntil == nil || *row.PendingUntil > now {
+		return nil
+	}
+	p, err := q.GetProject(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	return DeletePreviewState(ctx, q, p, int(number))
 }
 
 // GC removes PR overrides that never saw a deployment within the preview TTL, with their grants and
@@ -327,18 +346,7 @@ func (s *Service) GC(ctx context.Context) {
 	}
 	for _, row := range expired {
 		err := s.Store.Tx(ctx, func(q *db.Queries) error {
-			cur, err := q.GetAccessPolicy(ctx, db.GetAccessPolicyParams{ProjectID: row.ProjectID, Target: TargetPreview, PreviewNumber: row.PreviewNumber})
-			if store.IsNotFound(err) || err == nil && (cur.PendingUntil == nil || *cur.PendingUntil >= now.Unix()) {
-				return nil // deployed or rewritten meanwhile
-			}
-			if err != nil {
-				return err
-			}
-			p, err := q.GetProject(ctx, row.ProjectID)
-			if err != nil {
-				return err
-			}
-			return DeletePreviewState(ctx, q, p, int(row.PreviewNumber))
+			return ExpirePendingPreview(ctx, q, row.ProjectID, row.PreviewNumber, now.Unix())
 		})
 		if err != nil {
 			s.Log.Error("gc: removing a pending access policy", "project_id", row.ProjectID, "preview", row.PreviewNumber, "err", err)

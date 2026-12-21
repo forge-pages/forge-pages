@@ -113,7 +113,9 @@ curl --fail -H "Authorization: Bearer $FORGE_PAGES_TOKEN" https://pr-42.docs.pag
 | 429    | Too many password attempts; wait for `Retry-After`                                               |
 | 503    | The forge couldn't verify access; retry later                                                    |
 
-Browsers navigating to a protected page are redirected to sign in. Other requests without credentials, such as assets, `curl` or `fetch`, get 401. Password changes don't affect tokens; `git pages token revoke <id>` ends a token's access. A token's creator needs a usable forge login for private repositories, and transferring the repository invalidates its tokens.
+Browsers navigating to a protected page are redirected to sign in. Other requests without credentials, such as assets, `curl` or `fetch`, get 401. Password changes don't affect tokens. A token's creator needs a usable forge login for private repositories. After a repository transfer, create new tokens under the new owner.
+
+Deployments and preview deletions check ownership live. Site reads reuse a successful check for up to 60 seconds, so reads may continue briefly after a transfer or loss of the creator's private repository access. To stop access immediately, run `git pages token revoke <id>`.
 
 ## CI and preview comments
 

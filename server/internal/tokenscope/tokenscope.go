@@ -23,8 +23,8 @@ const (
 // canonical order. No scopes means the default, preview:deploy. Unknown scopes and production scopes
 // on a PR-bound token are rejected.
 func Normalize(scopes []string, preview int64) ([]string, error) {
-	if preview < 0 || preview > 9_999_999_999 {
-		return nil, apierr.BadRequest("invalid_preview", "the token's pull/merge request must be a positive number")
+	if preview != 0 && !apitypes.ValidPreviewNumber(preview) {
+		return nil, apierr.BadRequest("invalid_preview", "the token's pull/merge request must be between 1 and %d", apitypes.MaxPreviewNumber)
 	}
 	if len(scopes) == 0 {
 		scopes = apitypes.DefaultTokenScopes

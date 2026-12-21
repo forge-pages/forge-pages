@@ -128,7 +128,7 @@ func (q *Queries) ListEnvironmentAccessPolicies(ctx context.Context, arg ListEnv
 }
 
 const listExpiredPendingAccessPolicies = `-- name: ListExpiredPendingAccessPolicies :many
-SELECT id, project_id, target, preview_number, mode, password_hash, revision, pending_until, created_at, updated_at FROM access_policies WHERE pending_until IS NOT NULL AND pending_until < ?
+SELECT id, project_id, target, preview_number, mode, password_hash, revision, pending_until, created_at, updated_at FROM access_policies WHERE pending_until IS NOT NULL AND pending_until <= ?
 `
 
 func (q *Queries) ListExpiredPendingAccessPolicies(ctx context.Context, pendingUntil *int64) ([]AccessPolicy, error) {

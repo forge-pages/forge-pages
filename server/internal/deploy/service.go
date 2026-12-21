@@ -185,6 +185,12 @@ func (s *Service) AuthorizePreviewDelete(ctx context.Context, c Caller, ref stri
 			return p, false, err
 		}
 		if ref == "_" {
+			// PR-bound tokens can exist before a project is registered.
+			if _, err := s.Store.DeletePreviewDeployTokens(ctx, db.DeletePreviewDeployTokensParams{
+				Forge: repo.Forge, ForgeRepoID: repo.RepoID, PreviewNumber: store.Ptr(int64(n)),
+			}); err != nil {
+				return p, false, err
+			}
 			s.generations.invalidate(key, projects.EnvironmentName(n))
 		}
 		return p, false, nil
@@ -406,6 +412,9 @@ func (s *Service) activate(ctx context.Context, q *db.Queries, p db.Project, d d
 		return err
 	}
 	if pr > 0 {
+		if err := access.ExpirePendingPreview(ctx, q, p.ID, int64(pr), now); err != nil {
+			return err
+		}
 		if _, err := q.UpsertPreview(ctx, db.UpsertPreviewParams{ProjectID: p.ID, Number: int64(pr), ActiveDeploymentID: &d.ID, CreatedAt: now, UpdatedAt: now}); err != nil {
 			return err
 		}

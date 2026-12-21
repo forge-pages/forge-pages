@@ -25,6 +25,8 @@ func TestNormalize(t *testing.T) {
 		{[]string{"preview:write"}, 0, nil, "invalid_scope"},
 		{[]string{"admin"}, 0, nil, "invalid_scope"},
 		{nil, -1, nil, "invalid_preview"},
+		{nil, 9_999_999_999, []string{PreviewDeploy}, ""},
+		{nil, 10_000_000_000, nil, "invalid_preview"},
 	} {
 		got, err := Normalize(tc.in, tc.preview)
 		if tc.code != "" {

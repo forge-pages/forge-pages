@@ -42,7 +42,7 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 
 - Created by a repo admin: `git pages token create github.com/acme/docs [--scope <scope>]... [--preview <n>] [--expires 365d]`. The token is shown once and stored hashed.
 - Scoped to **one repository**. Default to `preview:deploy`. See [project token scopes](11-protection.md#115-project-tokens) for independent read and deployment permissions.
-- Token requests check the repository's current owner by ID. After a transfer, create a token under the new owner. A private repository requires linked forge credentials from the account that created the token.
+- Deployments and preview deletions check the repository's current owner by ID on each request. [Site reads](11-protection.md#115-project-tokens) may reuse a successful check for up to 60 seconds. After a transfer, create a token under the new owner. A private repository requires linked forge credentials from the account that created the token.
 - Sent as `Authorization: Bearer fp_…` (env `FORGE_PAGES_TOKEN`). The token can't prove a ref or PR, so the CLI-supplied target and PR number are trusted within the token's scope.
 - Repo admins can list and revoke tokens. Tokens are also revoked when their project is deleted, or when the account that created them is removed.
 

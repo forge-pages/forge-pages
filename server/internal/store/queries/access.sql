@@ -27,4 +27,4 @@ DELETE FROM access_policies WHERE project_id = ? AND target = ? AND preview_numb
 UPDATE access_policies SET pending_until = NULL WHERE project_id = ? AND target = 'preview' AND preview_number = ?;
 
 -- name: ListExpiredPendingAccessPolicies :many
-SELECT * FROM access_policies WHERE pending_until IS NOT NULL AND pending_until < ?;
+SELECT * FROM access_policies WHERE pending_until IS NOT NULL AND pending_until <= ?;

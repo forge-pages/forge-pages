@@ -52,7 +52,7 @@ func (v *Service) Guard(w http.ResponseWriter, r *http.Request, env Environment)
 	}
 	switch r.URL.Path {
 	case apitypes.SiteAuthPath:
-		v.redeem(w, r, env, p, policy)
+		v.redeem(w, r, env, p)
 		return false, true
 	case apitypes.SiteLogoutPath:
 		v.siteLogout(w, r, env)
@@ -221,7 +221,7 @@ func (v *Service) startLogin(w http.ResponseWriter, r *http.Request, env Environ
 }
 
 // redeem turns a single-use code from the central sign-in into a local session (spec 11.4 step 4).
-func (v *Service) redeem(w http.ResponseWriter, r *http.Request, env Environment, p db.Project, policy access.Policy) {
+func (v *Service) redeem(w http.ResponseWriter, r *http.Request, env Environment, p db.Project) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -238,66 +238,83 @@ func (v *Service) redeem(w http.ResponseWriter, r *http.Request, env Environment
 		fail("malformed")
 		return
 	}
-	now := v.Now()
-	tx, err := v.Store.ConsumeViewerCode(ctx, db.ConsumeViewerCodeParams{CodeHash: store.Ptr(secretbox.Hash(code)), Now: store.Ptr(now.Unix())})
-	if err != nil {
-		if !store.IsNotFound(err) {
-			v.Log.Error("redeeming a viewer code", "err", err)
+	binding, _ := v.cookie(r, loginCookie)
+	var tx db.ViewerTransaction
+	var token, rejected string
+	var lifetime time.Duration
+	// Serialize consumption and session creation with preview deletion. Rejections still
+	// commit the consumption so a failed redemption cannot be retried.
+	err := v.Store.Tx(ctx, func(q *db.Queries) error {
+		now := v.Now()
+		var err error
+		tx, err = q.ConsumeViewerCode(ctx, db.ConsumeViewerCodeParams{CodeHash: store.Ptr(secretbox.Hash(code)), Now: store.Ptr(now.Unix())})
+		if err != nil {
+			return err
 		}
+		switch {
+		case tx.Host != env.Host || tx.ProjectID != env.ProjectID || tx.PreviewNumber != int64(env.Preview):
+			rejected = "host"
+			return nil
+		case binding == "" || subtle.ConstantTimeCompare([]byte(secretbox.Hash(binding)), []byte(tx.BindingHash)) != 1:
+			rejected = "browser"
+			return nil
+		}
+		policy, err := v.Access.Environment(ctx, q, env.ProjectID, env.Preview)
+		if err != nil || !policy.Protected() {
+			return err
+		}
+		key := policy.Key(p.StableID)
+		if tx.CodePolicyKey == nil || *tx.CodePolicyKey != key || tx.CodeBrowserID == nil {
+			rejected = "policy"
+			return nil
+		}
+		expires, ok := v.grantExpiry(ctx, q, tx, policy.Mode)
+		if !ok {
+			rejected = "grant"
+			return nil
+		}
+		token = secretbox.NewToken("fpvs_")
+		lifetime = expires.Sub(now)
+		_, err = q.CreateViewerSession(ctx, db.CreateViewerSessionParams{
+			TokenHash: secretbox.Hash(token), Host: env.Host, ProjectID: env.ProjectID, PreviewNumber: int64(env.Preview),
+			PolicyKey: key, BrowserID: *tx.CodeBrowserID, PasswordGrantID: tx.CodePasswordGrantID, IdentityID: tx.CodeIdentityID,
+			CreatedAt: now.Unix(), ExpiresAt: expires.Unix(),
+		})
+		return err
+	})
+	if store.IsNotFound(err) {
 		fail("unknown")
 		return
 	}
-	binding, _ := v.cookie(r, loginCookie)
-	switch {
-	case tx.Host != env.Host || tx.ProjectID != env.ProjectID || tx.PreviewNumber != int64(env.Preview):
-		fail("host")
-		return
-	case binding == "" || subtle.ConstantTimeCompare([]byte(secretbox.Hash(binding)), []byte(tx.BindingHash)) != 1:
-		fail("browser")
-		return
-	}
-	v.setCookie(w, loginCookie, "", 0)
-	if !policy.Protected() {
-		http.Redirect(w, r, tx.ReturnPath, http.StatusSeeOther)
-		return
-	}
-	key := policy.Key(p.StableID)
-	if tx.CodePolicyKey == nil || *tx.CodePolicyKey != key || tx.CodeBrowserID == nil {
-		fail("policy")
-		return
-	}
-	expires, ok := v.grantExpiry(ctx, tx, policy.Mode)
-	if !ok {
-		fail("grant")
-		return
-	}
-	token := secretbox.NewToken("fpvs_")
-	if _, err := v.Store.CreateViewerSession(ctx, db.CreateViewerSessionParams{
-		TokenHash: secretbox.Hash(token), Host: env.Host, ProjectID: env.ProjectID, PreviewNumber: int64(env.Preview),
-		PolicyKey: key, BrowserID: *tx.CodeBrowserID, PasswordGrantID: tx.CodePasswordGrantID, IdentityID: tx.CodeIdentityID,
-		CreatedAt: now.Unix(), ExpiresAt: expires.Unix(),
-	}); err != nil {
-		v.Log.Error("storing a viewer session", "err", err)
+	if err != nil {
+		v.Log.Error("redeeming a viewer code", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	v.setCookie(w, sessionCookie, token, expires.Sub(now))
+	if rejected != "" {
+		fail(rejected)
+		return
+	}
+	v.setCookie(w, loginCookie, "", 0)
+	if token != "" {
+		v.setCookie(w, sessionCookie, token, lifetime)
+	}
 	http.Redirect(w, r, tx.ReturnPath, http.StatusSeeOther)
 }
 
 // grantExpiry returns when the central grant behind a code ends; a local session can't outlive it.
-func (v *Service) grantExpiry(ctx context.Context, tx db.ViewerTransaction, mode string) (time.Time, bool) {
+func (v *Service) grantExpiry(ctx context.Context, q *db.Queries, tx db.ViewerTransaction, mode string) (time.Time, bool) {
 	now := v.Now().Unix()
 	var exp int64
 	switch {
 	case mode == access.Password && tx.CodePasswordGrantID != nil && tx.CodeIdentityID == nil:
-		g, err := v.Store.GetViewerPasswordGrantByID(ctx, *tx.CodePasswordGrantID)
+		g, err := q.GetViewerPasswordGrantByID(ctx, *tx.CodePasswordGrantID)
 		if err != nil || g.BrowserID != *tx.CodeBrowserID {
 			return time.Time{}, false
 		}
 		exp = g.ExpiresAt
 	case mode == access.Private && tx.CodeIdentityID != nil && tx.CodePasswordGrantID == nil:
-		i, err := v.Store.GetViewerIdentityByID(ctx, *tx.CodeIdentityID)
+		i, err := q.GetViewerIdentityByID(ctx, *tx.CodeIdentityID)
 		if err != nil || i.BrowserID != *tx.CodeBrowserID {
 			return time.Time{}, false
 		}

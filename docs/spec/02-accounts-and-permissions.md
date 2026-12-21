@@ -81,7 +81,7 @@ Projects have **no owner inside forge-pages**. Each human action is authorized b
 
 Repository readers can see TLS readiness for their project's production host, previews and custom domains. Only an authenticated instance administrator can list the entire certificate inventory or retry TLS provisioning, including through the TUI. Repository admin rights allow DNS rechecks but confer no TLS retry privileges. CI identities and project tokens cannot use these administrative endpoints.
 
-A project follows its repository across renames and transfers. A project token can follow a rename within its original namespace. Each use checks current ownership by repository ID, and a transfer requires a new token. For private repositories the token creator needs a usable linked forge login with repository access. If the destination namespace is disabled, deploys are rejected and the existing site keeps serving at its current project name.
+A project follows its repository across renames and transfers. A project token can follow a rename within its original namespace. Deployments and preview deletions check current ownership by repository ID on each use. [Protected site reads](11-protection.md#115-project-tokens) may reuse a successful check for up to 60 seconds. A transfer requires a new token. For private repositories the token creator needs a usable linked forge login with repository access. If the destination namespace is disabled, deploys are rejected and the existing site keeps serving at its current project name.
 
 Rotate old tokens for repositories transferred before these checks were introduced. Earlier releases could rewrite the stored owner, so the server cannot reconstruct the original binding during upgrade.
 

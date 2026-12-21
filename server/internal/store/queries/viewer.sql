@@ -85,7 +85,11 @@ WHERE id = ? AND browser_hash = ? AND expires_at > sqlc.arg(now);
 
 -- name: ConsumeViewerCode :one
 -- Codes are single-use: redeeming one ends its transaction.
-DELETE FROM viewer_transactions WHERE code_hash = ? AND code_expires_at > sqlc.arg(now) RETURNING *;
+DELETE FROM viewer_transactions WHERE code_hash = ? AND code_expires_at > sqlc.arg(now)
+    AND expires_at > sqlc.arg(now) RETURNING *;
+
+-- name: DeleteEnvironmentViewerTransactions :exec
+DELETE FROM viewer_transactions WHERE project_id = ? AND preview_number = ?;
 
 -- ---- local sessions on site hosts ----
 

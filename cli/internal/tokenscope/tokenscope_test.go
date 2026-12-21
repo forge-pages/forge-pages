@@ -35,6 +35,8 @@ func TestCheckPreview(t *testing.T) {
 		want   string
 	}{
 		{1, []string{"preview:read"}, ""},
+		{9_999_999_999, nil, ""},
+		{10_000_000_000, nil, "invalid_preview"},
 		{0, []string{"preview:read"}, "invalid_preview"},
 		{-1, []string{"preview:read"}, "invalid_preview"},
 		{4, []string{"preview:read", "production:read"}, "invalid_token_scopes"},

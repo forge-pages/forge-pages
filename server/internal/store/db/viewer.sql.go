@@ -65,7 +65,8 @@ func (q *Queries) ClearViewerTransactionOAuth(ctx context.Context, arg ClearView
 }
 
 const consumeViewerCode = `-- name: ConsumeViewerCode :one
-DELETE FROM viewer_transactions WHERE code_hash = ? AND code_expires_at > ?2 RETURNING id, binding_hash, browser_hash, host, project_id, preview_number, return_path, oauth_state, pkce_verifier, oauth_return, code_hash, code_expires_at, code_policy_key, code_browser_id, code_password_grant_id, code_identity_id, created_at, expires_at
+DELETE FROM viewer_transactions WHERE code_hash = ? AND code_expires_at > ?2
+    AND expires_at > ?2 RETURNING id, binding_hash, browser_hash, host, project_id, preview_number, return_path, oauth_state, pkce_verifier, oauth_return, code_hash, code_expires_at, code_policy_key, code_browser_id, code_password_grant_id, code_identity_id, created_at, expires_at
 `
 
 type ConsumeViewerCodeParams struct {
@@ -308,6 +309,20 @@ func (q *Queries) DeleteEnvironmentViewerSessions(ctx context.Context, arg Delet
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteEnvironmentViewerTransactions = `-- name: DeleteEnvironmentViewerTransactions :exec
+DELETE FROM viewer_transactions WHERE project_id = ? AND preview_number = ?
+`
+
+type DeleteEnvironmentViewerTransactionsParams struct {
+	ProjectID     int64
+	PreviewNumber int64
+}
+
+func (q *Queries) DeleteEnvironmentViewerTransactions(ctx context.Context, arg DeleteEnvironmentViewerTransactionsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteEnvironmentViewerTransactions, arg.ProjectID, arg.PreviewNumber)
+	return err
 }
 
 const deleteExpiredViewerBrowsers = `-- name: DeleteExpiredViewerBrowsers :execrows

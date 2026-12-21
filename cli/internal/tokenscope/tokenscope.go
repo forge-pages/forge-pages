@@ -48,8 +48,8 @@ func HasProduction(scopes []string) bool {
 // CheckPreview validates a PR binding given explicitly: it must be positive and excludes production
 // scopes.
 func CheckPreview(preview int64, scopes []string) error {
-	if preview <= 0 {
-		return apierr.New("invalid_preview", "the pull/merge request number must be positive").
+	if !apitypes.ValidPreviewNumber(preview) {
+		return apierr.New("invalid_preview", "the pull/merge request number must be positive and at most %d", apitypes.MaxPreviewNumber).
 			WithHint("Leave out --preview for a token that works for every preview.")
 	}
 	if HasProduction(scopes) {

@@ -5,6 +5,12 @@ import (
 	"time"
 )
 
+// MaxPreviewNumber is the largest PR number that fits a preview hostname.
+const MaxPreviewNumber int64 = 9_999_999_999
+
+// ValidPreviewNumber checks an explicit PR number. Callers handle omitted bindings separately.
+func ValidPreviewNumber(n int64) bool { return n > 0 && n <= MaxPreviewNumber }
+
 // Access modes of an environment (spec 11.1). AccessInherit is only ever configured: it means "no
 // override" and follows the parent policy.
 const (
