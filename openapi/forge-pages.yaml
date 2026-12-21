@@ -2927,12 +2927,24 @@ components:
         joined_at:
           type: string
           format: date-time
+        capabilities:
+          "$ref": "#/components/schemas/MemberCapabilities"
       required:
         - identity
         - account_id
         - account_name
         - status
         - joined_at
+        - capabilities
+    MemberCapabilities:
+      type: object
+      description: What the caller may do with this member. Leaving (ending your own memberships) is a separate action.
+      properties:
+        remove:
+          type: boolean
+          description: "DELETE /api/v1/memberships/{namespace}?identity={identity} is allowed: server admins only."
+      required:
+        - remove
     MembershipChange:
       type: object
       properties:

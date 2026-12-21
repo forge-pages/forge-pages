@@ -1098,6 +1098,12 @@ export interface components {
       status: string;
       /** Format: date-time */
       joined_at: string;
+      capabilities: components['schemas']['MemberCapabilities'];
+    };
+    /** @description What the caller may do with this member. Leaving (ending your own memberships) is a separate action. */
+    MemberCapabilities: {
+      /** @description DELETE /api/v1/memberships/{namespace}?identity={identity} is allowed: server admins only. */
+      remove: boolean;
     };
     MembershipChange: {
       namespace: string;

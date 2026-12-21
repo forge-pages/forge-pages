@@ -227,10 +227,14 @@ func (s *Service) Leave(ctx context.Context, acc db.Account, ref string) (Member
 	return res, err
 }
 
+// MayRemoveMember tells whether acc may remove other identities from a namespace (RemoveMember):
+// server admins only, whatever the namespace. Members end their own memberships with Leave.
+func MayRemoveMember(acc db.Account) bool { return acc.Role == accounts.RoleAdmin }
+
 // RemoveMember removes one member identity ("<host>/<username>") from a namespace. Admins only.
 // A personal namespace that loses its member is disabled; an org may be orphaned.
 func (s *Service) RemoveMember(ctx context.Context, acc db.Account, ref, identity string) (MembershipChange, error) {
-	if acc.Role != accounts.RoleAdmin {
+	if !MayRemoveMember(acc) {
 		return MembershipChange{}, apierr.Forbidden("forbidden", "only server admins can remove namespace members").
 			WithHint("To end your own memberships, run: git pages namespace leave %s", ref)
 	}

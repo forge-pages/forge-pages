@@ -134,6 +134,22 @@ func TestCapabilitiesMatchAuthorization(t *testing.T) {
 		}
 	})
 
+	t.Run("members", func(t *testing.T) {
+		// alice's own row too: removing a member is an admin action, leaving is separate.
+		for _, who := range actors {
+			var ms []apitypes.NamespaceMember
+			e.must(e.call("GET", apitypes.MembershipsPath+"?namespace=fakeforge/acme", s[who], nil, &ms))
+			if len(ms) != 1 {
+				t.Fatalf("%s: members %+v", who, ms)
+			}
+			err := e.call("DELETE", apitypes.MemberPath("fakeforge/acme", ms[0].Identity), s[who], nil, nil)
+			agree(who, ms[0].Identity+" remove", ms[0].Capabilities.Remove, err)
+			if err == nil { // alice joins again
+				e.enable(s["alice"], "fakeforge/acme")
+			}
+		}
+	})
+
 	t.Run("namespace", func(t *testing.T) {
 		// alice leaves: she still owns acme on the forge, so she may disable it without being a member.
 		e.must(e.call("DELETE", apitypes.MembershipPath("fakeforge/acme"), s["alice"], nil, nil))

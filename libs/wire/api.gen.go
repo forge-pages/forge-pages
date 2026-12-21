@@ -457,6 +457,12 @@ type Me struct {
 	Identities []Identity `json:"identities"`
 }
 
+// MemberCapabilities What the caller may do with this member. Leaving (ending your own memberships) is a separate action.
+type MemberCapabilities struct {
+	// Remove DELETE /api/v1/memberships/{namespace}?identity={identity} is allowed: server admins only.
+	Remove bool `json:"remove"`
+}
+
 // MembershipChange defines model for MembershipChange.
 type MembershipChange struct {
 	Disabled  bool   `json:"disabled"`
@@ -495,11 +501,14 @@ type NamespaceEnableRequest struct {
 
 // NamespaceMember defines model for NamespaceMember.
 type NamespaceMember struct {
-	AccountID   int64     `json:"account_id"`
-	AccountName string    `json:"account_name"`
-	Identity    string    `json:"identity"`
-	JoinedAt    time.Time `json:"joined_at"`
-	Status      string    `json:"status"`
+	AccountID   int64  `json:"account_id"`
+	AccountName string `json:"account_name"`
+
+	// Capabilities What the caller may do with this member. Leaving (ending your own memberships) is a separate action.
+	Capabilities MemberCapabilities `json:"capabilities"`
+	Identity     string             `json:"identity"`
+	JoinedAt     time.Time          `json:"joined_at"`
+	Status       string             `json:"status"`
 }
 
 // NamespaceMemberPage defines model for NamespaceMemberPage.

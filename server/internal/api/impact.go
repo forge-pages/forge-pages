@@ -7,6 +7,7 @@ import (
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/wire"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
+	"github.com/forge-pages/forge-pages/server/internal/namespaces"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -35,9 +36,11 @@ func (a *API) getDeployment(r *request) (any, error) {
 }
 
 func (a *API) listMembers(r *request) (any, error) {
-	if _, err := r.human(); err != nil {
+	pr, err := r.human()
+	if err != nil {
 		return nil, err
 	}
+	caps := wire.MemberCapabilities{Remove: namespaces.MayRemoveMember(*pr.Account)}
 	ns, err := a.Namespaces.Enabled(r.ctx(), r.URL.Query().Get("namespace"))
 	if err != nil {
 		return nil, err
@@ -50,7 +53,7 @@ func (a *API) listMembers(r *request) (any, error) {
 	for _, m := range members {
 		out = append(out, apitypes.NamespaceMember{
 			Identity: m.Forge + "/" + m.Username, AccountID: m.AccountID, AccountName: m.AccountName,
-			Status: m.Status, JoinedAt: store.Time(m.JoinedAt),
+			Status: m.Status, JoinedAt: store.Time(m.JoinedAt), Capabilities: caps,
 		})
 	}
 	return page(r, out, "identity joined_at", "asc")
