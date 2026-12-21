@@ -32,6 +32,11 @@ func (m *model) rootGroup() *group {
 
 func id(n int64) string { return strconv.FormatInt(n, 10) }
 
+// deploymentSummary identifies a deployment for a comparison.
+func deploymentSummary(d apitypes.Deployment) string {
+	return fmt.Sprintf("%d, commit %s, %s files, created %s", d.ID, cmp.Or(format.ShortSHA(d.CommitSHA), "-"), id(d.Files), format.Date(d.CreatedAt))
+}
+
 // typedPrompt asks to type a name to confirm a deletion that can't be undone (spec 12.4).
 func typedPrompt(question, name string) string {
 	return question + "\n\nType " + name + " to confirm:"
@@ -228,21 +233,37 @@ func (m *model) deploymentsScreen(name string) *screen {
 		},
 		actions: []action{{
 			key: "R", help: "make live (rollback)", needRow: true,
-			confirm: func(r row, _ string) string {
-				if !isProduction(r) {
-					return ""
-				}
-				return fmt.Sprintf("Serve deployment %s as production of %s?", r.key, name)
-			},
+			// Compares the live and the selected deployment before asking (spec 12.3).
 			run: func(ctx context.Context, r row, _ string) (result, error) {
 				d, _ := payload[apitypes.Deployment](r)
 				if !isProduction(r) {
 					return result{}, errors.New("only production deployments can be made live")
 				}
-				if _, err := m.api().Rollback(ctx, name, d.ID); err != nil {
+				p, err := m.api().Project(ctx, name)
+				if err != nil {
 					return result{}, err
 				}
-				return result{status: fmt.Sprintf("Production of %s now serves deployment %d.", name, d.ID)}, nil
+				if p.ActiveDeployment != nil && *p.ActiveDeployment == d.ID {
+					return result{}, fmt.Errorf("deployment %d is already live", d.ID)
+				}
+				current := "Nothing is live now."
+				if p.ActiveDeployment != nil {
+					live, err := m.api().Deployment(ctx, name, *p.ActiveDeployment)
+					if err != nil {
+						return result{}, err
+					}
+					current = "Live now:  " + deploymentSummary(live)
+				}
+				question := fmt.Sprintf("Serve deployment %d as production of %s?\n\n%s\nSelected:  %s", d.ID, name, current, deploymentSummary(d))
+				return result{prompt: &action{
+					confirm: func(row, string) string { return question },
+					run: func(ctx context.Context, _ row, _ string) (result, error) {
+						if _, err := m.api().Rollback(ctx, name, d.ID); err != nil {
+							return result{}, err
+						}
+						return result{status: fmt.Sprintf("Production of %s now serves deployment %d.", name, d.ID)}, nil
+					},
+				}}, nil
 			},
 		}},
 	}

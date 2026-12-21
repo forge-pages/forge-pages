@@ -405,3 +405,35 @@ func TestManagementSessionLifetimeAndIsolation(t *testing.T) {
 	me(browser, http.StatusUnauthorized)
 	e.wantErr(e.call("GET", apitypes.MePath, cli, nil, nil), 401, "session_invalid")
 }
+
+// The removal preview lists what removing an account revokes, and removal does it (spec 2.2).
+func TestAccountRemovalRevokesProjectTokens(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	var invite apitypes.Invite
+	e.must(e.call("POST", apitypes.InvitesPath, alice, apitypes.InviteCreateRequest{}, &invite))
+	bob := e.mustLogin("bob", invite.Code)
+	var me apitypes.Me
+	e.must(e.call("GET", apitypes.MePath, bob, nil, &me))
+	spa := apitypes.ProjectTokensPath("fakeforge/acme/spa")
+	e.must(e.call("POST", spa, bob, map[string]any{"description": "bob's ci"}, nil))
+	e.must(e.call("POST", spa, alice, map[string]any{"description": "alice's ci"}, nil))
+
+	var impact wire.ImpactPage
+	e.must(e.call("GET", apitypes.UserPath(me.Account.ID)+"/impact?sort=kind", alice, nil, &impact))
+	kinds := map[string]string{}
+	for _, i := range impact.Items {
+		kinds[i.Kind] = i.Name + " " + i.Action
+	}
+	if impact.Total != 2 || !strings.HasPrefix(kinds["token"], "fakeforge/acme/spa #") || kinds["namespace"] != "fakeforge/bob disable" {
+		t.Fatalf("impact %+v", impact.Items)
+	}
+
+	e.must(e.call("DELETE", apitypes.UserPath(me.Account.ID), alice, nil, nil))
+	var tokens []apitypes.ProjectToken
+	e.must(e.call("GET", spa, alice, nil, &tokens))
+	if len(tokens) != 1 || tokens[0].Description != "alice's ci" {
+		t.Fatalf("tokens after removal %+v", tokens)
+	}
+	e.wantErr(e.call("GET", apitypes.UserPath(me.Account.ID)+"/impact", alice, nil, nil), 404, "user_not_found")
+}

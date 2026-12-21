@@ -908,3 +908,25 @@ func TestSessionControlsAndRegistration(t *testing.T) {
 		}
 	}
 }
+
+func TestRollbackComparesDeployments(t *testing.T) {
+	h := newHarness(t, "member")
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	live := map[string]any{"id": 7, "environment": "production", "status": "active", "commit_sha": "aaaaaaaaaaaaaaaa", "files": 3, "created_at": now}
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments"] = []map[string]any{
+		live, {"id": 5, "environment": "production", "status": "superseded", "commit_sha": "bbbbbbbbbbbbbbbb", "files": 2, "created_at": now},
+	}
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments/7"] = live
+	h.c.responses["POST /api/v1/projects/docs-acme/rollback"] = map[string]any{"project": "docs-acme", "deployment": map[string]any{"id": 5}}
+	h.press("enter", "2")
+	h.wantView("superse")
+	h.press("R")
+	h.wantView("deployment 7 is already live")
+	h.press("j", "R")
+	h.wantView("Serve deployment 5 as production of docs-acme?", "Live now:  7, commit aaaaaaaaaaaa, 3 files", "Selected:  5, commit bbbbbbbbbbbb, 2 files")
+	h.press("y")
+	if b := h.c.body("POST /api/v1/projects/docs-acme/rollback"); b["deployment_id"] != float64(5) {
+		t.Fatalf("rollback body %+v", b)
+	}
+	h.wantView("Production of docs-acme now serves deployment 5.")
+}

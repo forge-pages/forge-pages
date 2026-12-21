@@ -101,7 +101,7 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
   - Projects: `n` registers a project by discovery or manual path.
   - Repositories: discovered repositories with their registration state. `n` registers the selected one or a manual path, `f` filters by forge, namespace or eligibility, `e` enables the selected repository's namespace after a confirmation.
   - Overview shows production and preview TLS status and expiry, and production and preview access with their source and warnings. `b` production branch, `a` production access, `v` preview access, `D` delete project (type its name).
-  - Deployments: `R` rollback to the selected production deployment.
+  - Deployments: `R` rolls back to the selected production deployment after comparing it with the live one.
   - Previews show each preview's access. `a` sets the selected preview's access, `A` any PR number's (also before it deploys), `d` delete.
   - Tokens: `n` new project token (scopes, optional PR, description), `d` revoke.
   - Domains show DNS, TLS state and expiry. `c` checks DNS, `enter` opens details and instance admins can retry TLS with `r`.
