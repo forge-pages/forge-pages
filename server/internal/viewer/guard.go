@@ -11,6 +11,7 @@ import (
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/access"
+	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -37,6 +38,8 @@ func (v *Service) Guard(w http.ResponseWriter, r *http.Request, env Environment)
 	policy, err := v.Access.Environment(ctx, v.Store.Queries, env.ProjectID, env.Preview)
 	if err != nil {
 		v.Log.Error("resolving access policy", "host", env.Host, "err", err)
+		// The environment may be protected: its headers apply to this error too.
+		SetProtectedHeaders(w.Header())
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return false, true
 	}
@@ -195,16 +198,33 @@ func returnPath(r *http.Request) string {
 // startLogin stores a sign-in transaction for the destination, binds it to this browser on the site
 // host and sends the browser to the central sign-in page.
 func (v *Service) startLogin(w http.ResponseWriter, r *http.Request, env Environment) {
-	binding, ok := v.cookie(r, loginCookie)
-	if !ok {
+	if wait, ok := v.LoginStarts.Hit(throttle.ClientIP(r, v.Cfg.TrustedProxies()), "start"); !ok {
+		v.Log.Warn("too many viewer sign-ins started from one address", "host", env.Host)
+		v.retry(w, r, http.StatusTooManyRequests, wait, "Too many sign-ins were started from your network.")
+		return
+	}
+	binding, known := v.cookie(r, loginCookie)
+	if !known {
 		binding = secretbox.NewToken("fpvl_")
 	}
 	id, hash := newID()
 	now := v.Now()
-	n, err := v.Store.CreateViewerTransaction(r.Context(), db.CreateViewerTransactionParams{
-		ID: hash, BindingHash: secretbox.Hash(binding), Host: env.Host, ProjectID: env.ProjectID,
-		PreviewNumber: int64(env.Preview), ReturnPath: returnPath(r), CreatedAt: now.Unix(),
-		ExpiresAt: now.Add(transactionTTL).Unix(), MaxPending: maxPendingLogins,
+	var n int64
+	err := v.Store.Tx(r.Context(), func(q *db.Queries) error {
+		if known {
+			if _, err := q.TrimViewerTransactions(r.Context(), db.TrimViewerTransactionsParams{
+				BindingHash: secretbox.Hash(binding), Host: env.Host, Keep: maxPendingLoginsPerBrowser - 1,
+			}); err != nil {
+				return err
+			}
+		}
+		var err error
+		n, err = q.CreateViewerTransaction(r.Context(), db.CreateViewerTransactionParams{
+			ID: hash, BindingHash: secretbox.Hash(binding), Host: env.Host, ProjectID: env.ProjectID,
+			PreviewNumber: int64(env.Preview), ReturnPath: returnPath(r), CreatedAt: now.Unix(),
+			ExpiresAt: now.Add(transactionTTL).Unix(), MaxPending: maxPendingLogins,
+		})
+		return err
 	})
 	if err != nil {
 		v.Log.Error("storing a viewer sign-in", "err", err)
@@ -367,12 +387,21 @@ func (v *Service) deny(w http.ResponseWriter, r *http.Request, status int, title
 // retryLater answers 503 when access can't be decided right now. The viewer's sign-in is fine, so
 // the page offers to retry the same page, not to switch accounts.
 func (v *Service) retryLater(w http.ResponseWriter, r *http.Request, msg string) {
-	w.Header().Set("Retry-After", retryAfter)
+	v.retry(w, r, http.StatusServiceUnavailable, 0, msg)
+}
+
+// retry answers status with a page that offers to retry the same page. wait 0 suggests retryAfter.
+func (v *Service) retry(w http.ResponseWriter, r *http.Request, status int, wait time.Duration, msg string) {
+	if wait > 0 {
+		w.Header().Set("Retry-After", seconds(wait))
+	} else {
+		w.Header().Set("Retry-After", retryAfter)
+	}
 	if !navigation(r) {
-		http.Error(w, "try again later", http.StatusServiceUnavailable)
+		http.Error(w, "try again later", status)
 		return
 	}
-	v.page(w, r, http.StatusServiceUnavailable, "Try again in a moment", msg+" Please try again shortly.", returnPath(r), "Try again")
+	v.page(w, r, status, "Try again in a moment", msg+" Please try again shortly.", returnPath(r), "Try again")
 }
 
 var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>

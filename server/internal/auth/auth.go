@@ -5,7 +5,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -80,10 +79,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 		}
 		return &Principal{Account: &acc, Session: &sess}, nil
 	case strings.HasPrefix(tok, deploytokens.Prefix):
-		t, err := a.Store.GetDeployTokenByHash(ctx, secretbox.Hash(tok))
-		if store.IsNotFound(err) || (err == nil && t.ExpiresAt != nil && *t.ExpiresAt < a.Now().Unix()) {
-			return nil, apierr.Unauthorized("invalid_token", "project token is invalid, revoked or expired")
-		}
+		t, err := a.lookupToken(ctx, tok)
 		if err != nil {
 			return nil, err
 		}
@@ -111,6 +107,17 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 	return nil, apierr.Unauthorized("invalid_token", "unrecognised bearer token")
 }
 
+var errInvalidToken = apierr.Unauthorized("invalid_token", "project token is invalid, revoked or expired")
+
+// lookupToken finds an unexpired project token by its secret. Revoked tokens no longer exist.
+func (a *Authenticator) lookupToken(ctx context.Context, secret string) (db.DeployToken, error) {
+	t, err := a.Store.GetDeployTokenByHash(ctx, secretbox.Hash(secret))
+	if store.IsNotFound(err) || (err == nil && t.ExpiresAt != nil && *t.ExpiresAt < a.Now().Unix()) {
+		return db.DeployToken{}, errInvalidToken
+	}
+	return t, err
+}
+
 func (a *Authenticator) touch(ctx context.Context, id int64) {
 	now := a.Now().Unix()
 	_ = a.Store.TouchDeployToken(ctx, db.TouchDeployTokenParams{Now: now, ID: id, Before: now - touchInterval})
@@ -121,14 +128,10 @@ func (a *Authenticator) touch(ctx context.Context, id int64) {
 // checked on every use; the owner check is reused for up to a minute. Errors are 401 for an invalid
 // token, 403 for an unverifiable owner and 503 when the forge can't be asked.
 func (a *Authenticator) ProjectToken(ctx context.Context, secret string) (*db.DeployToken, error) {
-	invalid := apierr.Unauthorized("invalid_token", "project token is invalid, revoked or expired")
 	if !strings.HasPrefix(secret, deploytokens.Prefix) || len(secret) > 128 {
-		return nil, invalid
+		return nil, errInvalidToken
 	}
-	t, err := a.Store.GetDeployTokenByHash(ctx, secretbox.Hash(secret))
-	if store.IsNotFound(err) || (err == nil && t.ExpiresAt != nil && *t.ExpiresAt < a.Now().Unix()) {
-		return nil, invalid
-	}
+	t, err := a.lookupToken(ctx, secret)
 	if err != nil {
 		return nil, err
 	}
@@ -166,10 +169,7 @@ func (a *Authenticator) refreshDeployRepo(ctx context.Context, t *db.DeployToken
 		}
 	}
 	if err != nil && unavailable {
-		return &apierr.Error{
-			Status: http.StatusServiceUnavailable, Code: "forge_unavailable",
-			Message: fmt.Sprintf("could not reach %s to verify the owner of %s", t.Forge, t.RepoPath),
-		}
+		return apierr.Unavailable("forge_unavailable", "could not reach %s to verify the owner of %s", t.Forge, t.RepoPath)
 	}
 	if err != nil || r.ID != t.ForgeRepoID || r.NamespaceID == "" {
 		return apierr.Forbidden("deploy_repo_unverified", "could not verify the current owner of %s/%s", t.Forge, t.RepoPath).

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"reflect"
@@ -20,6 +21,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/fpenv"
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
 	"github.com/forge-pages/forge-pages/server/internal/hosts"
@@ -98,16 +100,11 @@ type Server struct {
 	Devseed yaml.Node `yaml:"devseed"`
 
 	// Derived values, filled by Validate.
-	encryptionKey []byte
-	publicURL     *url.URL
-	tlsSection    bool // the file has a tls section, even an empty one
+	encryptionKey  []byte
+	publicURL      *url.URL
+	tlsSection     bool // the file has a tls section, even an empty one
+	trustedProxies []netip.Prefix
 }
-
-// Access modes a server default can have.
-const (
-	AccessPublic  = "public"
-	AccessPrivate = "private"
-)
 
 // Access configures environment protection (spec 5.1 "viewer settings", spec 11). Server defaults
 // impose no restriction on project or PR overrides.
@@ -126,6 +123,9 @@ type Access struct {
 		PerIPAndPolicyPerMinute int `yaml:"per_ip_and_policy_per_minute"`
 		PerIPPerMinute          int `yaml:"per_ip_per_minute"`
 	} `yaml:"password_attempts"`
+	// TrustedProxies are the reverse proxies (IP addresses or CIDR prefixes) whose X-Forwarded-For
+	// header names the client the sign-in limits count. Empty: the TCP peer is the client.
+	TrustedProxies []string `yaml:"trusted_proxies"`
 }
 
 // TLS configures the managed certificates (spec 10).
@@ -222,8 +222,8 @@ func Defaults() *Server {
 	c.Production.KeepDeployments = 3
 	c.Previews.TTL = Duration(14 * 24 * time.Hour)
 	c.Sessions.TTL = Duration(2160 * time.Hour)
-	c.Access.Production.Default = AccessPublic
-	c.Access.Previews.Default = AccessPublic
+	c.Access.Production.Default = apitypes.AccessPublic
+	c.Access.Previews.Default = apitypes.AccessPublic
 	c.Access.Sessions.Password = Duration(7 * 24 * time.Hour)
 	c.Access.Sessions.OAuth = Duration(7 * 24 * time.Hour)
 	c.Access.PasswordAttempts.PerIPAndPolicyPerMinute = 5
@@ -620,8 +620,8 @@ func (c *Server) validateAccess() []string {
 		{"access.previews.default", c.Access.Previews.Default},
 	} {
 		switch d.value {
-		case AccessPublic, AccessPrivate:
-		case "password":
+		case apitypes.AccessPublic, apitypes.AccessPrivate:
+		case apitypes.AccessPassword:
 			errs = append(errs, fmt.Sprintf("%s can't be password: a server default has no password; use public or private, and set passwords per project", d.name))
 		default:
 			errs = append(errs, fmt.Sprintf("%s must be public or private, got %q", d.name, d.value))
@@ -633,8 +633,24 @@ func (c *Server) validateAccess() []string {
 	if c.Access.PasswordAttempts.PerIPAndPolicyPerMinute < 1 || c.Access.PasswordAttempts.PerIPPerMinute < 1 {
 		errs = append(errs, "access.password_attempts limits must be positive")
 	}
+	c.trustedProxies = nil
+	for _, v := range c.Access.TrustedProxies {
+		p, err := netip.ParsePrefix(v)
+		if err != nil {
+			a, aerr := netip.ParseAddr(v)
+			if aerr != nil {
+				errs = append(errs, fmt.Sprintf("access.trusted_proxies: %q is neither an IP address nor a CIDR prefix", v))
+				continue
+			}
+			p = netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen())
+		}
+		c.trustedProxies = append(c.trustedProxies, p.Masked())
+	}
 	return errs
 }
+
+// TrustedProxies are the parsed access.trusted_proxies, filled by Validate.
+func (c *Server) TrustedProxies() []netip.Prefix { return c.trustedProxies }
 
 // validateTLS checks the settings that depend on whether the base domain is local. Its messages never
 // contain the Porkbun keys, or a value that may be one in the wrong place.

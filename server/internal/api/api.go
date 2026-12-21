@@ -3,7 +3,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -23,9 +22,11 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
+	"github.com/forge-pages/forge-pages/server/internal/httpjson"
 	"github.com/forge-pages/forge-pages/server/internal/namespaces"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
+	"github.com/forge-pages/forge-pages/server/internal/repoaccess"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/ttlcache"
 	"github.com/forge-pages/forge-pages/server/internal/viewer"
@@ -44,6 +45,7 @@ type API struct {
 	Deploy     *deploy.Service
 	Domains    *domains.Service
 	Tokens     *deploytokens.Service
+	Repos      *repoaccess.Service
 	TLS        TLS // nil when the server manages no certificates (local HTTP)
 	Access     *access.Service
 	Viewer     *viewer.Service
@@ -186,18 +188,7 @@ func (r *request) admin() (*auth.Principal, error) {
 	return p, nil
 }
 
-func (r *request) decode(v any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return apierr.TooLarge("request_too_large", "request body is larger than %d bytes", tooLarge.Limit)
-		}
-		return apierr.BadRequest("invalid_request", "invalid JSON body: %v", err)
-	}
-	return nil
-}
+func (r *request) decode(v any) error { return httpjson.Decode(r.Request, v, 1<<20) }
 
 // previewPath parses the pull/merge request number {name} of a preview.
 func (r *request) previewPath(name string) (int, error) {
@@ -248,13 +239,7 @@ func (a *API) wrap(h handlerFunc) http.HandlerFunc {
 	}
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(v)
-}
+func writeJSON(w http.ResponseWriter, status int, v any) { httpjson.Write(w, status, v) }
 
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if e := a.clientError(r, err); e != nil {
@@ -270,14 +255,7 @@ func (a *API) clientError(r *http.Request, err error) *apierr.Error {
 	if errors.As(err, &mbe) {
 		return apierr.TooLarge("upload_too_large", "upload is larger than %d bytes", mbe.Limit)
 	}
-	if e, ok := apierr.As(err); ok {
-		return e
-	}
-	if errors.Is(err, context.Canceled) {
-		return nil
-	}
-	a.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	return &apierr.Error{Status: http.StatusInternalServerError, Code: "internal", Message: "internal server error"}
+	return httpjson.ClientError(a.Log, r, err)
 }
 
 func (a *API) healthz(w http.ResponseWriter, r *http.Request) {

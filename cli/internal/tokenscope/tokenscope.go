@@ -26,7 +26,7 @@ func Parse(values []string) ([]string, error) {
 			if part == "" {
 				return nil, apierr.New("invalid_scope", "empty scope").WithHint("%s", hint)
 			}
-			if !slices.Contains(apitypes.TokenScopes, part) {
+			if _, unknown := apitypes.UnknownTokenScope([]string{part}); unknown {
 				return nil, apierr.New("invalid_scope", "unknown scope %q", part).WithHint("%s", hint)
 			}
 			if !slices.Contains(out, part) {
@@ -40,11 +40,6 @@ func Parse(values []string) ([]string, error) {
 	return out, nil
 }
 
-// HasProduction reports whether scopes include a production scope.
-func HasProduction(scopes []string) bool {
-	return slices.Contains(scopes, apitypes.ScopeProductionRead) || slices.Contains(scopes, apitypes.ScopeProductionDeploy)
-}
-
 // CheckPreview validates a PR binding given explicitly: it must be positive and excludes production
 // scopes.
 func CheckPreview(preview int64, scopes []string) error {
@@ -52,7 +47,7 @@ func CheckPreview(preview int64, scopes []string) error {
 		return apierr.New("invalid_preview", "the pull/merge request number must be positive and at most %d", apitypes.MaxPreviewNumber).
 			WithHint("Leave out --preview for a token that works for every preview.")
 	}
-	if HasProduction(scopes) {
+	if apitypes.HasProductionScope(scopes) {
 		return apierr.New("invalid_token_scopes", "a token bound to one preview can't have production scopes")
 	}
 	return nil

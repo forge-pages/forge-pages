@@ -2,7 +2,7 @@
 
 The pages visitors of [protected sites](../docs/guides/protection.md) see under `/auth/viewer/` on the server's public URL: password entry, **Continue with <forge>**, account switching, denial, retry and sign-out. Client-rendered Angular with standalone components, Spartan NG (Helm components in `src/libs/ui`) and Tailwind CSS. It follows the system light/dark theme and shows only forge-pages branding.
 
-The Go server owns everything that matters for security: transactions, passwords, OAuth, authorization and sessions (`/auth/viewer/api/…`, contract in `libs/apitypes/viewer.go`). This app only calls those endpoints with `fetch` and the `X-Forge-Pages-CSRF` header, and keeps nothing in browser storage.
+The Go server owns everything that matters for security: transactions, passwords, OAuth, authorization and sessions (`/auth/viewer/api/…`, contract in `libs/apitypes/viewer.go`). This app only calls those endpoints with Angular's `HttpClient` and the `X-Forge-Pages-CSRF` header, and keeps nothing in browser storage.
 
 ## Build and embedding
 

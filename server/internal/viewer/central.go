@@ -2,6 +2,7 @@ package viewer
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -13,15 +14,10 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/access"
 	"github.com/forge-pages/forge-pages/server/internal/access/passwords"
 	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
-	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
-
-func unavailableErr(code, msg string) *apierr.Error {
-	return &apierr.Error{Status: http.StatusServiceUnavailable, Code: code, Message: msg}
-}
 
 var (
 	errTxNotFound = apierr.NotFound("transaction_not_found", "this sign-in link expired").
@@ -30,8 +26,8 @@ var (
 			WithHint("Go back to the site and try again.")
 	errModeChanged = apierr.Conflict("mode_changed", "the site's access settings changed").
 			WithHint("Reload the page.")
-	errLoginUnavailable = unavailableErr("viewer_login_unavailable", "sign-in is not available for this site")
-	errForgeUnavailable = unavailableErr("forge_unavailable", "access couldn't be verified, try again later")
+	errLoginUnavailable = apierr.Unavailable("viewer_login_unavailable", "sign-in is not available for this site")
+	errForgeUnavailable = apierr.Unavailable("forge_unavailable", "access couldn't be verified, try again later")
 )
 
 // Handler serves everything below /auth/viewer/ on the public_url host: the JSON endpoints under
@@ -171,7 +167,11 @@ func (v *Service) transaction(w http.ResponseWriter, r *http.Request) (any, erro
 		}
 	case access.Private:
 		fc, _ := v.forgeConfig(t.project.Forge)
-		out.Forge = &apitypes.ViewerForge{Host: t.project.Forge, Type: fc.Type, Name: forgeName(fc.Type)}
+		name := "the forge"
+		if f, ok := v.Forges[t.project.Forge]; ok {
+			name = f.DisplayName()
+		}
+		out.Forge = &apitypes.ViewerForge{Host: t.project.Forge, Type: fc.Type, Name: name}
 		out.LoginAvailable = v.loginAvailable(t.project)
 		if hasBrowser {
 			ident, err := v.Store.GetViewerIdentity(ctx, db.GetViewerIdentityParams{BrowserID: b.ID, Forge: t.project.Forge, Now: v.Now().Unix()})
@@ -208,7 +208,7 @@ func (v *Service) complete(w http.ResponseWriter, r *http.Request) (any, error) 
 	}
 	ctx := r.Context()
 	if !t.policy.Protected() {
-		return apitypes.ViewerRedirect{RedirectURL: v.siteURL(t.tx.Host) + t.tx.ReturnPath}, nil
+		return apitypes.ViewerRedirect{RedirectURL: v.Cfg.SiteURL(t.tx.Host) + t.tx.ReturnPath}, nil
 	}
 	b, ok, err := v.browserRow(ctx, t.browser)
 	if err != nil {
@@ -283,7 +283,7 @@ func (v *Service) issueCode(ctx context.Context, q *db.Queries, t *txContext, br
 	if n == 0 {
 		return apitypes.ViewerRedirect{}, errTxNotFound
 	}
-	return apitypes.ViewerRedirect{RedirectURL: v.siteURL(t.tx.Host) + apitypes.SiteAuthPath + "?code=" + code}, nil
+	return apitypes.ViewerRedirect{RedirectURL: v.Cfg.SiteURL(t.tx.Host) + apitypes.SiteAuthPath + "?code=" + code}, nil
 }
 
 // POST /auth/viewer/api/transactions/{tx}/password
@@ -300,25 +300,32 @@ func (v *Service) password(w http.ResponseWriter, r *http.Request) (any, error) 
 		return nil, errModeChanged
 	}
 	ctx := r.Context()
-	ip := throttle.ClientIP(r)
+	ip := throttle.ClientIP(r, v.Cfg.TrustedProxies())
 	logArgs := []any{"host", t.tx.Host, "project", t.project.Name, "preview", t.tx.PreviewNumber, "ip", ip}
-	if ok, wait := v.Limiter.Allow(ip, t.key); !ok {
+	finish, wait, allowed := v.Limiter.Begin(ip, t.key)
+	if !allowed {
 		v.Log.Warn("viewer password attempt throttled", logArgs...)
 		return nil, tooMany(wait)
 	}
 	ok, err := passwords.Verify(ctx, *t.policy.Row.PasswordHash, req.Password)
+	if errors.Is(err, passwords.ErrBusy) {
+		finish(throttle.Aborted)
+		v.Log.Warn("viewer password checks busy", logArgs...)
+		return nil, &retryable{err: apierr.Unavailable("busy", "too many sign-ins are being checked, try again shortly"), after: time.Second}
+	}
 	if err != nil {
+		finish(throttle.Aborted)
 		return nil, err
 	}
 	if !ok {
-		cooldown := v.Limiter.Fail(ip, t.key)
+		cooldown := finish(throttle.Failed)
 		v.Log.Warn("viewer password rejected", logArgs...)
 		if cooldown > 0 {
 			v.Log.Warn("viewer password attempts locked", append(logArgs, "cooldown", cooldown.String())...)
 		}
 		return nil, apierr.Unauthorized("invalid_password", "wrong password")
 	}
-	v.Limiter.Succeed(ip, t.key)
+	finish(throttle.Succeeded)
 	var out apitypes.ViewerRedirect
 	err = v.Store.Tx(ctx, func(q *db.Queries) error {
 		// The password was checked against the policy loaded before hashing; it must still be live.
@@ -356,7 +363,7 @@ func (v *Service) password(w http.ResponseWriter, r *http.Request) (any, error) 
 
 func tooMany(wait time.Duration) error {
 	return &retryable{
-		err:   &apierr.Error{Status: http.StatusTooManyRequests, Code: "too_many_attempts", Message: "too many wrong passwords, try again later"},
+		err:   apierr.TooManyRequests("too_many_attempts", "too many wrong passwords, try again later"),
 		after: wait,
 	}
 }
@@ -404,12 +411,7 @@ func (v *Service) oauthStart(w http.ResponseWriter, r *http.Request) (any, error
 	}
 	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}
 	if req.SwitchAccount {
-		switch f.Type() {
-		case config.ForgeGitHub:
-			opts = append(opts, oauth2.SetAuthURLParam("prompt", "select_account"))
-		case config.ForgeGitLab:
-			opts = append(opts, oauth2.SetAuthURLParam("prompt", "login"))
-		}
+		opts = append(opts, f.SwitchAccountOptions()...)
 	}
 	u := f.OAuthConfig(v.Cfg.OAuthCallbackURL(f.Host())).AuthCodeURL(state, opts...)
 	return apitypes.ViewerOAuthStart{AuthorizeURL: u}, nil
@@ -425,7 +427,7 @@ func (v *Service) logoutInfo(w http.ResponseWriter, r *http.Request) (any, error
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.ViewerLogoutInfo{Host: t.Host, Mode: mode, ReturnURL: v.siteURL(t.Host) + "/"}, nil
+	return apitypes.ViewerLogoutInfo{Host: t.Host, Mode: mode, ReturnURL: v.Cfg.SiteURL(t.Host) + "/"}, nil
 }
 
 var errTicketNotFound = apierr.NotFound("logout_ticket_not_found", "you're already signed out")
@@ -474,7 +476,7 @@ func (v *Service) logout(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	out := apitypes.ViewerRedirect{}
 	if ticket != nil {
-		out.RedirectURL = v.siteURL(ticket.Host) + "/"
+		out.RedirectURL = v.Cfg.SiteURL(ticket.Host) + "/"
 	}
 	switch req.Scope {
 	case apitypes.ViewerLogoutAll:

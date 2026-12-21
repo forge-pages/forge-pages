@@ -73,7 +73,7 @@ func PreviewName(n int64) string { return apitypes.PreviewEnvironment(n) }
 
 // TokenScopes is a project token's scopes for tables: "preview:read,preview:deploy", plus the PR it is
 // bound to.
-func TokenScopes(t apitypes.DeployToken) string {
+func TokenScopes(t apitypes.ProjectToken) string {
 	s := strings.Join(t.Scopes, ",")
 	if s == "" {
 		s = "-"
@@ -85,7 +85,7 @@ func TokenScopes(t apitypes.DeployToken) string {
 }
 
 // TokenScopesLong is a project token's scopes for sentences.
-func TokenScopesLong(t apitypes.DeployToken) string {
+func TokenScopesLong(t apitypes.ProjectToken) string {
 	s := strings.Join(t.Scopes, ", ")
 	if s == "" {
 		s = "no scopes"
@@ -119,6 +119,14 @@ func Access(a *apitypes.EnvironmentAccess) string {
 		s += " (pending)"
 	}
 	return s
+}
+
+// RepoVisibility describes whether a repository is private.
+func RepoVisibility(private bool) string {
+	if private {
+		return "private"
+	}
+	return "public"
 }
 
 // AccessLong describes an environment's access for detail views, e.g. "private, set on this

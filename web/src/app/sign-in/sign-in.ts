@@ -5,13 +5,12 @@ import {
   ElementRef,
   Injector,
   OnInit,
-  afterNextRender,
   computed,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
-import { FormField, form, maxLength, required, submit } from '@angular/forms/signals';
+import { FormField, form, maxLengthError, required, submit, validate } from '@angular/forms/signals';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -31,7 +30,8 @@ import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 
 import { Page } from '../shell/page';
 import { BrowserLocation } from '../viewer/browser-location';
-import { ViewerApi, ViewerApiError } from '../viewer/viewer-api';
+import { showView } from '../shell/show-view';
+import { ViewerApi, toApiError } from '../viewer/viewer-api';
 import type { ViewerTransaction } from '../viewer/viewer-types';
 
 /** What the page currently shows. Each view has one heading, which receives focus when it appears. */
@@ -45,6 +45,9 @@ export type SignInView =
   | 'unavailable'
   | 'login-unavailable'
   | 'error';
+
+/** The server's password limit in UTF-8 bytes (apitypes.MaxPasswordBytes in libs/apitypes/access.go). */
+const MAX_PASSWORD_BYTES = 256;
 
 /** Messages for `?error=` after the forge redirected back. */
 const OAUTH_ERRORS: Record<string, string> = {
@@ -95,7 +98,12 @@ export class SignIn implements OnInit {
   protected readonly model = signal({ password: '' });
   protected readonly passwordForm = form(this.model, (path) => {
     required(path.password, { message: 'Enter the password.' });
-    maxLength(path.password, 256, { message: 'Passwords are at most 256 characters.' });
+    // The server counts bytes (apitypes.MaxPasswordBytes), so multi-byte characters count more than once.
+    validate(path.password, ({ value }) =>
+      new TextEncoder().encode(value()).length > MAX_PASSWORD_BYTES
+        ? maxLengthError(MAX_PASSWORD_BYTES, { message: `Passwords are at most ${MAX_PASSWORD_BYTES} bytes.` })
+        : null,
+    );
   });
 
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
@@ -226,13 +234,12 @@ export class SignIn implements OnInit {
 
   private leave(url: string): void {
     this.view.set('redirecting');
-    this.title.setTitle('Opening site · forge-pages');
+    showView(this.title, 'Opening site', this.injector);
     this.location.replace(url);
   }
 
   private fail(err: unknown): void {
-    const e =
-      err instanceof ViewerApiError ? err : new ViewerApiError(0, 'network_error', 'The request failed.', undefined);
+    const e = toApiError(err);
     switch (e.code) {
       case 'transaction_not_found':
       case 'transaction_browser_mismatch':
@@ -308,21 +315,21 @@ export class SignIn implements OnInit {
   private show(view: SignInView, focus: 'heading' | 'password' = 'heading'): void {
     const changed = this.view() !== view;
     this.view.set(view);
-    this.title.setTitle(`${SignIn.TITLES[view]} · forge-pages`);
-    if (!changed && focus === 'heading') {
-      return;
-    }
-    afterNextRender(
-      () => {
-        if (focus === 'password') {
-          const input = this.passwordInput()?.nativeElement;
-          input?.focus();
-          input?.select();
-        } else {
-          this.heading()?.nativeElement.focus();
-        }
-      },
-      { injector: this.injector },
+    showView(
+      this.title,
+      SignIn.TITLES[view],
+      this.injector,
+      !changed && focus === 'heading'
+        ? undefined
+        : () => {
+            if (focus === 'password') {
+              const input = this.passwordInput()?.nativeElement;
+              input?.focus();
+              input?.select();
+            } else {
+              this.heading()?.nativeElement.focus();
+            }
+          },
     );
   }
 }

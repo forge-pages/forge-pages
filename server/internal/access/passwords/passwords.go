@@ -12,18 +12,20 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
 // Length limits of a password: at least MinLength characters, at most MaxBytes bytes. There are no
 // composition rules.
 const (
-	MinLength = 8
-	MaxBytes  = 256
+	MinLength = apitypes.MinPasswordLength
+	MaxBytes  = apitypes.MaxPasswordBytes
 )
 
 // Params are Argon2id parameters. Memory is in KiB.
@@ -54,10 +56,31 @@ const maxConcurrent = 4
 
 var slots = make(chan struct{}, maxConcurrent)
 
+// maxVerifyWait bounds how long Verify waits for a slot, so a flood of attempts can't queue up
+// behind the slots and delay every viewer's sign-in. A variable for tests.
+var maxVerifyWait = 2 * time.Second
+
+// ErrBusy means every hashing slot stayed taken for maxVerifyWait.
+var ErrBusy = errors.New("password checks are busy")
+
 func acquire(ctx context.Context) error {
 	select {
 	case slots <- struct{}{}:
 		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// acquireWithin is acquire that gives up with ErrBusy after wait.
+func acquireWithin(ctx context.Context, wait time.Duration) error {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case slots <- struct{}{}:
+		return nil
+	case <-t.C:
+		return ErrBusy
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -103,6 +126,7 @@ func HashWith(ctx context.Context, pw string, p Params) (string, error) {
 var ErrInvalidHash = errors.New("invalid password hash")
 
 // Verify reports whether pw matches the PHC string encoded. Passwords longer than MaxBytes never match.
+// It returns ErrBusy when no hashing slot frees up within maxVerifyWait.
 func Verify(ctx context.Context, encoded, pw string) (bool, error) {
 	p, salt, want, err := parse(encoded)
 	if err != nil {
@@ -111,7 +135,7 @@ func Verify(ctx context.Context, encoded, pw string) (bool, error) {
 	if len(pw) > MaxBytes {
 		return false, nil
 	}
-	if err := acquire(ctx); err != nil {
+	if err := acquireWithin(ctx, maxVerifyWait); err != nil {
 		return false, err
 	}
 	defer release()

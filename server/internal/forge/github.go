@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"golang.org/x/oauth2"
+
+	"github.com/forge-pages/forge-pages/server/internal/config"
 )
 
 // github implements GitHub.com, GitHub Enterprise Server and the fake forge (which mimics GHES).
@@ -168,10 +170,11 @@ func (g *github) RepoAccess(ctx context.Context, token string, u User, id string
 	case !r.visibleToNonMembers():
 		repo.ExplicitRead = true
 	default:
-		ok, err := g.collaborator(ctx, token, string(r.ID))
-		if err == nil && !ok && r.Owner.Type == "Organization" {
-			ok, err = g.teamGrant(ctx, token, r)
+		checks := []func() (bool, error){func() (bool, error) { return g.collaborator(ctx, token, string(r.ID)) }}
+		if r.Owner.Type == "Organization" {
+			checks = append(checks, func() (bool, error) { return g.teamGrant(ctx, token, r) })
 		}
+		ok, err := anyEvidence(checks...)
 		if err != nil {
 			return Repo{}, err
 		}
@@ -199,7 +202,7 @@ func (g *github) collaborator(ctx context.Context, token, id string) (bool, erro
 			return false, nil
 		}
 	}
-	return false, nil
+	return false, ErrEvidenceIncomplete
 }
 
 // teamGrant reports whether one of the token user's teams in the repository's organization has
@@ -236,5 +239,20 @@ func (g *github) teamGrant(ctx context.Context, token string, r ghRepo) (bool, e
 			return false, nil
 		}
 	}
-	return false, nil
+	return false, ErrEvidenceIncomplete
+}
+
+// DisplayName: the github client also serves the fake forge.
+func (g *github) DisplayName() string {
+	if g.cfg.Type == config.ForgeGitHub {
+		return "GitHub"
+	}
+	return "the forge"
+}
+
+func (g *github) SwitchAccountOptions() []oauth2.AuthCodeOption {
+	if g.cfg.Type != config.ForgeGitHub {
+		return nil
+	}
+	return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "select_account")}
 }

@@ -94,19 +94,19 @@ func (q *Queries) DeleteOrphanPreviewTokens(ctx context.Context, before int64) (
 	return result.RowsAffected()
 }
 
-const deletePreviewDeployTokens = `-- name: DeletePreviewDeployTokens :execrows
+const deletePreviewProjectTokens = `-- name: DeletePreviewProjectTokens :execrows
 DELETE FROM deploy_tokens WHERE forge = ? AND forge_repo_id = ? AND preview_number = ?
 `
 
-type DeletePreviewDeployTokensParams struct {
+type DeletePreviewProjectTokensParams struct {
 	Forge         string
 	ForgeRepoID   string
 	PreviewNumber *int64
 }
 
 // Tokens bound to a pull/merge request end with its preview.
-func (q *Queries) DeletePreviewDeployTokens(ctx context.Context, arg DeletePreviewDeployTokensParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deletePreviewDeployTokens, arg.Forge, arg.ForgeRepoID, arg.PreviewNumber)
+func (q *Queries) DeletePreviewProjectTokens(ctx context.Context, arg DeletePreviewProjectTokensParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deletePreviewProjectTokens, arg.Forge, arg.ForgeRepoID, arg.PreviewNumber)
 	if err != nil {
 		return 0, err
 	}

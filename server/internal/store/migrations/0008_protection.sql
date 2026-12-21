@@ -103,6 +103,7 @@ CREATE TABLE viewer_transactions (
 );
 CREATE INDEX viewer_transactions_expiry ON viewer_transactions (expires_at);
 CREATE INDEX viewer_transactions_project ON viewer_transactions (project_id);
+CREATE INDEX viewer_transactions_binding ON viewer_transactions (binding_hash, host);
 
 -- A local session on one site host, derived from a central password grant or forge sign-in.
 CREATE TABLE viewer_sessions (

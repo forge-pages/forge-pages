@@ -30,6 +30,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
+	"github.com/forge-pages/forge-pages/server/internal/repoaccess"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/serve"
 	"github.com/forge-pages/forge-pages/server/internal/sitestore"
@@ -201,10 +202,12 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	s.Viewer = viewer.New(viewer.Service{
 		Store: st, Cfg: cfg, Access: s.Access, Forges: forges, Box: viewerBox, HTTPClient: client, Tokens: authn, Log: log, Now: now,
 	})
+	repos := &repoaccess.Service{Store: st, Creds: credentials, Perms: s.Perms, Observer: observer}
 	a := &api.API{
 		Cfg: cfg, Store: st, Accounts: s.Accounts, Perms: s.Perms, Observer: observer, Namespaces: s.Namespaces,
 		Deploy: s.Deploy, Domains: s.Domains, Access: s.Access, Viewer: s.Viewer, Forges: forges, Log: log, Now: now,
-		Tokens: &deploytokens.Service{Store: st, Creds: credentials, Perms: s.Perms, Observer: observer, Log: log, Now: now},
+		Tokens: &deploytokens.Service{Store: st, Repos: repos, Log: log, Now: now},
+		Repos:  repos,
 		Auth:   authn,
 	}
 	if !local {

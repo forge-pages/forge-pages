@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"golang.org/x/oauth2"
+
+	"github.com/forge-pages/forge-pages/server/internal/config"
 )
 
 // forgejo implements Forgejo and Gitea (same API).
@@ -155,10 +157,12 @@ func (f *forgejo) RepoAccess(ctx context.Context, token string, u User, id strin
 	case r.Private && !r.Internal:
 		repo.ExplicitRead = true
 	default:
-		ok, err := f.exists(ctx, token, f.api("/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name)+"/collaborators/"+url.PathEscape(u.Username)))
-		if err == nil && !ok {
-			ok, err = f.teamGrant(ctx, token, r, owner, name)
-		}
+		ok, err := anyEvidence(
+			func() (bool, error) {
+				return f.exists(ctx, token, f.api("/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name)+"/collaborators/"+url.PathEscape(u.Username)))
+			},
+			func() (bool, error) { return f.teamGrant(ctx, token, r, owner, name) },
+		)
 		if err != nil {
 			return Repo{}, err
 		}
@@ -192,7 +196,7 @@ func (f *forgejo) teamGrant(ctx context.Context, token string, r fjRepo, owner, 
 			return false, nil
 		}
 	}
-	return false, nil
+	return false, ErrEvidenceIncomplete
 }
 
 // fjTeam is a Forgejo/Gitea team as /user/teams lists it.
@@ -244,3 +248,13 @@ func (t fjTeam) readsCode() bool {
 	}
 	return t.Permission == "read" || t.Permission == "write"
 }
+
+func (f *forgejo) DisplayName() string {
+	if f.cfg.Type == config.ForgeGitea {
+		return "Gitea"
+	}
+	return "Forgejo"
+}
+
+// SwitchAccountOptions: Forgejo and Gitea have no account picker; signing out there switches.
+func (f *forgejo) SwitchAccountOptions() []oauth2.AuthCodeOption { return nil }

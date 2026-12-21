@@ -352,6 +352,32 @@ func TestProtectionPasswordThrottle(t *testing.T) {
 	e.must(b.api("POST", apitypes.ViewerPasswordPath(tx), apitypes.ViewerPasswordRequest{Password: "correct horse"}, nil))
 }
 
+// Reloading a protected page keeps at most five pending sign-ins per browser and host, and one
+// client can't start sign-ins without bound.
+func TestProtectionSignInStarts(t *testing.T) {
+	e, alice := protectedSetup(t)
+	e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "correct horse"})
+	b := e.browser()
+	var txs []string
+	for range 6 {
+		txs = append(txs, b.startLogin(docs, "/"))
+	}
+	e.wantErr(b.api("GET", apitypes.ViewerTransactionPath(txs[0]), nil, nil), 404, "transaction_not_found")
+	for _, tx := range txs[1:] {
+		e.must(b.api("GET", apitypes.ViewerTransactionPath(tx), nil, nil))
+	}
+	for range 60 - len(txs) {
+		e.browser().startLogin(docs, "/")
+	}
+	p := e.browser().open(e.siteURL(docs) + "/")
+	if p.status != http.StatusTooManyRequests || p.header.Get("Retry-After") == "" {
+		t.Fatalf("61st sign-in in a minute: %d %v", p.status, p.header)
+	}
+	wantProtected(t, p)
+	e.clock.Advance(61 * time.Second)
+	e.browser().startLogin(docs, "/")
+}
+
 func TestProtectionPrivate(t *testing.T) {
 	e, alice := protectedSetup(t)
 	var users []map[string]any
@@ -521,7 +547,7 @@ func TestProtectionBearer(t *testing.T) {
 	e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
 	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "previews only"})
 	token := func(body map[string]any) string {
-		var tok apitypes.DeployToken
+		var tok apitypes.ProjectToken
 		e.must(e.call("POST", "/api/v1/projects/docs/tokens", alice, body, &tok))
 		return tok.Token
 	}
@@ -576,7 +602,7 @@ func TestProtectionBearer(t *testing.T) {
 			t.Errorf("%s: %v, want 400 %s", tt.body, err, tt.code)
 		}
 	}
-	var def apitypes.DeployToken
+	var def apitypes.ProjectToken
 	e.must(e.call("POST", "/api/v1/projects/docs/tokens", alice, apitypes.TokenCreateRequest{}, &def))
 	if len(def.Scopes) != 1 || def.Scopes[0] != "preview:deploy" || def.Preview != nil {
 		t.Fatalf("omitted fields: %+v", def)
@@ -777,7 +803,7 @@ func TestExpiredOverrideAtFirstDeploy(t *testing.T) {
 	e, alice := protectedSetup(t)
 	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
 	e.putAccess(alice, apitypes.ProjectPreviewAccessPath("docs", 7), apitypes.AccessUpdate{Mode: "public"})
-	var tok apitypes.DeployToken
+	var tok apitypes.ProjectToken
 	e.must(e.call("POST", apitypes.ProjectTokensPath("docs"), alice, apitypes.TokenCreateRequest{Preview: 7, Scopes: []string{"preview:read"}}, &tok))
 	e.clock.Advance(e.cfg.Previews.TTL.D())
 	d := e.mustDeploy(e.mint("acme/docs", pr(7)), apitypes.DeployRequest{}, site{"index.html": "pr7"})
@@ -801,7 +827,7 @@ func TestDeleteBeforeRegistration(t *testing.T) {
 		e.must(e.call("POST", path, alice, apitypes.TokenCreateRequest{Preview: n}, nil))
 	}
 	e.must(e.call("DELETE", "/api/v1/projects/_/previews/42", e.mint("acme/docs", pr(42)), nil, nil))
-	var tokens []apitypes.DeployToken
+	var tokens []apitypes.ProjectToken
 	e.must(e.call("GET", path, alice, nil, &tokens))
 	if len(tokens) != 1 || tokens[0].Preview == nil || *tokens[0].Preview != 43 {
 		t.Fatal("expected only the PR 43 token to remain")

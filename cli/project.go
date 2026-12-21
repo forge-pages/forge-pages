@@ -107,7 +107,7 @@ func printProject(w io.Writer, p apitypes.Project) {
 	fmt.Fprintf(w, "Production access:  %s\n", format.AccessLong(p.ProductionAccess))
 	fmt.Fprintf(w, "Preview access:     %s\n", format.AccessLong(p.PreviewAccess))
 	if p.RepoPrivate != nil {
-		fmt.Fprintf(w, "Repository is:      %s\n", map[bool]string{true: "private", false: "public"}[*p.RepoPrivate])
+		fmt.Fprintf(w, "Repository is:      %s\n", format.RepoVisibility(*p.RepoPrivate))
 	}
 	fmt.Fprintf(w, "Your permission:    %s\n", p.Permission)
 	fmt.Fprintf(w, "Created:            %s\n", format.Date(p.CreatedAt))
@@ -190,19 +190,13 @@ func (f *projectAccessFlags) updates(g *Globals, project string) (production, pr
 		return nil, nil, apierr.New("password_not_allowed", "--password-stdin and --generate-password need --production-access password or --preview-access password")
 	}
 	if f.production != "" {
-		pw := f.pw
-		if f.production != apitypes.AccessPassword {
-			pw = passwordFlags{plaintext: f.pw.plaintext}
-		}
+		pw := f.pw.forMode(f.production)
 		if production, err = g.accessUpdate("production-access", f.production, "production of "+project, &pw); err != nil {
 			return nil, nil, err
 		}
 	}
 	if f.preview != "" {
-		pw := f.pw
-		if f.preview != apitypes.AccessPassword {
-			pw = passwordFlags{plaintext: f.pw.plaintext}
-		}
+		pw := f.pw.forMode(f.preview)
 		if preview, err = g.accessUpdate("preview-access", f.preview, "the previews of "+project, &pw); err != nil {
 			return nil, nil, err
 		}
@@ -289,9 +283,7 @@ shared password) and inherit (follow the server default). Production and preview
 independently; previews inherit the preview access unless a pull/merge request has its own
 (git pages preview set).
 
-Password mode prompts twice for the password without echo. Use --password-stdin to read it from
-standard input, or --generate-password for a three-word passphrase that is shown once. Setting
-password mode again rotates the password and signs out everyone who used the old one.`,
+` + passwordHelp,
 		Example: "  git pages project set docs --production-access public --preview-access private\n" +
 			"  git pages project set docs --preview-access password --generate-password",
 		Args: cobra.MaximumNArgs(1),
@@ -365,7 +357,7 @@ func projectAccessCmd(g *Globals) *cobra.Command {
 func printProjectAccess(w io.Writer, a apitypes.ProjectAccess) {
 	fmt.Fprintf(w, "Project:            %s\n", a.Project)
 	if a.RepoPrivate != nil {
-		fmt.Fprintf(w, "Repository is:      %s\n", map[bool]string{true: "private", false: "public"}[*a.RepoPrivate])
+		fmt.Fprintf(w, "Repository is:      %s\n", format.RepoVisibility(*a.RepoPrivate))
 	}
 	fmt.Fprintf(w, "Production:         %s\n", format.AccessLong(&a.Production))
 	fmt.Fprintf(w, "Previews (default): %s\n", format.AccessLong(&a.Previews))

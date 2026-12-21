@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -14,19 +13,10 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
+	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/tokenscope"
 )
-
-func ts(v int64) time.Time { return time.Unix(v, 0).UTC() }
-
-func tsp(v *int64) *time.Time {
-	if v == nil {
-		return nil
-	}
-	t := ts(*v)
-	return &t
-}
 
 // projectExtras are the per-project facts a project view shows besides the project row.
 type projectExtras struct {
@@ -72,7 +62,7 @@ func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permissi
 	v := apitypes.Project{
 		Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, RepoID: p.ForgeRepoID, ProductionBranch: p.ProductionBranch,
 		URL: a.Deploy.ProductionURL(ctx, p.Name, x.domains[p.ID]), ActiveDeployment: p.ActiveDeploymentID, Permission: perm.String(),
-		Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: ts(p.CreatedAt), UpdatedAt: ts(p.UpdatedAt),
+		Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: store.Time(p.CreatedAt), UpdatedAt: store.Time(p.UpdatedAt),
 		Previews: int(x.previews[p.ID]),
 	}
 	var err error
@@ -101,8 +91,8 @@ func (a *API) domainViews(ctx context.Context, p db.Project, ds []db.Domain) []a
 
 func (a *API) domainStatusView(st domains.Status) apitypes.Domain {
 	return apitypes.Domain{
-		Domain: st.Domain, Primary: st.Primary, Verified: st.Verified, CheckedAt: tsp(st.LastCheckedAt),
-		LastError: st.LastError, FailingSince: tsp(st.FailingSince), NeedsTXT: st.NeedsTXT, NeedsRouting: st.NeedsRouting,
+		Domain: st.Domain, Primary: st.Primary, Verified: st.Verified, CheckedAt: store.TimePtr(st.LastCheckedAt),
+		LastError: st.LastError, FailingSince: store.TimePtr(st.FailingSince), NeedsTXT: st.NeedsTXT, NeedsRouting: st.NeedsRouting,
 		CNAMETarget: st.CNAMETarget, TXTRecord: st.TXTRecord, TXTValue: st.TXTValue, TLS: a.domainTLS(st),
 	}
 }
@@ -214,7 +204,7 @@ func (a *API) deleteProject(r *request) (any, error) {
 func deploymentViewOf(d db.Deployment) apitypes.Deployment {
 	return apitypes.Deployment{
 		ID: d.ID, Environment: d.Environment, Status: d.Status, CommitSHA: d.CommitSha, Ref: d.Ref,
-		Files: d.FileCount, Bytes: d.SizeBytes, CreatedBy: d.CreatedBy, CreatedAt: ts(d.CreatedAt),
+		Files: d.FileCount, Bytes: d.SizeBytes, CreatedBy: d.CreatedBy, CreatedAt: store.Time(d.CreatedAt),
 	}
 }
 
@@ -274,7 +264,7 @@ func (a *API) listPreviews(r *request) (any, error) {
 	for _, v := range pvs {
 		pv := apitypes.Preview{
 			Number: v.Number, URL: a.Deploy.EnvironmentURL(p.Name, int(v.Number)), DeploymentID: v.ActiveDeploymentID,
-			UpdatedAt: ts(v.UpdatedAt), ExpiresAt: ts(v.UpdatedAt).Add(a.Cfg.Previews.TTL.D()),
+			UpdatedAt: store.Time(v.UpdatedAt), ExpiresAt: store.Time(v.UpdatedAt).Add(a.Cfg.Previews.TTL.D()),
 		}
 		if a.Access != nil {
 			view := a.Access.View(rows, access.Target{Kind: access.TargetPreview, Preview: int(v.Number)})
@@ -287,10 +277,10 @@ func (a *API) listPreviews(r *request) (any, error) {
 
 // ---- project tokens ----
 
-func tokenViewOf(t db.DeployToken) apitypes.DeployToken {
-	return apitypes.DeployToken{
+func tokenViewOf(t db.DeployToken) apitypes.ProjectToken {
+	return apitypes.ProjectToken{
 		ID: t.ID, Repo: t.Forge + "/" + t.RepoPath, Description: t.Description, Scopes: tokenscope.Of(&t), Preview: t.PreviewNumber,
-		CreatedBy: t.CreatedBy, CreatedAt: ts(t.CreatedAt), ExpiresAt: tsp(t.ExpiresAt), LastUsedAt: tsp(t.LastUsedAt),
+		CreatedBy: t.CreatedBy, CreatedAt: store.Time(t.CreatedAt), ExpiresAt: store.TimePtr(t.ExpiresAt), LastUsedAt: store.TimePtr(t.LastUsedAt),
 	}
 }
 
@@ -304,7 +294,7 @@ func (a *API) listTokens(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []apitypes.DeployToken{}
+	out := []apitypes.ProjectToken{}
 	for _, t := range ts {
 		out = append(out, tokenViewOf(t))
 	}

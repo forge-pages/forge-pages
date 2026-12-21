@@ -146,7 +146,7 @@ func (s *Service) allowLoginStart() bool {
 }
 
 func loginBusy() *apierr.Error {
-	return &apierr.Error{Status: http.StatusTooManyRequests, Code: "login_busy", Message: "too many login requests, try again later"}
+	return apierr.TooManyRequests("login_busy", "too many login requests, try again later")
 }
 
 // Poll advances a login request. For device logins it asks the forge at most once per interval.

@@ -237,7 +237,7 @@ func (a *API) createProject(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	repo, err := a.Tokens.AdminRepo(r.ctx(), *pr.Account, ref)
+	repo, err := a.Repos.Admin(r.ctx(), *pr.Account, ref, "registering a project", true)
 	if err != nil {
 		return nil, err
 	}

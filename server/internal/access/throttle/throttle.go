@@ -1,12 +1,15 @@
-// Package throttle limits failed password attempts per client IP and policy, and per client IP
-// across all policies (spec 11.6). It never locks a policy for everyone. Counters live in memory and
-// are bounded.
+// Package throttle limits password attempts per client IP and policy, and per client IP across all
+// policies (spec 11.6). It never locks a policy for everyone. Attempts are counted while they run,
+// so concurrent requests can't all start before the first failure is recorded. Counters live in
+// memory and are bounded.
 package throttle
 
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -16,6 +19,12 @@ const Window = time.Minute
 
 // MaxCooldown caps the cooldown that grows with repeated lockouts.
 const MaxCooldown = time.Hour
+
+// MaxInFlightPerIP bounds the attempts one IP may have running at once.
+const MaxInFlightPerIP = 3
+
+// busyWait is the wait suggested when an attempt is refused only because others are still running.
+const busyWait = time.Second
 
 // strikeMemory is how long a lockout counts towards a longer next cooldown.
 const strikeMemory = time.Hour
@@ -44,10 +53,18 @@ type counter struct {
 }
 
 func (c *counter) add(now time.Time) int {
+	c.n = c.current(now) + 1
 	if now.Sub(c.start) >= Window {
-		c.start, c.n = now, 0
+		c.start = now
 	}
-	c.n++
+	return c.n
+}
+
+// current is the count of the window that now falls in.
+func (c *counter) current(now time.Time) int {
+	if now.Sub(c.start) >= Window {
+		return 0
+	}
 	return c.n
 }
 
@@ -56,6 +73,19 @@ type policyState struct {
 	until    time.Time // locked until
 	strikes  int
 	lastSeen time.Time
+	running  int // attempts started and not yet finished
+}
+
+// blocked returns how long the state is locked, or, if the attempts running now could reach limit,
+// busyWait.
+func (p *policyState) blocked(now time.Time, limit int) time.Duration {
+	if wait := p.until.Sub(now); wait > 0 {
+		return wait
+	}
+	if p.current(now)+p.running >= limit {
+		return busyWait
+	}
+	return 0
 }
 
 type ipState struct {
@@ -69,41 +99,86 @@ func New(perIPAndPolicy, perIP int, now func() time.Time) *Limiter {
 	return &Limiter{PerIPAndPolicy: perIPAndPolicy, PerIP: perIP, Now: now}
 }
 
-// Allow reports whether an attempt from ip on policy may be made now; otherwise it returns how long
-// to wait.
-func (l *Limiter) Allow(ip, policy string) (bool, time.Duration) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := l.Now()
-	st := l.ips[ip]
-	if st == nil {
-		return true, 0
-	}
-	wait := st.all.until.Sub(now)
-	if p := st.policies[policy]; p != nil {
-		wait = max(wait, p.until.Sub(now))
-	}
-	if wait > 0 {
-		return false, roundUp(wait)
-	}
-	return true, 0
-}
+// Outcome is how an attempt ended.
+type Outcome int
 
-// Fail records a failed attempt. It returns the cooldown that starts now, if a limit was reached.
-func (l *Limiter) Fail(ip, policy string) time.Duration {
+const (
+	// Failed: a wrong password. It counts towards the limits.
+	Failed Outcome = iota
+	// Succeeded: the right password. The policy's counter for this IP starts over.
+	Succeeded
+	// Aborted: the attempt couldn't be checked (an error). It doesn't count.
+	Aborted
+)
+
+// Begin starts an attempt from ip on policy. If it may run, finish must be called exactly once with
+// its outcome; for Failed it returns the cooldown that starts, if a limit was reached. Otherwise
+// Begin returns how long to wait. An attempt is refused while a cooldown runs, while the IP has
+// MaxInFlightPerIP attempts running, and when the attempts running could reach a limit by failing.
+func (l *Limiter) Begin(ip, policy string) (finish func(Outcome) time.Duration, wait time.Duration, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.Now()
 	st := l.state(ip, now)
-	p := st.policies[policy]
-	if p == nil {
-		if len(st.policies) >= maxPoliciesPerIP {
-			evictOldestPolicy(st.policies)
-		}
-		p = &policyState{}
-		st.policies[policy] = p
+	p := st.policy(policy, now)
+	wait = max(st.all.blocked(now, l.PerIP), p.blocked(now, l.PerIPAndPolicy))
+	if st.all.running >= MaxInFlightPerIP {
+		wait = max(wait, busyWait)
 	}
-	p.lastSeen = now
+	if wait > 0 {
+		return nil, roundUp(wait), false
+	}
+	st.all.running++
+	p.running++
+	var once sync.Once
+	return func(o Outcome) (cooldown time.Duration) {
+		once.Do(func() { cooldown = l.finish(ip, policy, o) })
+		return cooldown
+	}, 0, true
+}
+
+// Hit counts an event from ip on policy that needs no check, such as starting a sign-in: it is
+// refused during a cooldown, and the event that reaches a limit starts one.
+func (l *Limiter) Hit(ip, policy string) (wait time.Duration, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.Now()
+	st := l.state(ip, now)
+	if wait := max(st.all.until.Sub(now), st.policy(policy, now).until.Sub(now)); wait > 0 {
+		return roundUp(wait), false
+	}
+	l.fail(ip, policy)
+	return 0, true
+}
+
+// finish ends an attempt Begin started. The state is looked up again: it may have been evicted.
+func (l *Limiter) finish(ip, policy string, o Outcome) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if st := l.ips[ip]; st != nil {
+		st.all.running = max(0, st.all.running-1)
+		if p := st.policies[policy]; p != nil {
+			p.running = max(0, p.running-1)
+		}
+	}
+	switch o {
+	case Failed:
+		return l.fail(ip, policy)
+	case Succeeded:
+		if st := l.ips[ip]; st != nil {
+			if p := st.policies[policy]; p != nil {
+				*p = policyState{running: p.running, lastSeen: p.lastSeen}
+			}
+		}
+	}
+	return 0
+}
+
+// fail records a failed attempt. It returns the cooldown that starts now, if a limit was reached.
+func (l *Limiter) fail(ip, policy string) time.Duration {
+	now := l.Now()
+	st := l.state(ip, now)
+	p := st.policy(policy, now)
 	var wait time.Duration
 	if p.add(now) >= l.PerIPAndPolicy {
 		wait = max(wait, lock(p, now))
@@ -114,13 +189,18 @@ func (l *Limiter) Fail(ip, policy string) time.Duration {
 	return roundUp(wait)
 }
 
-// Succeed records a successful attempt: the policy's counter for this IP starts over.
-func (l *Limiter) Succeed(ip, policy string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if st := l.ips[ip]; st != nil {
-		delete(st.policies, policy)
+// policy returns the state of a policy for this IP, creating it if needed.
+func (st *ipState) policy(policy string, now time.Time) *policyState {
+	p := st.policies[policy]
+	if p == nil {
+		if len(st.policies) >= maxPoliciesPerIP {
+			evictOldestPolicy(st.policies)
+		}
+		p = &policyState{}
+		st.policies[policy] = p
 	}
+	p.lastSeen = now
+	return p
 }
 
 // lock starts a cooldown that doubles with every lockout within strikeMemory.
@@ -185,11 +265,11 @@ func (l *Limiter) evict(now time.Time, maxIPs int) {
 
 // idle reports whether an entry no longer affects any decision.
 func idle(st *ipState, now time.Time) bool {
-	if now.Sub(st.lastSeen) < Window || now.Sub(st.all.until) < strikeMemory {
+	if now.Sub(st.lastSeen) < Window || now.Sub(st.all.until) < strikeMemory || st.all.running > 0 {
 		return false
 	}
 	for _, p := range st.policies {
-		if now.Sub(p.until) < strikeMemory {
+		if now.Sub(p.until) < strikeMemory || p.running > 0 {
 			return false
 		}
 	}
@@ -200,7 +280,7 @@ func evictOldestPolicy(m map[string]*policyState) {
 	var oldest string
 	var at time.Time
 	for k, p := range m {
-		if oldest == "" || p.lastSeen.Before(at) {
+		if p.running == 0 && (oldest == "" || p.lastSeen.Before(at)) {
 			oldest, at = k, p.lastSeen
 		}
 	}
@@ -221,19 +301,43 @@ func roundUp(d time.Duration) time.Duration {
 	return (d + time.Second - 1).Truncate(time.Second)
 }
 
-// ClientIP returns the address the limits count: the TCP peer, never a forwarded header, with IPv6
-// addresses grouped by /64 because a single client usually controls a whole /64.
-func ClientIP(r *http.Request) string {
+// ClientIP returns the address the limits count. It is the TCP peer, unless the peer is one of the
+// trusted reverse proxies: then it is the right-most X-Forwarded-For address that isn't one. IPv6
+// addresses are grouped by /64 because a single client usually controls a whole /64.
+func ClientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
 		return host
 	}
-	if v4 := ip.To4(); v4 != nil {
-		return v4.String()
+	addr = addr.Unmap()
+	if isTrusted(addr, trusted) {
+		hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+		for i := len(hops) - 1; i >= 0; i-- {
+			hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+			if err != nil {
+				break // a malformed entry: the proxy's peer is the best known address
+			}
+			addr = hop.Unmap()
+			if !isTrusted(addr, trusted) {
+				break
+			}
+		}
 	}
-	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}
+
+func isTrusted(addr netip.Addr, trusted []netip.Prefix) bool {
+	for _, p := range trusted {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }

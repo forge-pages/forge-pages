@@ -75,9 +75,7 @@ func previewSetCmd(g *Globals) *cobra.Command {
 drop the override and follow the project's preview access again. It works before the first
 deployment of the pull/merge request; such a pending setting expires with the preview TTL.
 
-Password mode prompts twice for the password without echo. Use --password-stdin to read it from
-standard input, or --generate-password for a three-word passphrase that is shown once. Setting
-password mode again rotates the password and signs out everyone who used the old one.`,
+` + passwordHelp,
 		Example: "  git pages preview set docs 42 --access password --generate-password\n" +
 			"  git pages preview set docs 42 --access inherit",
 		Args: cobra.RangeArgs(0, 2),

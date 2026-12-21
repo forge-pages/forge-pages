@@ -29,7 +29,8 @@ export class ViewerApiError extends Error {
   }
 }
 
-function toApiError(err: unknown): ViewerApiError {
+/** Reduces any failure of a viewer API call to a ViewerApiError; anything unknown is a network error. */
+export function toApiError(err: unknown): ViewerApiError {
   if (err instanceof ViewerApiError) {
     return err;
   }

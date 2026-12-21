@@ -58,6 +58,18 @@ SELECT sqlc.arg(id), sqlc.arg(binding_hash), sqlc.arg(host), sqlc.arg(project_id
     sqlc.arg(return_path), sqlc.arg(created_at), sqlc.arg(expires_at)
 WHERE (SELECT COUNT(*) FROM viewer_transactions AS pending WHERE pending.expires_at > sqlc.arg(created_at)) < sqlc.arg(max_pending);
 
+-- name: TrimViewerTransactions :execrows
+-- Keeps a browser's newest pending sign-ins on a site host, so reloading a protected page can't pile
+-- them up: older ones beyond keep go, except those that already issued a code.
+DELETE FROM viewer_transactions
+WHERE viewer_transactions.binding_hash = sqlc.arg(binding_hash) AND viewer_transactions.host = sqlc.arg(host)
+  AND viewer_transactions.code_hash IS NULL
+  AND viewer_transactions.id NOT IN (
+    SELECT newest.id FROM viewer_transactions AS newest
+    WHERE newest.binding_hash = sqlc.arg(binding_hash) AND newest.host = sqlc.arg(host)
+    ORDER BY newest.created_at DESC, newest.rowid DESC LIMIT sqlc.arg(keep)
+  );
+
 -- name: GetViewerTransaction :one
 SELECT * FROM viewer_transactions WHERE id = ? AND expires_at > sqlc.arg(now);
 

@@ -13,9 +13,6 @@ import (
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
-// minPasswordLength mirrors the server's rule (spec 11.2).
-const minPasswordLength = 8
-
 // setAccess changes one environment's access and reports what it became.
 type setAccess func(ctx context.Context, u apitypes.AccessUpdate) (apitypes.AccessResult, error)
 
@@ -32,14 +29,14 @@ func accessFlow(ctx context.Context, target, mode string, set setAccess) (result
 	return result{prompt: &action{
 		secret: true,
 		input: func(row) (string, string) {
-			return fmt.Sprintf("Password for %s (at least %d characters).\nLeave it empty to generate a three-word password.", target, minPasswordLength), ""
+			return fmt.Sprintf("Password for %s (at least %d characters).\nLeave it empty to generate a three-word password.", target, apitypes.MinPasswordLength), ""
 		},
 		run: func(ctx context.Context, _ row, password string) (result, error) {
 			if password == "" {
 				return applyAccess(ctx, target, apitypes.AccessUpdate{Mode: mode, GeneratePassword: true}, set)
 			}
-			if len([]rune(password)) < minPasswordLength {
-				return result{}, apierr.New("password_too_short", "the password needs at least %d characters", minPasswordLength)
+			if e := apitypes.CheckPasswordLength(password); e != nil {
+				return result{}, e
 			}
 			return result{prompt: &action{
 				secret: true,
@@ -92,7 +89,7 @@ func tokenFlow(create func(ctx context.Context, req apitypes.TokenCreateRequest)
 			if err != nil {
 				return result{}, err
 			}
-			production := tokenscope.HasProduction(scopes)
+			production := apitypes.HasProductionScope(scopes)
 			return result{prompt: &action{
 				input: func(row) (string, string) {
 					if production {

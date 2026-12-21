@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
@@ -69,24 +70,26 @@ func (p Policy) Key(projectStableID string) string {
 // policy rows: production → server production default; a PR → its override → the project's preview
 // default → the server preview default.
 func Resolve(d Defaults, rows []db.AccessPolicy, preview int) Policy {
-	find := func(target string, n int) *db.AccessPolicy {
-		for i := range rows {
-			if rows[i].Target == target && rows[i].PreviewNumber == int64(n) {
-				return &rows[i]
-			}
-		}
-		return nil
-	}
 	if preview == 0 {
-		if r := find(TargetProduction, 0); r != nil {
+		if r := findRow(rows, TargetProduction, 0); r != nil {
 			return Policy{Mode: r.Mode, Source: SourceProject, Row: r}
 		}
 		return Policy{Mode: d.Production, Source: SourceServer, serverTarget: TargetProduction}
 	}
-	if r := find(TargetPreview, preview); r != nil {
+	if r := findRow(rows, TargetPreview, preview); r != nil {
 		return Policy{Mode: r.Mode, Source: SourcePreview, Row: r}
 	}
-	return previewDefault(d, find(TargetPreviews, 0))
+	return previewDefault(d, findRow(rows, TargetPreviews, 0))
+}
+
+// findRow returns the row of target (and of PR n for TargetPreview) among rows, or nil.
+func findRow(rows []db.AccessPolicy, target string, n int) *db.AccessPolicy {
+	for i := range rows {
+		if rows[i].Target == target && rows[i].PreviewNumber == int64(n) {
+			return &rows[i]
+		}
+	}
+	return nil
 }
 
 func previewDefault(d Defaults, r *db.AccessPolicy) Policy {
@@ -176,6 +179,15 @@ type Target struct {
 	Preview int    // the PR of a TargetPreview
 }
 
+// policy is the policy the target is bound to, given the project's rows: an environment's effective
+// policy, or for the preview default the policy of a PR without an override.
+func (t Target) policy(d Defaults, rows []db.AccessPolicy) Policy {
+	if t.Kind == TargetPreviews {
+		return previewDefault(d, findRow(rows, TargetPreviews, 0))
+	}
+	return Resolve(d, rows, t.Preview)
+}
+
 // ValidPreview checks the number of a PR policy.
 func ValidPreview(n int64) error {
 	if !apitypes.ValidPreviewNumber(n) {
@@ -187,17 +199,23 @@ func ValidPreview(n int64) error {
 // effective is the policy a target's grants are bound to. For the preview default it is the policy
 // of a PR without an override.
 func (s *Service) effective(ctx context.Context, q *db.Queries, projectID int64, t Target) (Policy, error) {
+	var rows []db.AccessPolicy
 	if t.Kind == TargetPreviews {
 		r, err := q.GetAccessPolicy(ctx, db.GetAccessPolicyParams{ProjectID: projectID, Target: TargetPreviews})
-		if store.IsNotFound(err) {
-			return previewDefault(s.Defaults(), nil), nil
+		switch {
+		case err == nil:
+			rows = append(rows, r)
+		case !store.IsNotFound(err):
+			return Policy{}, err
 		}
+	} else {
+		var err error
+		rows, err = q.ListEnvironmentAccessPolicies(ctx, db.ListEnvironmentAccessPoliciesParams{ProjectID: projectID, PreviewNumber: int64(t.Preview)})
 		if err != nil {
 			return Policy{}, err
 		}
-		return previewDefault(s.Defaults(), &r), nil
 	}
-	return s.Environment(ctx, q, projectID, t.Preview)
+	return t.policy(s.Defaults(), rows), nil
 }
 
 // Apply writes an update in the caller's transaction. Grants of the policy it replaces end in the
@@ -260,13 +278,13 @@ func (s *Service) Apply(ctx context.Context, q *db.Queries, p db.Project, t Targ
 			return err
 		}
 	}
-	attrs := []any{"project", p.Name, "target", t.Kind, "mode", u.Mode, "effective", after.Mode, "by", by}
+	base := []any{"project", p.Name, "target", t.Kind, "by", by}
 	if t.Kind == TargetPreview {
-		attrs = append(attrs, "preview", t.Preview)
+		base = append(base, "preview", t.Preview)
 	}
-	s.Log.Info("access policy changed", attrs...)
+	s.Log.Info("access policy changed", append(slices.Clip(base), "mode", u.Mode, "effective", after.Mode)...)
 	if u.Mode == Password {
-		s.Log.Info("access password set", append(attrs[:6:6], "generated", u.Generated != "", "by", by)...)
+		s.Log.Info("access password set", append(slices.Clip(base), "generated", u.Generated != "")...)
 	}
 	return nil
 }
@@ -313,7 +331,7 @@ func DeletePreviewState(ctx context.Context, q *db.Queries, p db.Project, n int)
 	if _, err := q.DeleteEnvironmentViewerSessions(ctx, db.DeleteEnvironmentViewerSessionsParams{ProjectID: p.ID, PreviewNumber: int64(n)}); err != nil {
 		return err
 	}
-	_, err = q.DeletePreviewDeployTokens(ctx, db.DeletePreviewDeployTokensParams{Forge: p.Forge, ForgeRepoID: p.ForgeRepoID, PreviewNumber: store.Ptr(int64(n))})
+	_, err = q.DeletePreviewProjectTokens(ctx, db.DeletePreviewProjectTokensParams{Forge: p.Forge, ForgeRepoID: p.ForgeRepoID, PreviewNumber: store.Ptr(int64(n))})
 	return err
 }
 
@@ -363,37 +381,16 @@ func (s *Service) GC(ctx context.Context) {
 
 // View describes one target for the API. rows are the project's policy rows.
 func (s *Service) View(rows []db.AccessPolicy, t Target) apitypes.EnvironmentAccess {
-	var row *db.AccessPolicy
-	for i := range rows {
-		if rows[i].Target == t.Kind && rows[i].PreviewNumber == int64(t.Preview) {
-			row = &rows[i]
-		}
-	}
-	var eff Policy
-	switch t.Kind {
-	case TargetPreviews:
-		eff = previewDefault(s.Defaults(), row)
-	case TargetPreview:
-		eff = Resolve(s.Defaults(), rows, t.Preview)
-	default:
-		eff = Resolve(s.Defaults(), rows, 0)
-	}
+	row := findRow(rows, t.Kind, t.Preview)
+	eff := t.policy(s.Defaults(), rows)
 	v := apitypes.EnvironmentAccess{Configured: Inherit, Effective: eff.Mode, Source: eff.Source}
 	if row != nil {
 		v.Configured = row.Mode
-		v.UpdatedAt = tsp(&row.UpdatedAt)
+		v.UpdatedAt = store.TimePtr(&row.UpdatedAt)
 		if row.PendingUntil != nil {
 			v.Pending = true
-			v.PendingExpiresAt = tsp(row.PendingUntil)
+			v.PendingExpiresAt = store.TimePtr(row.PendingUntil)
 		}
 	}
 	return v
-}
-
-func tsp(v *int64) *time.Time {
-	if v == nil {
-		return nil
-	}
-	t := time.Unix(*v, 0).UTC()
-	return &t
 }

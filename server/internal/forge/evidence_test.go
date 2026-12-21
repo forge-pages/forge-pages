@@ -2,6 +2,7 @@ package forge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -136,6 +137,39 @@ func TestGitHubTeamOwnerID(t *testing.T) {
 		}, map[string]int{"/orgs/org/teams/t/repos/org/r": 204})
 		r, err := f.RepoAccess(context.Background(), "tok", User{ID: "7", Username: "u"}, "1")
 		if err != nil || r.ExplicitRead != tt.want {
+			t.Errorf("%s: explicit %v, err %v", tt.name, r.ExplicitRead, err)
+		}
+	}
+}
+
+// Running out of pages is an error, not a denial, unless another check finds access.
+func TestGitHubEvidenceIncomplete(t *testing.T) {
+	repo := `{"id": 1, "name": "r", "full_name": "org/r", "private": false, "visibility": "public",
+		"owner": {"id": 2, "login": "org", "type": "Organization"}, "permissions": {"pull": true}}`
+	full := "["
+	for i := range 100 {
+		if i > 0 {
+			full += ","
+		}
+		full += fmt.Sprintf(`{"id": %d}`, 1000+i)
+	}
+	full += "]"
+	for _, tt := range []struct {
+		name    string
+		teams   string
+		want    bool
+		wantErr error
+	}{
+		{"no other evidence", `[]`, false, ErrEvidenceIncomplete},
+		{"team grant", `[{"slug": "t", "organization": {"id": 2, "login": "org"}}]`, true, nil},
+	} {
+		routes := map[string]string{"/repositories/1": repo, "/user/teams?per_page=100&page=1": tt.teams}
+		for page := 1; page <= maxEvidencePages; page++ {
+			routes[fmt.Sprintf("/user/repos?affiliation=owner,collaborator&per_page=100&page=%d", page)] = full
+		}
+		f := fixture(t, config.ForgeGitHub, routes, map[string]int{"/orgs/org/teams/t/repos/org/r": 204})
+		r, err := f.RepoAccess(context.Background(), "tok", User{ID: "7", Username: "u"}, "1")
+		if !errors.Is(err, tt.wantErr) || (err == nil && r.ExplicitRead != tt.want) {
 			t.Errorf("%s: explicit %v, err %v", tt.name, r.ExplicitRead, err)
 		}
 	}

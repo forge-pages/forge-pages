@@ -1,6 +1,6 @@
 # Production and preview protection implementation plan
 
-**Status — implemented, live provider verification pending.** Ship the nine phases together. The checkboxes track implementation and verification. Current deployments remain public.
+**Status — implemented, live forge verification pending.** Ship the nine phases together. The checkboxes track implementation and verification. Current deployments remain public.
 
 [Protection specification](docs/spec/11-protection.md) · [Environment access decision](docs/adr/0011-environment-access.md) · [Token decision](docs/adr/0012-project-token-scopes.md) · [Operator upgrade](docs/guides/operator.md#protection-upgrade)
 
@@ -54,10 +54,10 @@ Depends on phase 3. Keep integration routes unavailable to production traffic un
 Depends on the shared model and viewer identity from phases 1 and 4.
 
 - [x] Extend repository permission resolution in `server/internal/forge` with `ExplicitRead`. Keep viewer evidence separate from the management cache in `perms`. Keep ordinary permission and anonymous lookup behavior intact. Scope cached evidence to forge, immutable repo and identity. Preserve management aggregation without pooling viewer identities.
-- [ ] Verify actual provider responses and OAuth scopes for GitHub/GHES, GitLab and Forgejo/Gitea. Establish a provider test matrix for owner, direct collaborator, inherited read, write, admin, unrelated public/internal reader and revoked membership. Record any unsupported evidence before release. Never infer membership from visibility.
+- [ ] Verify actual forge responses and OAuth scopes for GitHub/GHES, GitLab and Forgejo/Gitea. Establish a forge test matrix for owner, direct collaborator, inherited read, write, admin, unrelated public/internal reader and revoked membership. Record any unsupported evidence before release. Never infer membership from visibility.
 - [x] Distinguish denial, invalid OAuth credentials and unavailable verification. Cache verified access for at most 60 seconds. Never extend on errors.
 
-**Exit check** — All provider fixtures demonstrate explicit read for collaborators and denial for visibility alone. A permission loss takes effect within 60 seconds. A forge outage after expiry produces 503. Existing management tests still pass.
+**Exit check** — All forge fixtures demonstrate explicit read for collaborators and denial for visibility alone. A permission loss takes effect within 60 seconds. A forge outage after expiry produces 503. Existing management tests still pass.
 
 ## 6. HTTP serving
 
@@ -103,6 +103,6 @@ Depends on every previous phase. Ship one coordinated release.
 
 - Local checks passed for the race-enabled Go suites, embedded Chrome flows, CLI integration, Angular unit tests, production bundle, generated files, lint and formatting. The Docker image included the viewer UI. The end-to-end stack used Caddy, the fake forge and local Forgejo.
 - A loopback-only rehearsal used builds from the pre-change checkout and the implementation. It deployed production and PR 42 for public and private fake repositories, created both legacy token variants, and verified backup contents. The upgrade preserved the four responses. Neither legacy credential granted protected reads. Protection survived restart. Restoring the previous data, configuration and binary reproduced the original site responses.
-- The [provider checklist](docs/guides/forges.md#viewer-sign-in-unreleased) still requires live identity and membership tests. The browser OAuth flow used the fake forge. Local Forgejo deployment tests do not establish viewer membership behavior on hosted instances.
+- The [forge checklist](docs/guides/forges.md#viewer-sign-in-unreleased) still requires live identity and membership tests. The browser OAuth flow used the fake forge. Local Forgejo deployment tests do not establish viewer membership behavior on hosted instances.
 
-**Release gate** — All acceptance checks pass, provider evidence is verified, and the upgrade and rollback procedures have been exercised. Never deploy a partial implementation that accepts a policy without enforcing it.
+**Release gate** — All acceptance checks pass, forge evidence is verified, and the upgrade and rollback procedures have been exercised. Never deploy a partial implementation that accepts a policy without enforcing it.

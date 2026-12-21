@@ -126,7 +126,10 @@ access:
   previews: { default: public } # public or private
   sessions: { password: 7d, oauth: 7d } # how long a viewer stays signed in
   password_attempts: { per_ip_and_policy_per_minute: 5, per_ip_per_minute: 30 }
+  trusted_proxies: [] # reverse proxies in front of the server, e.g. [127.0.0.1]
 ```
+
+Behind a reverse proxy such as Caddy, list its address in `trusted_proxies`. Otherwise every visitor shares the proxy's address for the sign-in limits, and five wrong passwords lock a policy for everyone behind it. Only list proxies you run: the server then trusts their `X-Forwarded-For` header.
 
 A default applies to every environment without its own setting, immediately and without redeploying. Check `git pages project access <project>` for inherited environments before switching a default to `private`. Repository admins can still make their production or previews public or password protected.
 

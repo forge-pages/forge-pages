@@ -189,3 +189,9 @@ func (g *gitlab) RepoAccess(ctx context.Context, token string, u User, id string
 	repo.ExplicitRead = m.AccessLevel >= glReporter && (m.State == "" || m.State == "active")
 	return repo, nil
 }
+
+func (g *gitlab) DisplayName() string { return "GitLab" }
+
+func (g *gitlab) SwitchAccountOptions() []oauth2.AuthCodeOption {
+	return []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "login")}
+}

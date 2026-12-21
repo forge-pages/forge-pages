@@ -14,7 +14,7 @@ import (
 )
 
 func accountViewOf(a db.Account) apitypes.Account {
-	return apitypes.Account{ID: a.ID, Name: a.Name, Role: a.Role, CreatedAt: ts(a.CreatedAt)}
+	return apitypes.Account{ID: a.ID, Name: a.Name, Role: a.Role, CreatedAt: store.Time(a.CreatedAt)}
 }
 
 func identityViewOf(i db.ForgeIdentity) apitypes.Identity {
@@ -69,7 +69,7 @@ func (a *API) unlinkIdentity(r *request) (any, error) {
 func namespaceViewOf(n db.Namespace, names map[int64]string, members []namespaces.Member) apitypes.Namespace {
 	v := apitypes.Namespace{
 		Namespace: n.Forge + "/" + n.Path, Forge: n.Forge, Path: n.Path, ID: n.ForgeNamespaceID, Kind: n.Kind,
-		EnabledBy: n.EnabledBy, EnabledAt: ts(n.EnabledAt), Members: []apitypes.NamespaceMember{},
+		EnabledBy: n.EnabledBy, EnabledAt: store.Time(n.EnabledAt), Members: []apitypes.NamespaceMember{},
 	}
 	if n.EnabledBy != nil {
 		v.EnabledByName = names[*n.EnabledBy]
@@ -77,7 +77,7 @@ func namespaceViewOf(n db.Namespace, names map[int64]string, members []namespace
 	for _, m := range members {
 		v.Members = append(v.Members, apitypes.NamespaceMember{
 			Identity: m.Forge + "/" + m.Username, AccountID: m.AccountID, AccountName: m.AccountName,
-			Status: m.Status, JoinedAt: ts(m.JoinedAt),
+			Status: m.Status, JoinedAt: store.Time(m.JoinedAt),
 		})
 	}
 	return v
@@ -218,8 +218,8 @@ func (a *API) inviteViewOf(i db.Invite, names map[int64]string) apitypes.Invite 
 		return names[*id]
 	}
 	return apitypes.Invite{
-		ID: i.ID, Role: i.Role, Status: status, CreatedBy: i.CreatedBy, CreatedByName: name(i.CreatedBy), CreatedAt: ts(i.CreatedAt),
-		ExpiresAt: ts(i.ExpiresAt), RedeemedAt: tsp(i.RedeemedAt), RedeemedBy: i.RedeemedBy, RedeemedByName: name(i.RedeemedBy),
+		ID: i.ID, Role: i.Role, Status: status, CreatedBy: i.CreatedBy, CreatedByName: name(i.CreatedBy), CreatedAt: store.Time(i.CreatedAt),
+		ExpiresAt: store.Time(i.ExpiresAt), RedeemedAt: store.TimePtr(i.RedeemedAt), RedeemedBy: i.RedeemedBy, RedeemedByName: name(i.RedeemedBy),
 	}
 }
 

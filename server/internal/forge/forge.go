@@ -79,6 +79,10 @@ var ErrNotFound = errors.New("not found on the forge")
 // ErrUnauthorized means the stored forge token is invalid or expired.
 var ErrUnauthorized = errors.New("forge rejected the stored token; log in again")
 
+// ErrEvidenceIncomplete means looking for access evidence stopped at maxEvidencePages without an
+// answer. It is an error, not a denial: the user may still have access.
+var ErrEvidenceIncomplete = errors.New("access evidence spans more pages than are read")
+
 // Forge is one configured forge.
 type Forge interface {
 	Host() string
@@ -87,6 +91,10 @@ type Forge interface {
 	// OAuthConfig returns the OAuth client config. Endpoint.DeviceAuthURL is set when device flow is used.
 	OAuthConfig(redirectURL string) *oauth2.Config
 	DeviceFlow() bool
+	// DisplayName is the forge's product name as people know it, such as "GitHub".
+	DisplayName() string
+	// SwitchAccountOptions make the authorize page let the user pick another account, if it can.
+	SwitchAccountOptions() []oauth2.AuthCodeOption
 
 	CurrentUser(ctx context.Context, token string) (User, error)
 	PersonalNamespace(ctx context.Context, token string, u User) (Namespace, error)
@@ -104,6 +112,24 @@ type Forge interface {
 
 // maxEvidencePages bounds the pages of a paginated list read while looking for access evidence.
 const maxEvidencePages = 10
+
+// anyEvidence runs evidence checks in order until one finds access. An error ends the search, except
+// ErrEvidenceIncomplete, which is returned only if no later check finds access.
+func anyEvidence(checks ...func() (bool, error)) (bool, error) {
+	var incomplete error
+	for _, check := range checks {
+		ok, err := check()
+		switch {
+		case errors.Is(err, ErrEvidenceIncomplete):
+			incomplete = err
+		case err != nil:
+			return false, err
+		case ok:
+			return true, nil
+		}
+	}
+	return false, incomplete
+}
 
 // New creates the client for a forge config.
 func New(cfg config.Forge, client *http.Client) Forge {
@@ -168,40 +194,35 @@ func (e *HTTPError) Error() string { return e.detail }
 
 // get performs an authenticated GET and decodes JSON into out.
 func (b *base) get(ctx context.Context, token, url string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	resp, err := b.do(ctx, token, url)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := b.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("%s: %w", b.cfg.Host, err)
-	}
 	defer func() { _ = resp.Body.Close() }()
-	switch {
-	case resp.StatusCode == http.StatusNotFound:
-		return ErrNotFound
-	case resp.StatusCode == http.StatusUnauthorized:
-		return ErrUnauthorized
-	case resp.StatusCode >= 300:
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return &HTTPError{
-			StatusCode: resp.StatusCode,
-			detail:     fmt.Sprintf("%s API %s: HTTP %d: %s", b.cfg.Host, strings.TrimPrefix(url, b.cfg.APIURL), resp.StatusCode, strings.TrimSpace(string(body))),
-		}
-	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
 }
 
 // exists performs an authenticated GET and reports whether the object exists: true for 2xx, false
 // for 404. The response body is ignored.
 func (b *base) exists(ctx context.Context, token, url string) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	resp, err := b.do(ctx, token, url)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return true, nil
+}
+
+// do performs an authenticated GET. A 2xx response is returned for the caller to read and close;
+// 404 is ErrNotFound, 401 ErrUnauthorized and any other status an *HTTPError.
+func (b *base) do(ctx context.Context, token, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if token != "" {
@@ -209,19 +230,23 @@ func (b *base) exists(ctx context.Context, token, url string) (bool, error) {
 	}
 	resp, err := b.client.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", b.cfg.Host, err)
+		return nil, fmt.Errorf("%s: %w", b.cfg.Host, err)
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	switch {
-	case resp.StatusCode == http.StatusNotFound:
-		return false, nil
-	case resp.StatusCode == http.StatusUnauthorized:
-		return false, ErrUnauthorized
-	case resp.StatusCode >= 300:
-		return false, fmt.Errorf("%s API %s: HTTP %d", b.cfg.Host, strings.TrimPrefix(url, b.cfg.APIURL), resp.StatusCode)
+	if resp.StatusCode < 300 {
+		return resp, nil
 	}
-	return true, nil
+	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case http.StatusNotFound:
+		return nil, ErrNotFound
+	case http.StatusUnauthorized:
+		return nil, ErrUnauthorized
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return nil, &HTTPError{
+		StatusCode: resp.StatusCode,
+		detail:     fmt.Sprintf("%s API %s: HTTP %d: %s", b.cfg.Host, strings.TrimPrefix(url, b.cfg.APIURL), resp.StatusCode, strings.TrimSpace(string(body))),
+	}
 }
 
 // flexID decodes numeric or string IDs.

@@ -865,6 +865,33 @@ func (q *Queries) SetViewerTransactionOAuth(ctx context.Context, arg SetViewerTr
 	return result.RowsAffected()
 }
 
+const trimViewerTransactions = `-- name: TrimViewerTransactions :execrows
+DELETE FROM viewer_transactions
+WHERE viewer_transactions.binding_hash = ?1 AND viewer_transactions.host = ?2
+  AND viewer_transactions.code_hash IS NULL
+  AND viewer_transactions.id NOT IN (
+    SELECT newest.id FROM viewer_transactions AS newest
+    WHERE newest.binding_hash = ?1 AND newest.host = ?2
+    ORDER BY newest.created_at DESC, newest.rowid DESC LIMIT ?3
+  )
+`
+
+type TrimViewerTransactionsParams struct {
+	BindingHash string
+	Host        string
+	Keep        int64
+}
+
+// Keeps a browser's newest pending sign-ins on a site host, so reloading a protected page can't pile
+// them up: older ones beyond keep go, except those that already issued a code.
+func (q *Queries) TrimViewerTransactions(ctx context.Context, arg TrimViewerTransactionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, trimViewerTransactions, arg.BindingHash, arg.Host, arg.Keep)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateViewerIdentityTokens = `-- name: UpdateViewerIdentityTokens :exec
 UPDATE viewer_identities SET access_token = ?, refresh_token = ?, token_expiry = ? WHERE id = ?
 `

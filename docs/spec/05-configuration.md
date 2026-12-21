@@ -157,6 +157,7 @@ access:
   password_attempts:
     per_ip_and_policy_per_minute: 5
     per_ip_per_minute: 30
+  trusted_proxies: [] # IP addresses or CIDR prefixes, e.g. [127.0.0.1, 10.0.0.0/8]
 ```
 
-Only `public` and `private` are valid server defaults. Reject password defaults and allowed-mode lists. Session durations and attempt limits must be positive. Reject access settings in repo config. A server default change applies to all inheriting environments without redeployment.
+Only `public` and `private` are valid server defaults. Reject password defaults and allowed-mode lists. Session durations and attempt limits must be positive. `trusted_proxies` lists the reverse proxies whose `X-Forwarded-For` names the client the sign-in limits count; each entry must be an IP address or CIDR prefix. Empty means the TCP peer is the client. Reject access settings in repo config. A server default change applies to all inheriting environments without redeployment.

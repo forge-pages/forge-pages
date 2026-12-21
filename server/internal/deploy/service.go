@@ -186,7 +186,7 @@ func (s *Service) AuthorizePreviewDelete(ctx context.Context, c Caller, ref stri
 		}
 		if ref == "_" {
 			// PR-bound tokens can exist before a project is registered.
-			if _, err := s.Store.DeletePreviewDeployTokens(ctx, db.DeletePreviewDeployTokensParams{
+			if _, err := s.Store.DeletePreviewProjectTokens(ctx, db.DeletePreviewProjectTokensParams{
 				Forge: repo.Forge, ForgeRepoID: repo.RepoID, PreviewNumber: store.Ptr(int64(n)),
 			}); err != nil {
 				return p, false, err

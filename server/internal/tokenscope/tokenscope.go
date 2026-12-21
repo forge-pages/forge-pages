@@ -35,13 +35,11 @@ func Normalize(scopes []string, preview int64) ([]string, error) {
 			out = append(out, want)
 		}
 	}
-	for _, s := range scopes {
-		if !slices.Contains(apitypes.TokenScopes, s) {
-			return nil, apierr.BadRequest("invalid_scope", "unknown token scope %q", s).
-				WithHint("Scopes: %s", strings.Join(apitypes.TokenScopes, ", "))
-		}
+	if s, ok := apitypes.UnknownTokenScope(scopes); ok {
+		return nil, apierr.BadRequest("invalid_scope", "unknown token scope %q", s).
+			WithHint("Scopes: %s", strings.Join(apitypes.TokenScopes, ", "))
 	}
-	if preview > 0 && (slices.Contains(out, ProductionRead) || slices.Contains(out, ProductionDeploy)) {
+	if preview > 0 && apitypes.HasProductionScope(out) {
 		return nil, apierr.BadRequest("invalid_token_scopes", "a token restricted to one pull/merge request can't have production scopes")
 	}
 	return out, nil

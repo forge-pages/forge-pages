@@ -25,7 +25,7 @@ DELETE FROM deploy_tokens WHERE forge = ? AND forge_repo_id = ?;
 -- name: UpdateRepoDeployTokens :exec
 UPDATE deploy_tokens SET repo_path = ?, namespace_path = ? WHERE forge = ? AND forge_repo_id = ? AND namespace_id = ?;
 
--- name: DeletePreviewDeployTokens :execrows
+-- name: DeletePreviewProjectTokens :execrows
 -- Tokens bound to a pull/merge request end with its preview.
 DELETE FROM deploy_tokens WHERE forge = ? AND forge_repo_id = ? AND preview_number = ?;
 

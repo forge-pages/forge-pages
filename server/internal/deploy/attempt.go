@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"sync/atomic"
 	"time"
 
@@ -145,19 +144,8 @@ func (a *attempt) provision(what string, step func(ctx context.Context) error) e
 }
 
 func (a *attempt) provisionError(what string, err error) error {
-	if a.ctx.Err() != nil {
-		return context.Cause(a.ctx)
-	}
-	if _, ok := apierr.As(err); ok {
-		return err
-	}
 	const hint = "The server keeps trying, but never publishes this upload. Deploy again once it succeeds (git pages project show)."
-	if errors.Is(err, context.DeadlineExceeded) {
-		e := &apierr.Error{Status: http.StatusGatewayTimeout, Code: "tls_timeout", Message: fmt.Sprintf("%s took longer than %s; nothing was published", what, a.s.provisionTimeout())}
-		return e.WithHint("%s", hint)
-	}
-	a.s.Log.Error("provisioning for a deploy", "what", what, "repo", a.repo.Forge+"/"+a.repo.RepoPath, "err", err)
-	return apierr.BadGateway("tls_unavailable", "%s failed; nothing was published", what).WithHint("%s", hint)
+	return a.s.provisionFailure(a.ctx, what, "; nothing was published", hint, a.repo, err)
 }
 
 func (a *attempt) report(stage, message string) {
@@ -185,51 +173,31 @@ func (a *attempt) register() error {
 	if a.preview == 0 {
 		initialName = a.req.Config.Name
 	}
-	checked := ""
-	for {
-		changed := false
-		err := s.Store.Tx(a.ctx, func(q *db.Queries) error {
-			changed = false
-			p, created, err := projects.Ensure(a.ctx, q, a.repo, initialName, s.Now())
-			if err != nil {
-				return err
-			}
-			if created && s.TLS != nil {
-				if p.Name != checked {
-					return uncheckedName(p.Name)
-				}
-				if _, err := q.MarkProjectNamesChecked(a.ctx, db.MarkProjectNamesCheckedParams{StableID: p.StableID, Name: p.Name}); err != nil {
-					return err
-				}
-			}
-			if err := a.authorize(q, p); err != nil {
-				return err
-			}
-			if a.preview > 0 && p.PreviewWildcard == 0 {
-				if p, err = q.RequirePreviewWildcard(a.ctx, p.StableID); err != nil {
-					return err
-				}
-				changed = true
-			}
-			a.stableID = p.StableID
-			return nil
-		})
-		var name uncheckedName
-		if errors.As(err, &name) {
-			checked = string(name)
-			if err := a.provision("checking the DNS records of "+checked, func(ctx context.Context) error { return s.TLS.CheckProject(ctx, checked) }); err != nil {
-				return err
-			}
-			if err := a.namespaceEnabled(a.repo.NamespaceID, a.repo.NamespacePath); err != nil {
-				return err
-			}
-			continue
+	changed := false
+	err := s.ensureChecked(a.ctx, a.repo, initialName, func(q *db.Queries, p db.Project, _ bool) error {
+		changed = false
+		if err := a.authorize(q, p); err != nil {
+			return err
 		}
-		if err == nil && changed && s.TLS != nil {
-			s.TLS.Changed()
+		if a.preview > 0 && p.PreviewWildcard == 0 {
+			var err error
+			if p, err = q.RequirePreviewWildcard(a.ctx, p.StableID); err != nil {
+				return err
+			}
+			changed = true
 		}
-		return a.cause(err)
+		a.stableID = p.StableID
+		return nil
+	}, func(name string) error {
+		if err := a.provision("checking the DNS records of "+name, func(ctx context.Context) error { return s.TLS.CheckProject(ctx, name) }); err != nil {
+			return err
+		}
+		return a.namespaceEnabled(a.repo.NamespaceID, a.repo.NamespacePath)
+	})
+	if err == nil && changed && s.TLS != nil {
+		s.TLS.Changed()
 	}
+	return a.cause(err)
 }
 
 // authorize repeats the checks that can change while a deploy waits, see also Deploy. CI and
@@ -251,14 +219,7 @@ func (a *attempt) authorize(q *db.Queries, p db.Project) error {
 }
 
 func (a *attempt) namespaceEnabled(id, path string) error {
-	ok, err := a.s.Namespaces.Allowed(a.ctx, a.repo.Forge, id, path)
-	if err != nil {
-		return a.cause(err)
-	}
-	if !ok {
-		return namespaceNotEnabled(a.repo.Forge, path)
-	}
-	return nil
+	return a.cause(a.s.requireNamespace(a.ctx, a.repo.Forge, id, path))
 }
 
 // prepare waits until the project's current names, or the one it is renamed to, are covered. It

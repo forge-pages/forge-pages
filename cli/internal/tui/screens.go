@@ -352,7 +352,7 @@ func (m *model) tokensScreen(name string) *screen {
 				key: "d", help: "revoke", needRow: true,
 				confirm: func(r row, _ string) string { return fmt.Sprintf("Revoke project token %s?", r.key) },
 				run: func(ctx context.Context, r row, _ string) (result, error) {
-					t, _ := payload[apitypes.DeployToken](r)
+					t, _ := payload[apitypes.ProjectToken](r)
 					if err := m.api().RevokeToken(ctx, t.ID); err != nil {
 						return result{}, err
 					}

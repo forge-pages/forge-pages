@@ -4,7 +4,6 @@ import {
   ElementRef,
   Injector,
   OnInit,
-  afterNextRender,
   inject,
   signal,
   viewChild,
@@ -19,6 +18,7 @@ import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 
 import { Page } from '../shell/page';
+import { showView } from '../shell/show-view';
 import { BrowserLocation } from '../viewer/browser-location';
 import { ViewerApi, ViewerApiError } from '../viewer/viewer-api';
 import type { ViewerIdentity, ViewerLogoutInfo, ViewerLogoutScope } from '../viewer/viewer-types';
@@ -194,7 +194,8 @@ export class Logout implements OnInit {
 
   private show(view: LogoutView): void {
     this.view.set(view);
-    this.title.setTitle(`${view === 'done' ? 'Signed out' : 'Sign out'} · forge-pages`);
-    afterNextRender(() => this.heading()?.nativeElement.focus(), { injector: this.injector });
+    showView(this.title, view === 'done' ? 'Signed out' : 'Sign out', this.injector, () =>
+      this.heading()?.nativeElement.focus(),
+    );
   }
 }

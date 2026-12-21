@@ -81,7 +81,7 @@ forges:
 
 [Private sites](protection.md) reuse the configured forge application and browser callback, including on instances using device login for the CLI. Configure the existing `/auth/{forge}/callback` on the public server origin. Site hosts and custom domains need no separate OAuth registration. Verify explicit read access with a read-only collaborator as well as an unrelated identity before rollout.
 
-For each configured forge, verify a repository owner, a direct read-only collaborator, an inherited team reader, a writer and an admin can enter. Test unrelated users on public and internal repositories. Remove an existing reader’s grant and repeat after 60 seconds. Keep the site private if a check fails and investigate provider permissions.
+For each configured forge, verify a repository owner, a direct read-only collaborator, an inherited team reader, a writer and an admin can enter. Test unrelated users on public and internal repositories. Remove an existing reader’s grant and repeat after 60 seconds. Keep the site private if a check fails and investigate forge permissions.
 
 - GitHub organization base permissions alone may be insufficient to establish explicit access. Use a direct grant or a team with repository access.
 - GitLab requires at least Reporter access for the membership check.

@@ -29,7 +29,7 @@ func tokenRequestScopes(cmd *cobra.Command, scopes []string, req *apitypes.Token
 	if err := explicitlyEmpty(cmd, "invalid_expiry", "expires"); err != nil {
 		return err
 	}
-	req.Scopes = []string{apitypes.ScopePreviewDeploy}
+	req.Scopes = slices.Clone(apitypes.DefaultTokenScopes)
 	if flags.Changed("scope") {
 		var err error
 		if req.Scopes, err = tokenscope.Parse(scopes); err != nil {
@@ -102,10 +102,10 @@ scopes. To change a token's scopes, create a new one and revoke the old one.`,
 		return apitypes.TokenScopes, cobra.ShellCompDirectiveNoFileComp
 	})
 	cmd.AddCommand(create)
-	cmd.AddCommand(listCmd(g, projectList(list[apitypes.DeployToken]{
+	cmd.AddCommand(listCmd(g, projectList(list[apitypes.ProjectToken]{
 		use: "list <project>", short: "List a repository's project tokens",
 		header: "ID\tSCOPES\tCREATED\tEXPIRES\tLAST USED\tDESCRIPTION",
-		row: func(t apitypes.DeployToken) []string {
+		row: func(t apitypes.ProjectToken) []string {
 			return []string{
 				strconv.FormatInt(t.ID, 10), format.TokenScopes(t), format.Date(t.CreatedAt),
 				format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt), t.Description,

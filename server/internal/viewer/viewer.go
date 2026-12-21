@@ -11,12 +11,11 @@ package viewer
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +25,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
+	"github.com/forge-pages/forge-pages/server/internal/httpjson"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -45,6 +45,11 @@ const (
 	codeTTL          = 60 * time.Second
 	logoutTicketTTL  = 10 * time.Minute
 	maxPendingLogins = 10_000
+	// maxPendingLoginsPerBrowser bounds a browser's pending sign-ins on one site host.
+	maxPendingLoginsPerBrowser = 5
+	// maxLoginStartsPerIP bounds the sign-ins one client IP may start per minute, so no single
+	// client can fill the server-wide maxPendingLogins.
+	maxLoginStartsPerIP = 60
 	// CheckTTL bounds how long forge access evidence is reused (spec 11.3).
 	CheckTTL = 60 * time.Second
 	// retryAfter is suggested when the forge can't be asked.
@@ -70,8 +75,10 @@ type Service struct {
 	HTTPClient *http.Client
 	Tokens     TokenVerifier
 	Limiter    *throttle.Limiter
-	Log        *slog.Logger
-	Now        func() time.Time
+	// LoginStarts limits the sign-ins a client IP starts.
+	LoginStarts *throttle.Limiter
+	Log         *slog.Logger
+	Now         func() time.Time
 
 	checks *ttlcache.Cache[checkKey, bool]
 }
@@ -86,6 +93,9 @@ func New(s Service) *Service {
 	if s.Limiter == nil {
 		a := s.Cfg.Access.PasswordAttempts
 		s.Limiter = throttle.New(a.PerIPAndPolicyPerMinute, a.PerIPPerMinute, s.Now)
+	}
+	if s.LoginStarts == nil {
+		s.LoginStarts = throttle.New(maxLoginStartsPerIP, maxLoginStartsPerIP, s.Now)
 	}
 	return &s
 }
@@ -134,9 +144,6 @@ func (v *Service) maxGrantTTL() time.Duration {
 	return max(v.Cfg.Access.Sessions.Password.D(), v.Cfg.Access.Sessions.OAuth.D())
 }
 
-// siteURL is the URL of a site host, with public_url's port under the base domain.
-func (v *Service) siteURL(host string) string { return v.Cfg.SiteURL(host) }
-
 // csrfToken derives the CSRF token of a central browser cookie.
 func csrfToken(browserToken string) string {
 	return secretbox.Hash("forge-pages viewer csrf\x00" + browserToken)
@@ -167,14 +174,8 @@ func (v *Service) json(h handlerFunc) http.HandlerFunc {
 			v.writeError(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, out)
+		httpjson.Write(w, http.StatusOK, out)
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 // retryable carries a Retry-After value with an error.
@@ -192,45 +193,23 @@ func (v *Service) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		w.Header().Set("Retry-After", seconds(rt.after))
 		err = rt.err
 	}
-	e, ok := apierr.As(err)
-	if !ok {
-		if errors.Is(err, context.Canceled) {
-			return
-		}
-		v.Log.Error("viewer request failed", "path", r.URL.Path, "err", err)
-		e = &apierr.Error{Status: http.StatusInternalServerError, Code: "internal", Message: "internal server error"}
+	e := httpjson.ClientError(v.Log, r, err)
+	if e == nil {
+		return
 	}
 	if e.Status == http.StatusServiceUnavailable && w.Header().Get("Retry-After") == "" {
 		w.Header().Set("Retry-After", retryAfter)
 	}
-	writeJSON(w, e.Status, apitypes.ErrorResponse{Error: e})
+	httpjson.Write(w, e.Status, apitypes.ErrorResponse{Error: e})
 }
 
+// seconds is a Retry-After value: d in whole seconds, rounded up, at least 1.
 func seconds(d time.Duration) string {
-	s := int((d + time.Second - 1) / time.Second)
-	if s < 1 {
-		s = 1
-	}
-	return itoa(s)
+	return strconv.Itoa(max(1, int((d+time.Second-1)/time.Second)))
 }
 
-func itoa(n int) string {
-	b := []byte{}
-	for n > 0 || len(b) == 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	return string(b)
-}
-
-func decode(r *http.Request, out any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 8<<10))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(out); err != nil && !errors.Is(err, io.EOF) {
-		return apierr.BadRequest("invalid_request", "invalid JSON body")
-	}
-	return nil
-}
+// decode reads a viewer request body: these are small.
+func decode(r *http.Request, out any) error { return httpjson.Decode(r, out, 8<<10) }
 
 // requireBrowser returns the central cookie of a state-changing request after checking its CSRF
 // token: the custom header can only come from the viewer UI's own origin.
@@ -271,21 +250,6 @@ func (v *Service) storeBrowser(ctx context.Context, q *db.Queries, token string)
 	return q.UpsertViewerBrowser(ctx, db.UpsertViewerBrowserParams{
 		TokenHash: secretbox.Hash(token), CreatedAt: now.Unix(), ExpiresAt: now.Add(v.maxGrantTTL()).Unix(),
 	})
-}
-
-// forgeName is a forge type's display name.
-func forgeName(typ string) string {
-	switch typ {
-	case config.ForgeGitHub:
-		return "GitHub"
-	case config.ForgeGitLab:
-		return "GitLab"
-	case config.ForgeForgejo:
-		return "Forgejo"
-	case config.ForgeGitea:
-		return "Gitea"
-	}
-	return "the forge"
 }
 
 func (v *Service) forgeConfig(host string) (config.Forge, bool) {

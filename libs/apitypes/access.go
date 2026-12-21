@@ -3,6 +3,9 @@ package apitypes
 import (
 	"slices"
 	"time"
+	"unicode/utf8"
+
+	"github.com/forge-pages/forge-pages/libs/apierr"
 )
 
 // MaxPreviewNumber is the largest PR number that fits a preview hostname.
@@ -26,6 +29,25 @@ const (
 	AccessSourceProject = "project" // the project's production policy or preview default
 	AccessSourcePreview = "preview" // the pull/merge request's own override
 )
+
+// Length limits of an access password (spec 11.2): at least MinPasswordLength characters, at most
+// MaxPasswordBytes bytes.
+const (
+	MinPasswordLength = 8
+	MaxPasswordBytes  = 256
+)
+
+// CheckPasswordLength checks a password against the length limits before it is sent, so clients
+// report them without a round trip. The server checks them again.
+func CheckPasswordLength(pw string) *apierr.Error {
+	if utf8.RuneCountInString(pw) < MinPasswordLength {
+		return apierr.New("password_too_short", "the password needs at least %d characters", MinPasswordLength)
+	}
+	if len(pw) > MaxPasswordBytes {
+		return apierr.New("password_too_long", "the password can have at most %d bytes", MaxPasswordBytes)
+	}
+	return nil
+}
 
 // ConfiguredAccessModes are the values AccessUpdate.Mode accepts.
 var ConfiguredAccessModes = []string{AccessInherit, AccessPublic, AccessPrivate, AccessPassword}
@@ -109,3 +131,19 @@ var TokenScopes = []string{ScopePreviewRead, ScopePreviewDeploy, ScopeProduction
 
 // DefaultTokenScopes are the scopes of a token created without any.
 var DefaultTokenScopes = []string{ScopePreviewDeploy}
+
+// UnknownTokenScope returns the first of scopes that isn't a token scope.
+func UnknownTokenScope(scopes []string) (string, bool) {
+	for _, s := range scopes {
+		if !slices.Contains(TokenScopes, s) {
+			return s, true
+		}
+	}
+	return "", false
+}
+
+// HasProductionScope reports whether scopes include a production scope. A token bound to one
+// pull/merge request can't have one.
+func HasProductionScope(scopes []string) bool {
+	return slices.Contains(scopes, ScopeProductionRead) || slices.Contains(scopes, ScopeProductionDeploy)
+}

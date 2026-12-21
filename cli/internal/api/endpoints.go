@@ -132,13 +132,13 @@ func (c *Client) DeletePreview(ctx context.Context, ref string, n int64) (apityp
 }
 
 // Tokens lists a repository's project tokens.
-func (c *Client) Tokens(ctx context.Context, ref string) ([]apitypes.DeployToken, error) {
-	return get[[]apitypes.DeployToken](ctx, c, apitypes.ProjectTokensPath(ref))
+func (c *Client) Tokens(ctx context.Context, ref string) ([]apitypes.ProjectToken, error) {
+	return get[[]apitypes.ProjectToken](ctx, c, apitypes.ProjectTokensPath(ref))
 }
 
 // CreateToken creates a project token; the result holds the secret, shown only once.
-func (c *Client) CreateToken(ctx context.Context, ref string, req apitypes.TokenCreateRequest) (apitypes.DeployToken, error) {
-	return call[apitypes.DeployToken](ctx, c, http.MethodPost, apitypes.ProjectTokensPath(ref), req)
+func (c *Client) CreateToken(ctx context.Context, ref string, req apitypes.TokenCreateRequest) (apitypes.ProjectToken, error) {
+	return call[apitypes.ProjectToken](ctx, c, http.MethodPost, apitypes.ProjectTokensPath(ref), req)
 }
 
 // RevokeToken revokes a project token.

@@ -153,9 +153,9 @@ type PreviewDeleted struct {
 	Project     string `json:"project,omitempty"`
 }
 
-// DeployToken is a repository's project token (spec 11.5). Token is only set in the response that
+// ProjectToken is a repository's project token (spec 11.5). Token is only set in the response that
 // created it.
-type DeployToken struct {
+type ProjectToken struct {
 	ID          int64    `json:"id"`
 	Repo        string   `json:"repo"` // <host>/<owner>/<repo>
 	Description string   `json:"description,omitempty"`
@@ -169,8 +169,10 @@ type DeployToken struct {
 	Token      string     `json:"token,omitempty"`
 }
 
-// ProjectToken is the name the protection release uses for deploy tokens.
-type ProjectToken = DeployToken
+// DeployToken is the name project tokens had before the protection release.
+//
+// Deprecated: use ProjectToken.
+type DeployToken = ProjectToken
 
 // TokenCreateRequest creates a project token (POST ProjectTokensPath). Without scopes the token gets
 // DefaultTokenScopes. The obsolete allow_production field is rejected even when false.

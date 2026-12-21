@@ -2,9 +2,11 @@ package passwords
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 var cheap = Params{Memory: 64, Time: 1, Threads: 1, KeyLen: 32, SaltLen: 16}
@@ -111,5 +113,27 @@ func TestGenerate(t *testing.T) {
 	}
 	if len(seen) < 199 {
 		t.Fatalf("only %d distinct passphrases in 200", len(seen))
+	}
+}
+
+func TestVerifyBusy(t *testing.T) {
+	hash, err := HashWith(context.Background(), "correct horse", cheap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(d time.Duration) { maxVerifyWait = d }(maxVerifyWait)
+	maxVerifyWait = 10 * time.Millisecond
+	for range maxConcurrent {
+		slots <- struct{}{}
+	}
+	_, err = Verify(context.Background(), hash, "correct horse")
+	for range maxConcurrent {
+		<-slots
+	}
+	if !errors.Is(err, ErrBusy) {
+		t.Fatalf("Verify with every slot taken: %v, want ErrBusy", err)
+	}
+	if ok, err := Verify(context.Background(), hash, "correct horse"); !ok || err != nil {
+		t.Fatalf("Verify once slots are free: %v, %v", ok, err)
 	}
 }

@@ -17,18 +17,26 @@ import (
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
-// minPasswordLength mirrors the server's rule (spec 11.2) so people learn it before a round trip.
-const minPasswordLength = 8
-
-// maxPasswordBytes mirrors the server's limit.
-const maxPasswordBytes = 256
-
 // passwordFlags are how a command gets the password of the one environment it sets to password mode.
 // Passwords are never accepted as arguments: they end up in shell history and process listings.
 type passwordFlags struct {
 	stdin     bool
 	generate  bool
 	plaintext string // a rejected --password value
+}
+
+// passwordHelp explains the password flags in the help of the commands that take them.
+const passwordHelp = `Password mode prompts twice for the password without echo. Use --password-stdin to read it from
+standard input, or --generate-password for a three-word passphrase that is shown once. Setting
+password mode again rotates the password and signs out everyone who used the old one.`
+
+// forMode returns the flags that apply to an environment set to mode: all of them in password mode,
+// otherwise only a rejected --password value, which is reported whatever the mode.
+func (f passwordFlags) forMode(mode string) passwordFlags {
+	if mode == apitypes.AccessPassword {
+		return f
+	}
+	return passwordFlags{plaintext: f.plaintext}
 }
 
 func (f *passwordFlags) register(cmd *cobra.Command) {
@@ -106,19 +114,18 @@ func (g *Globals) accessUpdate(flag, mode, target string, pw *passwordFlags) (*a
 }
 
 func checkPassword(p string) error {
-	if len([]rune(p)) < minPasswordLength {
-		return apierr.New("password_too_short", "the password needs at least %d characters", minPasswordLength).
-			WithHint("Or use --generate-password for a three-word passphrase.")
-	}
-	if len(p) > maxPasswordBytes {
-		return apierr.New("password_too_long", "the password can have at most %d bytes", maxPasswordBytes)
+	if e := apitypes.CheckPasswordLength(p); e != nil {
+		if e.Code == "password_too_short" {
+			return e.WithHint("Or use --generate-password for a three-word passphrase.")
+		}
+		return e
 	}
 	return nil
 }
 
 // readPasswordStdin reads the whole input; one trailing line break (as from echo) is not part of it.
 func readPasswordStdin(r io.Reader) (string, error) {
-	b, err := io.ReadAll(io.LimitReader(r, maxPasswordBytes+3))
+	b, err := io.ReadAll(io.LimitReader(r, apitypes.MaxPasswordBytes+3))
 	if err != nil {
 		return "", fmt.Errorf("reading the password: %w", err)
 	}
