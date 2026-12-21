@@ -331,6 +331,18 @@ func TestProjectShowAccess(t *testing.T) {
 			t.Errorf("access lacks %q:\n%s", want, out)
 		}
 	}
+	// --json keeps the per-PR overrides the human output lists.
+	out, _, err = f.run(runOpts{}, "project", "access", "docs", "--json")
+	var raw struct {
+		Project   string `json:"project"`
+		Overrides []struct {
+			Number int64  `json:"number"`
+			Mode   string `json:"configured"`
+		} `json:"overrides"`
+	}
+	if err != nil || json.Unmarshal([]byte(out), &raw) != nil || raw.Project != "docs" || len(raw.Overrides) != 1 || raw.Overrides[0].Number != 42 || raw.Overrides[0].Mode != "password" {
+		t.Fatalf("access --json: %v\n%s", err, out)
+	}
 	out, _, err = f.run(runOpts{}, "project", "list")
 	if err != nil || !strings.Contains(out, "PRODUCTION ACCESS") || !strings.Contains(out, "private (server default)") {
 		t.Fatalf("list: %q %v", out, err)
