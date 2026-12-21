@@ -33,4 +33,15 @@ make build-server
 dev/check-web-release.sh
 ```
 
+Playwright runs the critical journeys against the embedded build with fakeforge, including axe WCAG 2.2 AA checks, keyboard and focus behavior, reduced motion and the disabled dashboard. Screenshot comparisons cover login, projects, a confirmation dialog, project overview and settings, and accounts at desktop and mobile widths in light and dark themes. Screens with one-time credentials are never captured. Baselines live in `e2e/baselines/<platform>`.
+
+CI runs the suite in the pinned Playwright image. Regenerate Linux baselines in the same image (Docker on any host, emulated amd64 on Apple silicon) after an intended visual change, review the images and commit them. Fonts differ between hosts, so on Linux outside that image compare with `e2e:linux` rather than `make e2e-web`. Update the macOS baselines locally the same way.
+
+```sh
+pnpm --filter web e2e:linux --update-snapshots   # web/e2e/baselines/linux
+pnpm --filter web exec playwright test --update-snapshots   # after make web; web/e2e/baselines/darwin
+```
+
+`pnpm --filter web e2e:dev` checks the live-reload OAuth round trip. It starts fakeforge, a devseed server and `ng serve` on the `make run` and `make web-dev` ports with a separate data directory under `test-results/`, so stop those first.
+
 The release smoke test uses a throwaway data directory and two loopback ports starting at `WEB_CHECK_PORT` (default 18480). It checks the dashboard and deep links with default settings, then disables management and verifies that viewer sign-in remains available.

@@ -9,6 +9,8 @@
     "test": "ng test viewer --watch=false && ng test management --watch=false",
     "start:viewer": "ng serve viewer --port 4201",
     "e2e": "tsc -p tsconfig.e2e.json && playwright test",
+    "e2e:dev": "playwright test --config playwright.dev.config.ts",
+    "e2e:linux": "./e2e-linux.sh",
     "generate:api": "node generate-api.mjs",
     "check:api": "node generate-api.mjs --check"
   },

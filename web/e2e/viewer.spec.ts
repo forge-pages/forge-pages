@@ -1,4 +1,5 @@
 import { expect, test } from './fixture';
+import { expectAccessible } from './axe';
 const logout = '/.forge-pages/logout';
 test.describe('password', () => {
   test.use({ mode: 'password' });
@@ -18,6 +19,7 @@ test.describe('password', () => {
     await expect(body).toContainText('That password is not correct.');
     await expect(password).toBeFocused();
     await expect(password).toHaveAttribute('aria-invalid', 'true');
+    await expectAccessible(page);
     await submit('correct horse battery');
     await expect(page).toHaveURL(site + '/a/?x=1');
     await expect(body).toContainText('page a');
@@ -46,6 +48,7 @@ test.describe('password', () => {
     await page.goto(site + logout);
     await expect(body).toContainText('Sign out of');
     await expect(body).toContainText('docs.pages.localhost');
+    await expectAccessible(page);
     await page.getByText('Sign out of this site').click();
     await expect(body).toContainText('Enter the password');
     await command('anonymous');
@@ -65,9 +68,11 @@ test.describe('private', () => {
     }
     await page.goto(url + '/auth/viewer/?error=oauth_failed');
     await see('This sign-in link has expired');
+    await expectAccessible(page);
     await page.goto(custom + '/?from=test');
     await see('Sign in to continue');
     await see('docs.example.org');
+    await expectAccessible(page);
     await click('Continue with');
     await approve('alice');
     await expect(page).toHaveURL(custom + '/?from=test');
@@ -87,6 +92,7 @@ test.describe('private', () => {
     await approve('dave');
     await see("You can't view this site");
     await see('dave');
+    await expectAccessible(page);
     await expect(body).not.toContainText('acme');
     await click('Use another account');
     await approve('alice');
@@ -96,6 +102,7 @@ test.describe('private', () => {
     await click('Sign out of this site');
     await see('Continue as alice');
     await see('Use another account');
+    await expectAccessible(page);
     await click('Continue as alice');
     await expect(page).toHaveURL(preview + '/');
     await see('pr3');
