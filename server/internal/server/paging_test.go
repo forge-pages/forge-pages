@@ -3,11 +3,11 @@ package server_test
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/forge-pages/forge-pages/dev/fakeforge"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
@@ -60,6 +60,22 @@ func TestCollectionPaging(t *testing.T) {
 	if projects.Total != 1 || projects.Items == nil || len(projects.Items) != 0 {
 		t.Fatalf("beyond the last page: %+v", projects)
 	}
+	// Access granted on the forge reaches the list once the permission cache expires.
+	e.ff.UpdateState(func(s *fakeforge.State) {
+		for i := range s.Repos {
+			if s.Repos[i].Name == "notes" {
+				if s.Repos[i].Permissions == nil {
+					s.Repos[i].Permissions = map[string]string{}
+				}
+				s.Repos[i].Permissions["dave"] = "read"
+			}
+		}
+	})
+	e.clock.Advance(61 * time.Second)
+	e.must(e.call("GET", "/api/v1/projects?q=notes", session["dave"], nil, &projects))
+	if projects.Total != 1 || len(projects.Items) != 1 {
+		t.Fatalf("after the forge granted access: %+v", projects)
+	}
 
 	// Many invites created at the same instant: the ID breaks the tie, in the requested order.
 	const extra = 110
@@ -83,15 +99,7 @@ func TestCollectionPaging(t *testing.T) {
 	e.wantErr(e.call("GET", apitypes.InvitesPath+"?sort=role", alice, nil, nil), 400, "invalid_pagination")
 	e.wantErr(e.call("GET", apitypes.InvitesPath, session["bob"], nil, nil), 403, "admin_required")
 
-	dir := t.TempDir()
-	vars := map[string]string{"XDG_CONFIG_HOME": dir}
-	creds := `{"default":"` + e.url + `","servers":{"` + e.url + `":{"token":"` + alice + `","account":"alice"}}}`
-	if err := os.MkdirAll(filepath.Join(dir, "forge-pages"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "forge-pages", "credentials.json"), []byte(creds), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	vars := e.loggedInVars(alice)
 	ids := func(args ...string) []int64 {
 		t.Helper()
 		out, errOut, err := e.runCLI(vars, append([]string{"invite", "list", "--json"}, args...)...)

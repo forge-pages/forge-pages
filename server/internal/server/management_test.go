@@ -245,3 +245,163 @@ func TestManagementImpactAndRevocation(t *testing.T) {
 		t.Fatal(detail)
 	}
 }
+
+// browserLogin signs user in through the dashboard OAuth flow and returns the browser and the
+// session's CSRF value.
+func browserLogin(t *testing.T, e *env, user string) (*http.Client, string) {
+	t.Helper()
+	e.ff.AutoApprove = user
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+		if req.URL.Path == "/projects" || req.URL.Path == "/login" {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	req, _ := http.NewRequest(http.MethodPost, e.url+"/api/v1/auth/browser", strings.NewReader(`{"forge":"fakeforge","intent":"login"}`))
+	req.Header.Set("Origin", e.url)
+	req.Header.Set("Content-Type", "application/json")
+	var start wire.BrowserStart
+	browserJSON(t, c, req, http.StatusOK, &start)
+	resp, err := c.Get(start.AuthorizationUrl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Location") != "/projects" {
+		t.Fatalf("login of %s ended at %d %q", user, resp.StatusCode, resp.Header.Get("Location"))
+	}
+	req, _ = http.NewRequest(http.MethodGet, e.url+"/api/v1/auth/session", nil)
+	var session wire.BrowserSession
+	browserJSON(t, c, req, http.StatusOK, &session)
+	return c, session.CsrfToken
+}
+
+func browserJSON(t *testing.T, c *http.Client, req *http.Request, want int, out any) {
+	t.Helper()
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != want {
+		t.Fatalf("%s %s: %d %s", req.Method, req.URL.Path, resp.StatusCode, raw)
+	}
+	if out != nil {
+		if err := json.Unmarshal(raw, out); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Simultaneous first logins: exactly one becomes the admin (spec 12.1).
+func TestManagementConcurrentBootstrap(t *testing.T) {
+	e := newEnv(t, "web: { enabled: true }")
+	type started struct {
+		RequestID string `json:"request_id"`
+		UserCode  string `json:"user_code"`
+	}
+	var logins []started
+	for _, user := range []string{"alice", "bob", "carol"} {
+		var s started
+		e.must(e.call("POST", apitypes.LoginStartPath, "", map[string]string{"forge": "fakeforge"}, &s))
+		if err := e.ff.ApproveDevice(s.UserCode, user); err != nil {
+			t.Fatal(err)
+		}
+		logins = append(logins, s)
+	}
+	e.clock.Advance(2 * time.Second)
+	results := make(chan string, len(logins))
+	for _, s := range logins {
+		go func() {
+			resp, err := http.Post(e.url+apitypes.LoginPollPath, "application/json", strings.NewReader(`{"request_id":"`+s.RequestID+`"}`))
+			if err != nil {
+				results <- err.Error()
+				return
+			}
+			defer resp.Body.Close()
+			var poll struct {
+				Status       string `json:"status"`
+				SessionToken string `json:"session_token"`
+				Error        *struct{ Code string }
+			}
+			_ = json.NewDecoder(resp.Body).Decode(&poll)
+			switch {
+			case poll.SessionToken != "":
+				results <- poll.SessionToken
+			case poll.Error != nil:
+				results <- "error:" + poll.Error.Code
+			default:
+				results <- "status:" + poll.Status
+			}
+		}()
+	}
+	var sessions []string
+	for range logins {
+		if r := <-results; !strings.Contains(r, ":") {
+			sessions = append(sessions, r)
+		}
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("%d logins succeeded on an unclaimed server, want 1", len(sessions))
+	}
+	var me apitypes.Me
+	e.must(e.call("GET", apitypes.MePath, sessions[0], nil, &me))
+	var users struct{ Total int }
+	e.must(e.call("GET", apitypes.UsersPath, sessions[0], nil, &users))
+	if me.Account.Role != "admin" || users.Total != 1 {
+		t.Fatalf("role %s, %d accounts", me.Account.Role, users.Total)
+	}
+}
+
+// Browser sessions expire with the CLI's TTL and stay apart from viewer sign-ins. Revoking every
+// session of an account also drops its forge tokens.
+func TestManagementSessionLifetimeAndIsolation(t *testing.T) {
+	e := newEnv(t, "web: { enabled: true }")
+	alice := e.mustLogin("alice", "")
+	var invite apitypes.Invite
+	e.must(e.call("POST", apitypes.InvitesPath, alice, apitypes.InviteCreateRequest{}, &invite))
+	e.mustLogin("bob", invite.Code)
+	browser, _ := browserLogin(t, e, "bob")
+	me := func(c *http.Client, want int) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, e.url+apitypes.MePath, nil)
+		browserJSON(t, c, req, want, nil)
+	}
+	me(browser, http.StatusOK)
+
+	// The management session is no viewer sign-in, and viewer cookies are no management session.
+	req, _ := http.NewRequest(http.MethodGet, e.url+apitypes.ViewerSessionPath, nil)
+	var viewer apitypes.ViewerSession
+	browserJSON(t, browser, req, http.StatusOK, &viewer)
+	if len(viewer.Identities) != 0 {
+		t.Fatalf("management login signed in to the viewer: %+v", viewer.Identities)
+	}
+	origin, _ := url.Parse(e.url)
+	viewerOnly, _ := cookiejar.New(nil)
+	for _, c := range browser.Jar.Cookies(origin) {
+		if !strings.Contains(c.Name, "management") {
+			viewerOnly.SetCookies(origin, []*http.Cookie{c})
+		}
+	}
+	me(&http.Client{Jar: viewerOnly}, http.StatusUnauthorized)
+
+	// Revoking every session of bob ends the browser session and drops his forge tokens.
+	var users wire.UserPage
+	e.must(e.call("GET", apitypes.UsersPath+"?q=bob", alice, nil, &users))
+	bob := users.Items[0]
+	e.must(e.call("DELETE", apitypes.UserPath(bob.Id)+"/sessions", alice, nil, nil))
+	me(browser, http.StatusUnauthorized)
+	e.must(e.call("GET", apitypes.UsersPath+"?q=bob", alice, nil, &users))
+	if users.Items[0].Identities[0].LoggedIn {
+		t.Fatal("forge token kept after revoking every session")
+	}
+
+	// A new browser session expires after the session TTL, like a CLI session.
+	browser, _ = browserLogin(t, e, "bob")
+	cli := e.mustLogin("bob", "")
+	e.clock.Advance(e.cfg.Sessions.TTL.D() + time.Minute)
+	me(browser, http.StatusUnauthorized)
+	e.wantErr(e.call("GET", apitypes.MePath, cli, nil, nil), 401, "session_invalid")
+}
