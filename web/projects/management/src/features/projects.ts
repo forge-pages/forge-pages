@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -7,7 +7,9 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
 import { State, message } from '../core/state';
 import { List, listing } from '../core/list';
-import { Access, credentials, Register, warning } from './access';
+import { Access, credentials, passwordFields, Register, warning } from './access';
+import { applyServerErrors, Fields, fieldId } from '../core/forms';
+import { FormField, form, pattern, required } from '@angular/forms/signals';
 import { Tokens } from './tokens';
 
 @Component({
@@ -92,7 +94,10 @@ class Projects {
   );
 }
 
-@Component({ imports: [RouterLink, HlmButton, HlmInput, DatePipe, List, Access, Tokens], templateUrl: 'project.html' })
+@Component({
+  imports: [RouterLink, HlmButton, HlmInput, DatePipe, List, Access, Tokens, FormField, Fields],
+  templateUrl: 'project.html',
+})
 class Project {
   readonly s = inject(State);
   readonly route = inject(ActivatedRoute);
@@ -152,7 +157,21 @@ class Project {
   readonly prod = viewChild<Access>('prod');
   readonly preview = viewChild<Access>('preview');
   readonly pr = viewChild<Access>('pr');
-  readonly number = signal(0);
+  // Per-project edit state; the component is reused when only :project changes.
+  readonly prModel = signal({ number: '' });
+  readonly prFields = form(this.prModel, (p) =>
+    pattern(p.number, /^[1-9]\d{0,9}$/, { message: 'Enter a pull or merge request number.' }),
+  );
+  readonly number = computed(() => Number(this.prModel().number) || 0);
+  readonly settingsModel = linkedSignal(() => ({ branch: this.project.data()?.production_branch ?? '' }));
+  readonly settingsFields = form(this.settingsModel, (p) =>
+    required(p.branch, { message: 'Enter a production branch.' }),
+  );
+  readonly ids = { branch: fieldId('branch'), number: fieldId('pr') };
+  readonly resetOnProject = effect(() => {
+    this.name();
+    untracked(() => this.prModel.set({ number: '' }));
+  });
   readonly override = this.s.query(
     () => ['override', this.name(), this.number()],
     () =>
@@ -190,7 +209,7 @@ class Project {
     const a = this.active.data();
     if (
       await this.s.confirm(
-        'Roll back production?',
+        'Roll back ' + this.name() + ' production?',
         'Current #' +
           (a?.id ?? 'none') +
           ' ' +
@@ -223,31 +242,41 @@ class Project {
         () => void this.s.router.navigate(['/projects']),
       );
   }
-  async save(branch: string) {
+  async save() {
     const prod = this.prod()!,
-      preview = this.preview()!;
+      preview = this.preview()!,
+      branch = this.settingsModel().branch.trim();
     if (
       (prod.value() || preview.value()) &&
       !(await this.s.confirm(
-        'Change protection?',
+        'Change protection for ' + this.name() + '?',
         warning +
           ' Applies to production and existing previews following the changed defaults. Explicit PR overrides are exempt.',
       ))
     )
       return;
     const body = { production_branch: branch, production_access: prod.value(), preview_access: preview.value() };
+    const fields = { ...passwordFields(prod, preview), invalid_branch: this.settingsFields.branch };
     prod.clearSecrets();
     preview.clearSecrets();
-    this.s.write(this.s.api.patch('/api/v1/projects/{p}', { params: { path: this.path() }, body }), (v) => {
-      prod.clear();
-      preview.clear();
-      credentials(this.s, v);
-    });
+    this.s.write(
+      this.s.api.patch('/api/v1/projects/{p}', { params: { path: this.path() }, body }),
+      (v) => {
+        prod.clear();
+        preview.clear();
+        credentials(this.s, v);
+      },
+      (e) => applyServerErrors(e, fields),
+    );
   }
   async protect() {
     const n = this.number(),
       body = this.pr()?.value();
-    if (body && (await this.s.confirm('Update PR ' + n + '?', warning + ' Inherit removes this override.'))) {
+    if (
+      body &&
+      (await this.s.confirm('Update PR ' + n + ' of ' + this.name() + '?', warning + ' Inherit removes this override.'))
+    ) {
+      const fields = { ...passwordFields(this.pr()), invalid_preview: this.prFields.number };
       this.pr()?.clearSecrets();
       this.s.write(
         this.s.api.put('/api/v1/projects/{p}/previews/{n}/access', { params: { path: { ...this.path(), n } }, body }),
@@ -255,11 +284,17 @@ class Project {
           this.pr()?.clear();
           if (v.generated_password) this.s.secrets.set([['PR ' + n + ' password', v.generated_password]]);
         },
+        (e) => applyServerErrors(e, fields),
       );
     }
   }
   async deletePreview(n: number) {
-    if (await this.s.confirm('Delete PR ' + n + ' preview?', 'The site and its access override will be removed.'))
+    if (
+      await this.s.confirm(
+        'Delete PR ' + n + ' preview of ' + this.name() + '?',
+        'The site and its access override will be removed.',
+      )
+    )
       this.s.write(this.s.api.delete('/api/v1/projects/{p}/previews/{n}', { params: { path: { ...this.path(), n } } }));
   }
   recheck(domain: string) {

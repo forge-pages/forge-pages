@@ -49,20 +49,34 @@
     >Repository<input
       hlmInput
       placeholder="host/owner/repository"
-      [value]="model().repo"
-      (input)="fields.repo().value.set($event.target.value)"
+      [formField]="fields.repo"
+      [fpInvalid]="fields.repo"
+      [fpInvalidId]="ids.repo" /><fp-error [field]="fields.repo" [id]="ids.repo"
   /></label>
-  <label>Project name (optional)<input hlmInput [placeholder]="suggested()" [formField]="fields.name" /></label>
+  <label
+    >Project name (optional)<input
+      hlmInput
+      [placeholder]="suggested()"
+      [formField]="fields.name"
+      [fpInvalid]="fields.name"
+      [fpInvalidId]="ids.name" /><fp-error [field]="fields.name" [id]="ids.name"
+  /></label>
   @if (suggested()) {
     <p>
       Expected hostname <code>{{ model().name || suggested() }}.{{ s.info.data()?.base_domain }}</code
       >. If taken, try {{ suggested() }}-{{ model().repo.split('/').at(-2) }}.
     </p>
   }
-  <label>Production branch<input hlmInput [formField]="fields.branch" /></label>
+  <label
+    >Production branch<input
+      hlmInput
+      [formField]="fields.branch"
+      [fpInvalid]="fields.branch"
+      [fpInvalidId]="ids.branch" /><fp-error [field]="fields.branch" [id]="ids.branch"
+  /></label>
   <fp-access #prod label="Production" /><fp-access #preview label="Preview default" />
   <p class="warning">{{ warning }}</p>
-  <button hlmBtn [disabled]="!model().repo || !!prod.error() || !!preview.error()" (click)="register()">
+  <button hlmBtn [disabled]="fields().invalid() || !!prod.error() || !!preview.error()" (click)="register()">
     Register project
   </button>
 </section>

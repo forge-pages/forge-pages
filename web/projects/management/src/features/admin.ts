@@ -1,7 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
 import { DatePipe } from '@angular/common';
-import { FormField, form } from '@angular/forms/signals';
+import { FormField, form, required, validate } from '@angular/forms/signals';
+import { applyServerErrors, Fields, fieldId } from '../core/forms';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
@@ -9,13 +10,19 @@ import { State, message } from '../core/state';
 import { List, listing } from '../core/list';
 
 @Component({
-  imports: [HlmButton, HlmInput, DatePipe, List, FormField],
+  imports: [HlmButton, HlmInput, DatePipe, List, FormField, Fields],
   template: `
     <h1>Invites</h1>
     <section>
-      <label>Expiry duration<input hlmInput [formField]="fields.expires" /></label>
+      <label
+        >Expiry duration<input
+          hlmInput
+          [formField]="fields.expires"
+          [fpInvalid]="fields.expires"
+          [fpInvalidId]="ids.expires" /><fp-error [field]="fields.expires" [id]="ids.expires"
+      /></label>
       <label class="line"><input type="checkbox" [formField]="fields.admin" />Grant administrator access</label>
-      <button hlmBtn (click)="create()">Create invite</button>
+      <button hlmBtn [disabled]="fields().invalid()" (click)="create()">Create invite</button>
     </section>
     <fp-list [list]="list" [page]="invites.data()" [error]="invites.error()">
       @for (i of invites.data()?.items; track i.id) {
@@ -48,20 +55,25 @@ class Invites {
     () => this.s.api.get('/api/v1/invites', { params: { query: this.list.query() } }),
   );
   readonly model = signal({ admin: false, expires: '7d' });
-  readonly fields = form(this.model);
+  readonly fields = form(this.model, (p) => required(p.expires, { message: 'Enter a duration such as 7d.' }));
+  readonly ids = { expires: fieldId('invite-expires') };
   async create() {
     if (this.model().admin && !(await this.s.confirm('Invite an administrator?', 'This grants full instance access.')))
       return;
-    this.s.write(this.s.api.post('/api/v1/invites', { body: this.model() }), (i) => {
-      this.model.set({ admin: false, expires: '7d' });
-      if (!i.code) return;
-      const entries: [string, string][] = [
-        ['Invite code', i.code],
-        ['CLI command', this.s.command() + ' --invite ' + i.code],
-      ];
-      if (i.browser_url) entries.push(['Browser link', i.browser_url]);
-      this.s.secrets.set(entries);
-    });
+    this.s.write(
+      this.s.api.post('/api/v1/invites', { body: this.model() }),
+      (i) => {
+        this.model.set({ admin: false, expires: '7d' });
+        if (!i.code) return;
+        const entries: [string, string][] = [
+          ['Invite code', i.code],
+          ['CLI command', this.s.command() + ' --invite ' + i.code],
+        ];
+        if (i.browser_url) entries.push(['Browser link', i.browser_url]);
+        this.s.secrets.set(entries);
+      },
+      (e) => applyServerErrors(e, { invalid_expiry: this.fields.expires }),
+    );
   }
   async revoke(id: number) {
     if (await this.s.confirm('Revoke invite #' + id + '?', 'This code will stop working.'))
@@ -69,8 +81,45 @@ class Invites {
   }
 }
 
+// Renaming one account; the button follows the field as it is typed.
 @Component({
-  imports: [List, HlmButton, HlmInput],
+  selector: 'fp-rename',
+  imports: [HlmButton, HlmInput, FormField, Fields],
+  host: { style: 'display: block' },
+  template: `
+    <label
+      >Account name<input hlmInput [formField]="fields.name" [fpInvalid]="fields.name" [fpInvalidId]="id" /><fp-error
+        [field]="fields.name"
+        [id]="id"
+    /></label>
+    <div class="line">
+      <button hlmBtn variant="outline" [disabled]="fields().invalid()" (click)="rename()">Rename</button>
+      <ng-content />
+    </div>
+  `,
+})
+class Rename {
+  readonly s = inject(State);
+  readonly account = input.required<Wire['User']>();
+  readonly model = linkedSignal(() => ({ name: this.account().name }));
+  readonly fields = form(this.model, (p) =>
+    validate(p.name, ({ value }) => (value().trim() ? undefined : { kind: 'required', message: 'Enter a name.' })),
+  );
+  readonly id = fieldId('account-name');
+  rename() {
+    this.s.write(
+      this.s.api.patch('/api/v1/users/{id}', {
+        params: { path: { id: this.account().id } },
+        body: { name: this.model().name.trim() },
+      }),
+      () => void this.s.init(),
+      (e) => applyServerErrors(e, { invalid_name: this.fields.name }),
+    );
+  }
+}
+
+@Component({
+  imports: [List, HlmButton, Rename],
   template: `
     <h1>Accounts</h1>
     <fp-list [list]="list" [page]="accounts.data()" [error]="accounts.error()">
@@ -86,11 +135,7 @@ class Invites {
           @if (a.personal_namespaces.length) {
             <p>Personal namespaces · {{ a.personal_namespaces.join(', ') }}</p>
           }
-          <label>Account name<input hlmInput #name [value]="a.name" /></label>
-          <div class="line">
-            <button hlmBtn variant="outline" [disabled]="!name.value.trim()" (click)="rename(a.id, name.value)">
-              Rename
-            </button>
+          <fp-rename [account]="a">
             @if (!last(a)) {
               <button hlmBtn variant="outline" (click)="role(a)">
                 {{ a.role === 'admin' ? 'Demote' : 'Promote' }}
@@ -102,7 +147,7 @@ class Invites {
                 <button hlmBtn variant="destructive" (click)="page.set(1); review.set(a.id)">Review removal</button>
               }
             }
-          </div>
+          </fp-rename>
           @if (review() === a.id) {
             <h3>Removal impact</h3>
             <p>Tokens and sessions are revoked. Personal namespaces can be disabled and groups orphaned.</p>
@@ -154,12 +199,6 @@ class Accounts {
   last(a: Wire['User']) {
     return a.role === 'admin' && this.s.me.data()?.admins === 1;
   }
-  rename(id: number, name: string) {
-    this.s.write(
-      this.s.api.patch('/api/v1/users/{id}', { params: { path: { id } }, body: { name } }),
-      () => void this.s.init(),
-    );
-  }
   async role(a: Wire['User']) {
     const role = a.role === 'admin' ? 'member' : 'admin';
     if (await this.s.confirm('Change role for ' + a.name + ' #' + a.id + '?', 'New role · ' + role))
@@ -196,6 +235,12 @@ class Accounts {
               <a [routerLink]="['/admin/tls', t.hostname]">{{ t.hostname }}</a> · {{ t.state }}
             </h2>
             <p>
+              {{ kinds[t.kind ?? ''] ?? 'Not managed by this server' }}
+              @if (t.project) {
+                · <a [routerLink]="['/projects', t.project, 'domains']">{{ t.project }}</a>
+              }
+            </p>
+            <p>
               Expires {{ (t.expires_at | date: 'medium') || 'unknown' }} · Next attempt
               {{ (t.next_attempt | date: 'medium') || 'unscheduled' }}
             </p>
@@ -215,7 +260,12 @@ class Accounts {
 })
 class TLS {
   readonly s = inject(State);
-  readonly list = listing('hostname', 'state');
+  readonly list = listing('hostname', 'state', 'kind', 'project');
+  readonly kinds: Record<string, string> = {
+    server: 'Server certificate (API host, base domain and production sites)',
+    previews: 'Preview wildcard',
+    domain: 'Custom domain',
+  };
   readonly host = inject(ActivatedRoute).snapshot.paramMap.get('host');
   readonly tls = this.s.query(
     () => ['tls', this.host, this.list.query()],

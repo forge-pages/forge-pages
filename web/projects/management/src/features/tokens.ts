@@ -1,6 +1,7 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormField, form } from '@angular/forms/signals';
+import { FormField, form, pattern, required } from '@angular/forms/signals';
+import { applyServerErrors, Fields, fieldId } from '../core/forms';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
@@ -8,7 +9,7 @@ import { State } from '../core/state';
 import { List, listing } from '../core/list';
 @Component({
   selector: 'fp-tokens',
-  imports: [HlmButton, HlmInput, FormField, List, DatePipe],
+  imports: [HlmButton, HlmInput, FormField, List, DatePipe, Fields],
   template: `
     <h2>Project tokens</h2>
     <fp-list [list]="list" [page]="tokens.data()" [error]="tokens.error()">
@@ -44,8 +45,22 @@ import { List, listing } from '../core/list';
       <h2>{{ old() ? 'Replace token #' + old() : 'Create token' }}</h2>
       <p>Preview deploy includes deletion. When replacing, migrate your pipeline before revoking the old token.</p>
       <label>Description<input hlmInput [formField]="fields.description" /></label>
-      <label>Expiry duration<input hlmInput placeholder="90d or never" [formField]="fields.expires" /></label>
-      <label>Restrict to PR (optional)<input hlmInput inputmode="numeric" [formField]="fields.preview" /></label>
+      <label
+        >Expiry duration<input
+          hlmInput
+          placeholder="90d or never"
+          [formField]="fields.expires"
+          [fpInvalid]="fields.expires"
+          [fpInvalidId]="ids.expires" /><fp-error [field]="fields.expires" [id]="ids.expires"
+      /></label>
+      <label
+        >Restrict to PR (optional)<input
+          hlmInput
+          inputmode="numeric"
+          [formField]="fields.preview"
+          [fpInvalid]="fields.preview"
+          [fpInvalidId]="ids.preview" /><fp-error [field]="fields.preview" [id]="ids.preview"
+      /></label>
       @for (group of ['production', 'preview']; track group) {
         <div class="line">
           <strong>{{ group }}</strong>
@@ -61,7 +76,7 @@ import { List, listing } from '../core/list';
           }
         </div>
       }
-      <button hlmBtn [disabled]="!allowed().length || !validPreview()" (click)="create()">Create token</button>
+      <button hlmBtn [disabled]="!allowed().length || fields().invalid()" (click)="create()">Create token</button>
     </section>
   `,
 })
@@ -77,14 +92,15 @@ export class Tokens {
       }),
   );
   readonly model = signal({ description: '', expires: '90d', preview: '' });
-  readonly fields = form(this.model);
+  readonly fields = form(this.model, (p) => {
+    required(p.expires, { message: 'Enter a duration such as 90d, or never.' });
+    pattern(p.preview, /^([1-9]\d{0,9})?$/, { message: 'Enter a pull or merge request number.' });
+  });
+  readonly ids = { expires: fieldId('expires'), preview: fieldId('preview') };
   readonly scopes = signal(['preview:deploy']);
   readonly old = signal(0);
   allowed() {
     return this.scopes().filter((v) => !this.model().preview || v.startsWith('preview:'));
-  }
-  validPreview() {
-    return !this.model().preview || /^[1-9]\d{0,9}$/.test(this.model().preview);
   }
   toggle(key: string) {
     this.scopes.update((a) => (a.includes(key) ? a.filter((x) => x !== key) : [...a, key]));
@@ -101,7 +117,12 @@ export class Tokens {
     });
   }
   async revoke(t: Wire['ProjectToken']) {
-    if (await this.s.confirm('Revoke token #' + t.id + '?', 'Pipelines using this token will stop working.'))
+    if (
+      await this.s.confirm(
+        'Revoke token #' + t.id + ' of ' + this.project() + '?',
+        'Pipelines using this token will stop working.',
+      )
+    )
       this.s.write(this.s.api.delete('/api/v1/tokens/{id}', { params: { path: { id: t.id } } }));
   }
   create() {
@@ -115,6 +136,11 @@ export class Tokens {
         this.old.set(0);
         if (t.token) this.s.secrets.set([['Project token', t.token]]);
       },
+      (e) =>
+        applyServerErrors(e, {
+          invalid_expiry: this.fields.expires,
+          invalid_preview: this.fields.preview,
+        }),
     );
   }
 }

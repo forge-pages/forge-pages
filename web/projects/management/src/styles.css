@@ -370,3 +370,14 @@ dialog::backdrop {
 :root.dark {
   --destructive: #ffb6a8;
 }
+fp-error {
+  display: contents;
+}
+.field-error {
+  color: var(--destructive);
+  font-size: 13px;
+  font-weight: 500;
+}
+.field-error::before {
+  content: '⚠ ';
+}

@@ -1,16 +1,26 @@
 import { Owner } from './owner';
 import { Component, computed, inject, input, signal, viewChild } from '@angular/core';
-import { FormField, form } from '@angular/forms/signals';
+import { FormField, form, pattern, required, validate } from '@angular/forms/signals';
+import { applyServerErrors, Fields, fieldId } from '../core/forms';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
 import { State } from '../core/state';
 import { List, listing } from '../core/list';
 
+export function passwordLengthError(password: string) {
+  return Array.from(password).length < 8 || new TextEncoder().encode(password).length > 256
+    ? 'Use at least 8 characters and at most 256 bytes.'
+    : '';
+}
 export function passwordError(password: string, repeat: string) {
-  if (Array.from(password).length < 8 || new TextEncoder().encode(password).length > 256)
-    return 'Use at least 8 characters and at most 256 bytes.';
-  return password === repeat ? '' : 'Passwords must match.';
+  return passwordLengthError(password) || (password === repeat ? '' : 'Passwords must match.');
+}
+// Server codes for a rejected password, attached to the password field of the editor that sent one.
+export const passwordCodes = ['password_too_short', 'password_too_long', 'invalid_password', 'password_required'];
+export function passwordFields(...editors: (Access | undefined)[]) {
+  const manual = editors.filter((e) => e?.model().mode === 'password' && !e.model().generate) as Access[];
+  return Object.fromEntries(passwordCodes.map((code) => [code, manual.map((e) => e.fields.password)]));
 }
 export const warning =
   'Public access exposes content even from private repositories. Inheritance may broaden access or remove a password. Changes end affected viewer sessions. Token reads continue.';
@@ -23,7 +33,7 @@ export function credentials(s: State, v: Wire['ProjectWriteResult']) {
 
 @Component({
   selector: 'fp-access',
-  imports: [FormField, HlmInput],
+  imports: [FormField, HlmInput, Fields],
   template: `
     <h3>{{ label() }}</h3>
     @if (current(); as c) {
@@ -54,14 +64,23 @@ export function credentials(s: State, v: Wire['ProjectWriteResult']) {
       >
       @if (!model().generate) {
         <label
-          >New password<input hlmInput type="password" autocomplete="new-password" [formField]="fields.password"
+          >New password<input
+            hlmInput
+            type="password"
+            autocomplete="new-password"
+            [formField]="fields.password"
+            [fpInvalid]="fields.password"
+            [fpInvalidId]="ids.password" /><fp-error [field]="fields.password" [id]="ids.password"
         /></label>
         <label
-          >Repeat password<input hlmInput type="password" autocomplete="new-password" [formField]="fields.repeat"
+          >Repeat password<input
+            hlmInput
+            type="password"
+            autocomplete="new-password"
+            [formField]="fields.repeat"
+            [fpInvalid]="fields.repeat"
+            [fpInvalidId]="ids.repeat" /><fp-error [field]="fields.repeat" [id]="ids.repeat"
         /></label>
-        @if (error()) {
-          <p role="alert">{{ error() }}</p>
-        }
       }
     }
   `,
@@ -70,10 +89,23 @@ export class Access {
   readonly label = input.required<string>();
   readonly current = input<Wire['EnvironmentAccess']>();
   readonly model = signal({ mode: '', generate: true, password: '', repeat: '' });
-  readonly fields = form(this.model);
+  readonly fields = form(this.model, (p) => {
+    validate(p.password, ({ value, valueOf }) => {
+      const message = valueOf(p.mode) === 'password' && !valueOf(p.generate) ? passwordLengthError(value()) : '';
+      return message ? { kind: 'length', message } : undefined;
+    });
+    validate(p.repeat, ({ value, valueOf }) =>
+      valueOf(p.mode) === 'password' && !valueOf(p.generate) && value() !== valueOf(p.password)
+        ? { kind: 'mismatch', message: 'Passwords must match.' }
+        : undefined,
+    );
+  });
+  readonly ids = { password: fieldId('password'), repeat: fieldId('repeat') };
+  // Blocks submission while a manual password is invalid, including a server rejection.
   readonly error = computed(() => {
     const v = this.model();
-    return v.mode === 'password' && !v.generate ? passwordError(v.password, v.repeat) : '';
+    if (v.mode !== 'password' || v.generate) return '';
+    return [...this.fields.password().errors(), ...this.fields.repeat().errors()][0]?.message ?? '';
   });
   value(): Wire['AccessUpdate'] | undefined {
     const { mode, generate, password } = this.model();
@@ -90,7 +122,7 @@ export class Access {
   }
 }
 
-@Component({ imports: [Owner, List, HlmButton, HlmInput, FormField, Access], templateUrl: 'register.html' })
+@Component({ imports: [Owner, List, HlmButton, HlmInput, FormField, Access, Fields], templateUrl: 'register.html' })
 export class Register {
   readonly s = inject(State);
   readonly list = listing('repo', 'forge');
@@ -108,7 +140,12 @@ export class Register {
     () => this.s.api.get('/api/v1/repositories', { params: { query: this.filters() } }),
   );
   readonly model = signal({ repo: '', name: '', branch: 'main' });
-  readonly fields = form(this.model);
+  readonly fields = form(this.model, (p) => {
+    required(p.repo, { message: 'Enter a repository.' });
+    pattern(p.repo, /^\s*[^/\s]+(\/[^/\s]+){2,}\s*$/, { message: 'Use host/owner/repository.' });
+    required(p.branch, { message: 'Enter a production branch.' });
+  });
+  readonly ids = { repo: fieldId('repo'), name: fieldId('name'), branch: fieldId('branch') };
   readonly suggested = computed(() => this.model().repo.split('/').at(-1)?.toLowerCase() ?? '');
   readonly prod = viewChild.required<Access>('prod');
   readonly preview = viewChild.required<Access>('preview');
@@ -133,7 +170,8 @@ export class Register {
     }
   }
   async register() {
-    const { repo, name, branch } = this.model();
+    const { name, branch } = this.model();
+    const repo = this.model().repo.trim();
     if (
       !(await this.s.confirm(
         'Register ' + repo + '?',
@@ -148,13 +186,25 @@ export class Register {
       production_access: this.prod().value(),
       preview_access: this.preview().value(),
     };
+    const fields = {
+      ...passwordFields(this.prod(), this.preview()),
+      invalid_repo: this.fields.repo,
+      project_exists: this.fields.repo,
+      invalid_name: this.fields.name,
+      name_taken: this.fields.name,
+      invalid_branch: this.fields.branch,
+    };
     this.prod().clearSecrets();
     this.preview().clearSecrets();
-    await this.s.write(this.s.api.post('/api/v1/projects', { body }), (v) => {
-      this.prod().clear();
-      this.preview().clear();
-      credentials(this.s, v);
-      void this.s.router.navigate(['/projects', v.name]);
-    });
+    await this.s.write(
+      this.s.api.post('/api/v1/projects', { body }),
+      (v) => {
+        this.prod().clear();
+        this.preview().clear();
+        credentials(this.s, v);
+        void this.s.router.navigate(['/projects', v.name]);
+      },
+      (e) => applyServerErrors(e, fields),
+    );
   }
 }
