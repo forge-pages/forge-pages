@@ -101,6 +101,29 @@ func TestRepositoryDiscovery(t *testing.T) {
 	})
 	want(discover(sessions["bob"], "eligible=true&namespace=fakeforge/acme"), map[string]string{"fakeforge/acme/spa": "eligible"})
 
+	// A transferred repository shows up once, at its new path and in its new namespace.
+	e.ff.UpdateState(func(s *fakeforge.State) {
+		for i := range s.Repos {
+			if s.Repos[i].Name == "spa" {
+				s.Repos[i].Owner = "bob"
+			}
+		}
+	})
+	e.clock.Advance(21 * time.Second)
+	want(discover(sessions["bob"], ""), map[string]string{
+		"fakeforge/acme/docs": "already_registered",
+		"fakeforge/bob/spa":   "eligible",
+		"fakeforge/bob/notes": "eligible",
+	})
+	e.ff.UpdateState(func(s *fakeforge.State) {
+		for i := range s.Repos {
+			if s.Repos[i].Name == "spa" {
+				s.Repos[i].Owner = "acme"
+			}
+		}
+	})
+	e.clock.Advance(21 * time.Second)
+
 	// A second identity on the same forge adds what it sees, without duplicates, and an identity
 	// the forge no longer accepts is reported while the others still answer.
 	if _, err := e.loginAs("carol", "", sessions["bob"]); err != nil {
