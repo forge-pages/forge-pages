@@ -103,7 +103,17 @@ func (m *model) registerAction() action {
 			repo, _ := payload[wire.Repository](r)
 			return "Repository (host/owner/repo)", repo.Repo
 		},
-		run: func(_ context.Context, _ row, repo string) (result, error) {
+		run: func(ctx context.Context, _ row, repo string) (result, error) {
+			info, _ := m.api().ServerInfo(ctx)
+			forges, _ := m.api().Forges(ctx)
+			host, _, _ := strings.Cut(repo, "/")
+			var kind string
+			for _, f := range forges {
+				if f.Host == host {
+					kind = f.Type
+					break
+				}
+			}
 			req := apitypes.ProjectCreateRequest{Repo: repo}
 			return promptStep("Project name (empty for server default)", "", func(name string) (result, error) {
 				req.Name = name
@@ -113,7 +123,7 @@ func (m *model) registerAction() action {
 						req.ProductionAccess = &prod
 						return registrationAccess("previews", func(pre apitypes.AccessUpdate) (result, error) {
 							req.PreviewAccess = &pre
-							return m.confirmRegistration(req)
+							return m.confirmRegistration(req, info.BaseDomain, kind)
 						})
 					})
 				})
@@ -160,10 +170,18 @@ func registrationAccess(label string, next func(apitypes.AccessUpdate) (result, 
 	})
 }
 
-func (m *model) confirmRegistration(req apitypes.ProjectCreateRequest) (result, error) {
+func (m *model) confirmRegistration(req apitypes.ProjectCreateRequest, domain, kind string) (result, error) {
 	return result{prompt: &action{
 		confirm: func(row, string) string {
-			return fmt.Sprintf("Register %s on %s? Production %s, previews %s.", req.Repo, req.ProductionBranch, req.ProductionAccess.Mode, req.PreviewAccess.Mode)
+			name := req.Name
+			if name == "" {
+				parts := strings.Split(req.Repo, "/")
+				name = parts[len(parts)-1]
+			}
+			if domain != "" {
+				name += "." + domain
+			}
+			return fmt.Sprintf("Register %s on %s?\nProposed site %s\nProduction %s, previews %s.", req.Repo, req.ProductionBranch, name, req.ProductionAccess.Mode, req.PreviewAccess.Mode)
 		},
 		run: func(ctx context.Context, _ row, _ string) (result, error) {
 			v, err := m.api().CreateProject(ctx, req)
@@ -173,7 +191,7 @@ func (m *model) confirmRegistration(req apitypes.ProjectCreateRequest) (result, 
 				if len(parts) >= 3 {
 					suggestion = parts[len(parts)-1] + "-" + parts[len(parts)-2]
 				}
-				return promptStep("Name taken. Choose another project name", suggestion, func(value string) (result, error) { req.Name = value; return m.confirmRegistration(req) })
+				return promptStep("Name taken. Choose another project name", suggestion, func(value string) (result, error) { req.Name = value; return m.confirmRegistration(req, domain, kind) })
 			}
 			if err != nil {
 				return result{}, err
@@ -185,7 +203,28 @@ func (m *model) confirmRegistration(req apitypes.ProjectCreateRequest) (result, 
 			if v.PreviewPassword != "" {
 				res.reveal += "\nPreviews: " + v.PreviewPassword
 			}
+			if res.reveal == "" {
+				res.revealTitle = "Set up CI"
+			} else {
+				res.reveal += "\n\n"
+			}
+			res.reveal += registrationGuide(kind, m.api().Server())
 			return res, nil
 		},
 	}}, nil
+}
+
+func registrationGuide(kind, server string) string {
+	var snippet string
+	switch kind {
+	case "github":
+		snippet = "GitHub Actions (grant id-token: write)\n- uses: forge-pages/action@v0\n  with:\n    server: " + server + "\n    dir: dist"
+	case "forgejo", "gitea":
+		snippet = "Mirror the deploy action and store a project token in CI.\n- uses: https://forge.example/org/forge-pages-action@v0\n  with:\n    server: " + server + "\n    dir: dist\n    token: ${{ secrets.FORGE_PAGES_TOKEN }}"
+	case "gitlab":
+		snippet = "GitLab CI (adjust the component path)\ninclude:\n  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.5.0\n    inputs:\n      server: " + server + "\n      dir: dist\n      build_job: build"
+	default:
+		snippet = "Store FORGE_PAGES_TOKEN in CI secrets.\nexport FORGE_PAGES_SERVER=" + server + "\nforge-pages deploy ./dist --production"
+	}
+	return snippet + "\n\nOptional forge-pages.yml example for an SPA\nspa: true\nSee docs/guides/ci.md for complete workflows."
 }

@@ -809,6 +809,7 @@ func TestSessionControlsAndRegistration(t *testing.T) {
 	if !h.c.called("DELETE /api/v1/me/sessions?except_current=true") {
 		t.Fatal("did not revoke other sessions")
 	}
+	h.c.responses["GET /api/v1/server"] = map[string]any{"base_domain": "pages.test"}
 	h.c.responses["GET /api/v1/repositories"] = []map[string]any{{"repo": "fakeforge/acme/site", "eligible": true}}
 	h.c.responses["POST /api/v1/projects"] = apierr.Conflict("name_taken", "name unavailable")
 	h.press("8", "n")
@@ -817,11 +818,15 @@ func TestSessionControlsAndRegistration(t *testing.T) {
 	h.input("inherit").SetValue("password")
 	h.press("enter", "enter")
 	h.input("inherit").SetValue("password")
-	h.press("enter", "enter", "y")
+	h.press("enter", "enter")
+	h.wantView("site.pages.test")
+	h.press("y")
 	h.input("site-acme")
 	h.c.responses["POST /api/v1/projects"] = map[string]any{"name": "site-acme", "production_password": "one", "preview_password": "two"}
-	h.press("enter", "y")
-	h.wantView("Production: one", "Previews: two")
+	h.press("enter")
+	h.wantView("site-acme.pages.test")
+	h.press("y")
+	h.wantView("Production: one", "Previews: two", "forge-pages/action@v0", "server: https://pages.test")
 	body := h.c.body("POST /api/v1/projects")
 	if body["name"] != "site-acme" || body["production_branch"] != "main" || body["repo"] != "fakeforge/acme/site" {
 		t.Fatalf("registration %+v", body)
