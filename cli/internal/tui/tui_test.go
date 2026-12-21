@@ -284,13 +284,84 @@ func TestNamespaceActions(t *testing.T) {
 	h.wantView("Disable fakeforge/acme?")
 	h.press("y")
 	h.wantView("Disabled fakeforge/acme. Its sites keep serving.")
+	// Cascading deletion names the projects you can see and needs the namespace typed.
+	h.c.responses["GET /api/v1/namespace-impact?namespace=fakeforge%2Facme&page_size=100"] = []map[string]any{
+		{"kind": "project", "name": "docs", "action": "disable_deployments_or_delete"},
+	}
 	h.press("D")
-	h.wantView("DELETE all its projects?")
-	h.press("y")
+	h.wantView("DELETE all its projects?", "Projects you can see: docs.", "Type fakeforge/acme to confirm")
+	h.input("").SetValue("fakeforge/acm")
+	h.press("enter")
+	h.wantView("the name doesn't match: nothing was deleted")
+	if h.c.called("DELETE /api/v1/namespaces/fakeforge%2Facme?delete_projects=true") {
+		t.Fatal("deleted after a mistyped name")
+	}
+	h.press("D")
+	h.input("").SetValue("fakeforge/acme")
+	h.press("enter")
 	if !h.c.called("DELETE /api/v1/namespaces/fakeforge%2Facme?delete_projects=true") {
 		t.Fatalf("calls %v", h.c.calls)
 	}
 	h.wantView("Disabled fakeforge/acme and deleted 2 project(s).")
+}
+
+func TestNamespaceIdentityChoice(t *testing.T) {
+	h := newHarness(t, "member")
+	h.m.me.Identities = []apitypes.Identity{{Forge: "fakeforge", Username: "alice"}, {Forge: "fakeforge", Username: "alice-work"}, {Forge: "other", Username: "al"}}
+	h.press("2", "n")
+	h.input("fakeforge/").SetValue("fakeforge/beta")
+	h.press("enter")
+	h.wantView("fakeforge/alice, fakeforge/alice-work")
+	h.input("").SetValue("fakeforge/alice-work")
+	h.press("enter")
+	if b := h.c.body("POST /api/v1/namespaces"); b["namespace"] != "fakeforge/beta" || b["identity"] != "fakeforge/alice-work" {
+		t.Fatalf("enable body %+v", b)
+	}
+
+	// One identity on the forge: nothing to choose.
+	h.m.me.Identities = h.m.me.Identities[1:]
+	delete(h.c.bodies, "POST /api/v1/namespaces")
+	h.press("n")
+	h.input("fakeforge/").SetValue("fakeforge/beta")
+	h.press("enter")
+	if b := h.c.body("POST /api/v1/namespaces"); b["namespace"] != "fakeforge/beta" || b["identity"] != nil {
+		t.Fatalf("enable body %+v", b)
+	}
+}
+
+func TestTypedDeletions(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.c.responses["DELETE /api/v1/projects/docs-acme"] = nil
+	h.press("enter", "D")
+	h.wantView("Delete project docs-acme", "Type docs-acme to confirm")
+	h.input("").SetValue("docs")
+	h.press("enter")
+	if h.c.called("DELETE /api/v1/projects/docs-acme") {
+		t.Fatal("deleted after a mistyped name")
+	}
+	h.press("D")
+	h.input("").SetValue("docs-acme")
+	h.press("enter")
+	if !h.c.called("DELETE /api/v1/projects/docs-acme") {
+		t.Fatalf("calls %v", h.c.calls)
+	}
+	h.wantView("Deleted docs-acme.", "1 Projects")
+
+	// Account removal shows its impact first.
+	h.c.responses["GET /api/v1/users/2/impact?page_size=100"] = []map[string]any{
+		{"kind": "token", "name": "fakeforge/acme/docs #3", "action": "revoke"},
+		{"kind": "namespace", "name": "fakeforge/bob", "action": "disable"},
+		{"kind": "namespace", "name": "fakeforge/acme", "action": "orphan"},
+	}
+	h.c.responses["DELETE /api/v1/users/2"] = nil
+	h.press("4", "j", "D")
+	h.wantView("Remove bob (account 2)?", "Revokes 1 project token(s)", "Disables personal namespace(s) fakeforge/bob.", "fakeforge/acme without members", "Type bob to confirm")
+	h.input("").SetValue("bob")
+	h.press("enter")
+	if !h.c.called("DELETE /api/v1/users/2") {
+		t.Fatalf("calls %v", h.c.calls)
+	}
+	h.wantView("Removed bob.")
 }
 
 func TestNamespaceMembers(t *testing.T) {

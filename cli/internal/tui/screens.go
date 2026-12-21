@@ -32,6 +32,19 @@ func (m *model) rootGroup() *group {
 
 func id(n int64) string { return strconv.FormatInt(n, 10) }
 
+// typedPrompt asks to type a name to confirm a deletion that can't be undone (spec 12.4).
+func typedPrompt(question, name string) string {
+	return question + "\n\nType " + name + " to confirm:"
+}
+
+// matchName checks the name typed into a typedPrompt.
+func matchName(typed, name string) error {
+	if strings.TrimSpace(typed) != name {
+		return errors.New("the name doesn't match: nothing was deleted")
+	}
+	return nil
+}
+
 // fieldRows shows key/value pairs as rows that all carry data.
 func fieldRows(kv [][2]string, url string, data any) []row {
 	rows := make([]row, len(kv))
@@ -168,10 +181,13 @@ func (m *model) overviewScreen(name string) *screen {
 			},
 			{
 				key: "D", help: "delete project",
-				confirm: func(row, string) string {
-					return fmt.Sprintf("Delete project %s with all its deployments, previews and project tokens?\nThe site stops serving immediately.", name)
+				input: func(row) (string, string) {
+					return typedPrompt(fmt.Sprintf("Delete project %s with all its deployments, previews and project tokens?\nThe site stops serving immediately.", name), name), ""
 				},
-				run: func(ctx context.Context, _ row, _ string) (result, error) {
+				run: func(ctx context.Context, _ row, typed string) (result, error) {
+					if err := matchName(typed, name); err != nil {
+						return result{}, err
+					}
 					if err := m.api().DeleteProject(ctx, name); err != nil {
 						return result{}, err
 					}
@@ -659,11 +675,32 @@ func (m *model) namespacesScreen() *screen {
 					if ns == "" || strings.HasSuffix(ns, "/") {
 						return result{status: "Nothing enabled."}, nil
 					}
-					n, err := m.api().EnableNamespace(ctx, ns)
-					if err != nil {
-						return result{}, err
+					enable := func(ctx context.Context, identity string) (result, error) {
+						n, err := m.api().EnableNamespace(ctx, ns, identity)
+						if err != nil {
+							return result{}, err
+						}
+						return result{status: format.EnableMessage(n)}, nil
 					}
-					return result{status: format.EnableMessage(n)}, nil
+					// With several identities on the forge, choose which one joins (spec 12.5).
+					host, _, _ := strings.Cut(ns, "/")
+					var linked []string
+					for _, i := range m.me.Identities {
+						if i.Forge == host {
+							linked = append(linked, i.Forge+"/"+i.Username)
+						}
+					}
+					if len(linked) < 2 {
+						return enable(ctx, "")
+					}
+					return result{prompt: &action{
+						input: func(row) (string, string) {
+							return "Identity to join with (" + strings.Join(linked, ", ") + "); empty for every one that owns " + ns + ":", ""
+						},
+						run: func(ctx context.Context, _ row, identity string) (result, error) {
+							return enable(ctx, strings.TrimSpace(identity))
+						},
+					}}, nil
 				},
 			},
 			{
@@ -686,9 +723,30 @@ func (m *model) namespacesScreen() *screen {
 				},
 			},
 			{
-				key: "D", help: "disable + delete projects", needRow: true, run: disable(true),
-				confirm: func(r row, _ string) string {
-					return fmt.Sprintf("Disable %s and DELETE all its projects?\nTheir sites, previews and deployments are removed. This can't be undone.", r.key)
+				key: "D", help: "disable + delete projects", needRow: true,
+				run: func(ctx context.Context, r row, _ string) (result, error) {
+					impact, err := m.api().NamespaceImpact(ctx, r.key)
+					if err != nil {
+						return result{}, err
+					}
+					var names []string
+					for _, i := range impact {
+						names = append(names, i.Name)
+					}
+					affected := "You can see none of its projects."
+					if len(names) > 0 {
+						affected = fmt.Sprintf("Projects you can see: %s.", strings.Join(names, ", "))
+					}
+					question := fmt.Sprintf("Disable %s and DELETE all its projects?\n%s\nTheir sites, previews and deployments are removed. This can't be undone.", r.key, affected)
+					return result{prompt: &action{
+						input: func(row) (string, string) { return typedPrompt(question, r.key), "" },
+						run: func(ctx context.Context, _ row, typed string) (result, error) {
+							if err := matchName(typed, r.key); err != nil {
+								return result{}, err
+							}
+							return disable(true)(ctx, r, "")
+						},
+					}}, nil
 				},
 			},
 		},
@@ -851,15 +909,25 @@ func (m *model) usersScreen() *screen {
 			},
 			{
 				key: "D", help: "remove account", needRow: true,
-				confirm: func(r row, _ string) string {
-					return fmt.Sprintf("Remove %s?\nTheir sessions and the project tokens they created are revoked, their personal namespaces disabled.", user(r).Name)
-				},
 				run: func(ctx context.Context, r row, _ string) (result, error) {
 					u := user(r)
-					if err := m.api().RemoveUser(ctx, u.ID); err != nil {
+					impact, err := m.api().UserImpact(ctx, u.ID)
+					if err != nil {
 						return result{}, err
 					}
-					return result{status: "Removed " + u.Name + "."}, nil
+					question := fmt.Sprintf("Remove %s (account %d)?\nAll their sessions end. %s", u.Name, u.ID, format.Impact(impact))
+					return result{prompt: &action{
+						input: func(row) (string, string) { return typedPrompt(question, u.Name), "" },
+						run: func(ctx context.Context, _ row, typed string) (result, error) {
+							if err := matchName(typed, u.Name); err != nil {
+								return result{}, err
+							}
+							if err := m.api().RemoveUser(ctx, u.ID); err != nil {
+								return result{}, err
+							}
+							return result{status: "Removed " + u.Name + "."}, nil
+						},
+					}}, nil
 				},
 			},
 		},

@@ -147,6 +147,12 @@ func (c *Client) Deployments(ctx context.Context, ref string) ([]apitypes.Deploy
 	return collect[apitypes.Deployment](ctx, c, request, buildErr)
 }
 
+// Deployment returns one of a project's deployments.
+func (c *Client) Deployment(ctx context.Context, ref string, id int64) (apitypes.Deployment, error) {
+	request, err := wire.NewGetDeploymentRequest(c.server, ref, id)
+	return execute[apitypes.Deployment](ctx, c, request, err)
+}
+
 // Rollback reactivates production deployment id (0: the previous one).
 func (c *Client) Rollback(ctx context.Context, ref string, id int64) (apitypes.RollbackResult, error) {
 	request, err := wire.NewRollbackRequest(c.server, ref, nil, apitypes.RollbackRequest{DeploymentID: id})
@@ -204,9 +210,10 @@ func (c *Client) Namespaces(ctx context.Context) ([]apitypes.Namespace, error) {
 	return collect[apitypes.Namespace](ctx, c, request, buildErr)
 }
 
-// EnableNamespace enables a namespace, or joins it when it's enabled already.
-func (c *Client) EnableNamespace(ctx context.Context, ns string) (apitypes.Namespace, error) {
-	request, err := wire.NewEnableNamespaceRequest(c.server, nil, apitypes.NamespaceEnableRequest{Namespace: ns})
+// EnableNamespace enables a namespace, or joins it when it's enabled already. identity
+// (<host>/<username>) selects which of your owner identities becomes the member; "" adds each.
+func (c *Client) EnableNamespace(ctx context.Context, ns, identity string) (apitypes.Namespace, error) {
+	request, err := wire.NewEnableNamespaceRequest(c.server, nil, apitypes.NamespaceEnableRequest{Namespace: ns, Identity: identity})
 	return execute[apitypes.Namespace](ctx, c, request, err)
 }
 

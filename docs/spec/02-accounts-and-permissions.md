@@ -57,9 +57,9 @@ A namespace is a forge user or organization/group, stored as `(forge host, immut
 
 ### Members
 
-- `namespace enable` on a namespace that's already enabled **joins** it, after the same owner/admin check. Each of your identities on that forge that passes the check becomes a member. There's no admin override: nobody, the operator included, enables or joins an org without proving ownership on the forge.
+- `namespace enable` on a namespace that's already enabled **joins** it, after the same owner/admin check. Each of your identities on that forge that passes the check becomes a member, or only the one named with `--identity <host>/<username>`. There's no admin override: nobody, the operator included, enables or joins an org without proving ownership on the forge.
 - Membership grants **no power over projects**. Those are authorized per repo by the forge (2.4). Members are who can vouch for the namespace on this server, and their tokens are used for background checks such as the daily GitLab path check.
-- Every namespace list shows the members by account name and identity, e.g. `alice (github.com/alice-work)`. A member that no longer verifies as owner/admin on the forge is flagged `⚠ no longer owner` (live check, cached 60 seconds). A member whose token is missing, or whose check failed, is flagged `⚠ unverified`.
+- Namespace lists show each namespace's member count. `git pages namespace member list <ns>` (and the member views of the TUI and dashboard) shows the members by account name and identity, e.g. `alice (github.com/alice-work)`. A member that no longer verifies as owner/admin on the forge is flagged `⚠ no longer owner` (live check, cached 60 seconds). A member whose token is missing, or whose check failed, is flagged `⚠ unverified`.
 - `git pages namespace leave <ns>` ends your identities' memberships (`not_member` if none of them is one). Personal namespaces can't be left (`personal_namespace`); disable them instead. Admins can remove any member: `git pages namespace member remove <ns> <host>/<username>`.
 - `enabled_by` records the first account that enabled the namespace, for display only. Joining doesn't change it.
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/wire"
@@ -100,6 +101,12 @@ func (c *Client) RevokeAll(ctx context.Context, id int64) error {
 
 func (c *Client) UserImpact(ctx context.Context, id int64) ([]wire.Impact, error) {
 	request, buildErr := wire.NewUserImpactRequest(c.server, id, nil)
+	return collect[wire.Impact](ctx, c, request, buildErr)
+}
+
+// NamespaceImpact lists the projects you can see that disabling a namespace affects.
+func (c *Client) NamespaceImpact(ctx context.Context, ns string) ([]wire.Impact, error) {
+	request, buildErr := wire.NewNamespaceImpactRequest(c.server, &wire.NamespaceImpactParams{Namespace: strings.Trim(ns, "/")})
 	return collect[wire.Impact](ctx, c, request, buildErr)
 }
 

@@ -105,8 +105,14 @@ func userCmd(g *Globals) *cobra.Command {
 				return err
 			}
 			name := accountName(cmd, c, id)
-			if err := g.confirm(yes, fmt.Sprintf("Remove %s?", name)); err != nil {
-				return err
+			if !yes {
+				impact, err := c.UserImpact(cmd.Context(), id)
+				if err != nil {
+					return err
+				}
+				if err := g.confirm(false, fmt.Sprintf("Remove %s? %s", name, format.Impact(impact))); err != nil {
+					return err
+				}
 			}
 			if err := c.RemoveUser(cmd.Context(), id); err != nil {
 				return err

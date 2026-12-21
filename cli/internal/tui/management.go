@@ -90,7 +90,7 @@ func (m *model) repositoriesScreen() *screen {
 				if !repo.CanEnable {
 					return result{}, fmt.Errorf("namespace cannot be enabled from this repository")
 				}
-				_, err := m.api().EnableNamespace(ctx, repo.Namespace)
+				_, err := m.api().EnableNamespace(ctx, repo.Namespace, "")
 				return result{status: "Namespace enabled."}, err
 			},
 		}},

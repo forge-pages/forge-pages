@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -129,6 +130,33 @@ func deploymentCmd(g *Globals) *cobra.Command {
 			}
 		},
 	}, projectArg(nil), (*api.Client).Deployments)))
+	cmd.AddCommand(&cobra.Command{
+		Use: "show <project> <deployment-id>", Short: "Show one deployment", Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := intArg(args[1], "deployment id")
+			if err != nil {
+				return err
+			}
+			c, err := g.client(true)
+			if err != nil {
+				return err
+			}
+			d, err := c.Deployment(cmd.Context(), args[0], id)
+			if err != nil {
+				return err
+			}
+			g.emit(d, func(w io.Writer) {
+				fmt.Fprintf(w, "Deployment:   %d\n", d.ID)
+				fmt.Fprintf(w, "Environment:  %s\n", d.Environment)
+				fmt.Fprintf(w, "Status:       %s\n", d.Status)
+				fmt.Fprintf(w, "Commit:       %s\n", cmp.Or(d.CommitSHA, "-"))
+				fmt.Fprintf(w, "Ref:          %s\n", cmp.Or(d.Ref, "-"))
+				fmt.Fprintf(w, "Files:        %d (%s)\n", d.Files, format.Bytes(d.Bytes))
+				fmt.Fprintf(w, "Created:      %s by %s\n", format.Date(d.CreatedAt), cmp.Or(d.CreatedBy, "-"))
+			})
+			return nil
+		},
+	})
 	return cmd
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
 // SHALength is how many characters of a commit SHA are shown.
@@ -367,4 +368,35 @@ func Truncate(s string, width int) string {
 		r = r[:len(r)-1]
 	}
 	return string(r) + "…"
+}
+
+// Impact summarizes what removing an account does to its project tokens and namespaces.
+func Impact(items []wire.Impact) string {
+	tokens := 0
+	byAction := map[string][]string{}
+	for _, i := range items {
+		switch i.Kind {
+		case "token":
+			tokens++
+		case "namespace":
+			byAction[i.Action] = append(byAction[i.Action], i.Name)
+		}
+	}
+	var parts []string
+	if tokens > 0 {
+		parts = append(parts, fmt.Sprintf("Revokes %d project token(s) they created.", tokens))
+	}
+	for _, a := range []struct{ action, text string }{
+		{"disable", "Disables personal namespace(s) %s."},
+		{"orphan", "Leaves %s without members (they keep deploying)."},
+		{"leave", "Ends their membership of %s."},
+	} {
+		if names := byAction[a.action]; len(names) > 0 {
+			parts = append(parts, fmt.Sprintf(a.text, strings.Join(names, ", ")))
+		}
+	}
+	if len(parts) == 0 {
+		return "No project tokens or namespaces are affected."
+	}
+	return strings.Join(parts, " ")
 }
