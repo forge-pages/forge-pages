@@ -1,6 +1,6 @@
 # forge-pages specification
 
-These specifications describe the agreed target architecture. The repository’s `PROTECTION_PLAN.md` tracks pending viewer access and project token changes. For deployed behavior use the guides matching your release. See the [glossary](../../GLOSSARY.md) and [ADRs](../adr/).
+These specifications describe the agreed target architecture. The repository’s `WEB_PLAN.md` tracks the management release. The released 0.5.0 browser UI covers viewer authentication. For deployed behavior use the guides matching your release. See the [glossary](../../GLOSSARY.md) and [management decision](../adr/0013-management-dashboard.md).
 
 | #   | Document                                                 | Covers                                                                     |
 | --- | -------------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -15,3 +15,5 @@ These specifications describe the agreed target architecture. The repository’s
 | 9   | [Roadmap & open questions](09-roadmap.md)                | v1 scope, later work, unresolved items                                     |
 | 10  | [Managed TLS and DNS](10-managed-tls.md)                 | Certificate inventory, DNS authority, reconciliation, recovery             |
 | 11  | [Protection](11-protection.md)                           | Access policies, viewer authentication, project tokens and enforcement     |
+| 12  | [Web management](12-web-management.md)                   | Browser workflows, TUI parity, frontend architecture and verification      |
+| 13  | [API contract](13-api-contract.md)                       | OpenAPI, generated clients, pagination, discovery and migration            |

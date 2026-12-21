@@ -68,8 +68,11 @@ production:
 previews:
   ttl: 14d # without update → deleted
 
+web:
+  enabled: true # management dashboard, dashboard OAuth and management cookies
+
 sessions:
-  ttl: 2160h # 90 days
+  ttl: 2160h # 90 days for each CLI or browser management login
 
 domains:
   recheck_interval: 6h # DNS re-verification of custom domains
@@ -86,6 +89,8 @@ log:
 ```
 
 A forge of `type: fake` exists for development and tests only (the in-repo fake forge).
+
+The proposed `web.enabled` setting controls management only. When false it leaves the text root, CLI browser OAuth and viewer sign-in available. Dashboard access defaults to enabled in the completed release.
 
 There's **no repo allowlist in the server config**. Which repos may deploy is decided by enabled namespaces, which accounts manage through the CLI ([Accounts & permissions](02-accounts-and-permissions.md)).
 

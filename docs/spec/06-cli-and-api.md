@@ -93,35 +93,36 @@ this way.
 **Terminal UI.** `git pages tui` (alias `ui`) is a full-screen view over the same API, for a logged-in
 user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 
-- Top level tabs: Projects, Namespaces, for admins Invites, Users and TLS, and Account (your forge identities).
+- Top level tabs: Projects, Namespaces, for admins Invites, Accounts and TLS, and Account (your forge identities).
 - `enter` on a project opens its tabs: Overview, Deployments, Previews, Tokens, Domains.
 - Actions are the commands above, keyed per screen and shown in the footer:
+  - Projects: `n` registers a project by discovery or manual path. Account includes sessions and revocation. Admins can inspect removal impact and revoke account sessions.
   - Overview shows production and preview TLS status and expiry, and production and preview access with their source and warnings. `b` production branch, `a` production access, `v` preview access, `D` delete project.
   - Deployments: `R` rollback to the selected production deployment.
   - Previews show each preview's access. `a` sets the selected preview's access, `A` any PR number's (also before it deploys), `d` delete.
   - Tokens: `n` new project token (scopes, optional PR, description), `d` revoke.
   - Domains show DNS, TLS state and expiry. `c` checks DNS, `enter` opens details and instance admins can retry TLS with `r`.
   - TLS (instance admins only) lists all certificates. `enter` shows details and `r` retries the selected name.
-  - Namespaces: `n` enable or join (prefilled with the forge host when there's one), `x` leave, `d` disable, `D` disable and delete its projects. The list has a members column with warnings (`⚠ no members`, `⚠ no longer owner`, `⚠ unverified`); `enter` lists the members, where admins remove one with `D`. For admins, the Users tab shows each account's personal namespaces.
+  - Namespaces: `n` enable or join (prefilled with the forge host when there's one), `x` leave, `d` disable, `D` disable and delete its projects. The list has a members column with warnings (`⚠ no members`, `⚠ no longer owner`, `⚠ unverified`); `enter` lists the members, where admins remove one with `D`. For admins, the Accounts tab shows each account's personal namespaces.
   - Invites: `n` member invite, `A` admin invite, `d` revoke.
   - Users: `p` promote, `m` demote, `e` rename, `D` remove.
   - Account: `n` link an identity (shows the device code or opens the browser, then waits; `esc` cancels), `d` unlink.
 - Destructive actions ask for confirmation. New tokens, generated passwords and invite commands are
   shown once, in a dialog. Passwords are typed without echo and asked twice; an empty one is generated.
-- Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` filters the rows, `o` opens the selected URL in
+- Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` searches, `[` and `]` change pages, `o` opens the selected URL in
   the browser, `r` reloads (only `ctrl+r` where `r` retries TLS), `esc` goes back, `?` lists the keys, `q` quits.
 - The TUI only shows what the API returns for the caller. The server enforces permissions as for any
   other client.
 
 ## 6.4 HTTP API (`/api/v1`, JSON)
 
-Auth: `Authorization: Bearer <session token | CI identity token | project token>`. Errors look like `{ "error": { "code": "name_taken", "message": "…", "hint": "…" } }`.
+Use `Authorization: Bearer <session token | CI identity token | project token>` or a [management cookie](08-security.md) on human operations. Explicit Authorization takes precedence. Errors look like `{ "error": { "code": "name_taken", "message": "…", "hint": "…" } }`.
 
 | Method & path                                                                                                                  | Auth                                         | Purpose                                                                                                                                                                                |
 | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /deployments`                                                                                                            | CI token / project token                     | Multipart: `meta` (JSON) + `archive` (tar.gz). Returns `{ url, project, environment, deployment_id }`, or [progress events](#deploy-progress) first.                                   |
 | `DELETE /projects/{p}/previews/{n}`                                                                                            | CI token (same PR) / project token / session | Delete a preview. With a CI or project token, `{p}` may be `_` (the token's repository).                                                                                               |
-| `GET /projects` · `GET /projects/{p}` · `PATCH /projects/{p}` · `DELETE /projects/{p}`                                         | session                                      | Project management.                                                                                                                                                                    |
+| `GET/POST /projects` · `GET /projects/{p}` · `PATCH /projects/{p}` · `DELETE /projects/{p}`                                    | session                                      | Project management.                                                                                                                                                                    |
 | `GET /projects/{p}/deployments` · `POST /projects/{p}/rollback`                                                                | session                                      | History, rollback.                                                                                                                                                                     |
 | `GET /projects/{p}/previews`                                                                                                   | session                                      | List previews.                                                                                                                                                                         |
 | `GET/POST /projects/{p}/tokens` · `DELETE /tokens/{id}`                                                                        | session                                      | Project tokens.                                                                                                                                                                        |
@@ -139,7 +140,7 @@ Auth: `Authorization: Bearer <session token | CI identity token | project token>
 
 `{p}` is a project name or `<host>/<owner>/<repo>`, path-escaped as one segment (`github.com%2Facme%2Fdocs`). Token management also accepts a repository that has no project yet.
 
-**Login.** `POST /auth/device {forge, invite, mode}` starts a login and returns either a device code (`mode: device`: `verification_uri`, `user_code`) or a `browser_url` for the PKCE authorization-code flow. `forge` may be omitted when exactly one forge has login configured. The CLI polls `POST /auth/poll {request_id}` with the ID from the start response. Device logins poll the forge at most once per interval. Browser logins return `confirmation_required` after OAuth, then require the code shown in the browser as `confirmation_code` in the poll body. Starting the login with a session token links the new forge identity to that account. The finished poll returns `linked: true` and the account instead of issuing a new session. Management sessions are never read from cookies.
+**Login.** `POST /auth/device {forge, invite, mode}` starts a login and returns either a device code (`mode: device`: `verification_uri`, `user_code`) or a `browser_url` for the PKCE authorization-code flow. `forge` may be omitted when exactly one forge has login configured. The CLI polls `POST /auth/poll {request_id}` with the ID from the start response. Device logins poll the forge at most once per interval. Browser logins return `confirmation_required` after OAuth, then require the code shown in the browser as `confirmation_code` in the poll body. Starting the login with a session token links the new forge identity to that account. The finished poll returns `linked: true` and the account instead of issuing a new session. CLI device and poll endpoints ignore management cookies. Dashboard OAuth completes directly in the initiating browser.
 
 ### Deploy progress
 
@@ -161,7 +162,7 @@ The private listener provides local TLS diagnostics for `./fp-infra tls status` 
 - `git pages tls retry [hostname]` uses the existing interactive argument picker when omitted, with failed and pending names first. Require an explicit name without a terminal or with JSON output. Quote wildcard arguments in shells. Reject unknown names. A healthy name returns its status without forced issuance. A retry skips the server's own backoff and starts an attempt now, but still honors CA limits and retry times.
 - Both instance commands require a human instance-admin session. TUI actions use the same API and authorization. Never expose private keys, provider secrets or raw ACME payloads.
 
-The management API remains available to a future dashboard. The embedded web UI covers viewer authentication only.
+The CLI, TUI and dashboard share [pagination, session operations, discovery and capabilities](13-api-contract.md). The viewer uses separate authentication routes.
 
 ## Planned access management
 

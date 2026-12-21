@@ -1,6 +1,6 @@
-# Viewer sign-in UI
+# Web applications
 
-The pages visitors of [protected sites](../docs/guides/protection.md) see under `/auth/viewer/` on the server's public URL: password entry, **Continue with <forge>**, account switching, denial, retry and sign-out. Client-rendered Angular with standalone components, Spartan NG (Helm components in `src/libs/ui`) and Tailwind CSS. It follows the system light/dark theme and shows only forge-pages branding.
+In 0.5.0, visitors to [protected sites](../docs/guides/protection.md) use `/auth/viewer/` on the server’s public URL for password entry, **Continue with <forge>**, account switching, denial, retry and sign-out. Client-rendered Angular with standalone components, Spartan NG (Helm components in `src/libs/ui`) and Tailwind CSS. It follows the system light/dark theme and shows only forge-pages branding.
 
 The Go server owns everything that matters for security: transactions, passwords, OAuth, authorization and sessions (`/auth/viewer/api/…`, contract in `libs/apitypes/viewer.go`). This app only calls those endpoints with Angular's `HttpClient` and the `X-Forge-Pages-CSRF` header, and keeps nothing in browser storage.
 
@@ -30,3 +30,9 @@ make test-web     # pnpm --filter web test (Vitest, jsdom)
 ```
 
 Unit tests cover every view of the sign-in and sign-out pages against a fake API. The Go handler tests in `server/internal/viewerui` check the embedded build, caching and headers.
+
+## Planned two-application workspace
+
+The [management specification](../docs/spec/12-web-management.md) defines the target layout. Move this viewer into `projects/viewer` and add `projects/management` in the same Angular CLI workspace. Keep viewer routes, OAuth boundaries, system theme, CSP and the embedded asset contract intact. Share Lyra components, branding, theme primitives and generated [API types](../docs/spec/13-api-contract.md) through `libs/`. Each application supplies its own authentication configuration.
+
+After migration, `make web-dev` serves management and `make web-dev-viewer` serves viewer login. Proxy the respective API and callback routes to `make run`. Build both with `make web`, run unit tests with `make test-web` and browser tests with `make e2e-web`. See the [implementation plan](../WEB_PLAN.md) for the transition.

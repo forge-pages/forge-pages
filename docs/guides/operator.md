@@ -4,6 +4,21 @@
 
 Run one active server using the [Compose stack](../../infrastructure/README.md). Forge Pages handles HTTPS directly.
 
+## Planned dashboard upgrade
+
+Release 0.5.0 uses CLI management. For the [dashboard release](../spec/12-web-management.md), back up the data directory and config, then upgrade the server, CLI (including TUI), scripts and other list consumers together. Follow the [pagination migration](../spec/13-api-contract.md). Verify login, list a second page and check a protected site before opening access. Restore the matching backup and binaries together if rollback is necessary.
+
+Claim an empty instance privately using the public URL or CLI. The first successful management login becomes admin. Configure a second admin for recovery. Keep the existing OAuth callback for each forge. Verify browser redirects and preserve Origin, cookies and Authorization through any proxy.
+
+The completed release enables the dashboard by default. Set `FORGE_PAGES_WEB_ENABLED=false` or use the following server configuration to keep CLI management and the text landing page.
+
+```yaml
+web:
+  enabled: false
+```
+
+This also disables management cookie authentication and web invites. Viewer login and CLI OAuth continue working. Use `sessions.ttl` for both management clients. Revoke existing sessions separately if needed.
+
 ## 1. Prerequisites
 
 - A Linux host with Docker and Compose v2, reachable on ports 80 and 443.

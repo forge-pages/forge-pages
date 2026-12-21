@@ -15,6 +15,10 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 
 > **Status: pre-1.0, implementation in progress.** Expect breaking changes until `1.0.0`. The spec lives in [`docs/spec/`](docs/spec/README.md).
 
+## Management
+
+In 0.5.0 use `git pages tui` or the CLI. The planned [management dashboard](docs/spec/12-web-management.md) brings the same operations to the server URL, including registration before the first deployment. CI still builds and uploads sites. The [API migration](docs/spec/13-api-contract.md) requires upgrading the CLI and server together. The repository tracks implementation in `WEB_PLAN.md`.
+
 ## How it works
 
 The diagram shows the [agreed HTTPS design](docs/spec/10-managed-tls.md). The current implementation still uses Caddy in production. See the [operator upgrade procedure](docs/guides/operator.md#first-upgrade-to-managed-tls) for the transition.

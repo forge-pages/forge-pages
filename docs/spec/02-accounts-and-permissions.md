@@ -11,7 +11,7 @@ Core principle: **forge-pages accounts decide which namespaces may use this serv
 
 ### Bootstrap: first management login wins
 
-If the server has no accounts, the first successful `git pages login` creates an **admin** account ([ADR-0008](../adr/0008-first-login-becomes-admin.md)).
+If the server has no accounts, the first successful dashboard or CLI management login creates an **admin** account ([ADR-0008](../adr/0008-first-login-becomes-admin.md)).
 
 - Until that happens, the server logs a prominent warning on startup and every 10 minutes: `server is unclaimed: the next login becomes admin`.
 - Operators are advised to claim the server before exposing it publicly.
@@ -20,7 +20,7 @@ If the server has no accounts, the first successful `git pages login` creates an
 
 - Admins create invites with `git pages invite create [--expires 7d] [--admin]`. The server returns a code, which the admin hands over out-of-band (chat, email by hand…). The server sends no email.
 - Invites are single-use and expire (default 7 days). Admins can list and revoke them.
-- A new person redeems an invite with `git pages login --invite <code>`. Login without a valid invite fails for unknown forge identities.
+- A new person redeems an invite through a browser invite link or `git pages login --invite <code>`. Login without a valid invite fails for unknown forge identities.
 - An existing account links another forge identity with `git pages link [--forge <host>]` (or `git pages login` while logged in). Linking keeps the current session. To link a second user of the same forge, sign in to the forge as that user when the browser opens (sign out there first, or use a private window).
 - `git pages unlink <host>/<username>` unlinks one of your own identities: you can no longer log in with it, it no longer counts for your permissions, its personal namespace is disabled, and its memberships end, which can orphan an org (2.3). The last identity can't be unlinked (`last_identity`). Admins can't unlink other people's identities; they remove the account instead.
 
@@ -30,6 +30,12 @@ If the server has no accounts, the first successful `git pages login` creates an
 - Removing an account unlinks its forge identities, revokes its sessions and **revokes every project token it created**. As with unlinking, its identities' personal namespaces are disabled and their memberships end. Orgs it enabled **stay enabled**, possibly orphaned (see 2.3).
 - The last admin cannot be demoted or removed.
 
+### Management sessions
+
+CLI and browser logins issue independent sessions with the same absolute `sessions.ttl`. Linking an identity preserves the current session. Activity updates last use without extending expiry. Keep one session across browser tabs. The TUI uses the CLI credential. Logout revokes only the current session. Preserve account cleanup when the last session ends.
+
+Account holders can list and revoke their own sessions or sign out everywhere else. Admins may revoke all sessions of another account without seeing its session list. Revoking sessions leaves project tokens intact. Before removal, show a read-only impact preview with authorized details and aggregate effects. Recheck permissions and last-admin protection at execution.
+
 ## 2.2 Login (human CLI)
 
 `git pages login --server https://pages.example.com [--forge github.com] [--invite CODE]`
@@ -37,8 +43,8 @@ If the server has no accounts, the first successful `git pages login` creates an
 - If the forge supports it, the server uses the **OAuth 2.0 device authorization grant**: the CLI prints a code and URL, and the user approves on the forge. Supported by GitHub (device flow must be enabled in the OAuth app) and GitLab ≥ 17.1.
 - Otherwise (Forgejo, Gitea, older GitLab) it uses **browser login** with OAuth authorization code and PKCE. The browser shows a one-time confirmation code after forge authorization. Paste it into the terminal that started the login to create the session or link the identity. The browser URL and the CLI polling credential are separate.
 - The server then issues its own **session token** (opaque, revocable, default lifetime 90 days). The CLI stores it in `~/.config/forge-pages/credentials.json` (mode 0600), keyed by server URL.
-- The server stores the user's **forge OAuth token** (and refresh token), encrypted at rest, per identity. It uses it only for live permission checks and namespace verification, never to write to the forge. Logging out of an account's last session discards the tokens of all its identities; each identity gets a token back when you log in (or link) with it again. When an identity without a token might have granted an action, the action fails with `forge_token_missing` instead of `forbidden`.
-- OAuth scopes are minimal and read-only where the forge allows: user identity, org/group membership, repository permission lookup.
+- The server stores the user's **forge OAuth token** (and refresh token), encrypted at rest, per identity. It uses these credentials for repository discovery, live permission checks and namespace verification. It never writes to the forge. Logging out of an account's last session discards the tokens of all its identities; each identity gets a token back when you log in (or link) with it again. When an identity without a token might have granted an action, the action fails with `forge_token_missing` instead of `forbidden`.
+- OAuth scopes are minimal and read-only where the forge allows: user identity, org/group membership, repository discovery and permission lookup.
 
 ## 2.3 Namespaces
 

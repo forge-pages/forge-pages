@@ -6,13 +6,15 @@ With base domain `pages.example.com` and repo `github.com/acme/docs`:
 
 | Host                                                         | Serves                                                                                                                         |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `pages.example.com`                                          | The server itself: `/api/v1`, `/auth/*`, and a minimal plain-text landing response                                             |
+| `pages.example.com`                                          | Management routes, `/api/v1`, `/healthz` and `/auth/*`. Text landing page when management UI is disabled                       |
 | `docs.pages.example.com`                                     | Production of the project                                                                                                      |
 | `pr-42.docs.pages.example.com`                               | Preview for PR/MR #42                                                                                                          |
 | `docs.tool.com`                                              | Production, via a verified, TLS-ready custom domain                                                                            |
 | `www.docs.tool.com`                                          | `302` to the same path on the primary custom domain `docs.tool.com`, once both domains are ready                               |
 | `localhost`, an IP, a single-label name (`forge-pages:8080`) | The API in [local HTTP mode](05-configuration.md#local-http-mode) when the host isn't a site. Otherwise port 80 returns `404`. |
 | anything else                                                | `404` (built-in page)                                                                                                          |
+
+Serve [dashboard routes](12-web-management.md) only on the configured public host. Keep site content and custom domains outside both application fallbacks. Unknown API endpoints retain API errors.
 
 Outside local HTTP mode, port 80 only answers ACME challenges and redirects known hosts to HTTPS. It never serves the API or a site.
 

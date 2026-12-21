@@ -8,7 +8,7 @@
 
 An admin can publish a public site with private previews, a writer can share one PR using a password, and a test job can read only that PR. A visitor never needs a management account. Existing sites and credentials keep their behavior on upgrade without manual server configuration. The CLI removes `--allow-production`.
 
-Keep the main server artifact self-contained. No dashboard, SSR, generic identity providers, login-only mode, operator mode restrictions, custom branding or persistent audit database.
+Keep the main server artifact self-contained. This release excludes SSR, generic identity providers, login-only mode, operator mode restrictions, custom branding or persistent audit database.
 
 ## 1. Domain model, configuration and storage
 
