@@ -21,9 +21,11 @@ export function listing<const S extends string>(...sorts: S[]) {
     router = inject(Router);
   const params = toSignal(route.queryParams, { initialValue: route.snapshot.queryParams });
   const query = computed(() => normalize(params(), sorts));
-  function change(key: string, value: string | number) {
+  // Corrections replace the history entry so Back still leaves the list.
+  function change(key: string, value: string | number, replaceUrl = false) {
     void router.navigate([], {
       relativeTo: route,
+      replaceUrl,
       queryParamsHandling: 'merge',
       queryParams: { page: null, [key]: value || null },
     });
@@ -102,7 +104,7 @@ export class List {
     effect(() => {
       const page = this.page();
       if (page && page.page > 1 && (page.page - 1) * page.page_size >= page.total)
-        this.list().change('page', Math.max(1, Math.ceil(page.total / page.page_size)));
+        this.list().change('page', Math.max(1, Math.ceil(page.total / page.page_size)), true);
     });
   }
 }

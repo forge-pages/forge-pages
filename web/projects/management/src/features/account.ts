@@ -95,7 +95,7 @@ class Account {
       )
     )
       this.s.write(this.s.api.delete('/api/v1/me/sessions/{id}', { params: { path: { id: row.id } } }), () => {
-        if (row.current) this.s.end();
+        if (row.current) this.s.end(true);
       });
   }
   async others() {

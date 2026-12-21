@@ -5,7 +5,7 @@ import { ThemeService } from 'dfx-theme';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { Logo } from '@shared/branding/logo';
-import { State } from './state';
+import { ENDED, State } from './state';
 
 @Component({
   selector: 'fp-about',
@@ -133,6 +133,9 @@ export class NotFound {}
             }}
           </p>
         }
+        @if (ended) {
+          <p role="status">Your session ended. Sign in again to continue where you left off.</p>
+        }
         @if (s.invite() === null) {
           <p role="alert">Invalid invitation. Enter the code manually.</p>
         }
@@ -161,6 +164,10 @@ export class NotFound {}
 export class Login {
   readonly s = inject(State);
   readonly error = new URLSearchParams(location.search).get('error');
+  readonly ended = sessionStorage.getItem(ENDED) === '1';
+  constructor() {
+    sessionStorage.removeItem(ENDED);
+  }
 }
 
 @Component({
@@ -182,6 +189,7 @@ export class App {
   readonly palette = viewChild.required<ElementRef<HTMLDialogElement>>('palette');
   readonly confirm = viewChild.required<ElementRef<HTMLDialogElement>>('confirm');
   readonly secret = viewChild.required<ElementRef<HTMLDialogElement>>('secret');
+  private shownConfirmation: unknown;
   readonly toggleButton = viewChild<ElementRef<HTMLButtonElement>>('toggle');
   readonly title = inject(Title);
   readonly filter = signal('');
@@ -249,7 +257,8 @@ export class App {
     // Open dialogs after their content renders so autofocus and the first control receive focus.
     afterRenderEffect(() => {
       const dialog = this.confirm().nativeElement;
-      if (this.s.confirmation()) {
+      this.shownConfirmation = this.s.confirmation();
+      if (this.shownConfirmation) {
         if (!dialog.open) dialog.showModal();
       } else dialog.close();
     });
@@ -269,6 +278,15 @@ export class App {
   toggleNavigation() {
     if (this.narrow.matches) this.drawer.update((v) => !v);
     else this.compact.update((v) => !v);
+  }
+  // A close event can arrive late, after the next confirmation started; only cancel the one that was shown.
+  confirmClosed() {
+    const c = this.s.confirmation();
+    if (c && c === this.shownConfirmation && !this.confirm().nativeElement.open) this.s.answer(false);
+  }
+  keepSecretOpen() {
+    const dialog = this.secret().nativeElement;
+    if (this.s.secrets().length && !dialog.open) dialog.showModal();
   }
   skip() {
     document.getElementById('content')?.focus();

@@ -24,6 +24,9 @@ export const management: HttpInterceptorFn = (req, next) => {
   );
 };
 
+// Marks a reload after the session ended so Login can say why; holds no account data.
+export const ENDED = 'forge-pages.session-ended';
+
 export function inviteFragment(url: URL) {
   if (url.pathname !== '/login' || !url.hash) return '';
   const code = new URLSearchParams(url.hash.slice(1)).get('invite');
@@ -94,13 +97,18 @@ export class State {
       if (!(e instanceof HttpErrorResponse && e.status === 401)) this.notice.set(message(e));
     }
   }
-  end() {
+  // An explicit sign-out opens Login; an expired or replaced session signs in again on the same page.
+  end(signedOut = false) {
     this.session.set(undefined);
     this.cache.clear();
     this.secrets.set([]);
     this.invite.set('');
     this.answer(false);
-    location.replace('/login');
+    if (signedOut) location.replace('/login');
+    else {
+      sessionStorage.setItem(ENDED, '1');
+      location.replace(location.pathname + location.search);
+    }
   }
   query<T>(
     resource: string[] | (() => unknown[]),
@@ -144,11 +152,20 @@ export class State {
       { injector: this.injector },
     );
   }
+  // After a server validation error, focus the first field that reports it.
+  focusInvalid() {
+    this.opener = null;
+    afterNextRender(() => document.querySelector<HTMLElement>('#content [aria-invalid="true"]')?.focus(), {
+      injector: this.injector,
+    });
+  }
   // Secret-bearing requests bypass the mutation cache entirely, including mutation variables.
-  async write<T>(request: Observable<T>, success?: (data: T) => void) {
+  // `toFields` attaches a validation error to form fields (core/forms.ts) and reports whether it did.
+  async write<T>(request: Observable<T>, success?: (data: T) => void, toFields?: (e: unknown) => boolean) {
     if (this.pending()) return;
     const opener = this.opener ?? document.activeElement;
     const session = this.session();
+    let invalidField = false;
     this.pending.set(true);
     this.notice.set('');
     try {
@@ -158,6 +175,11 @@ export class State {
       success?.(data);
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 403) await this.init();
+      if (toFields?.(e)) {
+        this.notice.set('Check the highlighted field.');
+        invalidField = true;
+        return;
+      }
       this.notice.set(
         message(e) +
           (e instanceof HttpErrorResponse && e.status > 0 && e.status < 500
@@ -169,6 +191,7 @@ export class State {
       this.pending.set(false);
       // The credentials dialog restores focus itself when it closes.
       if (this.secrets().length) this.opener = opener;
+      else if (invalidField) this.focusInvalid();
       else this.restoreFocus(opener);
     }
   }
@@ -185,6 +208,6 @@ export class State {
     );
   }
   logout() {
-    return this.write(this.api.post('/api/v1/auth/logout'), () => this.end());
+    return this.write(this.api.post('/api/v1/auth/logout'), () => this.end(true));
   }
 }

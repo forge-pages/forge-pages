@@ -95,7 +95,13 @@
   </nav>
   <button hlmBtn variant="outline" (click)="palette.close()">Close</button>
 </dialog>
-<dialog #confirm aria-labelledby="confirm-title" aria-describedby="confirm-detail" (cancel)="s.answer(false)">
+<dialog
+  #confirm
+  aria-labelledby="confirm-title"
+  aria-describedby="confirm-detail"
+  (cancel)="s.answer(false)"
+  (close)="confirmClosed()"
+>
   @if (s.confirmation(); as c) {
     <h2 id="confirm-title">{{ c.title }}</h2>
     <p id="confirm-detail">{{ c.detail }}</p>
@@ -108,7 +114,15 @@
     </div>
   }
 </dialog>
-<dialog #secret aria-labelledby="credentials" aria-describedby="credentials-detail" (cancel)="$event.preventDefault()">
+<!-- Only the acknowledgement closes it: closedby and the close handler also cover non-cancelable Escape presses. -->
+<dialog
+  #secret
+  closedby="none"
+  aria-labelledby="credentials"
+  aria-describedby="credentials-detail"
+  (cancel)="$event.preventDefault()"
+  (close)="keepSecretOpen()"
+>
   <h2 id="credentials">Save your credentials</h2>
   <p id="credentials-detail">Shown once. If lost, rotate the password or replace and revoke the credential.</p>
   @for (entry of s.secrets(); track entry[0]; let i = $index) {
