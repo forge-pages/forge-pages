@@ -32,6 +32,9 @@ func TestParseDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !c.Web.Enabled {
+		t.Fatal("management dashboard should be enabled by default")
+	}
 	if c.PublicURL != "https://pages.example.com" || c.BaseDomain != "pages.example.com" {
 		t.Fatalf("normalisation: %q %q", c.PublicURL, c.BaseDomain)
 	}
@@ -164,9 +167,13 @@ func TestLoadEnv(t *testing.T) {
 	t.Setenv("FORGE_PAGES_PREVIEWS_TTL", "7d")
 	t.Setenv("FORGE_PAGES_LIMITS_MAX_UPLOAD_SIZE", "1GiB")
 	t.Setenv("FORGE_PAGES_DOMAINS_SERVER_ADDRESSES", "203.0.113.1, 2001:db8::1")
+	t.Setenv("FORGE_PAGES_WEB_ENABLED", "false")
 	c, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if c.Web.Enabled {
+		t.Fatal("FORGE_PAGES_WEB_ENABLED=false should disable management")
 	}
 	f, _ := forgeByHost(c, "github.com")
 	if f.OAuth.ClientID != "Iv1.abc" || f.OAuth.ClientSecret != "fallback" {

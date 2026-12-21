@@ -221,6 +221,7 @@ func Defaults() *Server {
 			MaxPathLength:    1024,
 		},
 	}
+	c.Web.Enabled = true
 	c.OIDC.MaxTokenAge = Duration(10 * time.Minute)
 	c.Production.KeepDeployments = 3
 	c.Previews.TTL = Duration(14 * 24 * time.Hour)
