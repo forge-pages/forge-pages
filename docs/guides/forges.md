@@ -1,6 +1,6 @@
 # Forge setup
 
-The planned [management app](../spec/12-web-management.md) uses the existing forge callback. Test management, CLI and viewer sign-in independently, including linking a second management identity. If repository search is incomplete, enter the full repository path. Registration still checks live permissions.
+The [management app](../spec/12-web-management.md) uses the existing forge callback. Test management, CLI and viewer sign-in independently, including linking a second management identity. If repository search is incomplete, enter the full repository path. Registration still checks live permissions.
 
 forge-pages talks to each forge in two ways:
 

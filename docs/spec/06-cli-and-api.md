@@ -63,6 +63,8 @@ CI detection and outputs:
 
 | Command                                                                                                                                                                                                                                                | Who                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `git pages session list` · `session revoke <id>` · `session revoke-others`                                                                                                                                                                             | signed-in account                                       |
+| `git pages user revoke-sessions <id>`                                                                                                                                                                                                                  | instance admin                                          |
 | `git pages login [--forge <host>] [--invite <code>]`, `logout`, `whoami` · `link [--forge <host>]` · `unlink <host>/<username>`                                                                                                                        | anyone                                                  |
 | `git pages tui` (full-screen terminal UI over the commands below; see below the table)                                                                                                                                                                 | anyone (logged in)                                      |
 | `git pages doctor` (checks PATH, `fp` shadowing, man page, server reachability, login) · `git pages alias install` (creates the `fp` symlink)                                                                                                          | anyone (local only)                                     |
@@ -164,7 +166,7 @@ The private listener provides local TLS diagnostics for `./fp-infra tls status` 
 
 The CLI, TUI and dashboard share [pagination, session operations, discovery and capabilities](13-api-contract.md). The viewer uses separate authentication routes.
 
-## Planned access management
+## Access management
 
 See [protection](11-protection.md) for permissions and [examples](../guides/protection.md) for usage.
 

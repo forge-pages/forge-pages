@@ -1,6 +1,6 @@
 # Web management implementation plan
 
-**Status — planned.** The baseline is 0.5.0. The viewer already ships. Management, contract generation and the client migration below are pending. Use the [specification index](docs/spec/README.md) for target behavior. Check off work only after running the corresponding checks. Each milestone includes tests and hands a working increment to the next. Commands for new targets apply once introduced.
+**Status — implementation in progress.** The baseline is 0.5.0. The viewer already ships. The checkboxes track verification for the coordinated migration. Use the [specification index](docs/spec/README.md) for target behavior. Check off work only after running the corresponding checks. Each milestone includes tests and hands a working increment to the next. Commands for new targets apply once introduced.
 
 Ship the ten milestones in one coordinated minor release. Keep dashboard access off by default until the release checks pass. Preserve viewer login, CLI OAuth and CI uploads throughout. Never ship an intermediate server with incompatible released clients. No compatibility mode for array responses.
 
@@ -105,7 +105,7 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 ## 10. Verify parity and prepare the coordinated release
 
-**After 9** — [browser testing](docs/adr/0018-browser-testing.md), [operator upgrade](docs/guides/operator.md#planned-dashboard-upgrade), [release contract](docs/spec/13-api-contract.md).
+**After 9** — [browser testing](docs/adr/0018-browser-testing.md), [operator upgrade](docs/guides/operator.md#dashboard-upgrade), [release contract](docs/spec/13-api-contract.md).
 
 - [ ] Expand `server/internal/devseed` and `dev/fakeforge` fixtures as needed throughout milestones 4–9. Verify multi-forge, empty and large lists, pending previews, expiring sessions, membership warnings, access variants and TLS failures. Check each management action against the TUI and document evidence for any gap before release.
 - [ ] Require Playwright journeys in CI against embedded builds, including disabled mode, account changes and viewer isolation. Add axe checks, manual keyboard and screen-reader review, reduced motion and selective desktop/mobile light/dark screenshots. Review all WCAG 2.2 AA failures.

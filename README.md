@@ -17,7 +17,7 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 
 ## Management
 
-In 0.5.0 use `git pages tui` or the CLI. The planned [management dashboard](docs/spec/12-web-management.md) brings the same operations to the server URL, including registration before the first deployment. CI still builds and uploads sites. The [API migration](docs/spec/13-api-contract.md) requires upgrading the CLI and server together. The repository tracks implementation in `WEB_PLAN.md`.
+Open the server URL to sign in with a forge, register a project, inspect deployments and manage access. The first management login claims an empty instance. Claim it before exposing the server publicly. Subsequent accounts need an invite. See the [management guide](docs/guides/management.md) for dashboard, CLI and TUI workflows. CI still builds and uploads sites. The [API migration](docs/spec/13-api-contract.md) requires upgrading the CLI and server together. The repository tracks implementation in `WEB_PLAN.md`.
 
 ## How it works
 

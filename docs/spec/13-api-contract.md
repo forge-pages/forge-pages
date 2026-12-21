@@ -27,7 +27,7 @@ GET /api/v1/projects?page=2&page_size=25&sort=name&order=asc&q=blog
 
 ## 13.3 Management operations
 
-The following proposed paths define the implementation baseline relative to `/api/v1`. Apply the [authentication rules](08-security.md) and [account model](02-accounts-and-permissions.md). Retain existing operations unless explicitly changed.
+Paths below are relative to `/api/v1`. Apply the [authentication rules](08-security.md) and [account model](02-accounts-and-permissions.md). Retain existing operations unless explicitly changed.
 
 | Operation                                                                                   | Contract                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -90,7 +90,7 @@ log:
 
 A forge of `type: fake` exists for development and tests only (the in-repo fake forge).
 
-The proposed `web.enabled` setting controls management only. When false it leaves the text root, CLI browser OAuth and viewer sign-in available. Dashboard access defaults to enabled in the completed release.
+The `web.enabled` setting controls management only. When false it leaves the text root, CLI browser OAuth and viewer sign-in available. Dashboard access defaults to enabled in the completed release.
 
 There's **no repo allowlist in the server config**. Which repos may deploy is decided by enabled namespaces, which accounts manage through the CLI ([Accounts & permissions](02-accounts-and-permissions.md)).
 

@@ -1,6 +1,6 @@
 # 12. Web management
 
-Target for the coordinated release after 0.5.0. [ADR-0013](../adr/0013-management-dashboard.md) gives the product boundary. A person can claim an instance, join, manage projects and administer the server from a browser. The dashboard and TUI are first-class clients of the [same management API](13-api-contract.md). Keep management capabilities aligned as they evolve. The CLI and CI still handle uploads, builds in CI and integration workflows.
+[ADR-0013](../adr/0013-management-dashboard.md) gives the product boundary. A person can claim an instance, join, manage projects and administer the server from a browser. The dashboard and TUI are first-class clients of the [same management API](13-api-contract.md). Keep management capabilities aligned as they evolve. The CLI and CI still handle uploads, builds in CI and integration workflows.
 
 ## 12.1 Entry and authentication
 
@@ -15,7 +15,7 @@ When `web.enabled` is false, serve the plain-text root, disable management asset
 
 ## 12.2 Navigation and visual design
 
-The paths below are the proposed route map. Use a collapsible desktop sidebar and mobile drawer with Projects, Namespaces, admin-only Accounts, Invites and TLS, Help and the account menu. Show breadcrumbs and a keyboard-accessible command palette (`Cmd+K` or `Ctrl+K`) for project switching, namespace and page navigation and authorized actions. Palette actions use the same confirmations. The account menu exposes profile, identities, sessions, appearance and logout.
+Use a collapsible desktop sidebar and mobile drawer with Projects, Namespaces, admin-only Accounts, Invites and TLS, Help and the account menu. Show breadcrumbs and a keyboard-accessible command palette (`Cmd+K` or `Ctrl+K`) for project switching, namespace and page navigation and authorized actions. Palette actions use the same confirmations. The account menu exposes profile, identities, sessions, appearance and logout.
 
 | Route                                                               | Purpose                                                                   |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |

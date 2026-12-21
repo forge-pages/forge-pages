@@ -25,7 +25,7 @@ data_dir: $tmp/data
 encryption_key: $(openssl rand -base64 32)
 YAML
 
-"$bin" version --json | jq -e '.devseed == false and .viewer_ui == true' >/dev/null
+"$bin" version --json | jq -e '.devseed == false and .viewer_ui == true and .management_ui == true' >/dev/null
 for mode in default disabled; do
   if [[ $mode == disabled ]]; then
     printf 'web:\n  enabled: false\n' >> "$tmp/server.yml"
