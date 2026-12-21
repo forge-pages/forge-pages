@@ -78,13 +78,13 @@ class Namespaces {
     <a routerLink="/projects" [queryParams]="{ namespace: name() }">View projects</a>
     <h2>Members</h2>
     <p>
-      Membership confirms ownership without granting project access. Leaving a personal namespace disables it. A group
-      without members becomes orphaned.
+      Membership confirms ownership without granting project access. A personal namespace can't be left; disable it
+      instead. Removing its member disables it, and a group without members becomes orphaned.
     </p>
     <fp-owner #owner [namespace]="name()" />
     <div class="line">
       <button hlmBtn (click)="join(owner.choice())">Enable or join</button>
-      @if (own()) {
+      @if (own() && current()?.kind !== 'user') {
         <button hlmBtn variant="outline" (click)="leave()">Leave</button>
       }
     </div>
@@ -101,7 +101,7 @@ class Namespaces {
         </div>
       }
     </fp-list>
-    @if (impact.data(); as data) {
+    @if (current()?.capabilities?.delete && impact.data(); as data) {
       <section>
         <h2>Disable namespace</h2>
         <p>
@@ -158,7 +158,8 @@ class Namespace {
     not_owner: '⚠ No longer owner',
     unverified: '⚠ Ownership not verified',
   };
-  readonly current = computed(() => this.info.data());
+  // A failed refetch keeps the previous data; a namespace that was just disabled must not look enabled.
+  readonly current = computed(() => (this.info.isError() ? undefined : this.info.data()));
   readonly own = computed(() => this.members.data()?.items.some((m) => m.account_id === this.s.account()?.id));
   readonly page = signal(1);
   readonly impact = this.s.query(
