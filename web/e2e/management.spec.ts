@@ -647,6 +647,18 @@ test.describe('variety', () => {
       .click();
     await expect(carol).toHaveCount(0);
     await expect(page.getByText('1 members', { exact: false })).toBeVisible();
+
+    // A personal namespace can't be left; removing its member disables it.
+    await page.goto(server.url + '/namespaces/fakeforge/alice');
+    await expect(page.getByText('user · Enabled by', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Leave' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Remove member' }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove fakeforge/alice?' })
+      .getByRole('button', { name: 'Confirm' })
+      .click();
+    await expect(page.getByText('Not enabled or unavailable.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Disable namespace' })).toHaveCount(0);
   });
 
   test('offers only what each role may do', async ({ page, server }) => {
