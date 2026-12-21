@@ -3,21 +3,21 @@
 ## Requirements
 
 - Go (version from `go.mod`), Docker with Compose v2
-- `jq` (dev scripts), Node (version in `.node-version`) and pnpm: Prettier, Changesets and the viewer UI in `web/`, which `make run`, `make test` and `make build-server` build first
+- `jq` (dev scripts), Node (version in `.node-version`) and pnpm: Prettier, Changesets and the two Angular applications in `web/`, which `make run`, `make test` and `make build-server` build first
 - [`golangci-lint`](https://golangci-lint.run) and [`sqlc`](https://docs.sqlc.dev) need no install: they're pinned in `tools/go.mod` (a separate module, so their dependencies never affect the product's) and run with `go tool -modfile=tools/go.mod …` through `make lint` / `make generate`
 - GoLand / IntelliJ with the Go plugin picks up the shared run configurations in `.run/`
 
 ## Layout
 
-| Path                                                     | Contents                                                                                                                                                                                                                                                                                                 |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `server/`                                                | The server: `cmd/forge-pages-server`, its packages in `server/internal/…`, `Dockerfile` (source builds and GoReleaser), `sqlc.yaml`, `e2e/` (`-tags e2e`)                                                                                                                                                |
-| `cli/`                                                   | The CLI: `cmd/forge-pages` (works as `forge-pages`, `git pages`, `fp`), commands, `internal/` (TUI, CI detection, comments), `Dockerfile`, the GitHub Action (with `install.sh`, the release installer) and the GitLab component                                                                         |
-| `libs/`                                                  | Shared by both: API wire types, API errors, repo config (`forge-pages.yml`), env lookup, version                                                                                                                                                                                                         |
-| `web/`                                                   | The viewer sign-in UI (Angular, Spartan NG, Tailwind) served under `/auth/viewer/`; `make web` builds it into `server/internal/viewerui/dist/app`, which the server embeds                                                                                                                               |
-| `dev/`                                                   | Dev server config (`server.yml`), Caddyfile, `deploy.sh`, `render-docs.sh`, Forgejo seeding, `fakeforge/` (OIDC issuer, OAuth, forge API for dev/tests; seed data in `seed.yml`), `cdp/` (a minimal Chrome DevTools Protocol client for the browser tests) and `infratest/` (tests of `infrastructure/`) |
-| `examples/`                                              | Sample sites and CI workflows                                                                                                                                                                                                                                                                            |
-| `cli/actions/deploy`, `cli/ci/gitlab`, `infrastructure/` | Mirrored to their own repositories on release                                                                                                                                                                                                                                                            |
+| Path                                                     | Contents                                                                                                                                                                                                                         |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/`                                                | The server: `cmd/forge-pages-server`, its packages in `server/internal/…`, `Dockerfile` (source builds and GoReleaser), `sqlc.yaml`, `e2e/` (`-tags e2e`)                                                                        |
+| `cli/`                                                   | The CLI: `cmd/forge-pages` (works as `forge-pages`, `git pages`, `fp`), commands, `internal/` (TUI, CI detection, comments), `Dockerfile`, the GitHub Action (with `install.sh`, the release installer) and the GitLab component |
+| `libs/`                                                  | Shared by both: API wire types, API errors, repo config (`forge-pages.yml`), env lookup, version                                                                                                                                 |
+| `web/`                                                   | Angular management and viewer applications with shared Spartan components. `make web` builds both bundles for embedding in Go.                                                                                                   |
+| `dev/`                                                   | Dev server config (`server.yml`), Caddyfile, `deploy.sh`, `render-docs.sh`, Forgejo seeding, `fakeforge/` (OIDC issuer, OAuth, forge API for dev/tests; seed data in `seed.yml`) and `infratest/` (tests of `infrastructure/`)   |
+| `examples/`                                              | Sample sites and CI workflows                                                                                                                                                                                                    |
+| `cli/actions/deploy`, `cli/ci/gitlab`, `infrastructure/` | Mirrored to their own repositories on release                                                                                                                                                                                    |
 
 The server and the CLI only talk over the HTTP API. `server/internal` and `cli/internal` can't import each other (Go's `internal` rule); anything both need goes in `libs/`. The server's integration tests drive the CLI in-process through the public `cli` package.
 
@@ -46,19 +46,21 @@ make deploy-preview  # → http://pr-1.docs.pages.localhost:8080
 ## Tests
 
 ```sh
-make test   # builds the viewer UI, then go test -race ./..., with and without -tags devseed (in-process fakeforge)
-make test-web  # the viewer UI's unit tests (Vitest)
+make test   # builds both embedded applications, then go test -race ./..., with and without -tags devseed (in-process fakeforge)
+make test-web  # Angular unit tests (Vitest)
+pnpm --filter web exec playwright install chromium
+make e2e-web  # Playwright against the embedded management and viewer applications
 make fuzz   # each fuzz target for FUZZTIME (default 30s)
 make test-acme  # only the certificate tests: local ACME server, DNS and Porkbun fakes; part of make test
 make e2e    # needs make dev-deps-forgejo; E2E_REQUIRE=1 (as in CI) fails instead of skipping
 make lint   # golangci-lint + prettier
 ```
 
-Integration tests use `httptest`, the fake forge as a library and a temp SQLite database; they need no containers. The viewer sign-in tests (`server/internal/server/browser_test.go`) drive a headless Chrome or Chromium through `dev/cdp` against the embedded UI; they skip without a browser (`FORGE_PAGES_CHROME` picks one) or in `-short` mode, and `BROWSER_REQUIRE=1` (CI) fails instead. `dev/infratest` runs `fp-infra` against a simulated Docker and is skipped without the `docker compose` CLI. The `.run/` configurations and the CI workflow call the same `make` targets, so a green `make test lint check-generated` locally means the same checks as CI.
+Integration tests use `httptest`, the fake forge as a library and a temp SQLite database; they need no containers. Playwright runs the browser tests in `web/e2e/` with the embedded bundles and test-only Go fixtures. See the [web development guide](../web/README.md) for live reload and paginated fixtures. `dev/infratest` runs `fp-infra` against a simulated Docker and is skipped without the `docker compose` CLI. The `.run/` configurations and the CI workflow call the same `make` targets, so a green `make test test-web e2e-web lint check-generated` locally means the same checks as CI.
 
 ## Code generation
 
-`make generate` runs `sqlc generate -f server/sqlc.yaml` (queries in `server/internal/store`) and regenerates the man pages. Commit generated code; CI fails on drift (`make check-generated`).
+Edit [the OpenAPI contract](../openapi/forge-pages.yaml) before changing an endpoint. Run `make generate` to refresh Go and TypeScript bindings, sqlc output and man pages. Commit generated code and run `make check-generated` to catch drift.
 
 ## Releases
 
