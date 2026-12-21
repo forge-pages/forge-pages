@@ -4,7 +4,9 @@
       hlmBtn
       variant="ghost"
       aria-label="Toggle navigation"
-      (click)="drawer.set(!drawer()); compact.set(!compact())"
+      [attr.aria-expanded]="narrow.matches ? drawer() : !compact()"
+      aria-controls="sidebar"
+      (click)="toggleNavigation()"
     >
       ☰
     </button>
@@ -13,16 +15,16 @@
     <button hlmBtn variant="ghost" (click)="s.cache.invalidateQueries()">Refresh</button>
   </header>
   <div class="layout" [class.compact]="compact()" [class.open]="drawer()">
-    <aside>
+    <aside id="sidebar">
       <nav aria-label="Main">
         @for (item of pages(); track item[1]) {
           <a [routerLink]="item[1]" routerLinkActive="current">{{ item[0] }}</a>
         }
       </nav>
       <nav aria-label="Account">
-        <strong>{{ account.name }}</strong
-        ><small>{{ account.role }} · #{{ account.id }}</small> <a routerLink="/account">Profile</a
-        ><a routerLink="/account/identities">Identities</a><a routerLink="/account/sessions">Sessions</a>
+        <strong>{{ account.name }}</strong><small>{{ account.role }} · #{{ account.id }}</small>
+        <a routerLink="/account">Profile</a><a routerLink="/account/identities">Identities</a
+        ><a routerLink="/account/sessions">Sessions</a>
         <label
           >Appearance<select [value]="theme.theme()" (change)="theme.setTheme($any($event.target).value)">
             <option value="system">System</option>
@@ -71,6 +73,12 @@
     }
     @for (p of projects.data()?.items; track p.name) {
       <a [routerLink]="['/projects', p.name]">Project · {{ p.name }}</a>
+      @if (p.capabilities?.update) {
+        <a [routerLink]="['/projects', p.name, 'settings']">Edit settings · {{ p.name }}</a>
+      }
+      @if (p.capabilities?.manage_tokens) {
+        <a [routerLink]="['/projects', p.name, 'tokens']">Manage tokens · {{ p.name }}</a>
+      }
     }
     @for (n of namespaces.data()?.items; track n.namespace) {
       <a [routerLink]="'/namespaces/' + n.namespace">Namespace · {{ n.namespace }}</a>
@@ -105,8 +113,8 @@
         [value]="revealed().includes(i) ? entry[1] : '••••••••••••'"
     /></label>
     <div class="line">
-      <button hlmBtn variant="outline" (click)="toggle(i)">{{ revealed().includes(i) ? 'Hide' : 'Reveal' }}</button
-      ><button hlmBtn (click)="s.copy(entry[1])">Copy</button>
+      <button hlmBtn variant="outline" (click)="toggle(i)">
+        {{ revealed().includes(i) ? 'Hide' : 'Reveal' }}</button><button hlmBtn (click)="s.copy(entry[1])">Copy</button>
     </div>
   }
   <label class="line"

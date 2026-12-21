@@ -3,12 +3,13 @@ package server_test
 import (
 	"bufio"
 	"fmt"
-	"github.com/forge-pages/forge-pages/libs/apitypes"
-	"github.com/forge-pages/forge-pages/libs/repoconfig"
 	"net/http"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/libs/repoconfig"
 )
 
 // TestPlaywright communicates only over the test subprocess pipes. No test
@@ -38,6 +39,11 @@ func TestPlaywright(t *testing.T) {
 		e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
 		e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
 
+	case "domains":
+		e = newEnv(t, "web: {enabled: true}")
+		alice = e.mustLogin("alice", "")
+		e.enable(alice, "fakeforge/acme")
+		e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{Config: repoconfig.Repo{Domains: []string{"docs.example.org", "other.example.org"}}}, site{"index.html": "docs"})
 	case "enabled":
 		e = newEnv(t, "web: {enabled: true}")
 	case "disabled":
@@ -49,6 +55,15 @@ func TestPlaywright(t *testing.T) {
 	commands := bufio.NewScanner(os.Stdin)
 	for commands.Scan() {
 		switch commands.Text() {
+		case "verify":
+			var st apitypes.DomainStatus
+			e.must(e.call(http.MethodGet, "/api/v1/projects/docs/domain", alice, nil, &st))
+			for _, domain := range st.Domains {
+				if domain.Domain == "docs.example.org" {
+					e.dns.setCNAME(domain.Domain, docs)
+					e.dns.setTXT(domain.TXTRecord, domain.TXTValue)
+				}
+			}
 		case "deploy":
 			for _, body := range []string{"first", "second"} {
 				e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"index.html": body})

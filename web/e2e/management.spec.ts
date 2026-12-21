@@ -122,11 +122,38 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await confirm();
   await expect(button('Revoke')).toHaveCount(1);
   await visit('/projects/docs/settings');
+  await page.getByLabel('Production policy').selectOption('password');
+  await page.getByLabel('Generate password').uncheck();
+  await page.getByLabel('New password').fill('manual test password');
+  await page.getByLabel('Repeat password').fill('different');
+  await expect(button('Save settings')).toBeDisabled();
+  await page.getByLabel('Repeat password').fill('manual test password');
+  await button('Save settings').click();
+  await confirm();
+  await expect(page.getByText('Configured password', { exact: false })).toBeVisible();
+  await page.goto(server.site);
+  await page.locator('input[type=password]').fill('manual test password');
+  await button('Continue').click();
+  await expect(page.locator('body')).toContainText('first');
+  await visit('/projects/docs/settings');
+  await page.getByLabel('Production policy').selectOption('password');
+  await button('Save settings').click();
+  await confirm();
+  await done();
+  await page.goto(server.site);
+  await expect(page.getByRole('heading', { name: 'Enter the password' })).toBeVisible();
+  await visit('/projects/docs/settings');
   await button('Delete project').click();
   await expect(button('Confirm')).toBeDisabled();
   await page.getByLabel('Type docs to confirm').fill('docs');
   await confirm();
   await expect(page).toHaveURL(server.url + '/projects');
+  await visit('/namespaces/fakeforge/acme');
+  await button('Disable and delete projects').click();
+  await expect(button('Confirm')).toBeDisabled();
+  await page.getByLabel('Type fakeforge/acme to confirm').fill('fakeforge/acme');
+  await confirm();
+  await expect(page).toHaveURL(server.url + '/namespaces');
 });
 test('administrator creates and revokes an invite, signs out other clients and ends current session', async ({
   page,
@@ -195,4 +222,37 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
   } finally {
     await other.close();
   }
+});
+
+test('interleaved viewer and dashboard cookies remain independent', async ({ page, server }) => {
+  await page.goto(server.url + '/account/identities');
+  await login(page);
+  await page.getByRole('button', { name: 'Link with fakeforge' }).click();
+  await page.getByText('bob').first().click();
+  await expect(page.getByText('fakeforge/bob')).toBeVisible();
+  await page.getByRole('button', { name: 'Unlink' }).last().click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByRole('button', { name: 'Unlink' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Unlink' })).toBeDisabled();
+  await page.goto(server.url + '/auth/viewer/logout');
+  await page.getByText('Sign out everywhere').click();
+  await page.goto(server.url + '/account');
+  await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
+});
+
+test.describe('DNS', () => {
+  test.use({ mode: 'domains' });
+  test('reports partial failure, rechecks individual domains and leaves configuration in the repository', async ({
+    page,
+    server,
+  }) => {
+    await page.goto(server.url + '/projects/docs/domains');
+    await login(page);
+    await expect(page.getByText('Awaiting verification', { exact: false })).toHaveCount(2);
+    await server.command('verify');
+    const primary = page.locator('section').filter({ hasText: 'docs.example.org' });
+    await primary.getByRole('button', { name: 'Recheck DNS' }).click();
+    await expect(primary).toContainText('Verified');
+    await expect(page.getByText('Awaiting verification', { exact: false })).toHaveCount(1);
+  });
 });

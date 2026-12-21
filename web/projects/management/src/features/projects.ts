@@ -46,8 +46,7 @@ import { Tokens } from './tokens';
       @for (p of projects.data()?.items; track p.name) {
         <div class="row">
           <div>
-            <a [routerLink]="['/projects', p.name]">{{ p.name }}</a
-            ><small>{{ p.forge }}/{{ p.repo }}</small>
+            <a [routerLink]="['/projects', p.name]">{{ p.name }}</a><small>{{ p.forge }}/{{ p.repo }}</small>
             @if (!p.namespace_enabled) {
               <a [routerLink]="'/namespaces/' + p.namespace">⚠ Namespace disabled</a>
             }
@@ -106,7 +105,15 @@ class Project {
     () => ['project', this.name()],
     () => this.s.api.get('/api/v1/projects/{p}', { params: { path: this.path() } }),
     () => true,
-    (p) => !p.active_deployment || p.domains?.some((d) => !d.verified || d.tls?.state === 'pending') === true,
+    (p) =>
+      !p.active_deployment ||
+      (this.section !== 'domains' && p.domains?.some((d) => !d.verified || d.tls?.state === 'pending') === true),
+  );
+  readonly dns = this.s.query(
+    () => ['domain', this.name()],
+    () => this.s.api.get('/api/v1/projects/{p}/domain', { params: { path: this.path() } }),
+    () => this.section === 'domains',
+    (v) => v.domains?.some((d) => !d.verified || d.tls?.state === 'pending'),
   );
   readonly tabs = computed(() => [
     'overview',
@@ -167,9 +174,9 @@ class Project {
       );
     if (type === 'github')
       return (
-        'permissions:\n  id-token: write\n  contents: read\n# After building, add to steps\n- uses: forge-pages/action@v0\n  with:\n    server: ' +
+        'permissions:\n  id-token: write\n  contents: read\nsteps:\n  # Install and build before deploying\n  - uses: forge-pages/action@v0\n    with:\n      server: ' +
         server +
-        '\n    dir: dist'
+        '\n      dir: dist'
       );
     return 'git pages deploy --server ' + server + ' dist';
   });

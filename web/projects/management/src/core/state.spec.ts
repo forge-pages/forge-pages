@@ -69,6 +69,12 @@ describe('Management', () => {
     post.flush(null);
     await request;
     let attempts = 0;
+    const keys = s.cache
+      .getQueryCache()
+      .getAll()
+      .map((q) => q.queryKey);
+    expect(keys).toContainEqual([4, 'me']);
+    expect(JSON.stringify(keys)).not.toContain('test-csrf');
     s.cache.clear();
     await s.write(
       throwError(() => {
@@ -78,13 +84,5 @@ describe('Management', () => {
     );
     expect(attempts).toBe(1);
     expect(s.cache.getMutationCache().getAll()).toHaveLength(0);
-    expect(
-      JSON.stringify(
-        s.cache
-          .getQueryCache()
-          .getAll()
-          .map((q) => q.queryKey),
-      ),
-    ).not.toContain('test-csrf');
   });
 });

@@ -11,7 +11,7 @@ export function normalize<S extends string>(raw: Record<string, string>, sorts: 
   const order = raw['order'] === 'desc' ? ('desc' as const) : raw['order'] === 'asc' ? ('asc' as const) : undefined;
   return {
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
-    q: raw['q']?.trim() || undefined,
+    q: typeof raw['q'] === 'string' ? raw['q'].trim() || undefined : undefined,
     sort: sorts.find((s) => s === raw['sort']),
     order,
   };

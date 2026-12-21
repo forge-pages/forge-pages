@@ -27,8 +27,7 @@
   }
   @for (r of repos.data()?.items; track r.forge + r.repo_id) {
     <div class="row">
-      <strong>{{ r.repo }}</strong
-      ><small>{{ r.reason || 'Available' }}</small>
+      <strong>{{ r.repo }}</strong><small>{{ r.reason || 'Available' }}</small>
       @if (r.eligible) {
         <button hlmBtn variant="outline" (click)="select(r)">Choose</button>
       }

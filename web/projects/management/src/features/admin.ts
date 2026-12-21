@@ -182,25 +182,29 @@ class Accounts {
   imports: [List, RouterLink, HlmButton, DatePipe],
   template: `
     <h1>Managed certificates</h1>
-    <fp-list [list]="list" [page]="tls.data()" [error]="tls.error()">
-      @for (t of rows(); track t.hostname) {
-        <section>
-          <h2>
-            <a [routerLink]="['/admin/tls', t.hostname]">{{ t.hostname }}</a> · {{ t.state }}
-          </h2>
-          <p>
-            Expires {{ (t.expires_at | date: 'medium') || 'unknown' }} · Next attempt
-            {{ (t.next_attempt | date: 'medium') || 'unscheduled' }}
-          </p>
-          @if (t.last_error || t.renewal_error) {
-            <p class="warning">{{ t.last_error }} {{ t.renewal_error }}</p>
-          }
-          <button hlmBtn (click)="retry(t.hostname)">Retry TLS</button>
-        </section>
-      } @empty {
-        <p>No matching certificates.</p>
-      }
-    </fp-list>
+    @if (s.info.data()?.managed_tls) {
+      <fp-list [list]="list" [page]="tls.data()" [error]="tls.error()">
+        @for (t of rows(); track t.hostname) {
+          <section>
+            <h2>
+              <a [routerLink]="['/admin/tls', t.hostname]">{{ t.hostname }}</a> · {{ t.state }}
+            </h2>
+            <p>
+              Expires {{ (t.expires_at | date: 'medium') || 'unknown' }} · Next attempt
+              {{ (t.next_attempt | date: 'medium') || 'unscheduled' }}
+            </p>
+            @if (t.last_error || t.renewal_error) {
+              <p class="warning">{{ t.last_error }} {{ t.renewal_error }}</p>
+            }
+            <button hlmBtn (click)="retry(t.hostname)">Retry TLS</button>
+          </section>
+        } @empty {
+          <p>No matching certificates.</p>
+        }
+      </fp-list>
+    } @else if (s.info.isSuccess()) {
+      <p>Managed certificates are disabled.</p>
+    }
   `,
 })
 class TLS {
@@ -213,7 +217,7 @@ class TLS {
       this.s.api.get('/api/v1/tls', {
         params: { query: { ...this.list.query(), q: this.host ?? this.list.query().q } },
       }),
-    () => true,
+    () => !!this.s.info.data()?.managed_tls,
     (v) => v.items.some((t) => t.state === 'pending' || !!t.next_attempt),
   );
   readonly rows = computed(() => this.tls.data()?.items.filter((t) => !this.host || this.host === t.hostname));

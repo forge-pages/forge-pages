@@ -13,8 +13,7 @@ import { State } from './state';
     <h2>forge-pages · {{ s.info.data()?.version }}</h2>
     <p>Host static sites and pull request previews from your Git repositories.</p>
     <div class="line">
-      <code>{{ s.command() }}</code
-      ><button hlmBtn variant="outline" (click)="s.copy(s.command())">Copy command</button>
+      <code>{{ s.command() }}</code><button hlmBtn variant="outline" (click)="s.copy(s.command())">Copy command</button>
     </div>
   `,
 })
@@ -150,6 +149,10 @@ export class App {
         this.secret().nativeElement.showModal();
       } else this.secret().nativeElement.close();
     });
+  }
+  toggleNavigation() {
+    if (this.narrow.matches) this.drawer.update((v) => !v);
+    else this.compact.update((v) => !v);
   }
   toggle(i: number) {
     this.revealed.update((a) => (a.includes(i) ? a.filter((x) => x !== i) : [...a, i]));

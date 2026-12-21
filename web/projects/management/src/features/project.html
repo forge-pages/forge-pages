@@ -133,6 +133,8 @@
     @case ('tokens') {
       @if (p.capabilities?.manage_tokens) {
         <fp-tokens [project]="p.name" />
+      } @else {
+        <p role="alert">You do not have permission to manage project tokens.</p>
       }
     }
     @case ('previews') {
@@ -183,14 +185,23 @@
     }
     @case ('domains') {
       <p>Edit domains in <code>forge-pages.yml</code> and redeploy to change them.</p>
-      @for (d of p.domains; track d.domain) {
+      @if (dns.error()) {
+        <p role="alert">{{ message(dns.error()) }}</p>
+      }
+      @for (address of dns.data()?.server_addresses; track address) {
+        <p class="line">
+          Server address <code>{{ address }}</code><button hlmBtn variant="outline" (click)="s.copy(address)">
+            Copy
+          </button>
+        </p>
+      }
+      @for (d of dns.data()?.domains ?? p.domains; track d.domain) {
         <section>
           <h2>{{ d.domain }} {{ d.primary ? '· Primary' : '' }}</h2>
           <p>{{ d.verified ? 'Verified' : 'Awaiting verification' }} · {{ d.last_error }}</p>
           @for (record of [d.domain + ' CNAME ' + d.cname_target, d.txt_record + ' TXT ' + d.txt_value]; track record) {
             <p class="line">
-              <code>{{ record }}</code
-              ><button hlmBtn variant="outline" (click)="s.copy(record)">Copy</button>
+              <code>{{ record }}</code><button hlmBtn variant="outline" (click)="s.copy(record)">Copy</button>
             </p>
           }
           @if (p.capabilities?.update) {

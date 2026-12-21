@@ -21,8 +21,9 @@ import { State, message } from '../core/state';
     <fp-list [list]="list" [page]="namespaces.data()" [error]="namespaces.error()">
       @for (n of namespaces.data()?.items; track n.namespace) {
         <div class="row">
-          <a [routerLink]="'/namespaces/' + n.namespace">{{ n.namespace }}</a
-          ><span>{{ n.kind }} · {{ n.member_count }} members</span>
+          <a [routerLink]="'/namespaces/' + n.namespace">{{ n.namespace }}</a><span
+            >{{ n.kind }} · {{ n.member_count }} members</span
+          >
           @if (!n.member_count) {
             <strong>⚠ Orphaned</strong>
           } @else {
