@@ -15,7 +15,7 @@ make web-dev-viewer   # viewer on :4201
 
 Use the embedded build on `http://localhost:8080` to test full OAuth round trips. Both clients use the configured public callback. Keep browser-management and viewer credentials separate. Verify new deep links against the Go route allowlists. Avoid inline scripts so the production content security policy remains effective.
 
-For a separate local dataset run `dev/dashboard-fixtures.sh` and follow the printed commands instead of starting the default dependencies. This uses the same ports. Sign in as Alice (admin), Bob (writer) or Carol (reader). The generated configuration under `.data/dashboard/` includes 105 empty projects, private repositories, pending preview overrides, an expiring session and an orphaned namespace. Rerunning the script replaces only its generated configuration. The Go seed code requires the `devseed` build tag.
+For a separate local dataset run `dev/dashboard-fixtures.sh` and follow the printed commands instead of starting the default dependencies. This uses the same ports. Sign in as Alice (instance admin), Bob (writer), Carol (co-owner of acme, so admin of its projects) or Dave (no longer an owner of globex). The generated configuration under `.data/dashboard/` includes 105 empty projects, private repositories, pending preview overrides, an expiring session and an orphaned namespace. Rerunning the script replaces only its generated configuration. The Go seed code requires the `devseed` build tag.
 
 ## Contracts and builds
 

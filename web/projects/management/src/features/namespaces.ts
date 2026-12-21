@@ -95,7 +95,7 @@ class Namespaces {
             >{{ m.identity }}<small>{{ m.account_name }} #{{ m.account_id }}</small></strong
           >
           <span>{{ statuses[m.status] ?? m.status }}</span>
-          @if (s.admin()) {
+          @if (m.capabilities.remove) {
             <button hlmBtn variant="outline" (click)="leave(m.identity)">Remove member</button>
           }
         </div>
