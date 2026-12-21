@@ -42,11 +42,11 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **After 3** — [ADR-0017](docs/adr/0017-frontend-architecture.md), [ADR-0018](docs/adr/0018-browser-testing.md), [viewer protection](docs/spec/11-protection.md).
 
-- [ ] Move `web/src` into the [workspace layout](docs/spec/12-web-management.md#126-engineering-and-verification). Set Lyra in `web/components.json`, migrate existing Vega components, adopt Spartan/SimUI compositions, Tailwind and `dfx-theme`. Preserve logo and viewer system theme. Add typed `dfx-openapi` clients and isolated query providers. Remove handwritten viewer wire types.
-- [ ] Configure `web/angular.json`, proxy files, separate output roots, `server/internal/viewerui` and a management embed package. Update `make web`, `web-dev`, `web-dev-viewer`, `test-web`, clean targets, container builds and `.goreleaser.yaml`. Verify route allowlists, CSP, asset integrity, cache behavior and missing-bundle diagnostics.
-- [ ] Add `make e2e-web` with Playwright, embedded builds and fakeforge. Add test-only clock, policy, account and DNS controls outside production builds. Preserve host and port mapping for custom domains. Check SRI, CSP, focus, invalid input state, unexpected console output and exceptions.
-- [ ] Port `TestBrowserPassword` including wrong/correct passwords, original paths, reload, seven-day expiry, live policy change, expired transaction and site logout. Port `TestBrowserPrivate` including lost transactions, custom domains, OAuth, sibling SSO, denial privacy, account switching, policy logout and global logout.
-- [ ] Compare assertions against `server/internal/server/browser_test.go`. Run `make web && BROWSER_REQUIRE=1 make test && make test-web && make e2e-web` before removal. Once parity passes, remove the Go browser tests, `dev/cdp` and obsolete CI flags. Require Playwright in CI and rerun all suites. Keep non-browser Go coverage.
+- [x] Move `web/src` into the [workspace layout](docs/spec/12-web-management.md#126-engineering-and-verification). Set Lyra in `web/components.json`, migrate existing Vega components, adopt Spartan/SimUI compositions, Tailwind and `dfx-theme`. Preserve logo and viewer system theme. Add typed `dfx-openapi` clients and isolated query providers. Remove handwritten viewer wire types.
+- [x] Configure `web/angular.json`, proxy files, separate output roots, `server/internal/viewerui` and a management embed package. Update `make web`, `web-dev`, `web-dev-viewer`, `test-web`, clean targets, container builds and `.goreleaser.yaml`. Verify route allowlists, CSP, asset integrity, cache behavior and missing-bundle diagnostics.
+- [x] Add `make e2e-web` with Playwright, embedded builds and fakeforge. Add test-only clock, policy, account and DNS controls outside production builds. Preserve host and port mapping for custom domains. Check SRI, CSP, focus, invalid input state, unexpected console output and exceptions.
+- [x] Port `TestBrowserPassword` including wrong/correct passwords, original paths, reload, seven-day expiry, live policy change, expired transaction and site logout. Port `TestBrowserPrivate` including lost transactions, custom domains, OAuth, sibling SSO, denial privacy, account switching, policy logout and global logout.
+- [x] Compare assertions against `server/internal/server/browser_test.go`. Run `make web && BROWSER_REQUIRE=1 make test && make test-web && make e2e-web` before removal. Once parity passes, remove the Go browser tests, `dev/cdp` and obsolete CI flags. Require Playwright in CI and rerun all suites. Keep non-browser Go coverage.
 
 **Exit** — Both bundles embed independently. Viewer workflows pass with Playwright alone. No test control is reachable in production. Management can build on the shared shell primitives.
 
@@ -55,9 +55,9 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 **After 4** — [ADR-0013](docs/adr/0013-management-dashboard.md), [entry and navigation](docs/spec/12-web-management.md#121-entry-and-authentication), [routing](docs/spec/04-routing-and-serving.md).
 
 - [ ] In `server/internal/api` and `server/internal/server` reserve API, assets, callbacks and viewer routes. Implement root, deep links, disabled text landing and 404s. Scope fallback to the public host. Test collisions and custom domains.
-- [ ] Build `web/projects/management` core auth, route guards, account-scoped queries, sidebar, mobile drawer, breadcrumbs, palette, Help, About, theme and accessible dialogs. Keep version, description and copyable CLI login available before and after authentication.
-- [ ] Implement first-admin setup, forge selection, login return, invitation fragment removal, manual entry, linking, expiry and logout. Clear caches on account changes. Add role-sensitive empty states, recovery links and one-admin warning. No additional storage migration.
-- [ ] Run `make test-web && make e2e-web` with concurrent bootstrap, malformed invites, deep links, disabled management, keyboard-only navigation, mobile and theme persistence. Check browser history for secrets.
+- [x] Build `web/projects/management` core auth, route guards, account-scoped queries, sidebar, mobile drawer, breadcrumbs, palette, Help, About, theme and accessible dialogs. Keep version, description and copyable CLI login available before and after authentication.
+- [x] Implement first-admin setup, forge selection, login return, invitation fragment removal, manual entry, linking, expiry and logout. Clear caches on account changes. Add role-sensitive empty states, recovery links and one-admin warning. No additional storage migration.
+- [x] Run `make test-web && make e2e-web` with concurrent bootstrap, malformed invites, deep links, disabled management, keyboard-only navigation, mobile and theme persistence. Check browser history for secrets.
 
 **Exit** — A person can join without a terminal, open an authorized deep link and leave without leaking cached data. Project features can use the authenticated shell.
 
@@ -77,7 +77,7 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 **After 6** — [project sections](docs/spec/12-web-management.md#123-registration-and-projects), [deployments](docs/spec/03-deployments.md), [TLS](docs/spec/10-managed-tls.md).
 
 - [ ] Add authorized deployment detail to the schema and Go handlers. Reuse existing storage. Build `features/projects` list, overview, settings, deployments, previews, domains and deep links. Implement URL filters, sorting, page recovery and mobile controls.
-- [ ] Add branch changes, current/target rollback comparison, preview deletion, typed project deletion, DNS record copying, recheck and authorized TLS retry. Keep domains repository-owned. Use query invalidation, focus refresh, targeted visible-tab polling and manual refresh.
+- [x] Add branch changes, current/target rollback comparison, preview deletion, typed project deletion, DNS record copying, recheck and authorized TLS retry. Keep domains repository-owned. Use query invalidation, focus refresh, targeted visible-tab polling and manual refresh.
 - [ ] Test rollback authorization, inactive projects, external deployments, expiry, partial DNS failure and stale permissions. Run `make generate && make test && make test-web && make e2e-web`.
 
 **Exit** — A project can be managed from registration through rollback and deletion. The application reports server state accurately and never implies build status.
@@ -86,7 +86,7 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **After 7** — [sensitive actions](docs/spec/12-web-management.md#124-protection-and-sensitive-actions), [access](docs/adr/0011-environment-access.md), [scopes](docs/adr/0012-project-token-scopes.md).
 
-- [ ] Reuse the registration editor in settings and previews. Display effective policy, source, pending expiry, impacted environments and public exposure warnings. Confirm sensitive changes, validate manual passwords and support generation and rotation.
+- [x] Reuse the registration editor in settings and previews. Display effective policy, source, pending expiry, impacted environments and public exposure warnings. Confirm sensitive changes, validate manual passwords and support generation and rotation.
 - [ ] Deliver read/deploy scope matrix, expiry, PR binding, replacement and explicit revoke. Use existing token and policy storage. Check API response redaction and capability enforcement. Keep secret input and output out of retained mutation data, snapshots and traces.
 - [ ] Verify inheritance, two generated passwords, rotation ending viewer access, unaffected automation reads, pending PR expiry and replacement without pipeline interruption. Run `make test && make test-web && make e2e-web`.
 
