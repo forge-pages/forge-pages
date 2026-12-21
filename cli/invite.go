@@ -31,6 +31,9 @@ func inviteCmd(g *Globals) *cobra.Command {
 			g.emitResult(inv, inv.Code, func(w io.Writer) {
 				fmt.Fprintf(w, "Invite %d (%s, expires %s). Send this to the new person:\n\n    %s\n",
 					inv.ID, inv.Role, format.Date(inv.ExpiresAt), inviteCommand(c.Server(), inv.Code))
+				if inv.BrowserURL != "" {
+					fmt.Fprintf(w, "\nOr they open this link to join in a browser:\n\n    %s\n", inv.BrowserURL)
+				}
 			})
 			return nil
 		},

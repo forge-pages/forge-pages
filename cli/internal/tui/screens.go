@@ -826,10 +826,14 @@ func (m *model) invitesScreen() *screen {
 			if err != nil {
 				return result{}, err
 			}
+			reveal := "Send this to the new person:\n\n  git pages login --server " + m.api().Server() + " --invite " + inv.Code
+			if inv.BrowserURL != "" {
+				reveal += "\n\nOr they open this link to join in a browser:\n\n  " + inv.BrowserURL
+			}
 			return result{
 				status:      fmt.Sprintf("Created invite %d.", inv.ID),
 				revealTitle: fmt.Sprintf("Invite %d (%s, expires %s)", inv.ID, inv.Role, format.Date(inv.ExpiresAt)),
-				reveal:      "Send this to the new person:\n\n  git pages login --server " + m.api().Server() + " --invite " + inv.Code,
+				reveal:      reveal,
 			}, nil
 		}
 	}

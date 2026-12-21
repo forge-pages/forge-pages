@@ -253,6 +253,14 @@ func TestAdminTabs(t *testing.T) {
 	// Invites name their creator and redeemer.
 	h.press("3")
 	h.wantView("CREATED BY", "REDEEMED BY", "alice", "bob", "(removed)")
+	// A new invite shows the CLI command, and the browser link when the server has a dashboard.
+	h.c.responses["POST /api/v1/invites"] = map[string]any{
+		"id": 9, "code": "inv-secret", "role": "member", "status": "open", "created_at": "2026-01-01T00:00:00Z", "expires_at": "2026-01-08T00:00:00Z",
+		"browser_url": "https://pages.test/login#invite=inv-secret",
+	}
+	h.press("n")
+	h.wantView("--invite inv-secret", "join in a browser", "https://pages.test/login#invite=inv-secret")
+	h.press("esc")
 
 	// Rename a user: the input starts with the current name.
 	h.press("4")

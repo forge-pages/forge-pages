@@ -437,3 +437,38 @@ func TestAccountRemovalRevokesProjectTokens(t *testing.T) {
 	}
 	e.wantErr(e.call("GET", apitypes.UserPath(me.Account.ID)+"/impact", alice, nil, nil), 404, "user_not_found")
 }
+
+// TestInviteBrowserLink: an invite carries a browser link only where the dashboard can redeem it.
+func TestInviteBrowserLink(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml string
+		link       bool
+	}{
+		{"default", "", true},
+		{"enabled", "web: { enabled: true }", true},
+		{"disabled", "web: { enabled: false }", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, tc.yaml)
+			admin := e.mustLogin("alice", "")
+			var inv apitypes.Invite
+			e.must(e.call("POST", apitypes.InvitesPath, admin, apitypes.InviteCreateRequest{}, &inv))
+			want := ""
+			if tc.link {
+				want = e.url + "/login#invite=" + inv.Code
+			}
+			if inv.Code == "" || inv.BrowserURL != want {
+				t.Fatalf("invite %+v, want browser link %q", inv, want)
+			}
+			var raw map[string]any
+			e.must(e.call("POST", apitypes.InvitesPath, admin, apitypes.InviteCreateRequest{}, &raw))
+			if _, ok := raw["browser_url"]; ok != tc.link {
+				t.Fatalf("browser_url present=%v in %v", ok, raw)
+			}
+			out, _, err := e.runCLI(e.loggedInVars(admin), "invite", "create")
+			if err != nil || !strings.Contains(out, "--invite ") || strings.Contains(out, "/login#invite=") != tc.link {
+				t.Fatalf("invite create: %v\n%s", err, out)
+			}
+		})
+	}
+}

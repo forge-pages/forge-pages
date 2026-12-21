@@ -18,7 +18,7 @@ If the server has no accounts, the first successful dashboard or CLI management 
 
 ### Invites
 
-- Admins create invites with `git pages invite create [--expires 7d] [--admin]`. The server returns a code, which the admin hands over out-of-band (chat, email by hand…). The server sends no email.
+- Admins create invites with `git pages invite create [--expires 7d] [--admin]`. The server returns a code, which the admin hands over out-of-band (chat, email by hand…). The server sends no email. With the dashboard enabled, the invite also carries a `browser_url` (`<public URL>/login#invite=<code>`), and the CLI and TUI show it next to the login command.
 - Invites are single-use and expire (default 7 days). Admins can list and revoke them.
 - A new person redeems an invite through a browser invite link or `git pages login --invite <code>`. Login without a valid invite fails for unknown forge identities.
 - An existing account links another forge identity with `git pages link [--forge <host>]` (or `git pages login` while logged in). Linking keeps the current session. To link a second user of the same forge, sign in to the forge as that user when the browser opens (sign out there first, or use a private window).
