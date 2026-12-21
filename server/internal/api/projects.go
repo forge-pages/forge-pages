@@ -122,6 +122,7 @@ func (a *API) listProjects(r *request) (any, error) {
 	byName := map[string]visible{}
 	rows := []apitypes.Project{}
 	var lastErr error
+	readable := 0 // before filters: a filter that matches nothing is an empty page, not an error
 	for _, p := range ps {
 		res, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
 		p = a.observed(r, p, res)
@@ -131,6 +132,7 @@ func (a *API) listProjects(r *request) (any, error) {
 			}
 			continue
 		}
+		readable++
 		// Only what the filters, search and sort keys need (see pageFields).
 		v := apitypes.Project{Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: store.Time(p.CreatedAt), UpdatedAt: store.Time(p.UpdatedAt)}
 		if q.Get("forge") != "" && q.Get("forge") != v.Forge || q.Get("namespace") != "" && q.Get("namespace") != v.Namespace {
@@ -151,7 +153,7 @@ func (a *API) listProjects(r *request) (any, error) {
 		rows = append(rows, v)
 		byName[p.Name] = visible{p, res.Permission}
 	}
-	if len(rows) == 0 && lastErr != nil {
+	if readable == 0 && lastErr != nil {
 		return nil, lastErr
 	}
 	result, err := page(r, rows, "name created_at updated_at repo forge", "asc")

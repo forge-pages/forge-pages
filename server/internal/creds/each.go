@@ -1,6 +1,7 @@
 package creds
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -112,6 +113,7 @@ type NamespaceCheck struct {
 // NamespaceAdmins finds a namespace with each of the account's identities on the forge and checks
 // which of them own/administer it. lookup returns the namespace as one identity sees it
 // (forge.ErrNotFound if it can't). A forge error ends the check. ref names it in messages.
+// HasNamespaceAdmin instead keeps asking the other identities and fails only if none is an admin.
 func (s *Service) NamespaceAdmins(ctx context.Context, accountID int64, host, ref string,
 	lookup func(ctx context.Context, f forge.Forge, token string) (forge.Namespace, error),
 ) (NamespaceCheck, error) {
@@ -140,18 +142,31 @@ func (s *Service) namespaceAdmins(ctx context.Context, accountID int64, host, re
 		return NamespaceCheck{}, err
 	}
 	res := NamespaceCheck{Unusable: ids.Unusable}
+	// When one admin is enough, an identity the forge refuses doesn't stop the others from
+	// answering; its error only counts if none of them is an admin.
+	var failed error
 	for _, c := range ids.Creds {
 		ns, err := lookup(ctx, ids.Forge, c.Token)
 		if errors.Is(err, forge.ErrNotFound) {
 			continue
 		}
 		if err != nil {
-			return res, apierr.BadGateway("forge_error", "looking up %s failed: %v", ref, err)
+			err = apierr.BadGateway("forge_error", "looking up %s failed: %v", ref, err)
+			if firstOnly {
+				failed = cmp.Or(failed, err)
+				continue
+			}
+			return res, err
 		}
 		res.Namespace, res.Found = ns, true
 		admin, err := ids.Forge.IsNamespaceAdmin(ctx, c.Token, c.User, ns)
 		if err != nil {
-			return res, apierr.BadGateway("forge_error", "checking your role in %s failed: %v", ref, err)
+			err = apierr.BadGateway("forge_error", "checking your role in %s failed: %v", ref, err)
+			if firstOnly {
+				failed = cmp.Or(failed, err)
+				continue
+			}
+			return res, err
 		}
 		if admin {
 			res.Admins = append(res.Admins, c.IdentityID)
@@ -160,5 +175,5 @@ func (s *Service) namespaceAdmins(ctx context.Context, accountID int64, host, re
 			}
 		}
 	}
-	return res, nil
+	return res, failed
 }

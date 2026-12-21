@@ -2,7 +2,6 @@ package api
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -39,14 +38,7 @@ func (a *API) listMembers(r *request) (any, error) {
 	if _, err := r.human(); err != nil {
 		return nil, err
 	}
-	host, path, ok := strings.Cut(r.URL.Query().Get("namespace"), "/")
-	if !ok {
-		return nil, apierr.BadRequest("invalid_namespace", "expected host/path")
-	}
-	ns, err := a.Store.GetNamespaceByPath(r.ctx(), db.GetNamespaceByPathParams{Forge: host, Path: path})
-	if store.IsNotFound(err) {
-		return nil, apierr.NotFound("namespace_not_found", "namespace not found")
-	}
+	ns, err := a.Namespaces.Enabled(r.ctx(), r.URL.Query().Get("namespace"))
 	if err != nil {
 		return nil, err
 	}
@@ -78,14 +70,18 @@ func (a *API) namespaceImpact(r *request) (any, error) {
 		return nil, err
 	}
 	out := []wire.Impact{}
+	var lastErr error
 	for _, p := range ps {
+		// An identity that can't be asked doesn't hide what the others may see.
 		res, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
-		if err != nil {
-			return nil, err
-		}
 		if res.Permission >= forge.Read {
 			out = append(out, wire.Impact{Kind: "project", Name: p.Name, Action: "disable_deployments_or_delete"})
+		} else if err != nil {
+			lastErr = err
 		}
+	}
+	if len(out) == 0 && lastErr != nil {
+		return nil, lastErr
 	}
 	return page(r, out, "name kind", "asc")
 }
