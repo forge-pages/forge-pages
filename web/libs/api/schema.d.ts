@@ -424,7 +424,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description One enabled namespace, in the same shape as a GET /api/v1/namespaces row. Every signed-in person may read enabled namespaces; any other name is 404 namespace_not_found. */
+    get: operations['getNamespace'];
     put?: never;
     post?: never;
     delete: operations['disableNamespace'];
@@ -2593,6 +2594,38 @@ export interface operations {
       };
       /** @description Success */
       201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Namespace'];
+        };
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getNamespace: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description <forge host>/<path>, e.g. gitlab.com/acme/web for a nested GitLab group. The slashes stay literal; escape each segment on its own (apitypes.NamespacePath). */
+        ns: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
         headers: {
           [name: string]: unknown;
         };

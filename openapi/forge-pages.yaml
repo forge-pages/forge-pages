@@ -1134,6 +1134,36 @@ paths:
             schema:
               "$ref": "#/components/schemas/NamespaceEnableRequest"
   "/api/v1/namespaces/{ns}":
+    get:
+      operationId: getNamespace
+      description: >-
+        One enabled namespace, in the same shape as a GET /api/v1/namespaces row. Every signed-in
+        person may read enabled namespaces; any other name is 404 namespace_not_found.
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Namespace"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: ns
+          in: path
+          required: true
+          description: >-
+            <forge host>/<path>, e.g. gitlab.com/acme/web for a nested GitLab group. The slashes
+            stay literal; escape each segment on its own (apitypes.NamespacePath).
+          schema:
+            type: string
     delete:
       operationId: disableNamespace
       security:

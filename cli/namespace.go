@@ -27,6 +27,34 @@ func namespaceCmd(g *Globals) *cobra.Command {
 			return []string{n.Namespace, n.Kind, format.Members(n), format.AccountLabel(n.EnabledBy, n.EnabledByName), format.Date(n.EnabledAt)}
 		},
 	}))
+	cmd.AddCommand(&cobra.Command{
+		Use: "show <host>/<path>", Short: "Show an enabled namespace and whether you may disable it", Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			args, err := g.resolveArgs(cmd, args, namespaceArg())
+			if err != nil {
+				return err
+			}
+			c, err := g.client(true)
+			if err != nil {
+				return err
+			}
+			n, err := c.Namespace(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			g.emit(n, func(w io.Writer) {
+				fmt.Fprintf(w, "Namespace:   %s\n", n.Namespace)
+				fmt.Fprintf(w, "Kind:        %s\n", n.Kind)
+				fmt.Fprintf(w, "Members:     %s\n", format.Members(n))
+				fmt.Fprintf(w, "Enabled by:  %s\n", format.AccountLabel(n.EnabledBy, n.EnabledByName))
+				fmt.Fprintf(w, "Enabled:     %s\n", format.Date(n.EnabledAt))
+				if n.Capabilities.Delete {
+					fmt.Fprintf(w, "You can disable it: git pages namespace disable %s\n", n.Namespace)
+				}
+			})
+			return nil
+		},
+	})
 	var identity string
 	enable := &cobra.Command{
 		Use: "enable <host>/<path>", Short: "Enable an org/group you own or administer on the forge, or join it if it's enabled already", Args: cobra.MaximumNArgs(1),

@@ -80,8 +80,8 @@ func ProjectDomainPath(ref string) string { return ProjectPath(ref) + "/domain" 
 // ProjectDomainRecheckPath checks the custom domain's DNS now. POST: DomainStatus.
 func ProjectDomainRecheckPath(ref string) string { return ProjectDomainPath(ref) + "/recheck" }
 
-// NamespacePath is one enabled namespace (<host>/<path>). DELETE: NamespaceDisabled; with
-// deleteProjects, its projects are deleted too.
+// NamespacePath is one enabled namespace (<host>/<path>). GET: Namespace. DELETE:
+// NamespaceDisabled; with deleteProjects, its projects are deleted too.
 func NamespacePath(ns string, deleteProjects bool) string {
 	p := NamespacesPath + "/" + EscapeSegments(ns)
 	if deleteProjects {

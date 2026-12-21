@@ -128,6 +128,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/projects/{p}/domain/recheck", a.wrap(a.domainRecheck))
 	m.HandleFunc("GET /api/v1/namespaces", a.wrap(a.listNamespaces))
 	m.HandleFunc("POST /api/v1/namespaces", a.wrap(a.enableNamespace))
+	m.HandleFunc("GET /api/v1/namespaces/{ns...}", a.wrap(a.getNamespace))
 	m.HandleFunc("DELETE /api/v1/namespaces/{ns...}", a.wrap(a.disableNamespace))
 	m.HandleFunc("DELETE /api/v1/memberships/{ns...}", a.wrap(a.endMembership))
 	m.HandleFunc("GET /api/v1/tls", a.wrap(a.tlsInventory))

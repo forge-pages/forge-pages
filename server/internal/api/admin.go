@@ -65,9 +65,9 @@ func (a *API) unlinkIdentity(r *request) (any, error) {
 
 // ---- namespaces ----
 
-// namespaceViewOf renders a namespace; names maps account IDs to names. owner reports whether the
-// caller is a verified member, which lets it disable the namespace.
-func namespaceViewOf(account *db.Account, n db.Namespace, names map[int64]string, memberCount int, owner bool) apitypes.Namespace {
+// namespaceViewOf renders a namespace; names maps account IDs to names. canDisable reports whether
+// the caller may disable it (namespaces.Service.CanDisable).
+func namespaceViewOf(n db.Namespace, names map[int64]string, memberCount int, canDisable bool) apitypes.Namespace {
 	v := apitypes.Namespace{
 		Namespace: n.Forge + "/" + n.Path, Forge: n.Forge, Path: n.Path, ID: n.ForgeNamespaceID, Kind: n.Kind,
 		EnabledBy: n.EnabledBy, EnabledAt: store.Time(n.EnabledAt), MemberCount: memberCount, Members: []apitypes.NamespaceMember{},
@@ -75,7 +75,7 @@ func namespaceViewOf(account *db.Account, n db.Namespace, names map[int64]string
 	if n.EnabledBy != nil {
 		v.EnabledByName = names[*n.EnabledBy]
 	}
-	v.Capabilities.Delete = account.Role == accounts.RoleAdmin || owner
+	v.Capabilities.Delete = canDisable
 	return v
 }
 
@@ -111,11 +111,7 @@ func (a *API) namespaceView(r *request, n db.Namespace) (apitypes.Namespace, err
 	if err != nil {
 		return apitypes.Namespace{}, err
 	}
-	owner, err := a.Namespaces.IsOwnerMember(r.ctx(), n, r.principal.Account.ID)
-	if err != nil {
-		return apitypes.Namespace{}, err
-	}
-	return namespaceViewOf(r.principal.Account, n, names, len(members), owner), nil
+	return namespaceViewOf(n, names, len(members), a.Namespaces.CanDisable(r.ctx(), *r.principal.Account, n)), nil
 }
 
 // GET /api/v1/namespaces: every enabled namespace (spec 2.3), paged in the database.
@@ -148,13 +144,21 @@ func (a *API) listNamespaces(r *request) (any, error) {
 	out := make([]apitypes.Namespace, 0, len(rows))
 	for _, row := range rows {
 		n := db.Namespace{ID: row.ID, Forge: row.Forge, ForgeNamespaceID: row.ForgeNamespaceID, Path: row.Path, Kind: row.Kind, EnabledBy: row.EnabledBy, EnabledAt: row.EnabledAt, CheckedAt: row.CheckedAt}
-		owner, err := a.Namespaces.IsOwnerMember(r.ctx(), n, r.principal.Account.ID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, namespaceViewOf(r.principal.Account, n, names, int(row.MemberCount), owner))
+		out = append(out, namespaceViewOf(n, names, int(row.MemberCount), a.Namespaces.CanDisable(r.ctx(), *r.principal.Account, n)))
 	}
 	return sqlPage(p, out, total), nil
+}
+
+// GET /api/v1/namespaces/{host}/{path...}: one enabled namespace, like a list row.
+func (a *API) getNamespace(r *request) (any, error) {
+	if _, err := r.human(); err != nil {
+		return nil, err
+	}
+	n, err := a.Namespaces.Enabled(r.ctx(), r.PathValue("ns"))
+	if err != nil {
+		return nil, err
+	}
+	return a.namespaceView(r, n)
 }
 
 // POST /api/v1/namespaces {"namespace": "github.com/acme"}: enables it, or joins it when it's

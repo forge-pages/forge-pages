@@ -18,8 +18,16 @@ func TestNamespaceManagement(t *testing.T) {
 		"GET /api/v1/namespace-impact":               onePage(map[string]any{"kind": "project", "name": "docs", "action": "disable_deployments_or_delete"}),
 		"POST /api/v1/namespaces":                    map[string]any{"namespace": "fakeforge/acme", "kind": "org", "result": "joined"},
 		"DELETE /api/v1/namespaces/fakeforge%2Facme": map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 1},
+		"GET /api/v1/namespaces/fakeforge%2Facme": map[string]any{
+			"namespace": "fakeforge/acme", "forge": "fakeforge", "path": "acme", "id": "100", "kind": "org", "member_count": 2,
+			"enabled_by": 1, "enabled_by_name": "alice", "enabled_at": "2026-01-02T03:04:05Z", "capabilities": map[string]any{"delete": true},
+		},
 	})
-	out, _, err := f.run(runOpts{}, "namespace", "member", "list", "fakeforge/acme")
+	out, _, err := f.run(runOpts{}, "namespace", "show", "fakeforge/acme")
+	if err != nil || !strings.Contains(out, "2 members") || !strings.Contains(out, "alice") || !strings.Contains(out, "git pages namespace disable fakeforge/acme") {
+		t.Fatalf("show: %v\n%s", err, out)
+	}
+	out, _, err = f.run(runOpts{}, "namespace", "member", "list", "fakeforge/acme")
 	if err != nil || !strings.Contains(out, "fakeforge/dave") || !strings.Contains(out, "⚠ no longer owner") || !strings.Contains(out, "owner") {
 		t.Fatalf("member list: %v\n%s", err, out)
 	}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -36,14 +37,18 @@ type Service struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	statuses *ttlcache.Cache[memberKey, string]
+	statuses  *ttlcache.Cache[memberKey, string]
+	disablers *ttlcache.Cache[disableKey, bool]
 }
+
+// disableKey caches whether an account may disable a namespace.
+type disableKey struct{ namespace, account int64 }
 
 // New returns the namespace service.
 func New(a *Allowlist, c *creds.Service, projects ProjectDeleter, log *slog.Logger, now func() time.Time) *Service {
 	return &Service{
 		Allowlist: a, Creds: c, Projects: projects, Log: log, Now: now,
-		statuses: ttlcache.New[memberKey, string](memberTTL, now),
+		statuses: ttlcache.New[memberKey, string](memberTTL, now), disablers: ttlcache.New[disableKey, bool](memberTTL, now),
 	}
 }
 
@@ -166,6 +171,11 @@ func (s *Service) EnableAs(ctx context.Context, acc db.Account, ref, identity st
 	return res, err
 }
 
+// Enabled returns an enabled namespace by "<host>/<path>", or 404 namespace_not_found.
+func (s *Service) Enabled(ctx context.Context, ref string) (db.Namespace, error) {
+	return s.enabled(ctx, ref)
+}
+
 // enabled returns an enabled namespace by "<host>/<path>".
 func (s *Service) enabled(ctx context.Context, ref string) (db.Namespace, error) {
 	host, path, err := ParseRef(ref)
@@ -286,21 +296,6 @@ type Member struct {
 }
 
 type memberKey struct{ namespace, identity int64 }
-
-// IsOwnerMember reports whether one of the account's identities is a member of the namespace that
-// still verifies as its owner/admin (live check, cached). It checks no other member.
-func (s *Service) IsOwnerMember(ctx context.Context, ns db.Namespace, accountID int64) (bool, error) {
-	rows, err := s.Store.ListNamespaceMembersOf(ctx, ns.ID)
-	if err != nil {
-		return false, err
-	}
-	for _, r := range rows {
-		if r.AccountID == accountID && s.memberStatus(ctx, ns, r.IdentityID) == MemberOwner {
-			return true, nil
-		}
-	}
-	return false, nil
-}
 
 // MembersOf returns one namespace's members, each checked live on the forge.
 func (s *Service) MembersOf(ctx context.Context, ns db.Namespace) ([]Member, error) {
@@ -502,18 +497,46 @@ func (s *Service) AuthorizeDisable(ctx context.Context, acc db.Account, ref stri
 	if err != nil {
 		return ns, err
 	}
-	if acc.Role != accounts.RoleAdmin {
-		if _, ok := s.Forges[ns.Forge]; !ok {
-			return ns, apierr.Forbidden("forbidden", "only server admins can disable namespaces of unconfigured forges")
-		}
-		isAdmin, err := s.Creds.HasNamespaceAdmin(ctx, acc.ID, ns.Forge, ref,
-			forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
-		if err != nil {
-			return ns, err
-		}
-		if !isAdmin {
-			return ns, apierr.Forbidden("not_namespace_admin", "only server admins and current owners/admins of %s can disable it", ref)
-		}
+	return ns, s.mayDisable(ctx, acc, ns)
+}
+
+// mayDisable is AuthorizeDisable's check of an enabled namespace: server admins, and accounts with
+// an identity that is a current owner/admin of the namespace on the forge, whether or not that
+// identity is a member.
+func (s *Service) mayDisable(ctx context.Context, acc db.Account, ns db.Namespace) error {
+	if acc.Role == accounts.RoleAdmin {
+		return nil
 	}
-	return ns, nil
+	ref := ns.Forge + "/" + ns.Path
+	if _, ok := s.Forges[ns.Forge]; !ok {
+		return apierr.Forbidden("forbidden", "only server admins can disable namespaces of unconfigured forges")
+	}
+	isAdmin, err := s.Creds.HasNamespaceAdmin(ctx, acc.ID, ns.Forge, ref,
+		forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
+	if err != nil {
+		return err
+	}
+	if !isAdmin {
+		return apierr.Forbidden("not_namespace_admin", "only server admins and current owners/admins of %s can disable it", ref)
+	}
+	return nil
+}
+
+// CanDisable reports whether AuthorizeDisable would let the account disable the enabled namespace.
+// The answer is cached like a member's status; a failed check answers no and isn't cached.
+func (s *Service) CanDisable(ctx context.Context, acc db.Account, ns db.Namespace) bool {
+	if acc.Role == accounts.RoleAdmin {
+		return true
+	}
+	k := disableKey{ns.ID, acc.ID}
+	if ok, cached := s.disablers.Get(k); cached {
+		return ok
+	}
+	err := s.mayDisable(ctx, acc, ns)
+	var e *apierr.Error
+	if err != nil && (!errors.As(err, &e) || e.Status != http.StatusForbidden) {
+		return false // the forge couldn't be asked; the action reports why
+	}
+	s.disablers.Set(k, err == nil)
+	return err == nil
 }

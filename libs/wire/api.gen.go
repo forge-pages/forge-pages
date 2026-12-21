@@ -157,8 +157,10 @@ const (
 
 // Defines values for TlsInventoryParamsSort.
 const (
-	Hostname TlsInventoryParamsSort = "hostname"
-	State    TlsInventoryParamsSort = "state"
+	TlsInventoryParamsSortHostname TlsInventoryParamsSort = "hostname"
+	TlsInventoryParamsSortKind     TlsInventoryParamsSort = "kind"
+	TlsInventoryParamsSortProject  TlsInventoryParamsSort = "project"
+	TlsInventoryParamsSortState    TlsInventoryParamsSort = "state"
 )
 
 // Defines values for TlsInventoryParamsOrder.
@@ -169,9 +171,9 @@ const (
 
 // Defines values for ListUsersParamsSort.
 const (
-	ListUsersParamsSortCreatedAt ListUsersParamsSort = "created_at"
-	ListUsersParamsSortId        ListUsersParamsSort = "id"
-	ListUsersParamsSortName      ListUsersParamsSort = "name"
+	CreatedAt ListUsersParamsSort = "created_at"
+	Id        ListUsersParamsSort = "id"
+	Name      ListUsersParamsSort = "name"
 )
 
 // Defines values for ListUsersParamsOrder.
@@ -1454,6 +1456,9 @@ type ClientInterface interface {
 	// DisableNamespace request
 	DisableNamespace(ctx context.Context, ns string, params *DisableNamespaceParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetNamespace request
+	GetNamespace(ctx context.Context, ns string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListProjects request
 	ListProjects(ctx context.Context, params *ListProjectsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1902,6 +1907,18 @@ func (c *Client) EnableNamespace(ctx context.Context, params *EnableNamespacePar
 
 func (c *Client) DisableNamespace(ctx context.Context, ns string, params *DisableNamespaceParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDisableNamespaceRequest(c.Server, ns, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetNamespace(ctx context.Context, ns string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetNamespaceRequest(c.Server, ns)
 	if err != nil {
 		return nil, err
 	}
@@ -3878,6 +3895,40 @@ func NewDisableNamespaceRequest(server string, ns string, params *DisableNamespa
 			req.Header.Set("X-Forge-Pages-CSRF", headerParam0)
 		}
 
+	}
+
+	return req, nil
+}
+
+// NewGetNamespaceRequest generates requests for GetNamespace
+func NewGetNamespaceRequest(server string, ns string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "ns", runtime.ParamLocationPath, ns)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/namespaces/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return req, nil
@@ -6598,6 +6649,9 @@ type ClientWithResponsesInterface interface {
 	// DisableNamespaceWithResponse request
 	DisableNamespaceWithResponse(ctx context.Context, ns string, params *DisableNamespaceParams, reqEditors ...RequestEditorFn) (*DisableNamespaceResponse, error)
 
+	// GetNamespaceWithResponse request
+	GetNamespaceWithResponse(ctx context.Context, ns string, reqEditors ...RequestEditorFn) (*GetNamespaceResponse, error)
+
 	// ListProjectsWithResponse request
 	ListProjectsWithResponse(ctx context.Context, params *ListProjectsParams, reqEditors ...RequestEditorFn) (*ListProjectsResponse, error)
 
@@ -7218,6 +7272,29 @@ func (r DisableNamespaceResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r DisableNamespaceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetNamespaceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Namespace
+	JSONDefault  *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetNamespaceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetNamespaceResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -8340,6 +8417,15 @@ func (c *ClientWithResponses) DisableNamespaceWithResponse(ctx context.Context, 
 	return ParseDisableNamespaceResponse(rsp)
 }
 
+// GetNamespaceWithResponse request returning *GetNamespaceResponse
+func (c *ClientWithResponses) GetNamespaceWithResponse(ctx context.Context, ns string, reqEditors ...RequestEditorFn) (*GetNamespaceResponse, error) {
+	rsp, err := c.GetNamespace(ctx, ns, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetNamespaceResponse(rsp)
+}
+
 // ListProjectsWithResponse request returning *ListProjectsResponse
 func (c *ClientWithResponses) ListProjectsWithResponse(ctx context.Context, params *ListProjectsParams, reqEditors ...RequestEditorFn) (*ListProjectsResponse, error) {
 	rsp, err := c.ListProjects(ctx, params, reqEditors...)
@@ -9458,6 +9544,39 @@ func ParseDisableNamespaceResponse(rsp *http.Response) (*DisableNamespaceRespons
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest NamespaceDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetNamespaceResponse parses an HTTP response from a GetNamespaceWithResponse call
+func ParseGetNamespaceResponse(rsp *http.Response) (*GetNamespaceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetNamespaceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Namespace
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -10749,6 +10868,9 @@ type ServerInterface interface {
 	// (DELETE /api/v1/namespaces/{ns})
 	DisableNamespace(w http.ResponseWriter, r *http.Request, ns string, params DisableNamespaceParams)
 
+	// (GET /api/v1/namespaces/{ns})
+	GetNamespace(w http.ResponseWriter, r *http.Request, ns string)
+
 	// (GET /api/v1/projects)
 	ListProjects(w http.ResponseWriter, r *http.Request, params ListProjectsParams)
 
@@ -11896,6 +12018,39 @@ func (siw *ServerInterfaceWrapper) DisableNamespace(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DisableNamespace(w, r, ns, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetNamespace operation middleware
+func (siw *ServerInterfaceWrapper) GetNamespace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "ns" -------------
+	var ns string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ns", r.PathValue("ns"), &ns, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ns", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	ctx = context.WithValue(ctx, ManagementScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetNamespace(w, r, ns)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14118,6 +14273,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/namespaces", wrapper.ListNamespaces)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/namespaces", wrapper.EnableNamespace)
 	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/namespaces/{ns}", wrapper.DisableNamespace)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/namespaces/{ns}", wrapper.GetNamespace)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects", wrapper.ListProjects)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/projects", wrapper.CreateProject)
 	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/projects/{p}", wrapper.DeleteProject)

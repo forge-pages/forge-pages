@@ -210,6 +210,12 @@ func (c *Client) Namespaces(ctx context.Context) ([]apitypes.Namespace, error) {
 	return collect[apitypes.Namespace](ctx, c, request, buildErr)
 }
 
+// Namespace fetches one enabled namespace ("<host>/<path>").
+func (c *Client) Namespace(ctx context.Context, ns string) (apitypes.Namespace, error) {
+	req, err := wire.NewGetNamespaceRequest(c.server, strings.Trim(ns, "/"))
+	return execute[apitypes.Namespace](ctx, c, req, err)
+}
+
 // EnableNamespace enables a namespace, or joins it when it's enabled already. identity
 // (<host>/<username>) selects which of your owner identities becomes the member; "" adds each.
 func (c *Client) EnableNamespace(ctx context.Context, ns, identity string) (apitypes.Namespace, error) {
