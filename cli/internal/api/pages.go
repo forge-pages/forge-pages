@@ -10,6 +10,9 @@ import (
 	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
+// maxPageSize is the largest page the server returns (ADR-0016).
+const maxPageSize = 100
+
 type ListOptions struct {
 	Page, Size, Total                             int
 	Search, Sort, Order, Forge, Namespace, Access string
@@ -41,10 +44,13 @@ func collect[T any](ctx context.Context, c *Client, request *http.Request, build
 	if opts.Eligible {
 		q.Set("eligible", "true")
 	}
-	if opts.Size != 0 {
-		q.Set("page_size", strconv.Itoa(opts.Size))
-	}
 	single := opts.Page != 0 || opts.Size != 0
+	switch {
+	case opts.Size != 0:
+		q.Set("page_size", strconv.Itoa(opts.Size))
+	case !single:
+		q.Set("page_size", strconv.Itoa(maxPageSize)) // fewest requests for a full traversal
+	}
 	out := []T{}
 	for n := max(opts.Page, 1); ; n++ {
 		if n != 1 {
@@ -55,7 +61,7 @@ func collect[T any](ctx context.Context, c *Client, request *http.Request, build
 		if err != nil {
 			return nil, fmt.Errorf("page %d: %w", n, err)
 		}
-		if p.Page != n || p.PageSize < 1 || p.PageSize > 100 || p.Items == nil || p.Total < 0 {
+		if p.Page != n || p.PageSize < 1 || p.PageSize > maxPageSize || p.Items == nil || p.Total < 0 {
 			return nil, fmt.Errorf("invalid collection response for page %d", n)
 		}
 		opts.Total = p.Total

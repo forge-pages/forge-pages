@@ -287,25 +287,19 @@ type Member struct {
 
 type memberKey struct{ namespace, identity int64 }
 
-// Members returns every namespace's members by namespace row ID, each checked live on the forge.
-func (s *Service) Members(ctx context.Context) (map[int64][]Member, error) {
-	nss, err := s.Store.ListNamespaces(ctx)
+// IsOwnerMember reports whether one of the account's identities is a member of the namespace that
+// still verifies as its owner/admin (live check, cached). It checks no other member.
+func (s *Service) IsOwnerMember(ctx context.Context, ns db.Namespace, accountID int64) (bool, error) {
+	rows, err := s.Store.ListNamespaceMembersOf(ctx, ns.ID)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	byID := make(map[int64]db.Namespace, len(nss))
-	for _, ns := range nss {
-		byID[ns.ID] = ns
-	}
-	rows, err := s.Store.ListNamespaceMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := map[int64][]Member{}
 	for _, r := range rows {
-		out[r.NamespaceID] = append(out[r.NamespaceID], s.member(ctx, byID[r.NamespaceID], db.ListNamespaceMembersOfRow(r)))
+		if r.AccountID == accountID && s.memberStatus(ctx, ns, r.IdentityID) == MemberOwner {
+			return true, nil
+		}
 	}
-	return out, nil
+	return false, nil
 }
 
 // MembersOf returns one namespace's members, each checked live on the forge.

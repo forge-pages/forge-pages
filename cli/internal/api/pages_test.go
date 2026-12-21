@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -12,8 +13,10 @@ import (
 func TestCollectionTraversal(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(map[bool]string{true: "later error", false: "all pages"}[fail], func(t *testing.T) {
+			var sizes []string
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
+				sizes = append(sizes, r.URL.Query().Get("page_size"))
 				n := 1
 				if r.URL.Query().Get("page") == "2" {
 					n = 2
@@ -40,9 +43,14 @@ func TestCollectionTraversal(t *testing.T) {
 			if err != nil || len(users) != 101 || users[100].ID != 101 {
 				t.Fatalf("users %d %v", len(users), err)
 			}
+
 			one, err := c.Users(WithListOptions(t.Context(), &ListOptions{Page: 2}))
 			if err != nil || len(one) != 1 || one[0].ID != 101 {
 				t.Fatal("single page")
+			}
+			// A traversal asks for the largest pages; an explicit page keeps the server default.
+			if !slices.Equal(sizes, []string{"100", "100", ""}) {
+				t.Fatalf("page sizes %q", sizes)
 			}
 		})
 	}

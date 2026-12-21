@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"strings"
 )
 
 const clearAccountForgeTokens = `-- name: ClearAccountForgeTokens :exec
@@ -35,6 +36,19 @@ SELECT COUNT(*) FROM accounts
 
 func (q *Queries) CountAccounts(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countAccounts)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countAccountsPage = `-- name: CountAccountsPage :one
+SELECT COUNT(*) FROM accounts a
+WHERE CAST(?1 AS TEXT) = '' OR instr(lower(a.name || ' ' || a.role || ' ' || a.id), CAST(?1 AS TEXT)) > 0
+    OR EXISTS (SELECT 1 FROM forge_identities i WHERE i.account_id = a.id AND instr(lower(i.forge || '/' || i.username), CAST(?1 AS TEXT)) > 0)
+`
+
+func (q *Queries) CountAccountsPage(ctx context.Context, search string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAccountsPage, search)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -322,12 +336,117 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]Account, error) {
 	return items, nil
 }
 
+const listAccountsPage = `-- name: ListAccountsPage :many
+SELECT a.id, a.name, a.role, a.created_at FROM accounts a
+CROSS JOIN (SELECT CAST(?1 AS TEXT) AS sort_by, CAST(?2 AS INTEGER) AS descending) o
+WHERE CAST(?3 AS TEXT) = '' OR instr(lower(a.name || ' ' || a.role || ' ' || a.id), CAST(?3 AS TEXT)) > 0
+    OR EXISTS (SELECT 1 FROM forge_identities i WHERE i.account_id = a.id AND instr(lower(i.forge || '/' || i.username), CAST(?3 AS TEXT)) > 0)
+ORDER BY
+    CASE WHEN o.descending = 0 AND o.sort_by = 'name' THEN lower(a.name) END ASC,
+    CASE WHEN o.descending = 1 AND o.sort_by = 'name' THEN lower(a.name) END DESC,
+    CASE WHEN o.descending = 0 AND o.sort_by = 'created_at' THEN a.created_at END ASC,
+    CASE WHEN o.descending = 1 AND o.sort_by = 'created_at' THEN a.created_at END DESC,
+    CASE WHEN o.descending = 0 THEN a.id END ASC,
+    CASE WHEN o.descending = 1 THEN a.id END DESC
+LIMIT ?5 OFFSET ?4
+`
+
+type ListAccountsPageParams struct {
+	Sort       string
+	Descending int64
+	Search     string
+	PageOffset int64
+	PageLimit  int64
+}
+
+func (q *Queries) ListAccountsPage(ctx context.Context, arg ListAccountsPageParams) ([]Account, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountsPage,
+		arg.Sort,
+		arg.Descending,
+		arg.Search,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Account{}
+	for rows.Next() {
+		var i Account
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Role,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllIdentities = `-- name: ListAllIdentities :many
 SELECT id, account_id, forge, forge_user_id, username, access_token, refresh_token, token_expiry, created_at, updated_at FROM forge_identities ORDER BY account_id, id
 `
 
 func (q *Queries) ListAllIdentities(ctx context.Context) ([]ForgeIdentity, error) {
 	rows, err := q.db.QueryContext(ctx, listAllIdentities)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ForgeIdentity{}
+	for rows.Next() {
+		var i ForgeIdentity
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Forge,
+			&i.ForgeUserID,
+			&i.Username,
+			&i.AccessToken,
+			&i.RefreshToken,
+			&i.TokenExpiry,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIdentitiesOfAccounts = `-- name: ListIdentitiesOfAccounts :many
+SELECT id, account_id, forge, forge_user_id, username, access_token, refresh_token, token_expiry, created_at, updated_at FROM forge_identities WHERE account_id IN (/*SLICE:account_ids*/?) ORDER BY account_id, id
+`
+
+func (q *Queries) ListIdentitiesOfAccounts(ctx context.Context, accountIds []int64) ([]ForgeIdentity, error) {
+	query := listIdentitiesOfAccounts
+	var queryParams []interface{}
+	if len(accountIds) > 0 {
+		for _, v := range accountIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", strings.Repeat(",?", len(accountIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

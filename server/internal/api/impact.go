@@ -50,11 +50,18 @@ func (a *API) listMembers(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	view, err := a.namespaceView(r, ns)
+	members, err := a.Namespaces.MembersOf(r.ctx(), ns)
 	if err != nil {
 		return nil, err
 	}
-	return page(r, view.Members, "identity joined_at", "asc")
+	out := make([]apitypes.NamespaceMember, 0, len(members))
+	for _, m := range members {
+		out = append(out, apitypes.NamespaceMember{
+			Identity: m.Forge + "/" + m.Username, AccountID: m.AccountID, AccountName: m.AccountName,
+			Status: m.Status, JoinedAt: store.Time(m.JoinedAt),
+		})
+	}
+	return page(r, out, "identity joined_at", "asc")
 }
 
 func (a *API) namespaceImpact(r *request) (any, error) {
