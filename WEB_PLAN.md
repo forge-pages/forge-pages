@@ -97,8 +97,8 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 **After 8** — [administration](docs/spec/12-web-management.md#125-namespaces-and-administration), [accounts](docs/spec/02-accounts-and-permissions.md), [ADR-0008](docs/adr/0008-first-login-becomes-admin.md).
 
 - [ ] Add read-only impact queries to `server/internal/accounts`, `namespaces` and `api`. Page affected resources and redact unauthorized details. Recheck consequences on execution. Expose account removal preview across CLI, TUI and dashboard. Test partial cascade failures and recovery.
-- [ ] Build namespace overview, projects, members, identity choice, enable/join/leave/remove, disable and separate cascading deletion. Cover personal namespaces, subgroups, orphaned groups and ownership changes.
-- [ ] Build profile, identities and session management. Implement account roles, rename, revoke-all, typed removal, invite lifecycle and managed TLS inventory, details and retry. Omit browser links when disabled. Show contextual warnings and last-admin/identity protections.
+- [x] Build namespace overview, projects, members, identity choice, enable/join/leave/remove, disable and separate cascading deletion. Cover personal namespaces, subgroups, orphaned groups and ownership changes.
+- [x] Build profile, identities and session management. Implement account roles, rename, revoke-all, typed removal, invite lifecycle and managed TLS inventory, details and retry. Omit browser links when disabled. Show contextual warnings and last-admin/identity protections.
 - [ ] Run `make generate && make check-generated && make test && make test-web && make e2e-web` with member, writer, project admin and instance admin fixtures. Verify project tokens are revoked on account removal.
 
 **Exit** — All authorized TUI operations have a usable browser equivalent. No operator secrets are exposed. A permission change during editing is handled safely.
