@@ -59,8 +59,10 @@ func (e *env) withTLS(tls *fakeTLS) {
 //
 //   - alice: instance admin (first account), owns acme on the forge, member of fakeforge/acme.
 //   - bob: member; writes acme/docs, administers acme/spa; owned fakeforge/initech, then left it.
-//   - carol: member; reads acme/docs; owns acme and globex on the forge, member of both.
-//   - dave: member; joined fakeforge/globex as an owner, then lost the role (⚠ no longer owner).
+//   - carol: member; owns acme and globex on the forge (so she administers acme/docs despite her
+//     read grant), member of both.
+//   - dave: member; reads the public acme/docs; joined fakeforge/globex as an owner, then lost the
+//     role (⚠ no longer owner).
 //
 // Namespaces: fakeforge/acme (2 members, so an admin can remove one), fakeforge/globex (a member
 // warning), fakeforge/initech (orphaned), fakeforge/alice and the other personal namespaces, and
@@ -209,6 +211,14 @@ func TestVarietyFixture(t *testing.T) {
 	if docsProject.ProductionAccess == nil || docsProject.ProductionAccess.Configured != apitypes.AccessPassword ||
 		docsProject.PreviewTLS == nil || docsProject.PreviewTLS.State != apitypes.TLSFailed {
 		t.Fatalf("docs %+v", docsProject)
+	}
+	// carol's read grant doesn't matter: owning acme makes her an admin of docs. dave only reads it.
+	for who, want := range map[string]string{"bob": "write", "carol": "admin", "dave": "read"} {
+		var p apitypes.Project
+		e.must(e.call(http.MethodGet, "/api/v1/projects/docs", e.mustLogin(who, ""), nil, &p))
+		if p.Permission != want {
+			t.Errorf("%s has %s on docs, want %s", who, p.Permission, want)
+		}
 	}
 
 	var pvs []apitypes.Preview
