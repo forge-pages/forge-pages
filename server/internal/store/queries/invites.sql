@@ -19,7 +19,7 @@ DELETE FROM invites WHERE expires_at < ?;
 -- name: CountInvitesPage :one
 SELECT COUNT(*) FROM invites i
 LEFT JOIN accounts c ON c.id = i.created_by
-WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(
+WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(fp_fold(
     CASE WHEN i.redeemed_at IS NOT NULL THEN 'redeemed' WHEN i.expires_at < sqlc.arg(now) THEN 'expired' ELSE 'open' END
     || ' ' || i.role || ' ' || i.id || ' ' || coalesce(c.name, '')), CAST(sqlc.arg(search) AS TEXT)) > 0;
 
@@ -27,7 +27,7 @@ WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(
 SELECT i.* FROM invites i
 CROSS JOIN (SELECT CAST(sqlc.arg(sort) AS TEXT) AS sort_by, CAST(sqlc.arg(descending) AS INTEGER) AS descending) o
 LEFT JOIN accounts c ON c.id = i.created_by
-WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(
+WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(fp_fold(
     CASE WHEN i.redeemed_at IS NOT NULL THEN 'redeemed' WHEN i.expires_at < sqlc.arg(now) THEN 'expired' ELSE 'open' END
     || ' ' || i.role || ' ' || i.id || ' ' || coalesce(c.name, '')), CAST(sqlc.arg(search) AS TEXT)) > 0
 ORDER BY

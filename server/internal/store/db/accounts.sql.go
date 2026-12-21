@@ -43,8 +43,8 @@ func (q *Queries) CountAccounts(ctx context.Context) (int64, error) {
 
 const countAccountsPage = `-- name: CountAccountsPage :one
 SELECT COUNT(*) FROM accounts a
-WHERE CAST(?1 AS TEXT) = '' OR instr(lower(a.name || ' ' || a.role || ' ' || a.id), CAST(?1 AS TEXT)) > 0
-    OR EXISTS (SELECT 1 FROM forge_identities i WHERE i.account_id = a.id AND instr(lower(i.forge || '/' || i.username), CAST(?1 AS TEXT)) > 0)
+WHERE CAST(?1 AS TEXT) = '' OR instr(fp_fold(a.name || ' ' || a.role || ' ' || a.id), CAST(?1 AS TEXT)) > 0
+    OR EXISTS (SELECT 1 FROM forge_identities i WHERE i.account_id = a.id AND instr(fp_fold(i.forge || '/' || i.username), CAST(?1 AS TEXT)) > 0)
 `
 
 func (q *Queries) CountAccountsPage(ctx context.Context, search string) (int64, error) {
@@ -339,11 +339,11 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]Account, error) {
 const listAccountsPage = `-- name: ListAccountsPage :many
 SELECT a.id, a.name, a.role, a.created_at FROM accounts a
 CROSS JOIN (SELECT CAST(?1 AS TEXT) AS sort_by, CAST(?2 AS INTEGER) AS descending) o
-WHERE CAST(?3 AS TEXT) = '' OR instr(lower(a.name || ' ' || a.role || ' ' || a.id), CAST(?3 AS TEXT)) > 0
-    OR EXISTS (SELECT 1 FROM forge_identities i WHERE i.account_id = a.id AND instr(lower(i.forge || '/' || i.username), CAST(?3 AS TEXT)) > 0)
+WHERE CAST(?3 AS TEXT) = '' OR instr(fp_fold(a.name || ' ' || a.role || ' ' || a.id), CAST(?3 AS TEXT)) > 0
+    OR EXISTS (SELECT 1 FROM forge_identities i WHERE i.account_id = a.id AND instr(fp_fold(i.forge || '/' || i.username), CAST(?3 AS TEXT)) > 0)
 ORDER BY
-    CASE WHEN o.descending = 0 AND o.sort_by = 'name' THEN lower(a.name) END ASC,
-    CASE WHEN o.descending = 1 AND o.sort_by = 'name' THEN lower(a.name) END DESC,
+    CASE WHEN o.descending = 0 AND o.sort_by = 'name' THEN fp_fold(a.name) END ASC,
+    CASE WHEN o.descending = 1 AND o.sort_by = 'name' THEN fp_fold(a.name) END DESC,
     CASE WHEN o.descending = 0 AND o.sort_by = 'created_at' THEN a.created_at END ASC,
     CASE WHEN o.descending = 1 AND o.sort_by = 'created_at' THEN a.created_at END DESC,
     CASE WHEN o.descending = 0 THEN a.id END ASC,

@@ -10,6 +10,7 @@ import (
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/wire"
+	"github.com/forge-pages/forge-pages/server/internal/store"
 )
 
 // Page size bounds of every collection (ADR-0016).
@@ -49,7 +50,7 @@ func parsePage(r *request, keys []string, order string) (pageQuery, error) {
 		}
 		return int(n)
 	}
-	p := pageQuery{page: number("page", 1), size: number("page_size", defaultPageSize), sort: keys[0], order: order, search: strings.ToLower(q.Get("q"))}
+	p := pageQuery{page: number("page", 1), size: number("page_size", defaultPageSize), sort: keys[0], order: order, search: store.Fold(q.Get("q"))}
 	if q.Has("sort") {
 		p.sort = q.Get("sort")
 	}
@@ -85,7 +86,7 @@ func page[T any](r *request, rows []T, fields, order string) (apitypes.Page[T], 
 	entries := make([]entry, 0, len(rows))
 	for i, row := range rows {
 		f := pageFields(row)
-		if p.search != "" && !slices.ContainsFunc(f.search, func(s string) bool { return strings.Contains(strings.ToLower(s), p.search) }) {
+		if p.search != "" && !slices.ContainsFunc(f.search, func(s string) bool { return strings.Contains(store.Fold(s), p.search) }) {
 			continue
 		}
 		value, ok := f.sort[p.sort]

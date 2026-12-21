@@ -12,7 +12,7 @@ import (
 const countInvitesPage = `-- name: CountInvitesPage :one
 SELECT COUNT(*) FROM invites i
 LEFT JOIN accounts c ON c.id = i.created_by
-WHERE CAST(?1 AS TEXT) = '' OR instr(lower(
+WHERE CAST(?1 AS TEXT) = '' OR instr(fp_fold(
     CASE WHEN i.redeemed_at IS NOT NULL THEN 'redeemed' WHEN i.expires_at < ?2 THEN 'expired' ELSE 'open' END
     || ' ' || i.role || ' ' || i.id || ' ' || coalesce(c.name, '')), CAST(?1 AS TEXT)) > 0
 `
@@ -147,7 +147,7 @@ const listInvitesPage = `-- name: ListInvitesPage :many
 SELECT i.id, i.code_hash, i.role, i.created_by, i.created_at, i.expires_at, i.redeemed_at, i.redeemed_by FROM invites i
 CROSS JOIN (SELECT CAST(?1 AS TEXT) AS sort_by, CAST(?2 AS INTEGER) AS descending) o
 LEFT JOIN accounts c ON c.id = i.created_by
-WHERE CAST(?3 AS TEXT) = '' OR instr(lower(
+WHERE CAST(?3 AS TEXT) = '' OR instr(fp_fold(
     CASE WHEN i.redeemed_at IS NOT NULL THEN 'redeemed' WHEN i.expires_at < ?4 THEN 'expired' ELSE 'open' END
     || ' ' || i.role || ' ' || i.id || ' ' || coalesce(c.name, '')), CAST(?3 AS TEXT)) > 0
 ORDER BY

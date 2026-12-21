@@ -202,7 +202,7 @@ func (a *API) listRepositories(r *request) (any, error) {
 		if ns := q.Get("namespace"); ns != "" && ns != v.Namespace && ns != repo.NamespacePath {
 			continue
 		}
-		if !strings.Contains(strings.ToLower(v.Repo), strings.ToLower(q.Get("q"))) {
+		if !strings.Contains(store.Fold(v.Repo), store.Fold(q.Get("q"))) {
 			continue
 		}
 		if onlyEligible {

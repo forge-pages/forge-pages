@@ -30,7 +30,7 @@ func (q *Queries) AddNamespaceMember(ctx context.Context, arg AddNamespaceMember
 
 const countNamespacesPage = `-- name: CountNamespacesPage :one
 SELECT COUNT(*) FROM namespaces n
-WHERE CAST(?1 AS TEXT) = '' OR instr(lower(n.forge || '/' || n.path || ' ' || n.kind), CAST(?1 AS TEXT)) > 0
+WHERE CAST(?1 AS TEXT) = '' OR instr(fp_fold(n.forge || '/' || n.path || ' ' || n.kind), CAST(?1 AS TEXT)) > 0
 `
 
 func (q *Queries) CountNamespacesPage(ctx context.Context, search string) (int64, error) {
@@ -362,7 +362,7 @@ const listNamespacesPage = `-- name: ListNamespacesPage :many
 SELECT n.id, n.forge, n.forge_namespace_id, n.path, n.kind, n.enabled_by, n.enabled_at, n.checked_at, (SELECT COUNT(*) FROM namespace_members m WHERE m.namespace_id = n.id) AS member_count
 FROM namespaces n
 CROSS JOIN (SELECT CAST(?1 AS TEXT) AS sort_by, CAST(?2 AS INTEGER) AS descending) o
-WHERE CAST(?3 AS TEXT) = '' OR instr(lower(n.forge || '/' || n.path || ' ' || n.kind), CAST(?3 AS TEXT)) > 0
+WHERE CAST(?3 AS TEXT) = '' OR instr(fp_fold(n.forge || '/' || n.path || ' ' || n.kind), CAST(?3 AS TEXT)) > 0
 ORDER BY
     CASE WHEN o.descending = 0 AND o.sort_by = 'namespace' THEN n.forge || '/' || n.path END ASC,
     CASE WHEN o.descending = 1 AND o.sort_by = 'namespace' THEN n.forge || '/' || n.path END DESC,

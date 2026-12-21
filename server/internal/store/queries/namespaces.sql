@@ -66,13 +66,13 @@ WHERE kind = 'user' AND NOT EXISTS (SELECT 1 FROM namespace_members m WHERE m.na
 
 -- name: CountNamespacesPage :one
 SELECT COUNT(*) FROM namespaces n
-WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(n.forge || '/' || n.path || ' ' || n.kind), CAST(sqlc.arg(search) AS TEXT)) > 0;
+WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(fp_fold(n.forge || '/' || n.path || ' ' || n.kind), CAST(sqlc.arg(search) AS TEXT)) > 0;
 
 -- name: ListNamespacesPage :many
 SELECT n.*, (SELECT COUNT(*) FROM namespace_members m WHERE m.namespace_id = n.id) AS member_count
 FROM namespaces n
 CROSS JOIN (SELECT CAST(sqlc.arg(sort) AS TEXT) AS sort_by, CAST(sqlc.arg(descending) AS INTEGER) AS descending) o
-WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(lower(n.forge || '/' || n.path || ' ' || n.kind), CAST(sqlc.arg(search) AS TEXT)) > 0
+WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(fp_fold(n.forge || '/' || n.path || ' ' || n.kind), CAST(sqlc.arg(search) AS TEXT)) > 0
 ORDER BY
     CASE WHEN o.descending = 0 AND o.sort_by = 'namespace' THEN n.forge || '/' || n.path END ASC,
     CASE WHEN o.descending = 1 AND o.sort_by = 'namespace' THEN n.forge || '/' || n.path END DESC,
