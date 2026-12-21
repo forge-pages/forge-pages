@@ -69,7 +69,7 @@ func printTLS(w io.Writer, inv apitypes.TLSInventory) {
 		return
 	}
 	var rows [][]string
-	for _, s := range format.SortTLS(inv.Certificates) {
+	for _, s := range inv.Certificates { // in the server's order: those needing attention first by default
 		rows = append(rows, []string{s.Hostname, cmp.Or(s.Project, "-"), format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s)})
 	}
 	table(w, "HOSTNAME\tPROJECT\tSTATE\tEXPIRES\tNEXT ATTEMPT\tPROBLEM", rows)
@@ -83,7 +83,7 @@ func certificateArg() argPick {
 		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
 			inv, err := c.TLS(cmd.Context())
 			var out []Choice
-			for _, s := range format.SortTLS(inv.Certificates) {
+			for _, s := range inv.Certificates {
 				out = append(out, Choice{Value: s.Hostname, Label: format.TLSSummary(s)})
 			}
 			return out, err

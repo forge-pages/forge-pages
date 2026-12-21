@@ -154,7 +154,7 @@ func pageFields(row any) rowFields {
 		}
 	case apitypes.TLSStatus:
 		return rowFields{
-			sort:   map[string]string{"hostname": x.Hostname, "state": x.State, "kind": x.Kind, "project": x.Project},
+			sort:   map[string]string{"attention": strconv.Itoa(apitypes.TLSAttention(x)), "hostname": x.Hostname, "state": x.State, "kind": x.Kind, "project": x.Project},
 			search: []string{x.Hostname, x.State, x.Kind, x.Project}, tie: x.Hostname,
 		}
 	case wire.Session:

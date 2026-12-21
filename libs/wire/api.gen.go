@@ -157,10 +157,11 @@ const (
 
 // Defines values for TlsInventoryParamsSort.
 const (
-	TlsInventoryParamsSortHostname TlsInventoryParamsSort = "hostname"
-	TlsInventoryParamsSortKind     TlsInventoryParamsSort = "kind"
-	TlsInventoryParamsSortProject  TlsInventoryParamsSort = "project"
-	TlsInventoryParamsSortState    TlsInventoryParamsSort = "state"
+	TlsInventoryParamsSortAttention TlsInventoryParamsSort = "attention"
+	TlsInventoryParamsSortHostname  TlsInventoryParamsSort = "hostname"
+	TlsInventoryParamsSortKind      TlsInventoryParamsSort = "kind"
+	TlsInventoryParamsSortProject   TlsInventoryParamsSort = "project"
+	TlsInventoryParamsSortState     TlsInventoryParamsSort = "state"
 )
 
 // Defines values for TlsInventoryParamsOrder.
@@ -1141,11 +1142,13 @@ type ListRepositoriesParamsOrder string
 
 // TlsInventoryParams defines parameters for TlsInventory.
 type TlsInventoryParams struct {
-	Page     *int                     `form:"page,omitempty" json:"page,omitempty"`
-	PageSize *int                     `form:"page_size,omitempty" json:"page_size,omitempty"`
-	Q        *string                  `form:"q,omitempty" json:"q,omitempty"`
-	Sort     *TlsInventoryParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
-	Order    *TlsInventoryParamsOrder `form:"order,omitempty" json:"order,omitempty"`
+	Page     *int    `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int    `form:"page_size,omitempty" json:"page_size,omitempty"`
+	Q        *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Sort attention (the default) puts failed certificates first, then provisioning ones, then those with an error or a failing renewal, then healthy ones, each by hostname.
+	Sort  *TlsInventoryParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
+	Order *TlsInventoryParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 }
 
 // TlsInventoryParamsSort defines parameters for TlsInventory.

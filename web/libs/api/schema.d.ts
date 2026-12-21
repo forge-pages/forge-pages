@@ -2722,7 +2722,8 @@ export interface operations {
         page?: number;
         page_size?: number;
         q?: string;
-        sort?: 'hostname' | 'state' | 'kind' | 'project';
+        /** @description attention (the default) puts failed certificates first, then provisioning ones, then those with an error or a failing renewal, then healthy ones, each by hostname. */
+        sort?: 'attention' | 'hostname' | 'state' | 'kind' | 'project';
         order?: 'asc' | 'desc';
       };
       header?: never;

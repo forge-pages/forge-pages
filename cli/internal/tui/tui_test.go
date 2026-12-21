@@ -550,15 +550,16 @@ func TestDomainsTabFailingRecheck(t *testing.T) {
 	h.wantView("docs.dev active but DNS check failed.")
 }
 
-// tlsInventory is an instance with a failed, a ready and a renewal-troubled certificate.
+// tlsInventory is an instance with a failed, a renewal-troubled and a ready certificate, in the
+// server's default order: those needing attention first.
 func tlsInventory() map[string]any {
-	return map[string]any{"page": 1, "page_size": 25, "total": 2, "items": []map[string]any{
-		{"hostname": "*.pages.test", "state": "ready", "expires_at": "2026-03-01T12:00:00Z"},
+	return map[string]any{"page": 1, "page_size": 25, "total": 3, "items": []map[string]any{
 		{
 			"hostname": "*.docs-acme.pages.test", "state": "failed", "next_attempt": "2026-01-02T04:00:00Z", "kind": "previews", "project": "docs-acme",
 			"last_error": "The DNS provider rejected the request because API access is turned off for this zone; enable it and retry",
 		},
 		{"hostname": "pages.test", "state": "ready", "expires_at": "2026-01-09T12:00:00Z", "renewal_error": "rate limited"},
+		{"hostname": "*.pages.test", "state": "ready", "expires_at": "2026-03-01T12:00:00Z"},
 	}}
 }
 
@@ -568,7 +569,7 @@ func TestTLSTab(t *testing.T) {
 	h.press("5")
 	h.wantView("HOSTNAME", "NEXT ATTEMPT", "*.docs-acme.pages.test", "failed", "*.pages.test", "ready", "⚠ renewal failing: rate limited", "r retry TLS")
 	if st := h.m.current(); st.shown[0].key != "*.docs-acme.pages.test" || st.shown[1].key != "pages.test" {
-		t.Fatalf("certificates needing attention come first: %+v", st.shown)
+		t.Fatalf("certificates are shown in the server's order: %+v", st.shown)
 	}
 
 	// Details show the whole error.
@@ -579,7 +580,8 @@ func TestTLSTab(t *testing.T) {
 	// r retries the selected name and reloads; the cursor stays on it although it moved.
 	inv := tlsInventory()
 	h.c.responses["POST /api/v1/tls/retry"] = func() any {
-		inv["items"].([]map[string]any)[1] = map[string]any{"hostname": "*.docs-acme.pages.test", "state": "ready", "expires_at": "2026-04-01T12:00:00Z"}
+		items := inv["items"].([]map[string]any)
+		inv["items"] = []map[string]any{items[1], {"hostname": "*.docs-acme.pages.test", "state": "ready", "expires_at": "2026-04-01T12:00:00Z"}, items[2]}
 		h.c.responses["GET /api/v1/tls"] = inv
 		return map[string]any{"hostname": "*.docs-acme.pages.test", "state": "pending"}
 	}

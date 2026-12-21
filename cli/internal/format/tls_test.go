@@ -2,7 +2,6 @@ package format
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -53,26 +52,5 @@ func TestDomainTLS(t *testing.T) {
 	ds := []apitypes.Domain{{Domain: "a.dev", Primary: true, Verified: true, TLS: ready}, {Domain: "b.dev", TLS: ready}}
 	if got := DomainStates(ds); !slices.Equal(got, []string{"a.dev (primary, verified, TLS ready)", "b.dev (not verified)"}) {
 		t.Error(got)
-	}
-}
-
-func TestSortTLS(t *testing.T) {
-	in := []apitypes.TLSStatus{
-		{Hostname: "b", State: apitypes.TLSReady},
-		{Hostname: "a", State: apitypes.TLSReady},
-		{Hostname: "conflict", State: apitypes.TLSNotRequested, LastError: "x"},
-		{Hostname: "pending", State: apitypes.TLSPending},
-		{Hostname: "renewal", State: apitypes.TLSReady, RenewalError: "x"},
-		{Hostname: "failed", State: apitypes.TLSFailed},
-	}
-	var got []string
-	for _, s := range SortTLS(in) {
-		got = append(got, s.Hostname)
-	}
-	if want := []string{"failed", "pending", "conflict", "renewal", "a", "b"}; !slices.Equal(got, want) {
-		t.Fatalf("got %s, want %s", strings.Join(got, " "), strings.Join(want, " "))
-	}
-	if in[0].Hostname != "b" {
-		t.Fatal("the input was reordered")
 	}
 }

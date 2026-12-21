@@ -29,3 +29,17 @@ type TLSInventory struct {
 
 // TLSRetryRequest names the certificate to reconcile now (POST TLSRetryPath).
 type TLSRetryRequest = wire.TLSRetryRequest
+
+// TLSAttention ranks a certificate by how much it needs attention, lowest first: failed,
+// provisioning, with an error or failing renewal, then healthy. GET TLSPath sorts by it by default.
+func TLSAttention(s TLSStatus) int {
+	switch {
+	case s.State == TLSFailed:
+		return 0
+	case s.State == TLSPending:
+		return 1
+	case s.LastError != "" || s.RenewalError != "":
+		return 2
+	}
+	return 3
+}

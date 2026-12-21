@@ -1283,10 +1283,14 @@ paths:
           schema:
             type: string
             enum:
+              - attention
               - hostname
               - state
               - kind
               - project
+          description: >-
+            attention (the default) puts failed certificates first, then provisioning ones, then
+            those with an error or a failing renewal, then healthy ones, each by hostname.
         - name: order
           in: query
           required: false

@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"slices"
@@ -328,3 +329,42 @@ func TestCLITLS(t *testing.T) {
 }
 
 var errCancelled = apierr.New("cancelled", "cancelled")
+
+// The inventory puts certificates needing attention first unless another sort is asked for, across
+// pages, and the CLI keeps the server's order.
+func TestTLSAttentionOrder(t *testing.T) {
+	e := newTLSEnv(t, true)
+	e.tls.certs = []apitypes.TLSStatus{
+		{Hostname: "b", State: apitypes.TLSReady},
+		{Hostname: "a", State: apitypes.TLSReady},
+		{Hostname: "conflict", State: apitypes.TLSNotRequested, LastError: "x"},
+		{Hostname: "pending", State: apitypes.TLSPending},
+		{Hostname: "renewal", State: apitypes.TLSReady, RenewalError: "x"},
+		{Hostname: "failed", State: apitypes.TLSFailed},
+	}
+	names := func(query string) []string {
+		t.Helper()
+		var out []string
+		for page := 1; ; page++ {
+			var p apitypes.Page[apitypes.TLSStatus]
+			e.must(e.call("GET", fmt.Sprintf("%s?page_size=4&page=%d%s", apitypes.TLSPath, page, query), e.dave, nil, &p))
+			for _, c := range p.Items {
+				out = append(out, c.Hostname)
+			}
+			if page*4 >= p.Total {
+				return out
+			}
+		}
+	}
+	if got, want := names(""), []string{"failed", "pending", "conflict", "renewal", "a", "b"}; !slices.Equal(got, want) {
+		t.Errorf("default order %v, want %v", got, want)
+	}
+	if got, want := names("&sort=hostname"), []string{"a", "b", "conflict", "failed", "pending", "renewal"}; !slices.Equal(got, want) {
+		t.Errorf("by hostname %v, want %v", got, want)
+	}
+	out, _, err := e.runCLI(e.loggedInVars(e.dave), "tls", "status", "--sort", "hostname", "--order", "desc")
+	ls := strings.Split(strings.TrimSpace(out), "\n")
+	if err != nil || len(ls) != 7 || !strings.HasPrefix(ls[1], "renewal ") || !strings.HasPrefix(ls[6], "a ") {
+		t.Fatalf("tls status --sort hostname --order desc: %v\n%s", err, out)
+	}
+}

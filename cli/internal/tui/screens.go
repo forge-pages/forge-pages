@@ -606,7 +606,7 @@ func (m *model) tlsScreen() *screen {
 		load: func(ctx context.Context) ([]row, error) {
 			inv, err := m.api().TLS(ctx)
 			rows := make([]row, 0, len(inv.Certificates))
-			for _, s := range format.SortTLS(inv.Certificates) {
+			for _, s := range inv.Certificates { // the server puts those needing attention first
 				rows = append(rows, row{key: s.Hostname, url: certificateURL(s), data: s, cells: []string{
 					s.Hostname, format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s),
 				}})
