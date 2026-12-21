@@ -54,7 +54,7 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **After 4** — [ADR-0013](docs/adr/0013-management-dashboard.md), [entry and navigation](docs/spec/12-web-management.md#121-entry-and-authentication), [routing](docs/spec/04-routing-and-serving.md).
 
-- [ ] In `server/internal/api` and `server/internal/server` reserve API, assets, callbacks and viewer routes. Implement root, deep links, disabled text landing and 404s. Scope fallback to the public host. Test collisions and custom domains.
+- [x] In `server/internal/api` and `server/internal/server` reserve API, assets, callbacks and viewer routes. Implement root, deep links, disabled text landing and 404s. Scope fallback to the public host. Test collisions and custom domains.
 - [x] Build `web/projects/management` core auth, route guards, account-scoped queries, sidebar, mobile drawer, breadcrumbs, palette, Help, About, theme and accessible dialogs. Keep version, description and copyable CLI login available before and after authentication.
 - [x] Implement first-admin setup, forge selection, login return, invitation fragment removal, manual entry, linking, expiry and logout. Clear caches on account changes. Add role-sensitive empty states, recovery links and one-admin warning. No additional storage migration.
 - [x] Run `make test-web && make e2e-web` with concurrent bootstrap, malformed invites, deep links, disabled management, keyboard-only navigation, mobile and theme persistence. Check browser history for secrets.

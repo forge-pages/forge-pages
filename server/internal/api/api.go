@@ -23,6 +23,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
+	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/httpjson"
 	"github.com/forge-pages/forge-pages/server/internal/managementui"
 	"github.com/forge-pages/forge-pages/server/internal/namespaces"
@@ -74,7 +75,7 @@ func (a *API) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", a.healthz)
 	if a.Cfg.Web.Enabled {
-		m.Handle("/", managementui.Handler())
+		m.Handle("/", a.onPublicHost(managementui.Handler()))
 		m.HandleFunc("POST /api/v1/auth/browser", a.wrap(a.startBrowserLogin))
 		m.HandleFunc("GET /api/v1/auth/session", a.wrap(a.browserSession))
 	} else {
@@ -293,6 +294,23 @@ func (a *API) healthz(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain")
 	_, _ = io.WriteString(w, "ok\n")
+}
+
+// onPublicHost serves the dashboard on the host of public_url only. The API also answers on the
+// base domain and, in local HTTP mode, on IP addresses and single-label names; those get the text
+// landing at the root and nothing else.
+func (a *API) onPublicHost(ui http.Handler) http.Handler {
+	public := hosts.Normalize(a.Cfg.PublicHost())
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case hosts.Normalize(r.Host) == public:
+			ui.ServeHTTP(w, r)
+		case r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+			a.landing(w, r)
+		default:
+			http.Error(w, "not found", http.StatusNotFound)
+		}
+	})
 }
 
 func (a *API) landing(w http.ResponseWriter, _ *http.Request) {

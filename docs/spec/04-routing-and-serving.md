@@ -14,7 +14,7 @@ With base domain `pages.example.com` and repo `github.com/acme/docs`:
 | `localhost`, an IP, a single-label name (`forge-pages:8080`) | The API in [local HTTP mode](05-configuration.md#local-http-mode) when the host isn't a site. Otherwise port 80 returns `404`. |
 | anything else                                                | `404` (built-in page)                                                                                                          |
 
-Serve [dashboard routes](12-web-management.md) only on the configured public host. Keep site content and custom domains outside both application fallbacks. Unknown API endpoints retain API errors.
+Serve [dashboard routes](12-web-management.md) only on the configured public host. Other hosts that reach the API, such as the base domain when `public_url` names another host or a local HTTP address, get the text landing page at `/` and `404` for dashboard paths. Keep site content and custom domains outside both application fallbacks. Unknown API endpoints retain API errors.
 
 Outside local HTTP mode, port 80 only answers ACME challenges and redirects known hosts to HTTPS. It never serves the API or a site.
 
