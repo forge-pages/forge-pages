@@ -635,7 +635,11 @@ func (m *model) certificateScreen(hostname string) *screen {
 			inv, err := m.api().TLS(api.WithListOptions(ctx, &api.ListOptions{Search: hostname}))
 			for _, s := range inv.Certificates {
 				if s.Hostname == hostname {
-					kv := append([][2]string{{"Hostname", s.Hostname}}, tlsFields(s)...)
+					kv := [][2]string{{"Hostname", s.Hostname}}
+					if s.Project != "" {
+						kv = append(kv, [2]string{"Project", s.Project})
+					}
+					kv = append(kv, tlsFields(s)...)
 					return fieldRows(wrapFields(kv), certificateURL(s), s), nil
 				}
 			}

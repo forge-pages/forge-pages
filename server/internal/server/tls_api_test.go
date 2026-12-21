@@ -116,13 +116,22 @@ func TestTLSRetry(t *testing.T) {
 	e := newTLSEnv(t, true)
 	expires := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	e.tls.certs = []apitypes.TLSStatus{
-		{Hostname: "*." + docs, State: apitypes.TLSFailed, LastError: "DNS provider unavailable"},
-		{Hostname: "*." + e.cfg.BaseDomain, State: apitypes.TLSReady, ExpiresAt: &expires, RenewalError: "rate limited"},
+		{Hostname: "*." + docs, State: apitypes.TLSFailed, LastError: "DNS provider unavailable", Kind: apitypes.TLSKindPreviews, Project: "docs"},
+		{Hostname: "*." + e.cfg.BaseDomain, State: apitypes.TLSReady, ExpiresAt: &expires, RenewalError: "rate limited", Kind: apitypes.TLSKindServer},
 	}
 	var inv []apitypes.TLSStatus
 	e.must(e.call("GET", apitypes.TLSPath, e.dave, nil, &inv))
 	if len(inv) != 2 || inv[0].LastError == "" || inv[1].RenewalError != "rate limited" || !inv[1].ExpiresAt.Equal(expires) {
 		t.Fatalf("inventory %+v", inv)
+	}
+	if inv[0].Kind != apitypes.TLSKindPreviews || inv[0].Project != "docs" || inv[1].Kind != apitypes.TLSKindServer || inv[1].Project != "" {
+		t.Fatalf("associated resources %+v", inv)
+	}
+	// The kind and project can be searched and sorted on.
+	var found apitypes.Page[apitypes.TLSStatus]
+	e.must(e.call("GET", apitypes.TLSPath+"?q=previews&sort=project&order=desc", e.dave, nil, &found))
+	if found.Total != 1 || found.Items[0].Project != "docs" {
+		t.Fatalf("search by kind %+v", found)
 	}
 
 	var st apitypes.TLSStatus
@@ -231,7 +240,7 @@ func TestCLITLS(t *testing.T) {
 	e.tls.certs = []apitypes.TLSStatus{
 		{Hostname: base, State: apitypes.TLSReady, ExpiresAt: &expires},
 		{Hostname: e.cfg.BaseDomain, State: apitypes.TLSPending},
-		{Hostname: "*." + docs, State: apitypes.TLSFailed, LastError: "MX record blocks the CNAME", NextAttempt: &next},
+		{Hostname: "*." + docs, State: apitypes.TLSFailed, LastError: "MX record blocks the CNAME", NextAttempt: &next, Kind: apitypes.TLSKindPreviews, Project: "docs"},
 	}
 	admin := e.loggedInVars(e.dave)
 
@@ -239,7 +248,7 @@ func TestCLITLS(t *testing.T) {
 	out, _, err := e.runCLI(admin, "tls", "status")
 	ls := strings.Split(strings.TrimSpace(out), "\n")
 	if err != nil || len(ls) != 4 || !strings.HasPrefix(ls[0], "HOSTNAME") || !strings.HasPrefix(ls[1], "*."+docs+" ") ||
-		!strings.Contains(ls[1], "failed") || !strings.Contains(ls[1], "MX record blocks the CNAME") || !strings.Contains(ls[2], "provisioning") || !strings.HasPrefix(ls[3], base+" ") {
+		!strings.Contains(ls[0], "PROJECT") || !strings.Contains(ls[1], " docs ") || !strings.Contains(ls[1], "failed") || !strings.Contains(ls[1], "MX record blocks the CNAME") || !strings.Contains(ls[2], "provisioning") || !strings.HasPrefix(ls[3], base+" ") {
 		t.Fatalf("tls status: %v\n%s", err, out)
 	}
 	out, _, err = e.runCLI(admin, "tls", "status", "--json")

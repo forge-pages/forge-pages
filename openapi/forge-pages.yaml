@@ -1255,6 +1255,8 @@ paths:
             enum:
               - hostname
               - state
+              - kind
+              - project
         - name: order
           in: query
           required: false
@@ -2808,6 +2810,19 @@ components:
         next_attempt:
           type: string
           format: date-time
+        kind:
+          type: string
+          description: >-
+            Why the server needs the certificate: server (the API host, the base domain and
+            production sites), previews (a project's preview wildcard) or domain (a verified custom
+            domain). Empty for a name the server doesn't manage.
+          x-go-type-skip-optional-pointer: true
+        project:
+          type: string
+          description: >-
+            The project a previews or domain certificate is for. Only set where the caller may
+            see the project.
+          x-go-type-skip-optional-pointer: true
       required:
         - hostname
         - state

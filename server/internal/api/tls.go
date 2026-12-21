@@ -54,7 +54,8 @@ func (a *API) tlsInventory(r *request) (any, error) {
 	if out.Certificates == nil {
 		out.Certificates = []apitypes.TLSStatus{}
 	}
-	return page(r, out.Certificates, "hostname state", "asc")
+	// Only instance administrators see the inventory, so every associated project is theirs to see.
+	return page(r, out.Certificates, "hostname state kind project", "asc")
 }
 
 // POST /api/v1/tls/retry {"hostname": "*.docs.pages.example.com"}

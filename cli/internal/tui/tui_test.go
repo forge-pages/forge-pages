@@ -547,7 +547,7 @@ func tlsInventory() map[string]any {
 	return map[string]any{"page": 1, "page_size": 25, "total": 2, "items": []map[string]any{
 		{"hostname": "*.pages.test", "state": "ready", "expires_at": "2026-03-01T12:00:00Z"},
 		{
-			"hostname": "*.docs-acme.pages.test", "state": "failed", "next_attempt": "2026-01-02T04:00:00Z",
+			"hostname": "*.docs-acme.pages.test", "state": "failed", "next_attempt": "2026-01-02T04:00:00Z", "kind": "previews", "project": "docs-acme",
 			"last_error": "The DNS provider rejected the request because API access is turned off for this zone; enable it and retry",
 		},
 		{"hostname": "pages.test", "state": "ready", "expires_at": "2026-01-09T12:00:00Z", "renewal_error": "rate limited"},
@@ -565,7 +565,7 @@ func TestTLSTab(t *testing.T) {
 
 	// Details show the whole error.
 	h.press("enter")
-	h.wantView("Certificate", "Hostname", "Next attempt", "TLS error", "The DNS provider rejected", "enable it and retry")
+	h.wantView("Certificate", "Hostname", "Project", "docs-acme", "Next attempt", "TLS error", "The DNS provider rejected", "enable it and retry")
 	h.press("esc")
 
 	// r retries the selected name and reloads; the cursor stays on it although it moved.

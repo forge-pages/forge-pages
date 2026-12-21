@@ -162,7 +162,7 @@ The private listener provides local TLS diagnostics for `./fp-infra tls status` 
 ### Certificate operations
 
 - `git pages project show <project>` reports production and preview readiness, including when a preview wildcard has never been requested. `git pages domain status <project>` reports DNS verification separately from TLS status, expiry and sanitized failure details. Extend their existing read APIs and JSON output.
-- `git pages tls status [--json]` lists the instance inventory. Show provisioning, ready and failed states, the next attempt time, DNS conflicts, plus renewal warnings even if a certificate remains valid.
+- `git pages tls status [--json]` lists the instance inventory. Show provisioning, ready and failed states, the next attempt time, DNS conflicts, plus renewal warnings even if a certificate remains valid. Each certificate names why the server needs it (`kind`: `server`, `previews` or `domain`) and, for previews and custom domains, the `project` it is for. Only instance admins see the inventory, so the project is never shown to anyone who couldn't see it.
 - `git pages tls retry [hostname]` uses the existing interactive argument picker when omitted, with failed and pending names first. Require an explicit name without a terminal or with JSON output. Quote wildcard arguments in shells. Reject unknown names. A healthy name returns its status without forced issuance. A retry skips the server's own backoff and starts an attempt now, but still honors CA limits and retry times.
 - Both instance commands require a human instance-admin session. TUI actions use the same API and authorization. Never expose private keys, provider secrets or raw ACME payloads.
 

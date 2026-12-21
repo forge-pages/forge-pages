@@ -10,6 +10,13 @@ const (
 	TLSNotRequested = "not_requested" // nothing needs the certificate yet, e.g. a project without previews
 )
 
+// Why the server needs a certificate (TLSStatus.Kind).
+const (
+	TLSKindServer   = "server"   // the API host, the base domain and production sites
+	TLSKindPreviews = "previews" // a project's preview wildcard, see TLSStatus.Project
+	TLSKindDomain   = "domain"   // a verified custom domain, see TLSStatus.Project
+)
+
 // TLSStatus is the coverage of one certificate name, e.g. "*.docs.pages.example.com". The errors
 // are safe to show: they never contain credentials or raw ACME payloads.
 type TLSStatus = wire.TLSStatus

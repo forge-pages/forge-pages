@@ -727,12 +727,18 @@ type TLSRetryRequest struct {
 
 // TLSStatus defines model for TLSStatus.
 type TLSStatus struct {
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
-	Hostname     string     `json:"hostname"`
-	LastError    string     `json:"last_error,omitempty"`
-	NextAttempt  *time.Time `json:"next_attempt,omitempty"`
-	RenewalError string     `json:"renewal_error,omitempty"`
-	State        string     `json:"state"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Hostname  string     `json:"hostname"`
+
+	// Kind Why the server needs the certificate: server (the API host, the base domain and production sites), previews (a project's preview wildcard) or domain (a verified custom domain). Empty for a name the server doesn't manage.
+	Kind        string     `json:"kind,omitempty"`
+	LastError   string     `json:"last_error,omitempty"`
+	NextAttempt *time.Time `json:"next_attempt,omitempty"`
+
+	// Project The project a previews or domain certificate is for. Only set where the caller may see the project.
+	Project      string `json:"project,omitempty"`
+	RenewalError string `json:"renewal_error,omitempty"`
+	State        string `json:"state"`
 }
 
 // TLSStatusPage defines model for TLSStatusPage.

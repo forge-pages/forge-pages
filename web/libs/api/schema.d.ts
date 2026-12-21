@@ -1063,6 +1063,10 @@ export interface components {
       renewal_error?: string;
       /** Format: date-time */
       next_attempt?: string;
+      /** @description Why the server needs the certificate: server (the API host, the base domain and production sites), previews (a project's preview wildcard) or domain (a verified custom domain). Empty for a name the server doesn't manage. */
+      kind?: string;
+      /** @description The project a previews or domain certificate is for. Only set where the caller may see the project. */
+      project?: string;
     };
     TLSInventory: {
       certificates: components['schemas']['TLSStatus'][];
@@ -2685,7 +2689,7 @@ export interface operations {
         page?: number;
         page_size?: number;
         q?: string;
-        sort?: 'hostname' | 'state';
+        sort?: 'hostname' | 'state' | 'kind' | 'project';
         order?: 'asc' | 'desc';
       };
       header?: never;

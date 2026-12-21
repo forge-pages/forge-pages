@@ -37,12 +37,15 @@ func (m *Manager) status(name string) apitypes.TLSStatus {
 	if e == nil {
 		out := apitypes.TLSStatus{Hostname: name, State: apitypes.TLSNotRequested}
 		if label, ok := m.conflictLabel(name); ok {
-			out.LastError = m.conflicts[label]
+			out.Kind, out.LastError = apitypes.TLSKindPreviews, m.conflicts[label]
 		}
 		return out
 	}
 	now, st := m.now(), m.certs.Status(name)
-	out := apitypes.TLSStatus{Hostname: name, State: apitypes.TLSPending, LastError: cmp.Or(m.conflict(e), e.lastErr)}
+	out := apitypes.TLSStatus{
+		Hostname: name, State: apitypes.TLSPending, LastError: cmp.Or(m.conflict(e), e.lastErr),
+		Kind: kindNames[e.kind], Project: e.project,
+	}
 	if !st.NotAfter.IsZero() {
 		t := st.NotAfter.UTC()
 		out.ExpiresAt = &t

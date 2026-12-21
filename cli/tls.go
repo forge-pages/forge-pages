@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 
@@ -69,9 +70,9 @@ func printTLS(w io.Writer, inv apitypes.TLSInventory) {
 	}
 	var rows [][]string
 	for _, s := range format.SortTLS(inv.Certificates) {
-		rows = append(rows, []string{s.Hostname, format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s)})
+		rows = append(rows, []string{s.Hostname, cmp.Or(s.Project, "-"), format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s)})
 	}
-	table(w, "HOSTNAME\tSTATE\tEXPIRES\tNEXT ATTEMPT\tPROBLEM", rows)
+	table(w, "HOSTNAME\tPROJECT\tSTATE\tEXPIRES\tNEXT ATTEMPT\tPROBLEM", rows)
 }
 
 // certificateArg picks a certificate name, those needing attention first.
