@@ -1,4 +1,4 @@
-# One lockfile for the repository tooling and the viewer UI (web/). The Go module stays outside pnpm.
+# One lockfile for the repository tooling and both Angular apps (web/). The Go module stays outside pnpm.
 packages:
   - .
   - web

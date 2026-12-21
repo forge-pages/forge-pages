@@ -16,3 +16,6 @@ infrastructure
 *.test
 *.out
 coverage.*
+server/internal/managementui/dist/app/
+web/test-results/
+web/playwright-report/

@@ -11,3 +11,6 @@ dev/fakeforge/templates/
 web/.angular/
 web/.nx/
 server/internal/viewerui/dist/app/
+server/internal/managementui/dist/app/
+web/test-results/
+web/playwright-report/

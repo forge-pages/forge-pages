@@ -7,7 +7,7 @@
 # Build args (source builds): LDFLAGS (the Makefile passes the version flags), TAGS=devseed for dev and
 # self-test images (never for releases).
 #
-# Source builds compile the viewer UI (web/) first and embed it; the final image needs no Node.
+# Source builds compile both Angular applications (web/) and embed them; the final image needs no Node.
 ARG BINARY=source
 
 FROM --platform=$BUILDPLATFORM node:22-alpine AS web
@@ -18,6 +18,7 @@ COPY web/package.json web/
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter web
 COPY web/ web/
+COPY openapi/ openapi/
 COPY server/internal/viewerui/dist/README.md server/internal/viewerui/dist/
 RUN pnpm --filter web build
 
@@ -30,6 +31,8 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY libs/ libs/
 COPY server/ server/
+COPY openapi/ openapi/
+COPY --from=web /src/server/internal/managementui/dist/app server/internal/managementui/dist/app
 COPY --from=web /src/server/internal/viewerui/dist/app server/internal/viewerui/dist/app
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \

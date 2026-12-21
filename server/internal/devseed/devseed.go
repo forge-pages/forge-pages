@@ -26,7 +26,8 @@ type Seed struct {
 			Username string `yaml:"username"`
 		} `yaml:"identities"`
 		// Sessions are fixed session tokens (fps_…) so scripts can use the API without logging in.
-		Sessions []string `yaml:"sessions"`
+		Sessions        []string `yaml:"sessions"`
+		ExpiringSession bool     `yaml:"expiring_session"`
 	} `yaml:"accounts"`
 	Namespaces []struct {
 		Forge string `yaml:"forge"`
@@ -36,6 +37,14 @@ type Seed struct {
 		// Members are seeded identities, as <forge>/<username>.
 		Members []string `yaml:"members"`
 	} `yaml:"namespaces"`
+	Projects []struct {
+		Forge       string `yaml:"forge"`
+		ID          string `yaml:"id"`
+		Name        string `yaml:"name"`
+		Namespace   string `yaml:"namespace"`
+		NamespaceID string `yaml:"namespace_id"`
+		PendingPR   int64  `yaml:"pending_pr"`
+	} `yaml:"projects"`
 	Invites []struct {
 		Code string `yaml:"code"`
 		Role string `yaml:"role"`
