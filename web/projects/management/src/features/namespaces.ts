@@ -72,8 +72,8 @@ class Namespaces {
       @if (!n.member_count) {
         <p class="warning">Orphaned. A verified owner can join.</p>
       }
-    } @else if (members.isError()) {
-      <p role="alert">Disabled or unavailable. {{ message(members.error()) }}</p>
+    } @else if (info.isError()) {
+      <p role="alert">Not enabled or unavailable. {{ message(info.error()) }}</p>
     }
     <a routerLink="/projects" [queryParams]="{ namespace: name() }">View projects</a>
     <h2>Members</h2>
@@ -94,7 +94,7 @@ class Namespaces {
           <strong
             >{{ m.identity }}<small>{{ m.account_name }} #{{ m.account_id }}</small></strong
           >
-          <span>{{ m.status === 'not_owner' ? 'No longer owner' : m.status }}</span>
+          <span>{{ statuses[m.status] ?? m.status }}</span>
           @if (s.admin()) {
             <button hlmBtn variant="outline" (click)="leave(m.identity)">Remove member</button>
           }
@@ -151,10 +151,14 @@ class Namespace {
   );
   readonly info = this.s.query(
     () => ['namespace', this.name()],
-    // No single-namespace endpoint: sorting by name puts the exact match before longer matches.
-    () => this.s.api.get('/api/v1/namespaces', { params: { query: { q: this.name(), sort: 'namespace' } } }),
+    () => this.s.api.get('/api/v1/namespaces/{ns}', { params: { path: { ns: this.name() } } }),
   );
-  readonly current = computed(() => this.info.data()?.items.find((n) => n.namespace === this.name()));
+  readonly statuses: Record<string, string> = {
+    owner: 'Verified owner',
+    not_owner: '⚠ No longer owner',
+    unverified: '⚠ Ownership not verified',
+  };
+  readonly current = computed(() => this.info.data());
   readonly own = computed(() => this.members.data()?.items.some((m) => m.account_id === this.s.account()?.id));
   readonly page = signal(1);
   readonly impact = this.s.query(
