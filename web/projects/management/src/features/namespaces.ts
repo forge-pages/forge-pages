@@ -151,7 +151,8 @@ class Namespace {
   );
   readonly info = this.s.query(
     () => ['namespace', this.name()],
-    () => this.s.api.get('/api/v1/namespaces', { params: { query: { q: this.name() } } }),
+    // No single-namespace endpoint: sorting by name puts the exact match before longer matches.
+    () => this.s.api.get('/api/v1/namespaces', { params: { query: { q: this.name(), sort: 'namespace' } } }),
   );
   readonly current = computed(() => this.info.data()?.items.find((n) => n.namespace === this.name()));
   readonly own = computed(() => this.members.data()?.items.some((m) => m.account_id === this.s.account()?.id));
