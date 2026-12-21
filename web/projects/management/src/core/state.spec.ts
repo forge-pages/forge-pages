@@ -44,6 +44,9 @@ describe('Management', () => {
     editor.model.set({ mode: 'password', password: 'abcdefgh', repeat: 'abcdefgh', generate: false });
     fixture.detectChanges();
     expect(editor.value()).toEqual({ mode: 'password', password: 'abcdefgh' });
+    editor.clearSecrets();
+    expect(editor.model()).toEqual({ mode: 'password', generate: false, password: '', repeat: '' });
+    expect(editor.error()).toBeTruthy();
     editor.clear();
     fixture.detectChanges();
     expect(editor.value()).toBeUndefined();

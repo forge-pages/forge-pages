@@ -236,20 +236,23 @@ class Project {
     )
       return;
     const body = { production_branch: branch, production_access: prod.value(), preview_access: preview.value() };
-    prod.clear();
-    preview.clear();
-    this.s.write(this.s.api.patch('/api/v1/projects/{p}', { params: { path: this.path() }, body }), (v) =>
-      credentials(this.s, v),
-    );
+    prod.clearSecrets();
+    preview.clearSecrets();
+    this.s.write(this.s.api.patch('/api/v1/projects/{p}', { params: { path: this.path() }, body }), (v) => {
+      prod.clear();
+      preview.clear();
+      credentials(this.s, v);
+    });
   }
   async protect() {
     const n = this.number(),
       body = this.pr()?.value();
     if (body && (await this.s.confirm('Update PR ' + n + '?', warning + ' Inherit removes this override.'))) {
-      this.pr()?.clear();
+      this.pr()?.clearSecrets();
       this.s.write(
         this.s.api.put('/api/v1/projects/{p}/previews/{n}/access', { params: { path: { ...this.path(), n } }, body }),
         (v) => {
+          this.pr()?.clear();
           if (v.generated_password) this.s.secrets.set([['PR ' + n + ' password', v.generated_password]]);
         },
       );

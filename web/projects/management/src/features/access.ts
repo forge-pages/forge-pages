@@ -84,6 +84,10 @@ export class Access {
   clear() {
     this.model.set({ mode: '', generate: true, password: '', repeat: '' });
   }
+  // Typed passwords leave memory as soon as a request is sent; the chosen policy stays for a retry.
+  clearSecrets() {
+    this.model.update((m) => ({ ...m, password: '', repeat: '' }));
+  }
 }
 
 @Component({ imports: [Owner, List, HlmButton, HlmInput, FormField, Access], templateUrl: 'register.html' })
@@ -144,9 +148,11 @@ export class Register {
       production_access: this.prod().value(),
       preview_access: this.preview().value(),
     };
-    this.prod().clear();
-    this.preview().clear();
+    this.prod().clearSecrets();
+    this.preview().clearSecrets();
     await this.s.write(this.s.api.post('/api/v1/projects', { body }), (v) => {
+      this.prod().clear();
+      this.preview().clear();
       credentials(this.s, v);
       void this.s.router.navigate(['/projects', v.name]);
     });
