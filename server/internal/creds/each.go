@@ -3,6 +3,7 @@ package creds
 import (
 	"context"
 	"errors"
+	"net/url"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
@@ -18,21 +19,21 @@ type Identities struct {
 
 // Identities returns the account's usable identities on a forge. It fails when the forge isn't
 // configured or no identity is usable (ErrNoForgeIdentity when none is linked).
-func (s *Service) Identities(ctx context.Context, accountID int64, host string) (*Identities, error) {
+func (s *Service) Identities(ctx context.Context, accountID int64, host string) (Identities, error) {
 	f, err := s.Forge(host)
 	if err != nil {
-		return nil, err
+		return Identities{}, err
 	}
 	creds, credErr := s.ForgeTokens(ctx, accountID, f.Host())
 	if len(creds) == 0 {
-		return nil, credErr
+		return Identities{}, credErr
 	}
-	return &Identities{Forge: f, Creds: creds, Unusable: credErr}, nil
+	return Identities{Forge: f, Creds: creds, Unusable: credErr}, nil
 }
 
 // Deny is the error for a check none of the identities passed: an identity that couldn't be
 // asked might have passed, so its problem explains the failure better than denied.
-func (ids *Identities) Deny(denied error) error {
+func (ids Identities) Deny(denied error) error {
 	if ids.Unusable != nil {
 		return ids.Unusable
 	}
@@ -51,8 +52,8 @@ type RepoLookup struct {
 
 // BestRepo looks a repository up with each of the account's identities on the forge and keeps
 // the copy with the most permission. lookup returns forge.ErrNotFound for an identity that can't
-// see it. ref names the repository in messages.
-func (s *Service) BestRepo(ctx context.Context, accountID int64, host, ref string,
+// see it.
+func (s *Service) BestRepo(ctx context.Context, accountID int64, host string,
 	lookup func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error),
 ) (RepoLookup, error) {
 	ids, err := s.Identities(ctx, accountID, host)
@@ -72,7 +73,7 @@ func (s *Service) BestRepo(ctx context.Context, accountID int64, host, ref strin
 			}
 		case err != nil:
 			if firstErr == nil {
-				firstErr = apierr.BadGateway("forge_error", "looking up %s/%s failed: %v", host, ref, err)
+				firstErr = s.repoLookupError(host, err)
 			}
 		case !res.Found || repo.Permission > res.Repo.Permission:
 			res.Repo, res.Found = repo, true
@@ -83,6 +84,18 @@ func (s *Service) BestRepo(ctx context.Context, accountID int64, host, ref strin
 		res.Err = ids.Unusable
 	}
 	return res, nil
+}
+
+func (s *Service) repoLookupError(host string, err error) *apierr.Error {
+	// URLs and response bodies can both contain private repository paths.
+	log := s.Log.With("forge", host)
+	if response, ok := errors.AsType[*forge.HTTPError](err); ok {
+		log = log.With("status", response.StatusCode)
+	} else if request, ok := errors.AsType[*url.Error](err); ok {
+		log = log.With("transport_error", true, "timeout", request.Timeout())
+	}
+	log.Warn("repository lookup failed")
+	return apierr.BadGateway("forge_error", "repository lookup failed")
 }
 
 // NamespaceCheck is whether the account's identities own/administer a namespace.

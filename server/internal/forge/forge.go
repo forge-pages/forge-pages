@@ -29,6 +29,8 @@ const (
 
 func (p Permission) String() string {
 	switch p {
+	case None:
+		return "none"
 	case Read:
 		return "read"
 	case Write:
@@ -145,6 +147,14 @@ func (b *base) oauthConfig(redirectURL string, ep oauth2.Endpoint, defaultScopes
 	}
 }
 
+// HTTPError exposes the status separately from potentially sensitive response details.
+type HTTPError struct {
+	StatusCode int
+	detail     string
+}
+
+func (e *HTTPError) Error() string { return e.detail }
+
 // get performs an authenticated GET and decodes JSON into out.
 func (b *base) get(ctx context.Context, token, url string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -159,7 +169,7 @@ func (b *base) get(ctx context.Context, token, url string, out any) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", b.cfg.Host, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrNotFound
@@ -167,7 +177,10 @@ func (b *base) get(ctx context.Context, token, url string, out any) error {
 		return ErrUnauthorized
 	case resp.StatusCode >= 300:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("%s API %s: HTTP %d: %s", b.cfg.Host, strings.TrimPrefix(url, b.cfg.APIURL), resp.StatusCode, strings.TrimSpace(string(body)))
+		return &HTTPError{
+			StatusCode: resp.StatusCode,
+			detail:     fmt.Sprintf("%s API %s: HTTP %d: %s", b.cfg.Host, strings.TrimPrefix(url, b.cfg.APIURL), resp.StatusCode, strings.TrimSpace(string(body))),
+		}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
 }
