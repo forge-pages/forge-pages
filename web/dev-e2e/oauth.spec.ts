@@ -1,0 +1,20 @@
+import { test, expect } from '@playwright/test';
+
+test('live-reload login returns via public callback and logout revokes the shared browser session', async ({
+  page,
+}) => {
+  await page.goto('/account/sessions');
+  await page.getByRole('button', { name: 'Continue with fakeforge' }).click();
+  await page.getByText('alice').first().click();
+  await expect(page).toHaveURL('http://localhost:8080/account/sessions');
+  await expect(page.getByText('Current', { exact: false })).toBeVisible();
+  await page.goto('/account/sessions');
+  await expect(page.getByText('Current', { exact: false })).toBeVisible();
+  const rejected = await page.request.post('/api/v1/auth/logout', {
+    headers: { Origin: 'http://sibling.localhost:4200' },
+  });
+  expect(rejected.status()).toBe(403);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page).toHaveURL('http://localhost:4200/login');
+  expect((await page.request.get('http://localhost:8080/api/v1/auth/session')).status()).toBe(401);
+});
