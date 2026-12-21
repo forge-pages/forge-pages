@@ -123,19 +123,14 @@ func memberArg() argPick {
 		Name: "member",
 		Hint: "Pass the member identity as <forge host>/<username>; list members with: git pages namespace list",
 		Choices: func(cmd *cobra.Command, c *api.Client, prev []string) ([]Choice, error) {
-			ns, err := c.Namespaces(cmd.Context())
+			members, err := c.Members(cmd.Context(), strings.Trim(prev[0], "/"))
 			var out []Choice
-			for _, n := range ns {
-				if !strings.EqualFold(n.Namespace, strings.Trim(prev[0], "/")) {
-					continue
+			for _, m := range members {
+				label := m.AccountName
+				if f := format.MemberFlag(m); f != "" {
+					label += "  " + f
 				}
-				for _, m := range n.Members {
-					label := m.AccountName
-					if f := format.MemberFlag(m); f != "" {
-						label += "  " + f
-					}
-					out = append(out, Choice{Value: m.Identity, Label: label})
-				}
+				out = append(out, Choice{Value: m.Identity, Label: label})
 			}
 			return out, err
 		},

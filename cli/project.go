@@ -18,7 +18,8 @@ import (
 func projectCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "project", Short: "List, inspect, configure and delete projects"}
 	cmd.AddCommand(listCmd(g, list[apitypes.Project]{
-		use: "list", short: "List projects you can read",
+		projectFilters: true,
+		use:            "list", short: "List projects you can read",
 		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]apitypes.Project, error) {
 			return c.Projects(ctx)
 		},

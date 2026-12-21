@@ -15,17 +15,17 @@ const (
 	LogoutPath      = "/api/v1/auth/logout" // POST: 204
 	MePath          = "/api/v1/me"          // GET: Me
 	DeploymentsPath = "/api/v1/deployments" // POST multipart (meta: DeployRequest, archive): DeployResult
-	// ProjectsPath is the project collection endpoint. GET: []Project; POST ProjectCreateRequest:
+	// ProjectsPath is the project collection endpoint. GET: Page[Project]; POST ProjectCreateRequest:
 	// ProjectWriteResult (registers a project before its first upload).
 	ProjectsPath = "/api/v1/projects"
-	// NamespacesPath is the namespace collection endpoint: GET lists ([]Namespace), POST
+	// NamespacesPath is the namespace collection endpoint: GET lists (Page[Namespace]), POST
 	// (NamespaceEnableRequest) enables or joins (Namespace).
 	NamespacesPath = "/api/v1/namespaces"
 	// MembershipsPath is where namespace memberships end, see MembershipPath and MemberPath.
 	MembershipsPath = "/api/v1/memberships"
-	InvitesPath     = "/api/v1/invites"   // GET: []Invite; POST InviteCreateRequest: Invite (with Code)
-	UsersPath       = "/api/v1/users"     // GET: []User
-	TLSPath         = "/api/v1/tls"       // GET: TLSInventory (admins)
+	InvitesPath     = "/api/v1/invites"   // GET: Page[Invite]; POST InviteCreateRequest: Invite (with Code)
+	UsersPath       = "/api/v1/users"     // GET: Page[User]
+	TLSPath         = "/api/v1/tls"       // GET: Page[TLSStatus] (admins)
 	TLSRetryPath    = "/api/v1/tls/retry" // POST TLSRetryRequest: TLSStatus (admins)
 )
 
@@ -37,13 +37,13 @@ const CurrentRepoProject = "_"
 // GET: Project; PATCH ProjectPatch: ProjectWriteResult; DELETE: 204.
 func ProjectPath(ref string) string { return ProjectsPath + "/" + url.PathEscape(ref) }
 
-// ProjectDeploymentsPath lists a project's retained deployments. GET: []Deployment.
+// ProjectDeploymentsPath lists a project's retained deployments. GET: Page[Deployment].
 func ProjectDeploymentsPath(ref string) string { return ProjectPath(ref) + "/deployments" }
 
 // ProjectRollbackPath reactivates a production deployment. POST RollbackRequest: RollbackResult.
 func ProjectRollbackPath(ref string) string { return ProjectPath(ref) + "/rollback" }
 
-// ProjectPreviewsPath lists a project's previews. GET: []Preview.
+// ProjectPreviewsPath lists a project's previews. GET: Page[Preview].
 func ProjectPreviewsPath(ref string) string { return ProjectPath(ref) + "/previews" }
 
 // ProjectPreviewPath is one preview. DELETE: PreviewDeleted.
@@ -67,7 +67,7 @@ func ProjectPreviewAccessPath(ref string, number int64) string {
 }
 
 // ProjectTokensPath lists and creates a repository's project tokens; ref may name a repository
-// without a project yet (<host>/<owner>/<repo>). GET: []DeployToken; POST TokenCreateRequest:
+// without a project yet (<host>/<owner>/<repo>). GET: Page[DeployToken]; POST TokenCreateRequest:
 // DeployToken (with Token).
 func ProjectTokensPath(ref string) string { return ProjectPath(ref) + "/tokens" }
 

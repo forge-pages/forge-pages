@@ -16,6 +16,7 @@ import (
 
 func userCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "user", Short: "Manage accounts (admins)", Aliases: []string{"users"}}
+	accountSessions(g, cmd)
 	cmd.AddCommand(listCmd(g, list[apitypes.User]{
 		use: "list", short: "List accounts and their forge identities",
 		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]apitypes.User, error) {

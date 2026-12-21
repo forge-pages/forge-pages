@@ -26,7 +26,7 @@ const Prefix = "/auth/viewer/"
 // apiPrefix is reserved for the server's viewer endpoints; this handler never answers below it.
 const apiPrefix = Prefix + "api/"
 
-// Routes lists the client-side routes of web/src/app/app.routes.ts, relative to Prefix. Only these
+// Routes lists the client-side routes of web/projects/viewer/src/app/app.routes.ts, relative to Prefix. Only these
 // paths fall back to index.html. A test keeps the two lists in sync.
 var Routes = []string{"", "logout"}
 
@@ -52,7 +52,7 @@ type bundle struct {
 }
 
 // hashed matches the content-hashed file names of Angular's production build (main-SL7N2UBM.js).
-var hashed = regexp.MustCompile(`-[A-Z0-9]{8}\.(js|css|woff2?|png|svg|jpg|webp)$`)
+var hashed = regexp.MustCompile(`-[A-Za-z0-9_-]{8}\.(js|css|woff2?|png|svg|jpg|webp)$`)
 
 func load(fsys fs.FS) *bundle {
 	sub, err := fs.Sub(fsys, "dist/app")
@@ -99,26 +99,42 @@ func Built() bool { return assets != nil }
 func Handler() http.Handler { return handler(assets) }
 
 func handler(b *bundle) http.Handler {
-	routes := make(map[string]bool, len(Routes))
-	for _, r := range Routes {
+	return application(b, Prefix, Routes, nil, "viewer sign-in")
+}
+
+func Application(files fs.FS, route func(string) bool) http.Handler {
+	return application(load(files), "/", nil, route, "management")
+}
+
+func application(b *bundle, prefix string, known []string, route func(string) bool, label string) http.Handler {
+	policy := contentSecurityPolicy
+	// Angular emits an integrity map for lazy chunks. Bind the exception to the exact embedded bytes.
+	if route != nil && b != nil {
+		if match := regexp.MustCompile(`(?s)<script type="importmap">([^<]+)</script>`).FindSubmatch(b.index.body); match != nil {
+			digest := sha256.Sum256(match[1])
+			policy = strings.Replace(policy, "script-src 'self'", "script-src 'self' 'sha256-"+base64.StdEncoding.EncodeToString(digest[:])+"'", 1)
+		}
+	}
+	routes := make(map[string]bool, len(known))
+	for _, r := range known {
 		routes[r] = true
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		setSecurityHeaders(w.Header())
+		setSecurityHeaders(w.Header(), policy)
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			plain(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
 		p := r.URL.Path
-		if !strings.HasPrefix(p, Prefix) || strings.HasPrefix(p, apiPrefix) {
+		if !strings.HasPrefix(p, prefix) || strings.HasPrefix(p, apiPrefix) {
 			plain(w, http.StatusNotFound, "not found")
 			return
 		}
-		rel := strings.TrimPrefix(p, Prefix)
-		if routes[strings.TrimSuffix(rel, "/")] {
+		rel := strings.TrimPrefix(p, prefix)
+		if routes[strings.TrimSuffix(rel, "/")] || (route != nil && route(p)) {
 			if b == nil {
-				plain(w, http.StatusServiceUnavailable, "the viewer sign-in page is not available: this server was built without its web assets")
+				plain(w, http.StatusServiceUnavailable, "the "+label+" page is not available: this server was built without its web assets")
 				return
 			}
 			// The page itself is never cached: it carries no secrets, but it is an authentication page.
@@ -160,8 +176,8 @@ const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 
 	"img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; " +
 	"form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
 
-func setSecurityHeaders(h http.Header) {
-	h.Set("Content-Security-Policy", contentSecurityPolicy)
+func setSecurityHeaders(h http.Header, policy string) {
+	h.Set("Content-Security-Policy", policy)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")

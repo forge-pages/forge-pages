@@ -247,10 +247,13 @@ func (s *Server) gc(ctx context.Context) {
 	s.Access.GC(ctx)
 	s.Viewer.GC(ctx)
 	now := s.now().Unix()
-	if n, err := s.Store.DeleteExpiredSessions(ctx, now); err == nil && n > 0 {
+	if err := s.Store.ClearExpiredAccountTokens(ctx, now); err != nil {
+		s.Log.Error("gc: clearing expired account credentials", "err", err)
+	} else if n, err := s.Store.DeleteExpiredSessions(ctx, now); err == nil && n > 0 {
 		s.Log.Info("gc: expired sessions removed", "count", n)
 	}
 	_, _ = s.Store.DeleteExpiredLoginRequests(ctx, now)
+	_ = s.Store.DeleteExpiredBrowserLogins(ctx, now)
 	_, _ = s.Store.DeleteStaleInvites(ctx, now-30*24*3600)
 }
 

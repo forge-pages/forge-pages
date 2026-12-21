@@ -70,12 +70,10 @@ func (a *API) getAccess(r *request) (any, error) {
 	private := a.repoPrivate(r.ctx(), p)
 	warnAccess(&prod, "production is", p, private)
 	warnAccess(&previews, "previews are", p, private)
-	out := apitypes.ProjectAccess{Project: p.Name, RepoPrivate: private, Production: prod, Previews: previews, Overrides: []apitypes.PreviewAccess{}}
+	out := apitypes.ProjectAccess{Project: p.Name, RepoPrivate: private, Production: prod, Previews: previews}
 	for _, row := range rows {
-		if row.Target == access.TargetPreview {
-			out.Overrides = append(out.Overrides, apitypes.PreviewAccess{
-				Number: row.PreviewNumber, EnvironmentAccess: a.Access.View(rows, access.Target{Kind: access.TargetPreview, Preview: int(row.PreviewNumber)}),
-			})
+		if row.Target == access.TargetPreview && (row.PendingUntil == nil || *row.PendingUntil > a.Now().Unix()) {
+			out.OverrideCount++
 		}
 	}
 	return out, nil
@@ -252,6 +250,9 @@ func (a *API) createProject(r *request) (any, error) {
 		return a.applyAccess(r.ctx(), q, p, u, by)
 	})
 	if err != nil {
+		if e, ok := apierr.As(err); ok && e.Code == "name_taken" {
+			return nil, apierr.Conflict("name_taken", "project name is unavailable").WithHint("Choose another name.")
+		}
 		return nil, err
 	}
 	a.Log.Info("project registered", "project", p.Name, "repo", p.Forge+"/"+p.RepoPath, "by", pr.Account.ID)

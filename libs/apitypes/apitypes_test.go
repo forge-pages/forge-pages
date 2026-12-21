@@ -42,12 +42,12 @@ func TestMapShapes(t *testing.T) {
 		want string
 	}{
 		{LoginPoll{Status: LoginPending}, `{"status":"pending"}`},
-		{LoginPoll{Status: LoginDone, Linked: true, Account: &Account{ID: 1}}, `{"account":{"id":1,"name":"","role":"","created_at":"0001-01-01T00:00:00Z"},"linked":true,"status":"done"}`},
+		{LoginPoll{Status: LoginDone, Linked: true, Account: &Account{ID: 1}}, `{"account":{"created_at":"0001-01-01T00:00:00Z","id":1,"name":"","role":""},"linked":true,"status":"done"}`},
 		{PreviewDeleted{}, `{"deleted":false}`},
 		{PreviewDeleted{Deleted: true, Project: "docs", Environment: "pr-1"}, `{"deleted":true,"environment":"pr-1","project":"docs"}`},
 		{NamespaceDisabled{DeletedProjects: 2, Disabled: "github.com/acme"}, `{"deleted_projects":2,"disabled":"github.com/acme"}`},
 		{DomainStatus{Project: "docs"}, `{"domains":null,"project":"docs"}`},
-		{ServerInfo{Version: "1"}, `{"audience":"","base_domain":"","public_url":"","unclaimed":false,"version":"1"}`},
+		{ServerInfo{Version: "1"}, `{"audience":"","base_domain":"","managed_tls":false,"public_url":"","unclaimed":false,"version":"1","web_enabled":false}`},
 		{RollbackRequest{}, `{}`},
 		{UserPatch{}, `{}`},
 	} {

@@ -14,6 +14,7 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -223,6 +224,17 @@ func (e *env) send(req *http.Request, out any) *apiError {
 		return w.Error
 	}
 	if out != nil {
+		if reflect.TypeOf(out).Elem().Kind() == reflect.Slice && req.URL.Path != "/api/v1/forges" {
+			var p struct {
+				Items       json.RawMessage
+				Page, Total int
+				Size        int `json:"page_size"`
+			}
+			if err := json.Unmarshal(raw, &p); err != nil || p.Page != 1 || p.Size != 25 || p.Items == nil || p.Total > p.Size {
+				e.t.Fatalf("expected one complete page for %s: %s", req.URL.Path, raw)
+			}
+			raw = p.Items
+		}
 		if err := json.Unmarshal(raw, out); err != nil {
 			e.t.Fatalf("%s %s: decoding %s: %v", req.Method, req.URL.Path, raw, err)
 		}

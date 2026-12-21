@@ -40,12 +40,18 @@ func (f *fakeClient) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	resp, ok := f.responses[k]
+	if !ok && req.URL.Path == "/api/v1/tls" && req.URL.Query().Has("q") {
+		resp, ok = f.responses["GET /api/v1/tls"]
+	}
 	f.mu.Unlock()
 	if !ok {
 		resp = apierr.NotFound("not_found", "no fake response for %s", k)
 	}
 	if fn, ok := resp.(func() any); ok {
 		resp = fn()
+	}
+	if rows, ok := resp.([]map[string]any); ok && req.URL.Path != "/api/v1/forges" {
+		resp = apitypes.Page[map[string]any]{Items: rows, Page: 1, PageSize: 25, Total: len(rows)}
 	}
 	status := http.StatusOK
 	if e, ok := resp.(*apierr.Error); ok {
@@ -102,18 +108,19 @@ func newHarness(t *testing.T, role string) *harness {
 		"GET /api/v1/projects/docs-acme/tokens":        []map[string]any{},
 		"POST /api/v1/projects/docs-acme/tokens":       map[string]any{"id": 3, "repo": "fakeforge/acme/docs", "token": "fp_secret_value"},
 		"PATCH /api/v1/projects/docs-acme":             map[string]any{"name": "docs-acme", "production_branch": "release"},
+		"GET /api/v1/memberships?namespace=fakeforge%2Facme": []map[string]any{
+			{"identity": "fakeforge/alice", "account_id": 1, "account_name": "alice", "status": "owner", "joined_at": now},
+			{"identity": "fakeforge/dave", "account_id": 4, "account_name": "dave", "status": "not_owner", "joined_at": now},
+		},
 		"GET /api/v1/namespaces": []map[string]any{
-			{"namespace": "fakeforge/acme", "kind": "org", "id": "100", "enabled_by": 1, "enabled_by_name": "alice", "enabled_at": now, "members": []map[string]any{
-				{"identity": "fakeforge/alice", "account_id": 1, "account_name": "alice", "status": "owner", "joined_at": now},
-				{"identity": "fakeforge/dave", "account_id": 4, "account_name": "dave", "status": "not_owner", "joined_at": now},
-			}},
+			{"namespace": "fakeforge/acme", "kind": "org", "id": "100", "enabled_by": 1, "enabled_by_name": "alice", "enabled_at": now, "member_count": 2},
 			{"namespace": "fakeforge/beta", "kind": "org", "id": "101", "enabled_at": now, "members": []map[string]any{}},
 		},
-		"POST /api/v1/namespaces":                                             map[string]any{"namespace": "fakeforge/beta", "kind": "org"},
-		"DELETE /api/v1/namespaces/fakeforge/acme":                            map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 0},
-		"DELETE /api/v1/namespaces/fakeforge/acme?delete_projects=true":       map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 2},
-		"DELETE /api/v1/memberships/fakeforge/acme":                           map[string]any{"namespace": "fakeforge/acme", "members": 0, "orphaned": true},
-		"DELETE /api/v1/memberships/fakeforge/acme?identity=fakeforge%2Fdave": map[string]any{"namespace": "fakeforge/acme", "members": 1},
+		"POST /api/v1/namespaces":                                               map[string]any{"namespace": "fakeforge/beta", "kind": "org"},
+		"DELETE /api/v1/namespaces/fakeforge%2Facme":                            map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 0},
+		"DELETE /api/v1/namespaces/fakeforge%2Facme?delete_projects=true":       map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 2},
+		"DELETE /api/v1/memberships/fakeforge%2Facme":                           map[string]any{"namespace": "fakeforge/acme", "members": 0, "orphaned": true},
+		"DELETE /api/v1/memberships/fakeforge%2Facme?identity=fakeforge%2Fdave": map[string]any{"namespace": "fakeforge/acme", "members": 1},
 		"GET /api/v1/invites": []map[string]any{
 			{"id": 1, "role": "member", "status": "redeemed", "expires_at": now, "created_by": 1, "created_by_name": "alice", "redeemed_by": 2, "redeemed_by_name": "bob"},
 			{"id": 2, "role": "member", "status": "redeemed", "expires_at": now, "created_by": 1, "created_by_name": "alice", "redeemed_by": 9},
@@ -222,6 +229,7 @@ func TestBrowseAndFilter(t *testing.T) {
 	if strings.Contains(h.m.View(), "Invites") {
 		t.Fatal("members don't get the admin tabs")
 	}
+	h.c.responses["GET /api/v1/projects?q=spa"] = h.c.responses["GET /api/v1/projects"].([]map[string]any)[1:]
 	h.press("/", "s", "p", "a", "enter")
 	if st := h.m.current(); len(st.shown) != 1 || st.shown[0].key != "spa-acme" {
 		t.Fatalf("filter: %+v", st.shown)
@@ -279,7 +287,7 @@ func TestNamespaceActions(t *testing.T) {
 	h.press("D")
 	h.wantView("DELETE all its projects?")
 	h.press("y")
-	if !h.c.called("DELETE /api/v1/namespaces/fakeforge/acme?delete_projects=true") {
+	if !h.c.called("DELETE /api/v1/namespaces/fakeforge%2Facme?delete_projects=true") {
 		t.Fatalf("calls %v", h.c.calls)
 	}
 	h.wantView("Disabled fakeforge/acme and deleted 2 project(s).")
@@ -289,7 +297,7 @@ func TestNamespaceMembers(t *testing.T) {
 	h := newHarness(t, "admin")
 	h.wantView("⚠ fakeforge/globex/spa") // the warning comes first, so truncation keeps it
 	h.press("2")
-	h.wantView("MEMBERS", "dave ⚠ no longer owner, alice", "⚠ no members")
+	h.wantView("MEMBERS", "2 members", "⚠ no members")
 
 	h.press("x")
 	h.wantView("Leave fakeforge/acme?")
@@ -465,7 +473,7 @@ func TestDomainsTabFailingRecheck(t *testing.T) {
 
 // tlsInventory is an instance with a failed, a ready and a renewal-troubled certificate.
 func tlsInventory() map[string]any {
-	return map[string]any{"certificates": []map[string]any{
+	return map[string]any{"page": 1, "page_size": 25, "total": 2, "items": []map[string]any{
 		{"hostname": "*.pages.test", "state": "ready", "expires_at": "2026-03-01T12:00:00Z"},
 		{
 			"hostname": "*.docs-acme.pages.test", "state": "failed", "next_attempt": "2026-01-02T04:00:00Z",
@@ -492,7 +500,7 @@ func TestTLSTab(t *testing.T) {
 	// r retries the selected name and reloads; the cursor stays on it although it moved.
 	inv := tlsInventory()
 	h.c.responses["POST /api/v1/tls/retry"] = func() any {
-		inv["certificates"].([]map[string]any)[1] = map[string]any{"hostname": "*.docs-acme.pages.test", "state": "ready", "expires_at": "2026-04-01T12:00:00Z"}
+		inv["items"].([]map[string]any)[1] = map[string]any{"hostname": "*.docs-acme.pages.test", "state": "ready", "expires_at": "2026-04-01T12:00:00Z"}
 		h.c.responses["GET /api/v1/tls"] = inv
 		return map[string]any{"hostname": "*.docs-acme.pages.test", "state": "pending"}
 	}
@@ -521,7 +529,7 @@ func TestTLSTab(t *testing.T) {
 	_, cmd = h.m.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
 	h.exec(cmd)
 	h.wantView("server is restarting", "r to retry")
-	h.c.responses["GET /api/v1/tls"] = map[string]any{"certificates": []any{}}
+	h.c.responses["GET /api/v1/tls"] = map[string]any{"page": 1, "page_size": 25, "total": 0, "items": []any{}}
 	h.press("r")
 	h.wantView("This server manages no certificates.")
 }
@@ -775,4 +783,52 @@ func TestAccess(t *testing.T) {
 	h.input("inherit").SetValue("secret")
 	h.press("enter")
 	h.wantView("access must be one of")
+}
+
+func TestPageNavigation(t *testing.T) {
+	h := newHarness(t, "member")
+	h.c.responses["GET /api/v1/projects"] = apitypes.Page[apitypes.Project]{Page: 1, PageSize: 25, Total: 26, Items: []apitypes.Project{{Name: "first"}}}
+	h.c.responses["GET /api/v1/projects?page=2"] = apitypes.Page[apitypes.Project]{Page: 2, PageSize: 25, Total: 26, Items: []apitypes.Project{{Name: "last"}}}
+	h.press("r", "]")
+	h.wantView("last", "26–26 of 26")
+	h.press("[")
+	h.wantView("first", "1–25 of 26")
+	h.press("]")
+	h.c.responses["GET /api/v1/projects?page=2"] = apitypes.Page[apitypes.Project]{Page: 2, PageSize: 25, Total: 25, Items: []apitypes.Project{}}
+	h.press("r")
+	h.wantView("first")
+}
+
+func TestSessionControlsAndRegistration(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.c.responses["GET /api/v1/me/sessions"] = []map[string]any{{"id": "current", "client": "cli", "current": true}}
+	h.c.responses["DELETE /api/v1/me/sessions?except_current=true"] = nil
+	h.press("7", "D")
+	h.wantView("Revoke every session")
+	h.press("y")
+	if !h.c.called("DELETE /api/v1/me/sessions?except_current=true") {
+		t.Fatal("did not revoke other sessions")
+	}
+	h.c.responses["GET /api/v1/repositories"] = []map[string]any{{"repo": "fakeforge/acme/site", "eligible": true}}
+	h.c.responses["POST /api/v1/projects"] = apierr.Conflict("name_taken", "name unavailable")
+	h.press("8", "n")
+	h.input("fakeforge/acme/site")
+	h.press("enter", "enter", "enter")
+	h.input("inherit").SetValue("password")
+	h.press("enter", "enter")
+	h.input("inherit").SetValue("password")
+	h.press("enter", "enter", "y")
+	h.input("site-acme")
+	h.c.responses["POST /api/v1/projects"] = map[string]any{"name": "site-acme", "production_password": "one", "preview_password": "two"}
+	h.press("enter", "y")
+	h.wantView("Production: one", "Previews: two")
+	body := h.c.body("POST /api/v1/projects")
+	if body["name"] != "site-acme" || body["production_branch"] != "main" || body["repo"] != "fakeforge/acme/site" {
+		t.Fatalf("registration %+v", body)
+	}
+	for _, field := range []string{"production_access", "preview_access"} {
+		if body[field].(map[string]any)["generate_password"] != true {
+			t.Fatalf("missing %s", field)
+		}
+	}
 }

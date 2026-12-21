@@ -7,6 +7,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
+	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
 // Deploy targets.
@@ -26,18 +27,7 @@ type DeployRequest struct {
 }
 
 // DeployResult is returned to the CLI.
-type DeployResult struct {
-	URL          string `json:"url"`
-	Project      string `json:"project"`
-	Environment  string `json:"environment"`
-	DeploymentID int64  `json:"deployment_id"`
-	// Preview is the pull/merge request number of a preview deploy, 0 for production.
-	Preview int `json:"preview,omitempty"`
-	// Access is the environment's effective access mode (AccessPublic, AccessPrivate or
-	// AccessPassword), for CI comments.
-	Access   string   `json:"access,omitempty"`
-	Warnings []string `json:"warnings,omitempty"`
-}
+type DeployResult = wire.DeployResult
 
 // DeployStreamType is the media type of a deploy's progress stream, one DeployEvent per line. A
 // client asks for it in the Accept header. The server streams only when the deploy has to wait for
@@ -52,10 +42,7 @@ const (
 )
 
 // DeployProgress is a step of a deploy that waits. The server repeats the current one regularly.
-type DeployProgress struct {
-	Stage   string `json:"stage"`
-	Message string `json:"message"`
-}
+type DeployProgress = wire.DeployProgress
 
 // DeployEvent is one line of a progress stream. Exactly one field is set. The last line has the
 // result or the error: a stream that ends without either was interrupted.

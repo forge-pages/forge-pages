@@ -689,7 +689,8 @@ func TestAccessAPI(t *testing.T) {
 	e.srv.Access.GC(context.Background())
 	var acc apitypes.ProjectAccess
 	e.must(e.call("GET", apitypes.ProjectAccessPath("docs"), alice, nil, &acc))
-	for _, o := range acc.Overrides {
+	e.must(e.call("GET", "/api/v1/projects/docs/previews", alice, nil, &previews))
+	for _, o := range previews {
 		if o.Number == 8 {
 			t.Fatalf("expired pending override kept: %+v", o)
 		}

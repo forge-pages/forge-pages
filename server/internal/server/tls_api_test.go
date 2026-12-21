@@ -119,9 +119,9 @@ func TestTLSRetry(t *testing.T) {
 		{Hostname: "*." + docs, State: apitypes.TLSFailed, LastError: "DNS provider unavailable"},
 		{Hostname: "*." + e.cfg.BaseDomain, State: apitypes.TLSReady, ExpiresAt: &expires, RenewalError: "rate limited"},
 	}
-	var inv apitypes.TLSInventory
+	var inv []apitypes.TLSStatus
 	e.must(e.call("GET", apitypes.TLSPath, e.dave, nil, &inv))
-	if len(inv.Certificates) != 2 || inv.Certificates[0].LastError == "" || inv.Certificates[1].RenewalError != "rate limited" || !inv.Certificates[1].ExpiresAt.Equal(expires) {
+	if len(inv) != 2 || inv[0].LastError == "" || inv[1].RenewalError != "rate limited" || !inv[1].ExpiresAt.Equal(expires) {
 		t.Fatalf("inventory %+v", inv)
 	}
 
@@ -205,7 +205,7 @@ func TestTLSOnLocalHTTP(t *testing.T) {
 	e := newTLSEnv(t, false)
 	var raw map[string]any
 	e.must(e.call("GET", apitypes.TLSPath, e.dave, nil, &raw))
-	if cs, ok := raw["certificates"].([]any); !ok || len(cs) != 0 {
+	if cs, ok := raw["items"].([]any); !ok || len(cs) != 0 {
 		t.Fatalf("want an empty list, got %v", raw)
 	}
 	e.wantErr(e.call("POST", apitypes.TLSRetryPath, e.dave, apitypes.TLSRetryRequest{Hostname: docs}, nil), 404, "unknown_certificate")
@@ -243,8 +243,8 @@ func TestCLITLS(t *testing.T) {
 		t.Fatalf("tls status: %v\n%s", err, out)
 	}
 	out, _, err = e.runCLI(admin, "tls", "status", "--json")
-	var inv apitypes.TLSInventory
-	if err != nil || json.Unmarshal([]byte(out), &inv) != nil || len(inv.Certificates) != 3 || !inv.Certificates[2].NextAttempt.Equal(next) {
+	var inv []apitypes.TLSStatus
+	if err != nil || json.Unmarshal([]byte(out), &inv) != nil || len(inv) != 3 || !inv[0].NextAttempt.Equal(next) {
 		t.Fatalf("tls status --json: %v\n%s", err, out)
 	}
 

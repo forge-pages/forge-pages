@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
@@ -11,11 +12,12 @@ import (
 
 // list describes a `… list` command: fetch items, print them as JSON or as a table.
 type list[T any] struct {
-	use, short string
-	picks      []argPick // positional arguments, picked when missing
-	fetch      func(ctx context.Context, c *api.Client, args []string) ([]T, error)
-	header     string // tab-separated column titles
-	row        func(T) []string
+	use, short     string
+	projectFilters bool
+	picks          []argPick // positional arguments, picked when missing
+	fetch          func(ctx context.Context, c *api.Client, args []string) ([]T, error)
+	header         string // tab-separated column titles
+	row            func(T) []string
 }
 
 func listCmd[T any](g *Globals, l list[T]) *cobra.Command {
@@ -23,7 +25,8 @@ func listCmd[T any](g *Globals, l list[T]) *cobra.Command {
 	if len(l.picks) > 0 {
 		args = cobra.MaximumNArgs(len(l.picks))
 	}
-	return &cobra.Command{
+	var opts api.ListOptions
+	cmd := &cobra.Command{
 		Use: l.use, Short: l.short, Args: args,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			args, err := g.resolveArgs(cmd, args, l.picks...)
@@ -34,7 +37,10 @@ func listCmd[T any](g *Globals, l list[T]) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			items, err := l.fetch(cmd.Context(), c, args)
+			if err := validateList(cmd, opts); err != nil {
+				return err
+			}
+			items, err := l.fetch(api.WithListOptions(cmd.Context(), &opts), c, args)
 			if err != nil {
 				return err
 			}
@@ -48,6 +54,29 @@ func listCmd[T any](g *Globals, l list[T]) *cobra.Command {
 			return nil
 		},
 	}
+	listFlags(cmd, &opts)
+	if l.projectFilters {
+		cmd.Flags().StringVar(&opts.Forge, "forge", "", "filter by forge host")
+		cmd.Flags().StringVar(&opts.Namespace, "namespace", "", "filter by host/namespace")
+		cmd.Flags().StringVar(&opts.Access, "access", "", "filter by effective production access")
+	}
+	return cmd
+}
+
+func listFlags(cmd *cobra.Command, o *api.ListOptions) {
+	f := cmd.Flags()
+	f.IntVar(&o.Page, "page", 0, "return one page (starts at 1)")
+	f.IntVar(&o.Size, "page-size", 0, "return one page of 1–100 items")
+	f.StringVar(&o.Search, "search", "", "search visible rows")
+	f.StringVar(&o.Sort, "sort", "", "server sort field")
+	f.StringVar(&o.Order, "order", "", "asc or desc")
+}
+
+func validateList(cmd *cobra.Command, o api.ListOptions) error {
+	if cmd.Flags().Changed("page") && o.Page < 1 || cmd.Flags().Changed("page-size") && (o.Size < 1 || o.Size > 100) {
+		return fmt.Errorf("invalid page or page size")
+	}
+	return nil
 }
 
 // projectList is a list of one project's items, picked by project name; fetch is a method

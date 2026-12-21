@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/httpjson"
+	"github.com/forge-pages/forge-pages/server/internal/managementui"
 	"github.com/forge-pages/forge-pages/server/internal/namespaces"
 	"github.com/forge-pages/forge-pages/server/internal/perms"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
@@ -53,8 +55,10 @@ type API struct {
 	Log        *slog.Logger
 	Now        func() time.Time
 
-	privacyOnce  sync.Once
-	privacyCache *ttlcache.Cache[string, bool]
+	discoveryOnce  sync.Once
+	discoveryCache *ttlcache.Cache[discoveryKey, []forge.Repo]
+	privacyOnce    sync.Once
+	privacyCache   *ttlcache.Cache[string, bool]
 }
 
 // privacyTTL bounds how long a repository's visibility is reused for warnings.
@@ -69,7 +73,17 @@ func (a *API) privacy() *ttlcache.Cache[string, bool] {
 func (a *API) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", a.healthz)
-	m.HandleFunc("GET /{$}", a.landing)
+	if a.Cfg.Web.Enabled {
+		m.Handle("/", managementui.Handler())
+		m.HandleFunc("POST /api/v1/auth/browser", a.wrap(a.startBrowserLogin))
+		m.HandleFunc("GET /api/v1/auth/session", a.wrap(a.browserSession))
+	} else {
+		m.HandleFunc("GET /{$}", a.landing)
+	}
+	m.HandleFunc("GET /api/v1/me/sessions", a.wrap(a.listSessions))
+	m.HandleFunc("DELETE /api/v1/me/sessions/{id}", a.wrap(a.revokeSession))
+	m.HandleFunc("DELETE /api/v1/me/sessions", a.wrap(a.revokeOthers))
+	m.HandleFunc("DELETE /api/v1/users/{id}/sessions", a.wrap(a.revokeAll))
 
 	// Login.
 	m.HandleFunc("POST /api/v1/auth/device", a.wrap(a.loginStart))
@@ -86,6 +100,11 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/deployments", a.wrap(a.createDeployment))
 	m.HandleFunc("DELETE /api/v1/projects/{p}/previews/{n}", a.wrap(a.deletePreview))
 
+	m.HandleFunc("GET /api/v1/projects/{p}/deployments/{id}", a.wrap(a.getDeployment))
+	m.HandleFunc("GET /api/v1/memberships", a.wrap(a.listMembers))
+	m.HandleFunc("GET /api/v1/namespace-impact", a.wrap(a.namespaceImpact))
+	m.HandleFunc("GET /api/v1/users/{id}/impact", a.wrap(a.userImpact))
+	m.HandleFunc("GET /api/v1/repositories", a.wrap(a.listRepositories))
 	// Humans.
 	m.HandleFunc("GET /api/v1/me", a.wrap(a.me))
 	m.HandleFunc("DELETE /api/v1/me/identities/{id}", a.wrap(a.unlinkIdentity))
@@ -124,19 +143,22 @@ func (a *API) Handler() http.Handler {
 		return nil, apierr.NotFound("not_found", "no such API endpoint")
 	}))
 	if a.Viewer == nil {
-		return noCookies(m)
+		return a.guardCookies(m)
 	}
-	// The viewer sign-in pages are the only part of the API host that sets cookies (spec 11.4).
+
 	top := http.NewServeMux()
 	top.Handle(viewerui.Prefix, a.Viewer.Handler(viewerui.Handler()))
-	top.Handle("/", noCookies(m))
+	top.Handle("/", a.guardCookies(m))
 	return top
 }
 
-// noCookies guarantees the API host never sets cookies (spec 8.2).
-func noCookies(h http.Handler) http.Handler {
+func (a *API) guardCookies(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if a.Cfg.Web.Enabled && (r.URL.Path == "/api/v1/auth/browser" || r.URL.Path == "/api/v1/auth/logout" || (strings.HasPrefix(r.URL.Path, "/auth/") && strings.HasSuffix(r.URL.Path, "/callback"))) {
+			h.ServeHTTP(w, r)
+			return
+		}
 		h.ServeHTTP(cookieGuard{w}, r)
 	})
 }
@@ -157,10 +179,11 @@ func (c cookieGuard) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 type request struct {
 	*http.Request
-	w         http.ResponseWriter
-	principal *auth.Principal
-	status    int
-	written   bool // the handler wrote the response itself
+	w            http.ResponseWriter
+	browserToken string
+	principal    *auth.Principal
+	status       int
+	written      bool // the handler wrote the response itself
 }
 
 func (r *request) ctx() context.Context { return r.Context() }
@@ -213,10 +236,14 @@ type handlerFunc func(r *request) (any, error)
 func (a *API) wrap(h handlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, hr *http.Request) {
 		req := &request{Request: hr, w: w}
-		p, err := a.Auth.Authenticate(hr.Context(), hr)
+		p, err := a.authenticate(req)
 		if err != nil {
 			a.writeError(w, hr, err)
 			return
+		}
+		// Do not authorize writes using an earlier permission snapshot.
+		if p.IsHuman() && hr.Method != http.MethodGet && hr.Method != http.MethodHead {
+			a.Perms.Invalidate(p.Account.ID)
 		}
 		req.principal = p
 		out, err := h(req)
@@ -286,7 +313,7 @@ func (a *API) serverInfo(r *request) (any, error) {
 		return nil, err
 	}
 	return apitypes.ServerInfo{
-		PublicURL: a.Cfg.PublicURL, BaseDomain: a.Cfg.BaseDomain, Audience: a.Cfg.OIDC.Audience,
+		WebEnabled: a.Cfg.Web.Enabled, ManagedTLS: a.TLS != nil, PublicURL: a.Cfg.PublicURL, BaseDomain: a.Cfg.BaseDomain, Audience: a.Cfg.OIDC.Audience,
 		Version: version.Get().Version, Unclaimed: unclaimed,
 	}, nil
 }

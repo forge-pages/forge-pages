@@ -1,0 +1,84 @@
+package accounts
+
+import (
+	"context"
+
+	"golang.org/x/oauth2"
+
+	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/server/internal/secretbox"
+	"github.com/forge-pages/forge-pages/server/internal/store"
+	"github.com/forge-pages/forge-pages/server/internal/store/db"
+)
+
+const ManagementState = "web_"
+
+func (s *Service) BeginManagement(ctx context.Context, host, invite, destination, binding string, link *db.Session) (string, error) {
+	f, err := s.loginForge(host)
+	if err != nil {
+		return "", err
+	}
+	if len(invite) > 64 {
+		return "", apierr.BadRequest("invite_invalid", "invite too long")
+	}
+	if !s.allowLoginStart() {
+		return "", loginBusy()
+	}
+	state := ManagementState + secretbox.RandomID(24)
+	now := s.Now()
+	p := db.CreateBrowserLoginParams{StateHash: secretbox.Hash(state), BindingHash: secretbox.Hash(binding), Forge: f.Host(), Verifier: oauth2.GenerateVerifier(), ReturnTo: destination, ExpiresAt: now.Add(loginTTL).Unix(), Now: now.Unix(), MaxPending: maxPendingLogins}
+	if invite != "" {
+		p.InviteHash = store.Ptr(secretbox.Hash(invite))
+	}
+	if link != nil {
+		p.LinkSession = &link.TokenHash
+	}
+	n, err := s.Store.CreateBrowserLogin(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	if n == 0 {
+		return "", loginBusy()
+	}
+	return f.OAuthConfig(s.Cfg.OAuthCallbackURL(f.Host())).AuthCodeURL(state, oauth2.S256ChallengeOption(p.Verifier)), nil
+}
+
+func (s *Service) FinishManagement(ctx context.Context, host, state, binding, code string) (string, string, error) {
+	row, err := s.Store.ConsumeManagementLogin(ctx, db.ConsumeManagementLoginParams{StateHash: secretbox.Hash(state), BindingHash: secretbox.Hash(binding), Forge: host, Now: s.Now().Unix()})
+	if store.IsNotFound(err) {
+		return "", "", expiredLogin()
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if code == "" {
+		return "", "", apierr.Forbidden("login_failed", "login denied")
+	}
+	f, err := s.loginForge(host)
+	if err != nil {
+		return "", "", err
+	}
+	tok, err := f.OAuthConfig(s.Cfg.OAuthCallbackURL(host)).Exchange(s.Creds.OAuthContext(ctx), code, oauth2.VerifierOption(row.Verifier))
+	if err != nil {
+		return "", "", apierr.BadGateway("forge_error", "code exchange failed")
+	}
+	req := db.LoginRequest{InviteHash: row.InviteHash}
+	session, err := s.completeLogin(ctx, req, f, tok, &row)
+	return session, row.ReturnTo, err
+}
+
+func (s *Service) RevokeSessions(ctx context.Context, account, keep int64) error {
+	defer s.changed(account)
+	return s.Store.Tx(ctx, func(q *db.Queries) error {
+		if _, err := getAccount(ctx, q, account); err != nil {
+			return err
+		}
+		if err := q.DeleteOtherSessions(ctx, db.DeleteOtherSessionsParams{AccountID: account, KeepID: keep}); err != nil {
+			return err
+		}
+		if keep == 0 {
+			return q.ClearAccountForgeTokens(ctx, account)
+		}
+		return nil
+	})
+}

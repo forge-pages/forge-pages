@@ -26,7 +26,7 @@ func (m *model) rootGroup() *group {
 	if m.isAdmin() {
 		screens = append(screens, m.invitesScreen(), m.usersScreen(), m.tlsScreen())
 	}
-	screens = append(screens, m.accountScreen())
+	screens = append(screens, m.accountScreen(), m.sessionsScreen(), m.repositoriesScreen())
 	return newGroup("forge-pages", screens...)
 }
 
@@ -45,7 +45,7 @@ func fieldRows(kv [][2]string, url string, data any) []row {
 
 func (m *model) projectsScreen() *screen {
 	return &screen{
-		title: "Projects",
+		title: "Projects", actions: []action{m.registerAction()},
 		columns: []col{
 			{title: "NAME", width: 18, flex: true},
 			{title: "REPOSITORY", width: 24, flex: true},
@@ -55,7 +55,7 @@ func (m *model) projectsScreen() *screen {
 			{title: "ACCESS PROD/PR", width: 14},
 			{title: "URL", width: 24, flex: true},
 		},
-		empty: "No projects you can read. Projects appear after a repository's first deploy.",
+		empty: "No projects you can read. Press n to register or browse Repositories.",
 		load: func(ctx context.Context) ([]row, error) {
 			ps, err := m.api().Projects(ctx)
 			rows := make([]row, 0, len(ps))
@@ -595,7 +595,7 @@ func (m *model) certificateScreen(hostname string) *screen {
 		columns: detailColumns(),
 		empty:   "The server no longer needs a certificate for " + hostname + ".",
 		load: func(ctx context.Context) ([]row, error) {
-			inv, err := m.api().TLS(ctx)
+			inv, err := m.api().TLS(api.WithListOptions(ctx, &api.ListOptions{Search: hostname}))
 			for _, s := range inv.Certificates {
 				if s.Hostname == hostname {
 					kv := append([][2]string{{"Hostname", s.Hostname}}, tlsFields(s)...)
@@ -707,16 +707,11 @@ func (m *model) membersScreen(ns string) *screen {
 		},
 		empty: "No members: nobody here vouches for " + ns + " until an owner joins it (n on the Namespaces tab).",
 		load: func(ctx context.Context) ([]row, error) {
-			nss, err := m.api().Namespaces(ctx)
+			members, err := m.api().Members(ctx, ns)
 			var rows []row
-			for _, n := range nss {
-				if n.Namespace != ns {
-					continue
-				}
-				for _, mem := range n.Members {
-					status := cmp.Or(format.MemberFlag(mem), mem.Status)
-					rows = append(rows, row{key: mem.Identity, data: mem, cells: []string{mem.Identity, mem.AccountName, status, format.Date(mem.JoinedAt)}})
-				}
+			for _, mem := range members {
+				status := cmp.Or(format.MemberFlag(mem), mem.Status)
+				rows = append(rows, row{key: mem.Identity, data: mem, cells: []string{mem.Identity, mem.AccountName, status, format.Date(mem.JoinedAt)}})
 			}
 			return rows, err
 		},
@@ -810,7 +805,7 @@ func (m *model) usersScreen() *screen {
 		}
 	}
 	return &screen{
-		title: "Users",
+		title: "Users", enter: func(r row) *group { u := user(r); return newGroup(u.Name, m.impactScreen(u)) },
 		columns: []col{
 			{title: "ID", width: 5},
 			{title: "NAME", width: 16},
@@ -829,6 +824,11 @@ func (m *model) usersScreen() *screen {
 			return rows, err
 		},
 		actions: []action{
+			{
+				key: "x", help: "revoke sessions", needRow: true, confirm: func(r row, _ string) string { return "Revoke all sessions for " + user(r).Name + "?" }, run: func(ctx context.Context, r row, _ string) (result, error) {
+					return result{status: "Sessions revoked."}, m.api().RevokeAll(ctx, user(r).ID)
+				},
+			},
 			{
 				key: "p", help: "promote to admin", needRow: true, run: setRole(apitypes.RoleAdmin),
 				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a server admin?", user(r).Name) },

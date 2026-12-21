@@ -185,7 +185,7 @@ func TestEmbeddedBuild(t *testing.T) {
 
 // Routes must match the Angular router so deep links work and nothing else falls back to the app.
 func TestRoutesMatchAngular(t *testing.T) {
-	src, err := os.ReadFile("../../../web/src/app/app.routes.ts")
+	src, err := os.ReadFile("../../../web/projects/viewer/src/app/app.routes.ts")
 	if err != nil {
 		t.Fatal(err)
 	}

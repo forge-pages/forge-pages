@@ -88,6 +88,9 @@ func (a *API) logout(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if r.browserToken != "" {
+		a.setManagementCookie(r.w, "management", "", -1, http.SameSiteStrictMode)
+	}
 	return nil, a.Accounts.Logout(r.ctx(), *p.Session)
 }
 
@@ -140,6 +143,10 @@ func (a *API) browserCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if strings.HasPrefix(q.Get("state"), accounts.ManagementState) {
+		a.finishBrowserLogin(w, r)
+		return
+	}
 	confirmation, err := a.Accounts.BrowserCallback(r.Context(), r.PathValue("forge"), q.Get("state"), q.Get("code"), q.Get("error"))
 	if err != nil {
 		a.renderError(w, r, err)

@@ -204,6 +204,9 @@ const noMembers = "⚠ no members"
 
 // Members renders a members column: every member, or a warning when there are none.
 func Members(n apitypes.Namespace) string {
+	if len(n.Members) == 0 && n.MemberCount > 0 {
+		return fmt.Sprintf("%d members", n.MemberCount)
+	}
 	if len(n.Members) == 0 {
 		return noMembers
 	}
@@ -217,6 +220,9 @@ func Members(n apitypes.Namespace) string {
 // MembersSummary is a compact members column for narrow tables: account names only, flagged
 // members first so their warnings survive truncation.
 func MembersSummary(n apitypes.Namespace) string {
+	if len(n.Members) == 0 && n.MemberCount > 0 {
+		return fmt.Sprintf("%d members", n.MemberCount)
+	}
 	if len(n.Members) == 0 {
 		return noMembers
 	}

@@ -70,6 +70,7 @@ type col struct {
 }
 
 type result struct {
+	filters     *api.ListOptions
 	status      string
 	reveal      string // shown once in a dialog (new tokens, invite commands)
 	revealTitle string
@@ -123,16 +124,20 @@ func newGroup(title string, screens ...*screen) *group {
 }
 
 type screenState struct {
-	def     *screen
-	table   table.Model
-	rows    []row
-	shown   []row
-	filter  string
-	loaded  bool
-	loading bool
-	err     error
-	width   int
-	height  int
+	filters                 api.ListOptions
+	serverFilter            string
+	failures                []string
+	def                     *screen
+	table                   table.Model
+	rows                    []row
+	shown                   []row
+	page, total, generation int
+	filter                  string
+	loaded                  bool
+	loading                 bool
+	err                     error
+	width                   int
+	height                  int
 }
 
 func newScreenState(s *screen) *screenState {
@@ -174,7 +179,7 @@ func (s *screenState) reselect(key string) {
 func (s *screenState) applyFilter() {
 	s.shown = s.shown[:0]
 	for _, r := range s.rows {
-		if format.Match(s.filter, r.cells...) {
+		if (s.total > 0 && s.filter == s.serverFilter) || format.Match(s.filter, r.cells...) {
 			s.shown = append(s.shown, r)
 		}
 	}
@@ -267,9 +272,12 @@ type model struct {
 }
 
 type loadedMsg struct {
-	st   *screenState
-	rows []row
-	err  error
+	search                  string
+	failures                []string
+	generation, page, total int
+	st                      *screenState
+	rows                    []row
+	err                     error
 }
 
 // forgesLoadedMsg carries the hosts of the forges with login configured.
@@ -298,10 +306,15 @@ func (m *model) Init() tea.Cmd { return tea.Batch(m.spinner.Tick, m.load(m.curre
 
 func (m *model) load(st *screenState) tea.Cmd {
 	st.loading = true
-	ctx := m.ctx
+	st.generation++
+	generation := st.generation
+	opts := st.filters
+	opts.Page = max(1, st.page)
+	opts.Search = st.filter
+	ctx := api.WithListOptions(m.ctx, &opts)
 	rows := func() tea.Msg {
 		rows, err := st.def.load(ctx)
-		return loadedMsg{st: st, rows: rows, err: err}
+		return loadedMsg{search: opts.Search, failures: opts.Failures, generation: generation, page: opts.Page, total: opts.Total, st: st, rows: rows, err: err}
 	}
 	if !st.def.forges {
 		return rows
@@ -378,6 +391,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case loadedMsg:
 		st := msg.st
+		if msg.generation != st.generation {
+			return m, nil
+		}
+		if msg.err == nil {
+			st.failures = msg.failures
+			st.serverFilter = msg.search
+			st.total = msg.total
+			st.page = msg.page
+			if last := max(1, (st.total+24)/25); st.page > last {
+				st.page = last
+				return m, m.load(st)
+			}
+		}
 		st.loading, st.loaded, st.err = false, true, msg.err
 		if msg.err == nil {
 			sel, _ := st.selected()
@@ -421,6 +447,10 @@ func (m *model) done(msg doneMsg) tea.Cmd {
 	if a := msg.res.prompt; a != nil {
 		return m.trigger(msg.st, *a)
 	}
+	if msg.res.filters != nil {
+		msg.st.filters = *msg.res.filters
+		msg.st.page = 1
+	}
 	m.setStatus(msg.res.status, false)
 	if msg.res.reveal != "" {
 		m.dialog = &revealDialog{title: msg.res.revealTitle, body: msg.res.reveal}
@@ -454,6 +484,12 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 
 	st, g := m.current(), m.group()
 	switch {
+	case k.String() == "[" && st.page > 1 && !st.loading:
+		st.page--
+		return m.load(st)
+	case k.String() == "]" && st.page*25 < st.total && !st.loading:
+		st.page++
+		return m.load(st)
 	case key.Matches(k, keys.quit):
 		if len(m.stack) == 1 {
 			return tea.Quit
@@ -463,7 +499,8 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	case key.Matches(k, keys.back):
 		if st.filter != "" {
 			m.clearFilter(st)
-			return nil
+			st.page = 1
+			return m.load(st)
 		}
 		if len(m.stack) > 1 {
 			m.stack = m.stack[:len(m.stack)-1]
@@ -524,10 +561,14 @@ func (m *model) filterKey(k tea.KeyMsg) tea.Cmd {
 	case tea.KeyEnter:
 		m.filtering = false
 		m.filterInput.Blur()
+		st.page = 1
+		return m.load(st)
 	case tea.KeyEsc:
 		m.filtering = false
 		m.filterInput.Blur()
 		m.clearFilter(st)
+		st.page = 1
+		return m.load(st)
 	default:
 		var cmd tea.Cmd
 		m.filterInput, cmd = m.filterInput.Update(k)
@@ -535,7 +576,6 @@ func (m *model) filterKey(k tea.KeyMsg) tea.Cmd {
 		st.applyFilter()
 		return cmd
 	}
-	return nil
 }
 
 func (m *model) clearFilter(st *screenState) {
@@ -644,6 +684,10 @@ func (m *model) View() string {
 		b.WriteString(sErr.Render(format.Truncate(m.status, m.width)) + "\n")
 	case m.status != "":
 		b.WriteString(sOK.Render(format.Truncate(m.status, m.width)) + "\n")
+	case len(st.failures) > 0:
+		b.WriteString(format.Truncate("Unavailable: "+strings.Join(st.failures, ", ")+". Use n for manual entry.", m.width) + "\n")
+	case st.total > 0:
+		fmt.Fprintf(&b, "[ ]  %d–%d of %d\n", (st.page-1)*25+1, min(st.page*25, st.total), st.total)
 	default:
 		b.WriteString("\n")
 	}

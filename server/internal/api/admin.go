@@ -66,15 +66,19 @@ func (a *API) unlinkIdentity(r *request) (any, error) {
 // ---- namespaces ----
 
 // namespaceViewOf renders a namespace; names maps account IDs to names.
-func namespaceViewOf(n db.Namespace, names map[int64]string, members []namespaces.Member) apitypes.Namespace {
+func namespaceViewOf(account *db.Account, n db.Namespace, names map[int64]string, members []namespaces.Member) apitypes.Namespace {
 	v := apitypes.Namespace{
 		Namespace: n.Forge + "/" + n.Path, Forge: n.Forge, Path: n.Path, ID: n.ForgeNamespaceID, Kind: n.Kind,
-		EnabledBy: n.EnabledBy, EnabledAt: store.Time(n.EnabledAt), Members: []apitypes.NamespaceMember{},
+		EnabledBy: n.EnabledBy, EnabledAt: store.Time(n.EnabledAt), MemberCount: len(members), Members: []apitypes.NamespaceMember{},
 	}
 	if n.EnabledBy != nil {
 		v.EnabledByName = names[*n.EnabledBy]
 	}
+	v.Capabilities.Delete = account.Role == accounts.RoleAdmin
 	for _, m := range members {
+		if m.AccountID == account.ID && m.Status == namespaces.MemberOwner {
+			v.Capabilities.Delete = true
+		}
 		v.Members = append(v.Members, apitypes.NamespaceMember{
 			Identity: m.Forge + "/" + m.Username, AccountID: m.AccountID, AccountName: m.AccountName,
 			Status: m.Status, JoinedAt: store.Time(m.JoinedAt),
@@ -110,7 +114,7 @@ func (a *API) namespaceView(r *request, n db.Namespace) (apitypes.Namespace, err
 	if err != nil {
 		return apitypes.Namespace{}, err
 	}
-	return namespaceViewOf(n, names, members), nil
+	return namespaceViewOf(r.principal.Account, n, names, members), nil
 }
 
 // GET /api/v1/namespaces
@@ -132,9 +136,9 @@ func (a *API) listNamespaces(r *request) (any, error) {
 	}
 	out := []apitypes.Namespace{}
 	for _, n := range nss {
-		out = append(out, namespaceViewOf(n, names, members[n.ID]))
+		out = append(out, namespaceViewOf(r.principal.Account, n, names, members[n.ID]))
 	}
-	return out, nil
+	return page(r, out, "namespace enabled_at", "asc")
 }
 
 // POST /api/v1/namespaces {"namespace": "github.com/acme"}: enables it, or joins it when it's
@@ -148,7 +152,7 @@ func (a *API) enableNamespace(r *request) (any, error) {
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	res, err := a.Namespaces.Enable(r.ctx(), *p.Account, body.Namespace)
+	res, err := a.Namespaces.EnableAs(r.ctx(), *p.Account, body.Namespace, body.Identity)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +175,9 @@ func (a *API) disableNamespace(r *request) (any, error) {
 	}
 	del := r.URL.Query().Get("delete_projects") == "true"
 	n, err := a.Namespaces.Disable(r.ctx(), *p.Account, r.PathValue("ns"), del)
+	if err != nil && n > 0 {
+		return nil, apierr.Conflict("partial_deletion", "deleted %d projects before disabling the namespace failed; review the remaining projects and retry", n)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +247,7 @@ func (a *API) listInvites(r *request) (any, error) {
 	for _, i := range is {
 		out = append(out, a.inviteViewOf(i, names))
 	}
-	return out, nil
+	return page(r, out, "created_at id expires_at", "desc")
 }
 
 // POST /api/v1/invites {"expires": "7d", "admin": false}
@@ -269,6 +276,9 @@ func (a *API) createInvite(r *request) (any, error) {
 	}
 	v := a.inviteViewOf(inv, map[int64]string{p.Account.ID: p.Account.Name})
 	v.Code = code
+	if a.Cfg.Web.Enabled {
+		v.BrowserURL = a.Cfg.PublicURL + "/login#invite=" + code
+	}
 	r.status = http.StatusCreated
 	return v, nil
 }
@@ -312,6 +322,10 @@ func (a *API) listUsers(r *request) (any, error) {
 	for _, n := range personal {
 		nsByAcc[n.AccountID] = append(nsByAcc[n.AccountID], n.Forge+"/"+n.Path)
 	}
+	admins, err := a.Store.CountAdmins(r.ctx())
+	if err != nil {
+		return nil, err
+	}
 	out := []apitypes.User{}
 	for _, acc := range accs {
 		iv := byAcc[acc.ID]
@@ -322,9 +336,12 @@ func (a *API) listUsers(r *request) (any, error) {
 		if ns == nil {
 			ns = []string{}
 		}
-		out = append(out, apitypes.User{Account: accountViewOf(acc), Identities: iv, PersonalNamespaces: ns})
+		u := apitypes.User{Account: accountViewOf(acc), Identities: iv, PersonalNamespaces: ns}
+		u.Capabilities.Update = true
+		u.Capabilities.Delete = acc.Role != accounts.RoleAdmin || admins > 1
+		out = append(out, u)
 	}
-	return out, nil
+	return page(r, out, "name created_at id", "asc")
 }
 
 // PATCH /api/v1/users/{id} {"role": "admin"|"member", "name": "..."}: either or both fields.

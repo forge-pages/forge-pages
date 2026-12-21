@@ -54,7 +54,7 @@ func (a *API) tlsInventory(r *request) (any, error) {
 	if out.Certificates == nil {
 		out.Certificates = []apitypes.TLSStatus{}
 	}
-	return out, nil
+	return page(r, out.Certificates, "hostname state", "asc")
 }
 
 // POST /api/v1/tls/retry {"hostname": "*.docs.pages.example.com"}

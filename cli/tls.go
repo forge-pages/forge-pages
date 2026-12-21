@@ -13,21 +13,27 @@ import (
 
 func tlsCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "tls", Short: "Inspect and retry the server's TLS certificates (admins)"}
-	cmd.AddCommand(&cobra.Command{
+	var opts api.ListOptions
+	status := &cobra.Command{
 		Use: "status", Short: "List the server's certificates, their expiry and any problems", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := g.client(true)
 			if err != nil {
 				return err
 			}
-			inv, err := c.TLS(cmd.Context())
+			if err := validateList(cmd, opts); err != nil {
+				return err
+			}
+			inv, err := c.TLS(api.WithListOptions(cmd.Context(), &opts))
 			if err != nil {
 				return err
 			}
-			g.emit(inv, func(w io.Writer) { printTLS(w, inv) })
+			g.emit(inv.Certificates, func(w io.Writer) { printTLS(w, inv) })
 			return nil
 		},
-	})
+	}
+	listFlags(status, &opts)
+	cmd.AddCommand(status)
 	cmd.AddCommand(&cobra.Command{
 		Use: "retry [hostname]", Short: "Try to provision a certificate now",
 		Long: `Try to provision a certificate now, without waiting for the server's next attempt. The limits and

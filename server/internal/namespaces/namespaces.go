@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,6 +91,10 @@ type EnableResult struct {
 // joins it when it's enabled already. Every one of the caller's identities on the forge that is an
 // owner/admin of it becomes a member (ADR-0009).
 func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (EnableResult, error) {
+	return s.EnableAs(ctx, acc, ref, "")
+}
+
+func (s *Service) EnableAs(ctx context.Context, acc db.Account, ref, identity string) (EnableResult, error) {
 	host, path, err := ParseRef(ref)
 	if err != nil {
 		return EnableResult{}, err
@@ -110,6 +115,22 @@ func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (Enabl
 	if len(admins) == 0 {
 		return EnableResult{}, apierr.Forbidden("not_namespace_admin", "you must be an owner/admin of %s/%s on %s to enable it", host, ns.Path, host).
 			WithHint("%s", adminHint(s.Forges[host].Type()))
+	}
+	if identity != "" {
+		ids, err := s.Store.ListAccountIdentities(ctx, acc.ID)
+		if err != nil {
+			return EnableResult{}, err
+		}
+		var selected []int64
+		for _, i := range ids {
+			if strings.EqualFold(i.Forge+"/"+i.Username, identity) && slices.Contains(admins, i.ID) {
+				selected = append(selected, i.ID)
+			}
+		}
+		if len(selected) != 1 {
+			return EnableResult{}, apierr.Forbidden("not_namespace_admin", "select one linked owner of %s", ref)
+		}
+		admins = selected
 	}
 	var res EnableResult
 	err = s.Store.Tx(ctx, func(q *db.Queries) error {
@@ -353,22 +374,9 @@ func adminHint(forgeType string) string {
 
 // Disable disables a namespace. Allowed for server admins and current forge owners/admins.
 func (s *Service) Disable(ctx context.Context, acc db.Account, ref string, deleteProjects bool) (int, error) {
-	ns, err := s.enabled(ctx, ref)
+	ns, err := s.AuthorizeDisable(ctx, acc, ref)
 	if err != nil {
 		return 0, err
-	}
-	if acc.Role != accounts.RoleAdmin {
-		if _, ok := s.Forges[ns.Forge]; !ok {
-			return 0, apierr.Forbidden("forbidden", "only server admins can disable namespaces of unconfigured forges")
-		}
-		isAdmin, err := s.Creds.HasNamespaceAdmin(ctx, acc.ID, ns.Forge, ref,
-			forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
-		if err != nil {
-			return 0, err
-		}
-		if !isAdmin {
-			return 0, apierr.Forbidden("not_namespace_admin", "only server admins and current owners/admins of %s can disable it", ref)
-		}
 	}
 	deleted := 0
 	if deleteProjects {
@@ -493,4 +501,25 @@ func (s *Service) RefreshGitLab(ctx context.Context) {
 			_ = s.Store.SetNamespaceChecked(ctx, db.SetNamespaceCheckedParams{Path: ns.Path, CheckedAt: store.Ptr(s.Now().Unix()), ID: ns.ID})
 		}
 	}
+}
+
+func (s *Service) AuthorizeDisable(ctx context.Context, acc db.Account, ref string) (db.Namespace, error) {
+	ns, err := s.enabled(ctx, ref)
+	if err != nil {
+		return ns, err
+	}
+	if acc.Role != accounts.RoleAdmin {
+		if _, ok := s.Forges[ns.Forge]; !ok {
+			return ns, apierr.Forbidden("forbidden", "only server admins can disable namespaces of unconfigured forges")
+		}
+		isAdmin, err := s.Creds.HasNamespaceAdmin(ctx, acc.ID, ns.Forge, ref,
+			forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
+		if err != nil {
+			return ns, err
+		}
+		if !isAdmin {
+			return ns, apierr.Forbidden("not_namespace_admin", "only server admins and current owners/admins of %s can disable it", ref)
+		}
+	}
+	return ns, nil
 }

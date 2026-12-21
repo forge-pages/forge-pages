@@ -146,18 +146,11 @@ func (c *Client) decode(req *http.Request, resp *http.Response, out any) error {
 	return nil
 }
 
-// get fetches path into a T.
-func get[T any](ctx context.Context, c *Client, path string) (T, error) {
-	var out T
-	err := c.Do(ctx, http.MethodGet, path, nil, &out)
-	return out, err
-}
-
-// call sends in and decodes the response into a T.
-func call[T any](ctx context.Context, c *Client, method, path string, in any) (T, error) {
-	var out T
-	err := c.Do(ctx, method, path, in, &out)
-	return out, err
+func (c *Client) sendEmpty(ctx context.Context, req *http.Request, buildErr error) error {
+	if buildErr != nil {
+		return buildErr
+	}
+	return c.send(c.httpClient(c.timeout), req.WithContext(ctx), nil)
 }
 
 // Defaults the CLI and the TUI send for lifetimes (the server's own defaults may differ).
@@ -165,3 +158,13 @@ const (
 	DefaultTokenExpiry  = "365d"
 	DefaultInviteExpiry = "7d"
 )
+
+// execute keeps the CLI's transport, response limits and error mapping around generated requests.
+func execute[T any](ctx context.Context, c *Client, req *http.Request, buildErr error) (T, error) {
+	var out T
+	if buildErr != nil {
+		return out, buildErr
+	}
+	err := c.send(c.httpClient(c.timeout), req.WithContext(ctx), &out)
+	return out, err
+}

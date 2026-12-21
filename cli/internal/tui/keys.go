@@ -49,7 +49,7 @@ func (k keyMap) global() []key.Binding {
 		k.table.LineUp, k.table.LineDown, k.table.PageUp, k.table.PageDown,
 		k.nextTab, k.prevTab, k.tabN, k.enter,
 		k.back, k.filter, k.browse, k.refresh,
-		k.quit, k.forceQuit,
+		key.NewBinding(key.WithKeys("[", "]"), key.WithHelp("[ ]", "previous / next page")), k.quit, k.forceQuit,
 	}
 }
 

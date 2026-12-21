@@ -85,7 +85,7 @@ or "forge-pages <command>". "git pages --help" opens the man page; "git pages he
 		}
 	}
 	add("ci", deployCmd(g))
-	add("human", loginCmd(g), logoutCmd(g), linkCmd(g), unlinkCmd(g), whoamiCmd(g), namespaceCmd(g), projectCmd(g), previewCmd(g),
+	add("human", sessionCmd(g), loginCmd(g), logoutCmd(g), linkCmd(g), unlinkCmd(g), whoamiCmd(g), namespaceCmd(g), projectCmd(g), previewCmd(g),
 		deploymentCmd(g), rollbackCmd(g), tokenCmd(g), domainCmd(g), tuiCmd(g))
 	add("admin", inviteCmd(g), userCmd(g), tlsCmd(g))
 	add("local", doctorCmd(g), aliasCmd(g), versionCmd(g))

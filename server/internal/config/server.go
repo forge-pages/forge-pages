@@ -41,6 +41,9 @@ const (
 
 // Server is the operator's server config (spec 5.1).
 type Server struct {
+	Web struct {
+		Enabled bool `yaml:"enabled"`
+	} `yaml:"web"`
 	PublicURL         string `yaml:"public_url"`
 	BaseDomain        string `yaml:"base_domain"`
 	Listen            string `yaml:"listen"`

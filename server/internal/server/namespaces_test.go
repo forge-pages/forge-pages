@@ -31,6 +31,7 @@ func TestNamespaceMembership(t *testing.T) {
 		e.must(e.call("GET", apitypes.NamespacesPath, token, nil, &nss))
 		for _, n := range nss {
 			if n.Namespace == "fakeforge/acme" {
+				e.must(e.call("GET", "/api/v1/memberships?namespace=fakeforge%2Facme", token, nil, &n.Members))
 				return n
 			}
 		}
@@ -40,6 +41,7 @@ func TestNamespaceMembership(t *testing.T) {
 		t.Helper()
 		var n apitypes.Namespace
 		e.must(e.call("POST", apitypes.NamespacesPath, token, map[string]string{"namespace": "fakeforge/acme"}, &n))
+		e.must(e.call("GET", "/api/v1/memberships?namespace=fakeforge%2Facme", token, nil, &n.Members))
 		if n.Result != want {
 			t.Fatalf("enable result %q, want %q", n.Result, want)
 		}
@@ -109,7 +111,7 @@ func TestNamespaceMembership(t *testing.T) {
 
 	// The CLI shows members and what leaving did.
 	vars := e.loggedInVars(alice)
-	if out, errOut, err := e.runCLI(vars, "namespace", "list"); err != nil || !strings.Contains(out, "alice (fakeforge/alice)") {
+	if out, errOut, err := e.runCLI(vars, "namespace", "list"); err != nil || !strings.Contains(out, "1 member") {
 		t.Fatalf("namespace list: %v\n%s%s", err, out, errOut)
 	}
 	if out, errOut, err := e.runCLI(vars, "namespace", "leave", "fakeforge/acme"); err != nil || !strings.Contains(out, "no members left") {
