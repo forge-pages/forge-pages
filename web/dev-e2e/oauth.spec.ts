@@ -14,6 +14,10 @@ test('live-reload login returns via public callback and logout revokes the share
     headers: { Origin: 'http://sibling.localhost:4200' },
   });
   expect(rejected.status()).toBe(403);
+  // The proxy passes the browser's fetch metadata through, so the server still refuses cross-site requests.
+  const crossSite = await page.request.get('/api/v1/me', { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+  expect(crossSite.status()).toBe(403);
+  expect((await crossSite.json()).error.code).toBe('cross_site');
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL('http://localhost:4200/login');
   expect((await page.request.get('http://localhost:8080/api/v1/auth/session')).status()).toBe(401);

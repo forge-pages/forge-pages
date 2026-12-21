@@ -69,6 +69,8 @@ for (const { name, mobile, scheme } of variants)
     await expect(page.getByText('No matching projects')).toBeVisible();
     await check(page, info, 'projects');
     await page.getByText('Register project', { exact: true }).first().click();
+    // Bound values appear after the first change detection; typing earlier reaches unbound controls.
+    await expect(page.getByLabel('Production branch')).toHaveValue('main');
     await page.getByLabel('Repository', { exact: true }).fill('fakeforge/acme/docs');
     const enable = page.getByRole('button', { name: 'Enable namespace' }).first();
     await expect(enable).toBeVisible();
@@ -144,9 +146,16 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await server.command('deploy');
   await visit('/projects/docs/deployments');
   await button('Roll back').first().click();
-  await expect(page.getByRole('dialog')).toContainText('target #');
+  await expect(page.getByRole('dialog', { name: 'Roll back docs production?' })).toContainText('target #');
+  const target = (await page.getByRole('dialog').textContent())!.match(/target #(\d+)/)![1];
   await confirm();
   await expect(page.getByRole('status')).toContainText('Saved');
+  // Production now serves the chosen deployment.
+  await visit('/projects/docs');
+  const production = page.locator('section').filter({ hasText: 'Production ·' });
+  await expect(production.getByRole('link', { name: new RegExp('^#' + target + ' ') })).toBeVisible();
+  await page.goto(server.site);
+  await expect(page.locator('body')).toContainText('first');
   await visit('/projects/docs/previews');
   await page.getByLabel('PR or MR number').fill('9');
   await page.getByLabel('Preview override policy').selectOption('private');
@@ -213,19 +222,54 @@ test('administrator creates and revokes an invite, signs out other clients and e
   await page.getByRole('button', { name: 'Create invite' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Browser link')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeVisible();
+  // Only the acknowledgement closes the credentials, even after repeated Escape presses.
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('Browser link')).toBeVisible();
+  }
   await dialog.getByText('I saved these credentials').click();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Revoke' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText('No invites.')).toBeVisible();
-  await page.goto(server.url + '/account/sessions');
+
+  // A second browser signed in as the same account loses its session; it signs in again where it was.
+  const context = await page.context().browser()!.newContext();
+  try {
+    const other = await context.newPage();
+    await other.goto(server.url + '/projects?q=docs');
+    await login(other);
+    await expect(other.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
+    await page.goto(server.url + '/account/sessions');
+    await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(1);
+    await other.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Namespaces' }).click();
+    await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await expect(other).toHaveURL(server.url + '/namespaces');
+    await expect(other.getByText('Your session ended.', { exact: false })).toBeVisible();
+    await login(other);
+    await expect(other.getByRole('heading', { name: 'Namespaces', exact: true })).toBeVisible();
+    await expect(other).toHaveURL(server.url + '/namespaces');
+    // A reload no longer repeats the notice.
+    await other.goto(server.url + '/account/sessions');
+    await expect(other.getByText('Your session ended.', { exact: false })).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+
+  // Revoking the current session is an explicit sign-out and opens Login.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(2);
   await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(1);
   await page.getByRole('button', { name: 'Revoke' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page).toHaveURL(server.url + '/login');
+  await expect(page.getByText('Your session ended.', { exact: false })).toHaveCount(0);
 });
 test('concurrent bootstrap claims only one admin, then invite admits a member', async ({ page, server }) => {
   const browser = page.context().browser()!;
@@ -261,7 +305,11 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await expect(member).toHaveURL(server.url + '/projects');
     await page.goto(server.url + '/admin/accounts');
     const account = page.locator('section').filter({ hasText: 'fakeforge/bob' });
+    // The button follows the field while typing.
+    await account.getByLabel('Account name').fill('');
+    await expect(account.getByRole('button', { name: 'Rename' })).toBeDisabled();
     await account.getByLabel('Account name').fill('robert');
+    await expect(account.getByRole('button', { name: 'Rename' })).toBeEnabled();
     await account.getByRole('button', { name: 'Rename' }).click();
     await expect(account.getByRole('heading', { level: 2 })).toHaveText('robert · #2 · member');
     await account.getByRole('button', { name: 'Promote' }).click();
@@ -474,6 +522,10 @@ test('list page, filters and sort live in the URL and survive login, reload and 
   await expect(page).toHaveURL(server.url + '/projects?q=site-4&page=1');
   await expect(page.getByText('1–6 of 6')).toBeVisible();
   await expect(page.getByRole('link', { name: 'site-40', exact: true })).toBeVisible();
+  // The correction replaced the entry, so Back leaves the list instead of landing on page 9 again.
+  await page.goBack();
+  await expect(page).toHaveURL(server.url + '/projects?q=site&sort=name&order=desc&access=password');
+  await expect(page.getByText('1–20 of 45')).toBeVisible();
 });
 
 test('managed certificate inventory, hostname detail and retry', async ({ page, server }) => {
@@ -518,4 +570,187 @@ test('managed certificate inventory, hostname detail and retry', async ({ page, 
   await page.getByRole('button', { name: 'Retry TLS' }).click();
   await expect(page.getByRole('status')).toContainText('Saved');
   expect(retried).toEqual([{ hostname: 'docs.example.org' }]);
+});
+
+// Varied data from the Go fixture's varietySetup; see web/README.md for its accounts and contents.
+test.describe('variety', () => {
+  test.use({ mode: 'variety' });
+  const signIn = async (page: Page, name: string) => {
+    await page.getByRole('button', { name: 'Continue with fakeforge' }).click();
+    await page.getByText(name, { exact: true }).first().click();
+  };
+  const navigate = (page: Page, path: string) =>
+    page.evaluate((path) => {
+      history.pushState(null, '', path);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, path);
+
+  test('pages long lists, sorts certificates and links them to their project', async ({ page, server }) => {
+    await page.goto(server.url + '/projects?q=demo');
+    await signIn(page, 'alice');
+    await expect(page.getByText('1–25 of 60')).toBeVisible();
+    await expect(page.locator('.row')).toHaveCount(25);
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(page).toHaveURL(server.url + '/projects?q=demo&page=3');
+    await expect(page.getByText('51–60 of 60')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await page.getByLabel('Sort by').selectOption('name');
+    await page.getByLabel('Order').selectOption('asc');
+    await expect(page.locator('.row a').first()).toHaveText('demo-001');
+
+    // Certificates needing attention come first by default: failed, pending, renewal errors, then healthy ones.
+    await page.goto(server.url + '/admin/tls');
+    const hosts = page.locator('section h2 a');
+    await expect(hosts).toHaveText([/^\*\.docs\./, 'docs.example.org', 'www.spa.example', /^\*\./]);
+    const failed = page.locator('section').filter({ has: page.getByRole('link', { name: /^\*\.docs\./ }) });
+    await expect(failed).toContainText('Preview wildcard');
+    await expect(page.locator('section').filter({ hasText: 'www.spa.example' })).toContainText('rate limited');
+    await expect(page.locator('section').last()).toContainText('Server certificate');
+    await page.getByLabel('Sort by').selectOption('project');
+    await expect(page).toHaveURL(/sort=project/);
+    await page.getByLabel('Sort by').selectOption('kind');
+    await expect(page).toHaveURL(/sort=kind/);
+    await expectAccessible(page);
+    await failed.getByRole('link', { name: 'docs', exact: true }).click();
+    await expect(page).toHaveURL(server.url + '/projects/docs/domains');
+    await page.goto(server.url + '/admin/tls/www.spa.example');
+    await expect(page.locator('section')).toHaveCount(1);
+    await expect(page.locator('section')).toContainText('Custom domain · spa');
+  });
+
+  test('shows membership warnings, nested groups and lets an admin remove a member', async ({ page, server }) => {
+    await page.goto(server.url + '/namespaces');
+    await signIn(page, 'alice');
+    await expect(page.locator('.row').filter({ hasText: 'fakeforge/initech' })).toContainText('⚠ Orphaned');
+    await expect(page.locator('.row').filter({ hasText: 'fakeforge/acme' })).toContainText('2 members');
+    await page.getByRole('link', { name: 'gitlab.example/acme/web team/ops', exact: true }).click();
+    await expect(page).toHaveURL(server.url + '/namespaces/gitlab.example/acme/web%20team/ops');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('gitlab.example/acme/web team/ops');
+    await expect(page.getByText('Orphaned. A verified owner can join.')).toBeVisible();
+    // Disabling a group affects its nested projects; only an administrator sees them.
+    await expect(page.locator('section').filter({ hasText: 'Disable namespace' })).toContainText('handbook');
+    await page.goto(server.url + '/namespaces/gitlab.example/acme/web%20team');
+    await expect(page.locator('section').filter({ hasText: 'Disable namespace' })).toContainText('runbook');
+    await expectAccessible(page);
+
+    await page.goto(server.url + '/namespaces/fakeforge/globex');
+    await expect(page.locator('.row').filter({ hasText: 'fakeforge/dave' })).toContainText('⚠ No longer owner');
+    await expect(page.locator('.row').filter({ hasText: 'fakeforge/carol' })).toContainText('Verified owner');
+
+    await page.goto(server.url + '/namespaces/fakeforge/acme');
+    const carol = page.locator('.row').filter({ hasText: 'fakeforge/carol' });
+    await carol.getByRole('button', { name: 'Remove member' }).click();
+    await page
+      .getByRole('dialog', { name: 'Remove fakeforge/carol?' })
+      .getByRole('button', { name: 'Confirm' })
+      .click();
+    await expect(carol).toHaveCount(0);
+    await expect(page.getByText('1 members', { exact: false })).toBeVisible();
+  });
+
+  test('offers only what each role may do', async ({ page, server }) => {
+    const tabs = page.getByRole('navigation', { name: 'Project sections' }).getByRole('link');
+    const accounts = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Accounts' });
+    const signOut = async () => {
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    };
+    // dave reads the public docs repository.
+    await page.goto(server.url + '/projects/docs/deployments');
+    await signIn(page, 'dave');
+    await expect(tabs).toHaveText(['Overview', 'Deployments', 'Previews', 'Domains', 'Settings']);
+    await expect(page.getByText('#1 production', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Roll back' })).toHaveCount(0);
+    await tabs.getByText('Settings').click();
+    await expect(page.getByText('Ask a project administrator to change settings.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
+    await expect(accounts).toHaveCount(0);
+    await signOut();
+    // bob writes docs and administers spa.
+    await page.goto(server.url + '/projects/docs/deployments');
+    await signIn(page, 'bob');
+    await expect(tabs).toHaveText(['Overview', 'Deployments', 'Previews', 'Domains', 'Settings']);
+    await expect(page.getByRole('button', { name: 'Roll back' })).not.toHaveCount(0);
+    await tabs.getByText('Settings').click();
+    await expect(page.getByText('Ask a project administrator to change settings.', { exact: false })).toBeVisible();
+    await page.goto(server.url + '/projects/spa/settings');
+    await expect(tabs).toHaveText(['Overview', 'Deployments', 'Previews', 'Domains', 'Tokens', 'Settings']);
+    await expect(page.getByRole('button', { name: 'Save settings' })).toBeVisible();
+    await expect(accounts).toHaveCount(0);
+    await signOut();
+    // alice administers the instance.
+    await page.goto(server.url + '/projects/docs/settings');
+    await signIn(page, 'alice');
+    await expect(tabs).toHaveText(['Overview', 'Deployments', 'Previews', 'Domains', 'Tokens', 'Settings']);
+    await expect(page.getByRole('button', { name: 'Delete project' })).toBeVisible();
+    await expect(accounts).toBeVisible();
+  });
+
+  test('resets edits per project and shows server validation at the field', async ({ page, server }) => {
+    await page.goto(server.url + '/projects/docs/settings');
+    await signIn(page, 'alice');
+    const branch = page.getByLabel('Production branch');
+    await expect(branch).toHaveValue('main');
+    await branch.fill('half-edited');
+    await page.getByLabel('Production policy').selectOption('public');
+    // The same page for another project starts from that project's values.
+    await navigate(page, '/projects/spa/settings');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('spa');
+    await expect(branch).toHaveValue('main');
+    await expect(page.getByLabel('Production policy')).toHaveValue('');
+    await branch.fill('bad..branch');
+    await page.getByLabel('Production policy').selectOption('private');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await page
+      .getByRole('dialog', { name: 'Change protection for spa?' })
+      .getByRole('button', { name: 'Confirm' })
+      .click();
+    await expect(branch).toHaveAttribute('aria-invalid', 'true');
+    await expect(branch).toBeFocused();
+    // The message is the control's description, not part of its name.
+    await expect(branch).toHaveAccessibleName('Production branch');
+    await expect(branch).toHaveAccessibleDescription(/not a valid branch name/);
+    const error = page.locator('.field-error');
+    await expect(error).toContainText('not a valid branch name');
+    await expect(page.getByRole('status')).toContainText('Check the highlighted field.');
+    await expectAccessible(page);
+    await branch.fill('release');
+    await expect(branch).not.toHaveAttribute('aria-invalid');
+    await expect(error).toHaveCount(0);
+    await branch.fill('');
+    await expect(page.getByText('Enter a production branch.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save settings' })).toBeDisabled();
+
+    await page.goto(server.url + '/projects/docs/previews');
+    const number = page.getByLabel('PR or MR number');
+    await number.fill('7');
+    await navigate(page, '/projects/spa/previews');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('spa');
+    await expect(number).toHaveValue('');
+
+    await page.goto(server.url + '/projects/docs/tokens');
+    await page.getByLabel('Description').fill('Release');
+    await page.getByLabel('Expiry duration').fill('soon');
+    await page.getByRole('button', { name: 'Create token' }).click();
+    const expiry = page.getByLabel('Expiry duration');
+    await expect(expiry).toHaveAttribute('aria-invalid', 'true');
+    await expect(expiry).toHaveAccessibleDescription(/duration like/);
+
+    await page.goto(server.url + '/projects/register/new');
+    await expect(page.getByLabel('Production branch')).toHaveValue('main');
+    const repo = page.getByRole('textbox', { name: 'Repository', exact: true });
+    await repo.fill('acme/docs');
+    await repo.blur();
+    await expect(page.getByText('Use host/owner/repository.')).toBeVisible();
+    await expect(repo).toHaveAttribute('aria-invalid', 'true');
+    await repo.fill('fakeforge/acme/docs');
+    await page.getByRole('button', { name: 'Register project' }).click();
+    await page
+      .getByRole('dialog', { name: 'Register fakeforge/acme/docs?' })
+      .getByRole('button', { name: 'Confirm' })
+      .click();
+    await expect(repo).toHaveAttribute('aria-invalid', 'true');
+    await expect(repo).toHaveAccessibleDescription(/already has a project/);
+  });
 });

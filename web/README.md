@@ -33,7 +33,14 @@ make build-server
 dev/check-web-release.sh
 ```
 
-Playwright runs the critical journeys against the embedded build with fakeforge, including axe WCAG 2.2 AA checks, keyboard and focus behavior, reduced motion and the disabled dashboard. Screenshot comparisons cover login, projects, a confirmation dialog, project overview and settings, and accounts at desktop and mobile widths in light and dark themes. Screens with one-time credentials are never captured. Baselines live in `e2e/baselines/<platform>`.
+Playwright runs the critical journeys against the embedded build with fakeforge, including axe WCAG 2.2 AA checks, keyboard and focus behavior, reduced motion and the disabled dashboard. The playwright config forbids `test.only` in CI and the CI job uploads `web/test-results` when it fails. Screenshot comparisons cover login, projects, a confirmation dialog, project overview and settings, and accounts at desktop and mobile widths in light and dark themes. Screens with one-time credentials are never captured. Baselines live in `e2e/baselines/<platform>`.
+
+Each test starts its own server from `server/internal/server` (`TestPlaywright`); `test.use({ mode })` picks the data. `enabled` is an unclaimed instance and `disabled` has the dashboard off. `password`, `private` and `domains` add a protected or custom-domain docs site. `variety` (`varietySetup` in `fixture_test.go`) is a lived-in dashboard for permission, warning and list journeys. Everyone signs in through fakeforge:
+
+- alice: instance admin and member of fakeforge/acme. bob: writes docs and administers spa. carol: owns acme and globex on the forge (so she administers docs too) and is a member of both. dave: reads the public docs repository and joined fakeforge/globex as an owner, but has since lost the role (⚠ no longer owner).
+- Namespaces: fakeforge/acme has two members, so an admin can remove one; fakeforge/initech is orphaned. gitlab.example/acme, `acme/web team` and `acme/web team/ops` are display-only nested groups whose projects, handbook and runbook, only admins see.
+- Projects: docs has a production password (`correct horse battery`), private previews, two production deployments, previews 3 and 4, a pending override for preview 7 and one token. spa is private, blog public, and demo-001 to demo-060 have no deployments.
+- 30 open invites, an alice CLI session that expires within the hour, and managed TLS with four certificates: a failed docs preview wildcard, a pending custom domain, a custom domain with a renewal error and a ready base wildcard.
 
 CI runs the suite in the pinned Playwright image. Regenerate Linux baselines in the same image (Docker on any host, emulated amd64 on Apple silicon) after an intended visual change, review the images and commit them. Fonts differ between hosts, so on Linux outside that image compare with `e2e:linux` rather than `make e2e-web`. Update the macOS baselines locally the same way.
 
