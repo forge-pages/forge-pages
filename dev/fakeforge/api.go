@@ -188,7 +188,8 @@ func (s *Server) apiUserRepos(w http.ResponseWriter, r *http.Request, c apiCtx) 
 		for u := range repo.Permissions {
 			explicit = explicit || strings.EqualFold(u, c.login)
 		}
-		if !explicit && !(includeOrgs && s.permission(repo, c.login) == "admin") {
+		orgAdmin := includeOrgs && s.permission(repo, c.login) == "admin"
+		if !explicit && !orgAdmin {
 			continue
 		}
 		if matches/perPage == max(page, 1)-1 {
