@@ -14,13 +14,13 @@ Open the server’s public URL. Use the same forge account that owns or administ
 
 Use Deployments to inspect the commit, ref and file counts. Check the target deployment before rolling back production. Review [preview access](protection.md) separately, especially when another person can write to the repository. For automation, issue only the needed token scopes. When replacing a token, update the pipeline and test it before revoking the old token.
 
-Disabling a namespace stops new deployments and keeps existing sites available. Deleting its projects also removes site content. Check nested groups and affected projects first.
+Disabling a namespace stops new deployments and keeps existing sites available. Deleting its projects also removes site content. Check nested groups and affected projects first with `git pages namespace impact <host>/<path>`. List members and their verification state with `git pages namespace member list <host>/<path>`.
 
 ## Sessions and account recovery
 
 Review active logins under Account or run `git pages session list`. Revoke a lost device with `git pages session revoke <id>`. Use `git pages session revoke-others` to keep only the current login. Tabs in the same browser profile share a session. The TUI uses the CLI session.
 
-Admins can use `git pages user revoke-sessions <id>` to sign another account out everywhere. Removing the account also revokes its project tokens and may disable personal namespaces or leave an organization without members. Arrange replacement credentials first.
+Admins can use `git pages user revoke-sessions <id>` to sign another account out everywhere. Removing the account also revokes its project tokens and may disable personal namespaces or leave an organization without members. Preview this with `git pages user impact <id>` and arrange replacement credentials first.
 
 ## Upgrade automation
 

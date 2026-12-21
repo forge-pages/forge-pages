@@ -2,6 +2,22 @@
 "forge-pages": minor
 ---
 
-Manage projects, accounts, protected environments and namespaces in the embedded dashboard. Registration is also available in the TUI. Browser sign-in uses the configured forge callback and the same session lifetime as the CLI. Set `web.enabled` to false to retain CLI-only management.
+Manage projects, accounts, protected environments and namespaces in the embedded dashboard at the server's public URL. The dashboard is enabled by default. Set `web.enabled: false` or `FORGE_PAGES_WEB_ENABLED=false` to keep CLI-only management and the text landing page. Browser sign-in uses the configured forge OAuth app and callback and the same session lifetime as the CLI. Browser and CLI sessions can be listed and revoked independently with `git pages session list`, `session revoke <id>` and `session revoke-others`.
 
-**Breaking API change.** Upgrade the server, CLI and automation together. Collection endpoints under `/api/v1` now return pages. Read `items`, then request the next `page` until the reported total is reached. See the [API migration](docs/spec/13-api-contract.md) and [operator guide](docs/guides/operator.md).
+The TUI gains repository discovery and registration, session management, account removal impact and identity selection when joining a namespace. Deleting a project, a namespace with its projects or an account in the TUI requires typing its name. New CLI commands: `namespace member list`, `namespace impact`, `namespace enable --identity`, `deployment show` and `user impact`. `user remove` and `namespace disable --delete-projects` show what they affect before asking.
+
+**Breaking API change: upgrade the server, CLI and every API client together.** Collection endpoints under `/api/v1` now return pages instead of arrays, for example `{"items": [...], "page": 1, "page_size": 25, "total": 112}`. `page_size` defaults to 25 and accepts up to 100. Namespace lists report `member_count` instead of nested members, which `GET /api/v1/memberships?namespace=<host>/<path>` returns. An older CLI or script fails against the new server, and the new CLI fails against an older server. There is no compatibility mode. `git pages … list --json` still prints every row, so scripts using the CLI keep working once the CLI is upgraded.
+
+Migrate HTTP clients that iterate over a list response to iterate over `items` and request further pages:
+
+```sh
+page=1
+while :; do
+  body=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$SERVER/api/v1/projects?page=$page&page_size=100")
+  echo "$body" | jq -r '.items[].name'
+  [ $((page * 100)) -ge "$(echo "$body" | jq .total)" ] && break
+  page=$((page + 1))
+done
+```
+
+Back up the data directory before upgrading. See the [API migration](docs/spec/13-api-contract.md#132-lists) and the [operator guide](docs/guides/operator.md#dashboard-upgrade).
