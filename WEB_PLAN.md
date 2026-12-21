@@ -8,10 +8,10 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **Input** — [API contract](docs/spec/13-api-contract.md), [CLI and API](docs/spec/06-cli-and-api.md), [ADR-0015](docs/adr/0015-openapi.md). Start from current wire behavior before migrating collections.
 
-- [ ] Inventory `server/internal/api`, `server/internal/viewer`, `libs/apitypes` and `cli/internal/api`. Map operations to handlers, Go callers and Angular consumers. Include errors, authentication, health, viewer transactions, callbacks, multipart or binary bodies as actually served and deployment progress streams.
-- [ ] Create `openapi/forge-pages.yaml` and pinned generator configs. Generate Go wire types, server interfaces and client with `oapi-codegen` and TypeScript paths with `openapi-typescript`. Commit generated files. Keep adapters for domain conversion, permissions, streaming and CLI errors. Remove redundant handwritten definitions as callers migrate.
-- [ ] Extend `Makefile`, Go tools, pnpm scripts and `.github/workflows/ci.yml`. Regenerate in a clean tree and fail on changed or missing outputs. Preserve sqlc and man checks. Add operation coverage, schema examples and real handler/client round-trip tests, including non-2xx and NDJSON terminal errors.
-- [ ] Verify `make generate && make check-generated` and `go test ./libs/... ./cli/... ./server/internal/api/...`. Intentionally change a schema locally to prove stale output fails, then restore and regenerate.
+- [x] Inventory `server/internal/api`, `server/internal/viewer`, `libs/apitypes` and `cli/internal/api`. Map operations to handlers, Go callers and Angular consumers. Include errors, authentication, health, viewer transactions, callbacks, multipart or binary bodies as actually served and deployment progress streams.
+- [x] Create `openapi/forge-pages.yaml` and pinned generator configs. Generate Go wire types, server interfaces and client with `oapi-codegen` and TypeScript paths with `openapi-typescript`. Commit generated files. Keep adapters for domain conversion, permissions, streaming and CLI errors. Remove redundant handwritten definitions as callers migrate.
+- [x] Extend `Makefile`, Go tools, pnpm scripts and `.github/workflows/ci.yml`. Regenerate in a clean tree and fail on changed or missing outputs. Preserve sqlc and man checks. Add operation coverage, schema examples and real handler/client round-trip tests, including non-2xx and NDJSON terminal errors.
+- [x] Verify `make generate && make check-generated` and `go test ./libs/... ./cli/... ./server/internal/api/...`. Intentionally change a schema locally to prove stale output fails, then restore and regenerate.
 
 **Exit** — Repeated generation is deterministic. Current clients pass through generated contracts. No database changes. Milestone 2 can change all list shapes together.
 
@@ -19,11 +19,11 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **After 1** — [ADR-0016](docs/adr/0016-pagination.md), [pagination](docs/spec/13-api-contract.md#132-lists), [permissions](docs/spec/02-accounts-and-permissions.md).
 
-- [ ] Replace unbounded arrays and nested lists with typed pages in the schema. Define endpoint-specific sort keys and filters. Include pending preview overrides, members and TLS. Add capability objects derived from `server/internal/perms` and human authorization rules.
-- [ ] Update `server/internal/store/queries`, sqlc output and API handlers. Apply visibility before slicing and totals, including live forge checks. Add indexed migrations only where query plans warrant them. Test duplicate sort values, empty pages, invalid bounds, partial access, permission changes and private resource concealment.
-- [ ] Update `cli/internal/api`, commands, pickers and JSON output together. Traverse every page by default, support explicit page and search/sort flags, and surface later-page failures. Remove all legacy collection decoders.
-- [ ] Update `cli/internal/tui` model, bindings, help and screens. Fetch one page, reset after filters, preserve selection and recover after deleting the last row. Test CLI results above 100 rows and TUI page transitions with mock request assertions.
-- [ ] Run `make generate && make check-generated && make test`. Compare CLI aggregate IDs with the union of individual pages for the same account.
+- [x] Replace unbounded arrays and nested lists with typed pages in the schema. Define endpoint-specific sort keys and filters. Include pending preview overrides, members and TLS. Add capability objects derived from `server/internal/perms` and human authorization rules.
+- [x] Update `server/internal/store/queries`, sqlc output and API handlers. Apply visibility before slicing and totals, including live forge checks. Add indexed migrations only where query plans warrant them. Test duplicate sort values, empty pages, invalid bounds, partial access, permission changes and private resource concealment.
+- [x] Update `cli/internal/api`, commands, pickers and JSON output together. Traverse every page by default, support explicit page and search/sort flags, and surface later-page failures. Remove all legacy collection decoders.
+- [x] Update `cli/internal/tui` model, bindings, help and screens. Fetch one page, reset after filters, preserve selection and recover after deleting the last row. Test CLI results above 100 rows and TUI page transitions with mock request assertions.
+- [x] Run `make generate && make check-generated && make test`. Compare CLI aggregate IDs with the union of individual pages for the same account.
 
 **Exit** — No unauthorized rows or counts. Every existing list consumer works against only the new format. Reuse paging and capability helpers for new endpoints in 3, 6 and 9.
 
@@ -31,10 +31,10 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **After 2** — [ADR-0014](docs/adr/0014-management-authentication.md), [security](docs/spec/08-security.md), [configuration](docs/spec/05-configuration.md).
 
-- [ ] Add `web.enabled` to `server/internal/config` and metadata. Extend session storage through `server/internal/store/migrations` and queries for client labels and browser flow bindings as needed. Preserve existing token hashes, expiry and CLI sessions. Verify new and upgraded databases, restart and cleanup.
-- [ ] Extend `server/internal/accounts`, `auth` and `api`. Implement browser start, callback dispatch, CSRF context, logout, session list/revocation, admin revoke-all and corresponding schema. Scope cookie emission narrowly. Enforce explicit header precedence, exact origin, flow binding and independent bearer-only operations.
-- [ ] Implement CLI and TUI session commands, current marker, timestamps and revoke-others confirmation. Keep labels private and avoid IP collection. Check last-session forge token cleanup. Test disabled dashboard behavior and enabled/disabled transitions.
-- [ ] Cover sibling-origin requests, forged or missing CSRF, stale state, wrong forge, callback replay, concurrent bootstrap, identity linking, invalid bearer with valid cookie, CLI and viewer isolation, session expiry and independent revocation. Run `make generate && make test`.
+- [x] Add `web.enabled` to `server/internal/config` and metadata. Extend session storage through `server/internal/store/migrations` and queries for client labels and browser flow bindings as needed. Preserve existing token hashes, expiry and CLI sessions. Verify new and upgraded databases, restart and cleanup.
+- [x] Extend `server/internal/accounts`, `auth` and `api`. Implement browser start, callback dispatch, CSRF context, logout, session list/revocation, admin revoke-all and corresponding schema. Scope cookie emission narrowly. Enforce explicit header precedence, exact origin, flow binding and independent bearer-only operations.
+- [x] Implement CLI and TUI session commands, current marker, timestamps and revoke-others confirmation. Keep labels private and avoid IP collection. Check last-session forge token cleanup. Test disabled dashboard behavior and enabled/disabled transitions.
+- [x] Cover sibling-origin requests, forged or missing CSRF, stale state, wrong forge, callback replay, concurrent bootstrap, identity linking, invalid bearer with valid cookie, CLI and viewer isolation, session expiry and independent revocation. Run `make generate && make test`.
 
 **Exit** — Separate browser and CLI sessions share one TTL. Each can be revoked while the other continues. Disabling management leaves viewer and CLI behavior intact. Milestone 5 can use the browser flow.
 
@@ -65,7 +65,7 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **After 5** — [registration](docs/spec/12-web-management.md#123-registration-and-projects), [API operations](docs/spec/13-api-contract.md#133-management-operations), [namespace membership](docs/adr/0009-namespace-membership.md).
 
-- [ ] Extend `server/internal/forge` adapters, `repoaccess`, fakeforge and the contract with paged discovery, scoped short-lived caching, safe eligibility and provider continuation. No repository mirror. Test duplicate identities, partial outages, nested groups, hidden repositories, transfers and stale permissions.
+- [x] Extend `server/internal/forge` adapters, `repoaccess`, fakeforge and the contract with paged discovery, scoped short-lived caching, safe eligibility and provider continuation. No repository mirror. Test duplicate identities, partial outages, nested groups, hidden repositories, transfers and stale permissions.
 - [ ] Add dashboard and TUI search, filters, manual entry and explicit inline enablement. Share the existing registration endpoint, name and branch defaults, hostname preview, access editor and one-time credential dialog. Handle both generated passwords and conflicts without losing unrelated input.
 - [ ] Add empty-project guidance, forge-specific CI snippets and contextual setup links. Test a new project with zero deployments, disabled namespace, non-admin denial, manual fallback and a first upload from the existing CLI.
 - [ ] Run `make generate && make test && make test-web && make e2e-web`.
