@@ -66,9 +66,9 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 **After 5** — [registration](docs/spec/12-web-management.md#123-registration-and-projects), [API operations](docs/spec/13-api-contract.md#133-management-operations), [namespace membership](docs/adr/0009-namespace-membership.md).
 
 - [x] Extend `server/internal/forge` adapters, `repoaccess`, fakeforge and the contract with paged discovery, scoped short-lived caching, safe eligibility and provider continuation. No repository mirror. Test duplicate identities, partial outages, nested groups, hidden repositories, transfers and stale permissions.
-- [ ] Add dashboard and TUI search, filters, manual entry and explicit inline enablement. Share the existing registration endpoint, name and branch defaults, hostname preview, access editor and one-time credential dialog. Handle both generated passwords and conflicts without losing unrelated input.
-- [ ] Add empty-project guidance, forge-specific CI snippets and contextual setup links. Test a new project with zero deployments, disabled namespace, non-admin denial, manual fallback and a first upload from the existing CLI.
-- [ ] Run `make generate && make test && make test-web && make e2e-web`.
+- [x] Add dashboard and TUI search, filters, manual entry and explicit inline enablement. Share the existing registration endpoint, name and branch defaults, hostname preview, access editor and one-time credential dialog. Handle both generated passwords and conflicts without losing unrelated input.
+- [x] Add empty-project guidance, forge-specific CI snippets and contextual setup links. Test a new project with zero deployments, disabled namespace, non-admin denial, manual fallback and a first upload from the existing CLI.
+- [x] Run `make generate && make test && make test-web && make e2e-web`.
 
 **Exit** — The same account can register in either client. A real upload activates the registered project without a dashboard upload endpoint. Milestone 7 can use these fixtures.
 
@@ -76,9 +76,9 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **After 6** — [project sections](docs/spec/12-web-management.md#123-registration-and-projects), [deployments](docs/spec/03-deployments.md), [TLS](docs/spec/10-managed-tls.md).
 
-- [ ] Add authorized deployment detail to the schema and Go handlers. Reuse existing storage. Build `features/projects` list, overview, settings, deployments, previews, domains and deep links. Implement URL filters, sorting, page recovery and mobile controls.
+- [x] Add authorized deployment detail to the schema and Go handlers. Reuse existing storage. Build `features/projects` list, overview, settings, deployments, previews, domains and deep links. Implement URL filters, sorting, page recovery and mobile controls.
 - [x] Add branch changes, current/target rollback comparison, preview deletion, typed project deletion, DNS record copying, recheck and authorized TLS retry. Keep domains repository-owned. Use query invalidation, focus refresh, targeted visible-tab polling and manual refresh.
-- [ ] Test rollback authorization, inactive projects, external deployments, expiry, partial DNS failure and stale permissions. Run `make generate && make test && make test-web && make e2e-web`.
+- [x] Test rollback authorization, inactive projects, external deployments, expiry, partial DNS failure and stale permissions. Run `make generate && make test && make test-web && make e2e-web`.
 
 **Exit** — A project can be managed from registration through rollback and deletion. The application reports server state accurately and never implies build status.
 
@@ -87,8 +87,8 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 **After 7** — [sensitive actions](docs/spec/12-web-management.md#124-protection-and-sensitive-actions), [access](docs/adr/0011-environment-access.md), [scopes](docs/adr/0012-project-token-scopes.md).
 
 - [x] Reuse the registration editor in settings and previews. Display effective policy, source, pending expiry, impacted environments and public exposure warnings. Confirm sensitive changes, validate manual passwords and support generation and rotation.
-- [ ] Deliver read/deploy scope matrix, expiry, PR binding, replacement and explicit revoke. Use existing token and policy storage. Check API response redaction and capability enforcement. Keep secret input and output out of retained mutation data, snapshots and traces.
-- [ ] Verify inheritance, two generated passwords, rotation ending viewer access, unaffected automation reads, pending PR expiry and replacement without pipeline interruption. Run `make test && make test-web && make e2e-web`.
+- [x] Deliver read/deploy scope matrix, expiry, PR binding, replacement and explicit revoke. Use existing token and policy storage. Check API response redaction and capability enforcement. Keep secret input and output out of retained mutation data, snapshots and traces.
+- [x] Verify inheritance, two generated passwords, rotation ending viewer access, unaffected automation reads, pending PR expiry and replacement without pipeline interruption. Run `make test && make test-web && make e2e-web`.
 
 **Exit** — Management never retrieves a prior secret. Lost responses have an explicit recovery path. Reuse the secret dialog for invites.
 
@@ -96,10 +96,10 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **After 8** — [administration](docs/spec/12-web-management.md#125-namespaces-and-administration), [accounts](docs/spec/02-accounts-and-permissions.md), [ADR-0008](docs/adr/0008-first-login-becomes-admin.md).
 
-- [ ] Add read-only impact queries to `server/internal/accounts`, `namespaces` and `api`. Page affected resources and redact unauthorized details. Recheck consequences on execution. Expose account removal preview across CLI, TUI and dashboard. Test partial cascade failures and recovery.
+- [x] Add read-only impact queries to `server/internal/accounts`, `namespaces` and `api`. Page affected resources and redact unauthorized details. Recheck consequences on execution. Expose account removal preview across CLI, TUI and dashboard. Test partial cascade failures and recovery.
 - [x] Build namespace overview, projects, members, identity choice, enable/join/leave/remove, disable and separate cascading deletion. Cover personal namespaces, subgroups, orphaned groups and ownership changes.
 - [x] Build profile, identities and session management. Implement account roles, rename, revoke-all, typed removal, invite lifecycle and managed TLS inventory, details and retry. Omit browser links when disabled. Show contextual warnings and last-admin/identity protections.
-- [ ] Run `make generate && make check-generated && make test && make test-web && make e2e-web` with member, writer, project admin and instance admin fixtures. Verify project tokens are revoked on account removal.
+- [x] Run `make generate && make check-generated && make test && make test-web && make e2e-web` with member, writer, project admin and instance admin fixtures. Verify project tokens are revoked on account removal.
 
 **Exit** — All authorized TUI operations have a usable browser equivalent. No operator secrets are exposed. A permission change during editing is handled safely.
 
@@ -107,9 +107,9 @@ Ship the ten milestones in one coordinated minor release. Keep dashboard access 
 
 **After 9** — [browser testing](docs/adr/0018-browser-testing.md), [operator upgrade](docs/guides/operator.md#dashboard-upgrade), [release contract](docs/spec/13-api-contract.md).
 
-- [ ] Expand `server/internal/devseed` and `dev/fakeforge` fixtures as needed throughout milestones 4–9. Verify multi-forge, empty and large lists, pending previews, expiring sessions, membership warnings, access variants and TLS failures. Check each management action against the TUI and document evidence for any gap before release.
+- [x] Expand `server/internal/devseed` and `dev/fakeforge` fixtures as needed throughout milestones 4–9. Verify multi-forge, empty and large lists, pending previews, expiring sessions, membership warnings, access variants and TLS failures. Check each management action against the TUI and document evidence for any gap before release.
 - [ ] Require Playwright journeys in CI against embedded builds, including disabled mode, account changes and viewer isolation. Add axe checks, manual keyboard and screen-reader review, reduced motion and selective desktop/mobile light/dark screenshots. Review all WCAG 2.2 AA failures.
-- [ ] Publish the interactive OpenAPI reference and downloadable schema through `dev/render-docs.sh` and the docs workflow. Update shipped guides, examples, `web/README.md`, upgrade instructions and Changesets release notes. Include a third-party list migration example and coordinated upgrade warning.
+- [x] Publish the interactive OpenAPI reference and downloadable schema through `dev/render-docs.sh` and the docs workflow. Update shipped guides, examples, `web/README.md`, upgrade instructions and Changesets release notes. Include a third-party list migration example and coordinated upgrade warning.
 - [ ] After parity passes set the release default to enabled. Verify explicit disablement, both embedded bundles, container and GoReleaser artifacts, missing-asset diagnostics and absence of fixture controls. Rehearse a 0.5.0 database upgrade and backup restore.
 - [ ] Run `make generate && make check-generated && make lint && make test && make test-web && make e2e-web && make build`. Start the Forgejo dependencies with `make dev-deps-forgejo` and run `E2E_REQUIRE=1 make e2e`. Render the documentation to a temporary directory and verify routes and links.
 
