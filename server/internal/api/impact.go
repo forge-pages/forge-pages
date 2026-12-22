@@ -56,7 +56,7 @@ func (a *API) listMembers(r *request) (any, error) {
 			Status: m.Status, JoinedAt: store.Time(m.JoinedAt), Capabilities: caps,
 		})
 	}
-	return page(r, out, "identity joined_at", "asc")
+	return page(r, out, memberRows)
 }
 
 func (a *API) namespaceImpact(r *request) (any, error) {
@@ -78,7 +78,7 @@ func (a *API) namespaceImpact(r *request) (any, error) {
 		// An identity that can't be asked doesn't hide what the others may see.
 		res, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
 		if res.Permission >= forge.Read {
-			out = append(out, wire.Impact{Kind: "project", Name: p.Name, Action: "disable_deployments_or_delete"})
+			out = append(out, wire.Impact{Kind: wire.ImpactKindProject, Name: p.Name, Action: wire.ImpactActionDisableDeploymentsOrDelete})
 		} else if err != nil {
 			lastErr = err
 		}
@@ -86,7 +86,7 @@ func (a *API) namespaceImpact(r *request) (any, error) {
 	if len(out) == 0 && lastErr != nil {
 		return nil, lastErr
 	}
-	return page(r, out, "name kind", "asc")
+	return page(r, out, impactRows)
 }
 
 func (a *API) userImpact(r *request) (any, error) {
@@ -108,7 +108,7 @@ func (a *API) userImpact(r *request) (any, error) {
 	}
 	out := []wire.Impact{}
 	for _, t := range tokens {
-		out = append(out, wire.Impact{Kind: "token", Name: fmt.Sprintf("%s/%s #%d", t.Forge, t.RepoPath, t.ID), Action: "revoke"})
+		out = append(out, wire.Impact{Kind: wire.ImpactKindToken, Name: fmt.Sprintf("%s/%s #%d", t.Forge, t.RepoPath, t.ID), Action: wire.ImpactActionRevoke})
 	}
 	groups, err := a.Store.ListNamespaces(r.ctx())
 	if err != nil {
@@ -128,15 +128,15 @@ func (a *API) userImpact(r *request) (any, error) {
 	}
 	for _, g := range groups {
 		if affected[g.ID] {
-			action := "leave"
+			action := wire.ImpactActionLeave
 			if !remaining[g.ID] {
-				action = "orphan"
+				action = wire.ImpactActionOrphan
 				if g.Kind == "user" {
-					action = "disable"
+					action = wire.ImpactActionDisable
 				}
 			}
-			out = append(out, wire.Impact{Kind: "namespace", Name: g.Forge + "/" + g.Path, Action: action})
+			out = append(out, wire.Impact{Kind: wire.ImpactKindNamespace, Name: g.Forge + "/" + g.Path, Action: action})
 		}
 	}
-	return page(r, out, "name kind", "asc")
+	return page(r, out, impactRows)
 }

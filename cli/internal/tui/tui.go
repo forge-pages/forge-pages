@@ -71,6 +71,18 @@ func payload[T any](r row) (T, bool) {
 	return v, ok
 }
 
+// rowPage is what a screen loaded: the rows of one page, and how many there are on all of them.
+type rowPage struct {
+	rows     []row
+	total    int      // 0: the screen isn't a list with pages
+	failures []string // forges whose rows are missing
+}
+
+// pageOf is the page of a list, with its items as rows.
+func pageOf[T any](l api.List[T], rows []row) rowPage {
+	return rowPage{rows: rows, total: l.Total, failures: l.Failures}
+}
+
 type col struct {
 	title string
 	width int  // fixed width, or the minimum for flex columns
@@ -113,7 +125,7 @@ func (a action) binding() key.Binding {
 type screen struct {
 	title   string
 	columns []col
-	load    func(ctx context.Context) ([]row, error)
+	load    func(ctx context.Context, opts api.ListOptions) (rowPage, error)
 	forges  bool // its dialogs use the login forges: load them along with the rows
 	actions []action
 	enter   func(r row) *group // drill down
@@ -299,12 +311,11 @@ type model struct {
 }
 
 type loadedMsg struct {
-	search                  string
-	failures                []string
-	generation, page, total int
-	st                      *screenState
-	rows                    []row
-	err                     error
+	st               *screenState
+	generation, page int
+	search           string
+	loaded           rowPage
+	err              error
 }
 
 // forgesLoadedMsg carries the hosts of the forges with login configured.
@@ -341,10 +352,10 @@ func (m *model) loadPage(st *screenState, page int) tea.Cmd {
 	opts := st.filters
 	opts.Page = max(1, page)
 	opts.Search = st.filter
-	ctx := api.WithListOptions(m.ctx, &opts)
+	ctx := m.ctx
 	rows := func() tea.Msg {
-		rows, err := st.def.load(ctx)
-		return loadedMsg{search: opts.Search, failures: opts.Failures, generation: generation, page: opts.Page, total: opts.Total, st: st, rows: rows, err: err}
+		loaded, err := st.def.load(ctx, opts)
+		return loadedMsg{st: st, generation: generation, page: opts.Page, search: opts.Search, loaded: loaded, err: err}
 	}
 	if !st.def.forges {
 		return rows
@@ -426,9 +437,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		turned := msg.page != st.page
 		if msg.err == nil {
-			st.failures = msg.failures
+			st.failures = msg.loaded.failures
 			st.serverFilter = msg.search
-			st.total = msg.total
+			st.total = msg.loaded.total
 			st.page = msg.page
 			if last := max(1, (st.total+pageSize-1)/pageSize); st.page > last {
 				st.page = last
@@ -438,7 +449,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		st.loading, st.loaded, st.err = false, true, msg.err
 		if msg.err == nil {
 			sel, _ := st.selected()
-			st.rows = msg.rows
+			st.rows = msg.loaded.rows
 			st.applyFilter()
 			st.reselect(sel.key)
 			if turned {

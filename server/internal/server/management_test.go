@@ -258,7 +258,7 @@ func TestManagementImpactAndRevocation(t *testing.T) {
 	second := e.mustLogin("dave", "")
 	var me apitypes.Me
 	e.must(e.call("GET", apitypes.MePath, other, nil, &me))
-	path := apitypes.UserPath(me.Account.ID)
+	path := userPath(me.Account.ID)
 	e.wantErr(e.call("GET", path+"/impact", other, nil, nil), 403, "admin_required")
 	var impact wire.ImpactPage
 	e.must(e.call("GET", path+"/impact", admin, nil, &impact))
@@ -429,7 +429,7 @@ func TestManagementSessionLifetimeAndIsolation(t *testing.T) {
 	var users wire.UserPage
 	e.must(e.call("GET", apitypes.UsersPath+"?q=bob", alice, nil, &users))
 	bob := users.Items[0]
-	e.must(e.call("DELETE", apitypes.UserPath(bob.Id)+"/sessions", alice, nil, nil))
+	e.must(e.call("DELETE", userPath(bob.Id)+"/sessions", alice, nil, nil))
 	me(browser, http.StatusUnauthorized)
 	e.must(e.call("GET", apitypes.UsersPath+"?q=bob", alice, nil, &users))
 	if users.Items[0].Identities[0].LoggedIn {
@@ -453,27 +453,27 @@ func TestAccountRemovalRevokesProjectTokens(t *testing.T) {
 	bob := e.mustLogin("bob", invite.Code)
 	var me apitypes.Me
 	e.must(e.call("GET", apitypes.MePath, bob, nil, &me))
-	spa := apitypes.ProjectTokensPath("fakeforge/acme/spa")
+	spa := projectTokensPath("fakeforge/acme/spa")
 	e.must(e.call("POST", spa, bob, map[string]any{"description": "bob's ci"}, nil))
 	e.must(e.call("POST", spa, alice, map[string]any{"description": "alice's ci"}, nil))
 
 	var impact wire.ImpactPage
-	e.must(e.call("GET", apitypes.UserPath(me.Account.ID)+"/impact?sort=kind", alice, nil, &impact))
+	e.must(e.call("GET", userPath(me.Account.ID)+"/impact?sort=kind", alice, nil, &impact))
 	kinds := map[string]string{}
 	for _, i := range impact.Items {
-		kinds[i.Kind] = i.Name + " " + i.Action
+		kinds[string(i.Kind)] = i.Name + " " + string(i.Action)
 	}
 	if impact.Total != 2 || !strings.HasPrefix(kinds["token"], "fakeforge/acme/spa #") || kinds["namespace"] != "fakeforge/bob disable" {
 		t.Fatalf("impact %+v", impact.Items)
 	}
 
-	e.must(e.call("DELETE", apitypes.UserPath(me.Account.ID), alice, nil, nil))
+	e.must(e.call("DELETE", userPath(me.Account.ID), alice, nil, nil))
 	var tokens []apitypes.ProjectToken
 	e.must(e.call("GET", spa, alice, nil, &tokens))
 	if len(tokens) != 1 || tokens[0].Description != "alice's ci" {
 		t.Fatalf("tokens after removal %+v", tokens)
 	}
-	e.wantErr(e.call("GET", apitypes.UserPath(me.Account.ID)+"/impact", alice, nil, nil), 404, "user_not_found")
+	e.wantErr(e.call("GET", userPath(me.Account.ID)+"/impact", alice, nil, nil), 404, "user_not_found")
 }
 
 // TestInviteBrowserLink: an invite carries a browser link only where the dashboard can redeem it.

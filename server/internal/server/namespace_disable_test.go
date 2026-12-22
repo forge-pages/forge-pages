@@ -51,7 +51,7 @@ func TestNamespaceDisablePartialDeletion(t *testing.T) {
 	healthy := e.url
 	e.url = ts.URL
 
-	path := apitypes.NamespacePath("fakeforge/acme", true)
+	path := namespacePath("fakeforge/acme", true)
 	e.wantErr(e.call("DELETE", path, alice, nil, nil), 409, "partial_deletion")
 
 	// One project is gone, the other and the namespace remain, so a retry can finish.
@@ -62,7 +62,7 @@ func TestNamespaceDisablePartialDeletion(t *testing.T) {
 		t.Fatalf("after the partial deletion: %+v", left)
 	}
 	var n apitypes.Namespace
-	e.must(e.call("GET", apitypes.NamespacePath("fakeforge/acme", false), alice, nil, &n))
+	e.must(e.call("GET", namespacePath("fakeforge/acme", false), alice, nil, &n))
 
 	// A failure before anything was deleted is the failure itself, not a partial deletion.
 	e.url = ts.URL
@@ -78,5 +78,5 @@ func TestNamespaceDisablePartialDeletion(t *testing.T) {
 	if res.Disabled != "fakeforge/acme" || res.DeletedProjects != 1 {
 		t.Fatalf("retry %+v", res)
 	}
-	e.wantErr(e.call("GET", apitypes.NamespacePath("fakeforge/acme", false), alice, nil, nil), 404, "namespace_not_found")
+	e.wantErr(e.call("GET", namespacePath("fakeforge/acme", false), alice, nil, nil), 404, "namespace_not_found")
 }

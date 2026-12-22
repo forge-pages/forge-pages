@@ -40,7 +40,7 @@ type Project struct {
 	// ProductionAccess and PreviewAccess (the preview default) are how the project is protected.
 	ProductionAccess *EnvironmentAccess `json:"production_access,omitempty"`
 	PreviewAccess    *EnvironmentAccess `json:"preview_access,omitempty"`
-	// RepoPrivate tells whether the repository isn't publicly readable. Only GET ProjectPath fills
+	// RepoPrivate tells whether the repository isn't publicly readable. Only GET /projects/{p} fills
 	// it; nil when unknown.
 	RepoPrivate *bool     `json:"repo_private,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -63,11 +63,11 @@ func (p Project) IsAdmin() bool { return p.Permission == PermissionAdmin }
 // While no domain is active as the primary, it marks the first one in the repo config.
 type Domain = wire.Domain
 
-// DomainStatus is returned by GET ProjectDomainPath and POST ProjectDomainRecheckPath: the
+// DomainStatus is returned by GET /projects/{p}/domain and POST /projects/{p}/domain/recheck: the
 // project's custom domains in repo config order (on recheck, the domains that were checked).
 type DomainStatus = wire.DomainStatus
 
-// DomainRecheckRequest is the optional body of POST ProjectDomainRecheckPath. An empty Domain
+// DomainRecheckRequest is the optional body of POST /projects/{p}/domain/recheck. An empty Domain
 // rechecks all of the project's domains.
 type DomainRecheckRequest = wire.DomainRecheckRequest
 
@@ -95,7 +95,7 @@ type Deployment struct {
 	CreatedAt    time.Time         `json:"created_at"`
 }
 
-// RollbackRequest picks the production deployment to reactivate (POST ProjectRollbackPath);
+// RollbackRequest picks the production deployment to reactivate (POST /projects/{p}/rollback);
 // zero means the one before the active one.
 type RollbackRequest = wire.RollbackRequest
 
@@ -119,7 +119,7 @@ type Preview struct {
 	Access *EnvironmentAccess `json:"access,omitempty"`
 }
 
-// PreviewDeleted is returned by DELETE ProjectPreviewPath. Project and Environment are empty when
+// PreviewDeleted is returned by DELETE /projects/{p}/previews/{n}. Project and Environment are empty when
 // a CI caller's repository has no project. Fields are in JSON key order, like the map the server
 // encodes today.
 type PreviewDeleted = wire.PreviewDeleted
@@ -146,6 +146,6 @@ type ProjectToken struct {
 // Deprecated: use ProjectToken.
 type DeployToken = ProjectToken
 
-// TokenCreateRequest creates a project token (POST ProjectTokensPath). Without scopes the token gets
+// TokenCreateRequest creates a project token (POST /projects/{p}/tokens). Without scopes the token gets
 // DefaultTokenScopes. The obsolete allow_production field is rejected even when false.
 type TokenCreateRequest = wire.TokenCreateRequest

@@ -121,13 +121,13 @@ type eligibility struct {
 func (e *eligibility) explain(v *wire.Repository, repo forge.Repo, withCanEnable bool) error {
 	ctx := e.r.ctx()
 	if repo.Permission < forge.Admin && e.account.Role != accounts.RoleAdmin {
-		v.Reason = store.Ptr("admin_required")
+		v.Reason = store.Ptr(wire.RegistrationBlockAdminRequired)
 		return nil
 	}
 	_, err := e.a.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: v.Forge, ForgeRepoID: v.RepoId})
 	switch {
 	case err == nil:
-		v.Reason = store.Ptr("already_registered")
+		v.Reason = store.Ptr(wire.RegistrationBlockAlreadyRegistered)
 		return nil
 	case !store.IsNotFound(err):
 		return err
@@ -144,7 +144,7 @@ func (e *eligibility) explain(v *wire.Repository, repo forge.Repo, withCanEnable
 		v.Eligible = true
 		return nil
 	}
-	v.Reason = store.Ptr("namespace_disabled")
+	v.Reason = store.Ptr(wire.RegistrationBlockNamespaceDisabled)
 	if !withCanEnable {
 		return nil
 	}
@@ -216,7 +216,7 @@ func (a *API) listRepositories(r *request) (any, error) {
 		}
 		out = append(out, v)
 	}
-	result, err := page(r, out, "repo forge", "asc")
+	result, err := page(r, out, repositoryRows)
 	if err != nil {
 		return result, err
 	}

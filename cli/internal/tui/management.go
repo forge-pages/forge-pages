@@ -19,17 +19,17 @@ import (
 func (m *model) sessionsScreen() *screen {
 	return &screen{
 		title: "Sessions", columns: []col{{title: "CLIENT", width: 22, flex: true}, {title: "CREATED", width: 16, drop: 2}, {title: "LAST USED", width: 16}, {title: "EXPIRES", width: 16, drop: 1}},
-		load: func(ctx context.Context) ([]row, error) {
-			ss, err := m.api().Sessions(ctx)
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ss, err := m.api().Sessions(ctx, opts)
 			var rows []row
-			for _, s := range ss {
+			for _, s := range ss.Items {
 				client := s.Client
 				if s.Current {
 					client += " (this session)"
 				}
 				rows = append(rows, row{key: s.Id, data: s, cells: []string{client, format.Date(s.CreatedAt), format.Date(s.LastUsedAt), format.Date(s.ExpiresAt)}})
 			}
-			return rows, err
+			return pageOf(ss, rows), err
 		},
 		actions: []action{
 			{key: "d", help: "revoke", needRow: true, confirm: func(r row, _ string) string {
@@ -51,13 +51,13 @@ func (m *model) sessionsScreen() *screen {
 func (m *model) impactScreen(u apitypes.User) *screen {
 	return &screen{
 		title: "Removal impact", columns: []col{{title: "KIND", width: 12}, {title: "NAME", width: 24, flex: true}, {title: "ACTION", width: 16}}, empty: "No affected project tokens or namespaces. All sessions and identities will be removed.",
-		load: func(ctx context.Context) ([]row, error) {
-			items, err := m.api().UserImpact(ctx, u.ID)
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			items, err := m.api().UserImpact(ctx, u.ID, opts)
 			var rows []row
-			for _, i := range items {
-				rows = append(rows, row{key: i.Kind + i.Name, cells: []string{i.Kind, i.Name, i.Action}})
+			for _, i := range items.Items {
+				rows = append(rows, row{key: string(i.Kind) + i.Name, cells: []string{string(i.Kind), i.Name, string(i.Action)}})
 			}
-			return rows, err
+			return pageOf(items, rows), err
 		},
 	}
 }
@@ -66,13 +66,13 @@ func (m *model) repositoriesScreen() *screen {
 	return &screen{
 		title: "Repositories", columns: []col{{title: "REPOSITORY", width: 24, flex: true}, {title: "NAMESPACE", width: 20, flex: true, drop: 1}, {title: "REGISTRATION", width: 22}},
 		empty: "No repositories found on your linked identities. Use n to register a repository manually.",
-		load: func(ctx context.Context) ([]row, error) {
-			items, err := m.api().Repositories(ctx)
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			items, err := m.api().Repositories(ctx, opts)
 			var rows []row
-			for _, i := range items {
+			for _, i := range items.Items {
 				rows = append(rows, row{key: i.Repo, data: i, cells: []string{i.Repo, i.Namespace, format.RegistrationState(i)}})
 			}
-			return rows, err
+			return pageOf(items, rows), err
 		},
 		actions: []action{m.registerAction(), {
 			key: "f", help: "filter by forge",

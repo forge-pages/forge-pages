@@ -41,7 +41,7 @@ type User struct {
 	PersonalNamespaces []string `json:"personal_namespaces"`
 }
 
-// UserPatch changes an account's role, name or both (PATCH UserPath).
+// UserPatch changes an account's role, name or both (PATCH /users/{id}).
 type UserPatch = wire.UserPatch
 
 // Invite states.

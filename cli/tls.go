@@ -25,10 +25,11 @@ func tlsCmd(g *Globals) *cobra.Command {
 			if err := validateList(cmd, opts); err != nil {
 				return err
 			}
-			inv, err := c.TLS(api.WithListOptions(cmd.Context(), &opts))
+			certs, err := c.TLS(cmd.Context(), opts)
 			if err != nil {
 				return err
 			}
+			inv := apitypes.TLSInventory{Certificates: certs.Items}
 			g.emit(inv, func(w io.Writer) { printTLS(w, inv) })
 			return nil
 		},
@@ -81,9 +82,9 @@ func certificateArg() argPick {
 		Name: "hostname",
 		Hint: "List the names with: git pages tls status (quote wildcards in shells)",
 		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
-			inv, err := c.TLS(cmd.Context())
+			certs, err := c.TLS(cmd.Context(), api.ListOptions{})
 			var out []Choice
-			for _, s := range inv.Certificates {
+			for _, s := range certs.Items {
 				out = append(out, Choice{Value: s.Hostname, Label: format.TLSSummary(s)})
 			}
 			return out, err

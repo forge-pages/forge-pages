@@ -33,19 +33,19 @@ func TestCollectionTraversal(t *testing.T) {
 			}))
 			defer s.Close()
 			c := New(s.URL)
-			users, err := c.Users(t.Context())
+			users, err := c.Users(t.Context(), ListOptions{})
 			if fail {
-				if err == nil || users != nil {
+				if err == nil || users.Items != nil {
 					t.Fatal("expected later-page failure")
 				}
 				return
 			}
-			if err != nil || len(users) != 101 || users[100].ID != 101 {
-				t.Fatalf("users %d %v", len(users), err)
+			if err != nil || len(users.Items) != 101 || users.Total != 101 || users.Items[100].ID != 101 {
+				t.Fatalf("users %d of %d: %v", len(users.Items), users.Total, err)
 			}
 
-			one, err := c.Users(WithListOptions(t.Context(), &ListOptions{Page: 2}))
-			if err != nil || len(one) != 1 || one[0].ID != 101 {
+			one, err := c.Users(t.Context(), ListOptions{Page: 2})
+			if err != nil || len(one.Items) != 1 || one.Items[0].ID != 101 {
 				t.Fatal("single page")
 			}
 			// A traversal asks for the largest pages; an explicit page keeps the server default.

@@ -25,8 +25,9 @@ import (
 
 // Token prefixes.
 const (
-	SessionPrefix = "fps_"
-	InvitePrefix  = "fpi_"
+	SessionPrefix        = "fps_" // CLI sessions, sent as a bearer token
+	BrowserSessionPrefix = "fpw_" // dashboard sessions, sent only as a cookie
+	InvitePrefix         = "fpi_"
 )
 
 // Roles.
@@ -105,10 +106,11 @@ func (s *Service) Authenticate(ctx context.Context, token, userAgent string) (db
 	return acc, sess, nil
 }
 
-func (s *Service) createSession(ctx context.Context, q *db.Queries, accountID int64, browser bool, userAgent string) (string, error) {
-	client, prefix := ClientCLI, SessionPrefix
-	if browser {
-		client, prefix = ClientBrowser, "fpw_"
+// createSession starts a session of a client kind (ClientCLI or ClientBrowser) and returns its token.
+func (s *Service) createSession(ctx context.Context, q *db.Queries, accountID int64, client, userAgent string) (string, error) {
+	prefix := SessionPrefix
+	if client == ClientBrowser {
+		prefix = BrowserSessionPrefix
 	}
 	tok := secretbox.NewToken(prefix)
 	now := s.Now()

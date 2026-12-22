@@ -437,7 +437,11 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 		if req.LinkAccountID != nil {
 			return nil
 		}
-		session, err = s.createSession(ctx, q, accountID, browser != nil, userAgent)
+		client := ClientCLI
+		if browser != nil {
+			client = ClientBrowser
+		}
+		session, err = s.createSession(ctx, q, accountID, client, userAgent)
 		return err
 	})
 	if err != nil {

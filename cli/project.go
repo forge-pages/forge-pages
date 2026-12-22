@@ -21,8 +21,8 @@ func projectCmd(g *Globals) *cobra.Command {
 	cmd.AddCommand(listCmd(g, list[apitypes.Project]{
 		projectFilters: true,
 		use:            "list", short: "List projects you can read",
-		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]apitypes.Project, error) {
-			return c.Projects(ctx)
+		fetch: func(ctx context.Context, c *api.Client, _ []string, opts api.ListOptions) (api.List[apitypes.Project], error) {
+			return c.Projects(ctx, opts)
 		},
 		header: "NAME\tREPO\tBRANCH\tPREVIEWS\tPERMISSION\tPRODUCTION ACCESS\tPREVIEW ACCESS\tURL",
 		row: func(p apitypes.Project) []string {

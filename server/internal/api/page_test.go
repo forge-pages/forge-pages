@@ -24,7 +24,7 @@ func TestPageInMemory(t *testing.T) {
 	}
 	ids := func(query string) ([]int64, int) {
 		t.Helper()
-		p, err := page(listRequest(query), rows, "created_at id status environment", "desc")
+		p, err := page(listRequest(query), rows, deploymentRows)
 		if err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}
@@ -70,16 +70,16 @@ func TestPageInMemory(t *testing.T) {
 
 func TestPageRejectsInvalidParameters(t *testing.T) {
 	for _, query := range []string{"page=0", "page=-1", "page=x", "page_size=0", "page_size=101", "page_size=", "sort=commit_sha", "order=up", "sort="} {
-		_, err := page(listRequest(query), []apitypes.Deployment{}, "created_at id", "desc")
+		_, err := page(listRequest(query), []apitypes.Deployment{}, deploymentRows)
 		if e, ok := apierr.As(err); !ok || e.Status != 400 || e.Code != "invalid_pagination" {
 			t.Errorf("%q: got %v, want invalid_pagination", query, err)
 		}
 	}
-	p, err := page(listRequest("page_size=100"), []apitypes.Deployment{}, "created_at id", "desc")
+	p, err := page(listRequest("page_size=100"), []apitypes.Deployment{}, deploymentRows)
 	if err != nil || p.PageSize != 100 || p.Page != 1 || p.Items == nil || p.Total != 0 {
 		t.Fatalf("got %+v %v", p, err)
 	}
-	if p, err = page(listRequest(""), []apitypes.Deployment{}, "created_at id", "desc"); err != nil || p.PageSize != defaultPageSize {
+	if p, err = page(listRequest(""), []apitypes.Deployment{}, deploymentRows); err != nil || p.PageSize != defaultPageSize {
 		t.Fatalf("default page size: %+v %v", p, err)
 	}
 }

@@ -55,6 +55,6 @@ type MembershipChange = wire.MembershipChange
 // NamespaceEnableRequest enables or joins a namespace (POST NamespacesPath).
 type NamespaceEnableRequest = wire.NamespaceEnableRequest
 
-// NamespaceDisabled is returned by DELETE NamespacePath. Fields are in JSON key order, like the
+// NamespaceDisabled is returned by DELETE /namespaces/{ns}. Fields are in JSON key order, like the
 // map the server encodes today.
 type NamespaceDisabled = wire.NamespaceDisabled

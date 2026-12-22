@@ -19,8 +19,8 @@ func namespaceCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "namespace", Short: "List, enable, join, leave and disable namespaces (forge users, orgs, groups)", Aliases: []string{"ns"}}
 	cmd.AddCommand(listCmd(g, list[apitypes.Namespace]{
 		use: "list", short: "List enabled namespaces and their members",
-		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]apitypes.Namespace, error) {
-			return c.Namespaces(ctx)
+		fetch: func(ctx context.Context, c *api.Client, _ []string, opts api.ListOptions) (api.List[apitypes.Namespace], error) {
+			return c.Namespaces(ctx, opts)
 		},
 		header: "NAMESPACE\tKIND\tMEMBERS\tENABLED BY\tENABLED",
 		row: func(n apitypes.Namespace) []string {
@@ -110,11 +110,11 @@ func namespaceCmd(g *Globals) *cobra.Command {
 				return err
 			}
 			if del && !yes {
-				impact, err := c.NamespaceImpact(cmd.Context(), args[0])
+				impact, err := c.NamespaceImpact(cmd.Context(), args[0], api.ListOptions{})
 				if err != nil {
 					return err
 				}
-				if err := g.confirm(false, deletionQuestion(args[0], impact)); err != nil {
+				if err := g.confirm(false, deletionQuestion(args[0], impact.Items)); err != nil {
 					return err
 				}
 			}
@@ -138,10 +138,10 @@ func namespaceCmd(g *Globals) *cobra.Command {
 	cmd.AddCommand(listCmd(g, list[wire.Impact]{
 		use: "impact <host>/<path>", short: "Preview what disabling a namespace with --delete-projects affects (projects you can see)",
 		picks: []argPick{namespaceArg()}, header: "KIND\tNAME\tACTION",
-		fetch: func(ctx context.Context, c *api.Client, args []string) ([]wire.Impact, error) {
-			return c.NamespaceImpact(ctx, args[0])
+		fetch: func(ctx context.Context, c *api.Client, args []string, opts api.ListOptions) (api.List[wire.Impact], error) {
+			return c.NamespaceImpact(ctx, args[0], opts)
 		},
-		row: func(i wire.Impact) []string { return []string{i.Kind, i.Name, i.Action} },
+		row: func(i wire.Impact) []string { return []string{string(i.Kind), i.Name, string(i.Action)} },
 	}))
 	cmd.AddCommand(namespaceMemberCmd(g))
 	return cmd
@@ -151,7 +151,7 @@ func namespaceCmd(g *Globals) *cobra.Command {
 func deletionQuestion(ns string, impact []wire.Impact) string {
 	var names []string
 	for _, i := range impact {
-		if i.Kind == "project" {
+		if i.Kind == wire.ImpactKindProject {
 			names = append(names, i.Name)
 		}
 	}
@@ -166,8 +166,8 @@ func namespaceMemberCmd(g *Globals) *cobra.Command {
 	cmd.AddCommand(listCmd(g, list[apitypes.NamespaceMember]{
 		use: "list <host>/<path>", short: "List a namespace's member identities and whether they still own it",
 		picks: []argPick{namespaceArg()}, header: "IDENTITY\tACCOUNT\tSTATUS\tJOINED",
-		fetch: func(ctx context.Context, c *api.Client, args []string) ([]apitypes.NamespaceMember, error) {
-			return c.Members(ctx, strings.Trim(args[0], "/"))
+		fetch: func(ctx context.Context, c *api.Client, args []string, opts api.ListOptions) (api.List[apitypes.NamespaceMember], error) {
+			return c.Members(ctx, strings.Trim(args[0], "/"), opts)
 		},
 		row: func(m apitypes.NamespaceMember) []string {
 			return []string{m.Identity, format.AccountLabel(&m.AccountID, m.AccountName), cmp.Or(format.MemberFlag(m), m.Status), format.Date(m.JoinedAt)}

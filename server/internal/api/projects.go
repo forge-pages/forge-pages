@@ -139,7 +139,7 @@ func (a *API) listProjects(r *request) (any, error) {
 			continue
 		}
 		readable++
-		// Only what the filters, search and sort keys need (see pageFields).
+		// Only what the filters, search and sort keys need (see projectRows).
 		v := apitypes.Project{Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: store.Time(p.CreatedAt), UpdatedAt: store.Time(p.UpdatedAt)}
 		if q.Get("forge") != "" && q.Get("forge") != v.Forge || !inNamespace(q.Get("namespace"), v.Namespace) {
 			continue
@@ -162,7 +162,7 @@ func (a *API) listProjects(r *request) (any, error) {
 	if readable == 0 && lastErr != nil {
 		return nil, lastErr
 	}
-	result, err := page(r, rows, "name created_at updated_at repo forge", "asc")
+	result, err := page(r, rows, projectRows)
 	if err != nil || len(result.Items) == 0 {
 		return result, err
 	}
@@ -269,7 +269,7 @@ func (a *API) listDeployments(r *request) (any, error) {
 	for _, d := range ds {
 		out = append(out, deploymentFor(d, perm))
 	}
-	return page(r, out, "created_at id status environment", "desc")
+	return page(r, out, deploymentRows)
 }
 
 // POST /api/v1/projects/{p}/rollback {"deployment_id": 0}
@@ -332,7 +332,7 @@ func (a *API) listPreviews(r *request) (any, error) {
 		}
 		out = append(out, pv)
 	}
-	return page(r, out, "number updated_at expires_at", "asc")
+	return page(r, out, previewRows)
 }
 
 // ---- project tokens ----
@@ -359,7 +359,7 @@ func (a *API) listTokens(r *request) (any, error) {
 	for _, t := range ts {
 		out = append(out, tokenViewOf(t))
 	}
-	return page(r, out, "created_at id description", "desc")
+	return page(r, out, tokenRows)
 }
 
 // POST /api/v1/projects/{p}/tokens {"scopes": ["preview:deploy"], "preview": 42, "expires": "365d", "description": ""}

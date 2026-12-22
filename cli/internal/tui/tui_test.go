@@ -301,6 +301,11 @@ func TestAdminTabs(t *testing.T) {
 		"browser_url": "https://pages.test/login#invite=inv-secret",
 	}
 	h.press("n")
+	h.input("7d").SetValue("2w")
+	h.press("enter")
+	if b := h.c.body("POST /api/v1/invites"); b["expires"] != "2w" || b["admin"] == true {
+		t.Fatalf("invite request %v", b)
+	}
 	h.wantView("--invite inv-secret", "join in a browser", "https://pages.test/login#invite=inv-secret")
 	// Closing a secret takes two keys, so one meant for something else can't lose it.
 	h.press("esc")
@@ -311,6 +316,22 @@ func TestAdminTabs(t *testing.T) {
 	if h.m.dialog != nil {
 		t.Fatalf("dialog %T after saving", h.m.dialog)
 	}
+	// Admin invites confirm first. A refused expiry asks again with what was typed.
+	created := h.c.responses["POST /api/v1/invites"]
+	h.c.responses["POST /api/v1/invites"] = apierr.BadRequest("invalid_expiry", "expires must be a duration like 7d")
+	h.press("A")
+	h.wantView("a server admin?")
+	h.press("y")
+	h.input("7d").SetValue("soon")
+	h.press("enter")
+	h.wantView("expires must be a duration like 7d")
+	h.c.responses["POST /api/v1/invites"] = created
+	h.input("soon").SetValue("12h")
+	h.press("enter")
+	if b := h.c.body("POST /api/v1/invites"); b["expires"] != "12h" || b["admin"] != true {
+		t.Fatalf("admin invite request %v", b)
+	}
+	h.press("esc", "y")
 
 	// Rename a user: the input starts with the current name.
 	h.press("4")
@@ -1149,7 +1170,8 @@ func TestOneActionAtATime(t *testing.T) {
 	h := newHarness(t, "admin")
 	h.press("3")
 	h.c.responses["POST /api/v1/invites"] = map[string]any{"id": 9, "code": "inv-secret", "role": "member", "expires_at": "2026-01-08T00:00:00Z"}
-	_, running := h.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+	h.press("n")
+	_, running := h.m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	for _, k := range []string{"n", "?", "/"} {
 		h.press(k)
 		h.wantView("Still working")

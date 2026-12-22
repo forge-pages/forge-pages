@@ -43,8 +43,8 @@ func inviteCmd(g *Globals) *cobra.Command {
 	cmd.AddCommand(create)
 	cmd.AddCommand(listCmd(g, list[apitypes.Invite]{
 		use: "list", short: "List invites",
-		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]apitypes.Invite, error) {
-			return c.Invites(ctx)
+		fetch: func(ctx context.Context, c *api.Client, _ []string, opts api.ListOptions) (api.List[apitypes.Invite], error) {
+			return c.Invites(ctx, opts)
 		},
 		header: "ID\tROLE\tSTATUS\tEXPIRES\tCREATED BY\tREDEEMED BY",
 		row: func(i apitypes.Invite) []string {

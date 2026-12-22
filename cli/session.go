@@ -16,7 +16,9 @@ func sessionCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "session", Aliases: []string{"sessions"}, Short: "Manage your logins"}
 	cmd.AddCommand(listCmd(g, list[wire.Session]{
 		use: "list", short: "List active sessions", header: "ID\tCLIENT\tCURRENT\tCREATED\tLAST USED\tEXPIRES",
-		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]wire.Session, error) { return c.Sessions(ctx) },
+		fetch: func(ctx context.Context, c *api.Client, _ []string, opts api.ListOptions) (api.List[wire.Session], error) {
+			return c.Sessions(ctx, opts)
+		},
 		row: func(s wire.Session) []string {
 			return []string{s.Id, s.Client, fmt.Sprint(s.Current), format.Date(s.CreatedAt), format.Date(s.LastUsedAt), format.Date(s.ExpiresAt)}
 		},
@@ -60,14 +62,14 @@ func sessionCmd(g *Globals) *cobra.Command {
 func userAccessCmds(g *Globals, cmd *cobra.Command) {
 	cmd.AddCommand(listCmd(g, list[wire.Impact]{
 		use: "impact <id>", short: "Preview account removal", picks: []argPick{userArg("")}, header: "KIND\tNAME\tACTION",
-		fetch: func(ctx context.Context, c *api.Client, args []string) ([]wire.Impact, error) {
+		fetch: func(ctx context.Context, c *api.Client, args []string, opts api.ListOptions) (api.List[wire.Impact], error) {
 			id, err := intArg(args[0], "account id")
 			if err != nil {
-				return nil, err
+				return api.List[wire.Impact]{}, err
 			}
-			return c.UserImpact(ctx, id)
+			return c.UserImpact(ctx, id, opts)
 		},
-		row: func(i wire.Impact) []string { return []string{i.Kind, i.Name, i.Action} },
+		row: func(i wire.Impact) []string { return []string{string(i.Kind), i.Name, string(i.Action)} },
 	}))
 	var yes bool
 	revoke := &cobra.Command{Use: "revoke-sessions <id>", Aliases: []string{"revoke-all"}, Short: "Revoke another account's sessions", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {

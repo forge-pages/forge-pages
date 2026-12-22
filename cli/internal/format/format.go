@@ -209,14 +209,14 @@ func RegistrationState(r wire.Repository) string {
 		return "available"
 	}
 	switch *r.Reason {
-	case "already_registered":
+	case wire.RegistrationBlockAlreadyRegistered:
 		return "registered"
-	case "admin_required":
+	case wire.RegistrationBlockAdminRequired:
 		return "needs repository admin"
-	case "namespace_disabled":
+	case wire.RegistrationBlockNamespaceDisabled:
 		return "namespace not enabled"
 	}
-	return *r.Reason
+	return string(*r.Reason)
 }
 
 // EnableMessage describes what enabling a namespace did.
@@ -354,12 +354,12 @@ func Truncate(s string, width int) string {
 // Impact summarizes what removing an account does to its project tokens and namespaces.
 func Impact(items []wire.Impact) string {
 	tokens := 0
-	byAction := map[string][]string{}
+	byAction := map[wire.ImpactAction][]string{}
 	for _, i := range items {
 		switch i.Kind {
-		case "token":
+		case wire.ImpactKindToken:
 			tokens++
-		case "namespace":
+		case wire.ImpactKindNamespace:
 			byAction[i.Action] = append(byAction[i.Action], i.Name)
 		}
 	}
@@ -367,10 +367,13 @@ func Impact(items []wire.Impact) string {
 	if tokens > 0 {
 		parts = append(parts, fmt.Sprintf("Revokes %d project token(s) they created.", tokens))
 	}
-	for _, a := range []struct{ action, text string }{
-		{"disable", "Disables personal namespace(s) %s."},
-		{"orphan", "Leaves %s without members (they keep deploying)."},
-		{"leave", "Ends their membership of %s."},
+	for _, a := range []struct {
+		action wire.ImpactAction
+		text   string
+	}{
+		{wire.ImpactActionDisable, "Disables personal namespace(s) %s."},
+		{wire.ImpactActionOrphan, "Leaves %s without members (they keep deploying)."},
+		{wire.ImpactActionLeave, "Ends their membership of %s."},
 	} {
 		if names := byAction[a.action]; len(names) > 0 {
 			parts = append(parts, fmt.Sprintf(a.text, strings.Join(names, ", ")))

@@ -13,6 +13,7 @@ import (
 	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/cli/internal/login"
+	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
@@ -76,10 +77,10 @@ func (m *model) projectsScreen() *screen {
 			{title: "URL", width: 24, flex: true, drop: 4},
 		},
 		empty: "No projects you can read. Press n to register or browse Repositories.",
-		load: func(ctx context.Context) ([]row, error) {
-			ps, err := m.api().Projects(ctx)
-			rows := make([]row, 0, len(ps))
-			for _, p := range ps {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ps, err := m.api().Projects(ctx, opts)
+			rows := make([]row, 0, len(ps.Items))
+			for _, p := range ps.Items {
 				repo := p.RepoRef()
 				if !p.NamespaceEnabled && p.Namespace != "" {
 					repo = "⚠ " + repo + " (namespace not enabled)" // flagged up front: it survives truncation
@@ -89,7 +90,7 @@ func (m *model) projectsScreen() *screen {
 					effective(p.ProductionAccess) + "/" + effective(p.PreviewAccess), p.URL,
 				}})
 			}
-			return rows, err
+			return pageOf(ps, rows), err
 		},
 		enter: func(r row) *group { return m.projectGroup(r.key) },
 	}
@@ -113,10 +114,10 @@ func (m *model) overviewScreen(name string) *screen {
 	return &screen{
 		title:   "Overview",
 		columns: []col{{title: "FIELD", width: 18}, {title: "VALUE", width: 30, flex: true}},
-		load: func(ctx context.Context) ([]row, error) {
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			p, err := m.api().Project(ctx, name)
 			if err != nil {
-				return nil, err
+				return rowPage{}, err
 			}
 			kv := [][2]string{
 				{"Name", p.Name},
@@ -151,7 +152,7 @@ func (m *model) overviewScreen(name string) *screen {
 			for i, domain := range p.Domains {
 				rows[domainStart+i].key = domain.Domain
 			}
-			return rows, nil
+			return rowPage{rows: rows}, nil
 		},
 		actions: []action{
 			{
@@ -215,16 +216,16 @@ func (m *model) deploymentsScreen(name string) *screen {
 			{title: "CREATED", width: 16, flex: true},
 		},
 		empty: "No deployments retained.",
-		load: func(ctx context.Context) ([]row, error) {
-			ds, err := m.api().Deployments(ctx, name)
-			rows := make([]row, 0, len(ds))
-			for _, d := range ds {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ds, err := m.api().Deployments(ctx, name, opts)
+			rows := make([]row, 0, len(ds.Items))
+			for _, d := range ds.Items {
 				rows = append(rows, row{key: id(d.ID), data: d, cells: []string{
 					id(d.ID), d.Environment, d.Status, format.ShortSHA(d.CommitSHA),
 					id(d.Files), format.Bytes(d.Bytes), format.Date(d.CreatedAt),
 				}})
 			}
-			return rows, err
+			return pageOf(ds, rows), err
 		},
 		actions: []action{{
 			key: "R", help: "roll back to it", needRow: true,
@@ -291,15 +292,15 @@ func (m *model) previewsScreen(name string) *screen {
 			{title: "EXPIRES", width: 16},
 		},
 		empty: "No previews. Pull/merge requests get one when their pipeline deploys; A sets one's access before that.",
-		load: func(ctx context.Context) ([]row, error) {
-			ps, err := m.api().Previews(ctx, name)
-			rows := make([]row, 0, len(ps))
-			for _, p := range ps {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ps, err := m.api().Previews(ctx, name, opts)
+			rows := make([]row, 0, len(ps.Items))
+			for _, p := range ps.Items {
 				rows = append(rows, row{key: format.PreviewName(p.Number), url: p.URL, data: p, cells: []string{
 					format.PreviewName(p.Number), format.Access(p.Access), p.URL, format.Date(p.UpdatedAt), format.Date(p.ExpiresAt),
 				}})
 			}
-			return rows, err
+			return pageOf(ps, rows), err
 		},
 		actions: []action{
 			{
@@ -360,15 +361,15 @@ func (m *model) tokensScreen(name string) *screen {
 			{title: "LAST USED", width: 16, drop: 1},
 		},
 		empty: "No project tokens. CI with identity tokens needs none to deploy; jobs reading protected sites do.",
-		load: func(ctx context.Context) ([]row, error) {
-			ts, err := m.api().Tokens(ctx, name)
-			rows := make([]row, 0, len(ts))
-			for _, t := range ts {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ts, err := m.api().Tokens(ctx, name, opts)
+			rows := make([]row, 0, len(ts.Items))
+			for _, t := range ts.Items {
 				rows = append(rows, row{key: id(t.ID), data: t, cells: []string{
 					id(t.ID), format.TokenScopes(t), t.Description, format.Date(t.CreatedAt), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt),
 				}})
 			}
-			return rows, err
+			return pageOf(ts, rows), err
 		},
 		actions: []action{
 			tokenFlow(create),
@@ -434,9 +435,9 @@ func (m *model) domainScreen(name string) *screen {
 		title:   "Domains",
 		columns: []col{{title: "DOMAIN", width: 24}, {title: "DNS STATUS / RECORDS NEEDED / TLS", width: 30, flex: true}},
 		empty:   "No custom domain. Set `domains:` in forge-pages.yml and deploy production.",
-		load: func(ctx context.Context) ([]row, error) {
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			st, err := m.api().Domain(ctx, name)
-			return domainRows(st), err
+			return rowPage{rows: domainRows(st)}, err
 		},
 		enter:   func(r row) *group { return newGroup(r.key, m.domainDetailsScreen(name, r.key)) },
 		actions: m.domainActions(name),
@@ -481,10 +482,10 @@ func (m *model) domainDetailsScreen(name, domain string) *screen {
 		title:   "Domain",
 		columns: detailColumns(),
 		empty:   domain + " is no longer a custom domain of " + name + ".",
-		load: func(ctx context.Context) ([]row, error) {
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			st, err := m.api().Domain(ctx, name)
 			if err != nil {
-				return nil, err
+				return rowPage{}, err
 			}
 			for _, d := range st.Domains {
 				if d.Domain != domain {
@@ -507,9 +508,9 @@ func (m *model) domainDetailsScreen(name, domain string) *screen {
 				default:
 					kv = append(kv, tlsFields(*d.TLS)...)
 				}
-				return fieldRows(wrapFields(kv), "https://"+d.Domain, d), nil
+				return rowPage{rows: fieldRows(wrapFields(kv), "https://"+d.Domain, d)}, nil
 			}
-			return nil, nil
+			return rowPage{}, nil
 		},
 		actions: m.domainActions(name),
 	}
@@ -590,15 +591,15 @@ func (m *model) tlsScreen() *screen {
 			{title: "PROBLEM", width: 10, flex: true},
 		},
 		empty: "This server manages no certificates.",
-		load: func(ctx context.Context) ([]row, error) {
-			inv, err := m.api().TLS(ctx)
-			rows := make([]row, 0, len(inv.Certificates))
-			for _, s := range inv.Certificates { // the server puts those needing attention first
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			certs, err := m.api().TLS(ctx, opts)
+			rows := make([]row, 0, len(certs.Items))
+			for _, s := range certs.Items { // the server puts those needing attention first
 				rows = append(rows, row{key: s.Hostname, url: certificateURL(s), data: s, cells: []string{
 					s.Hostname, format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s),
 				}})
 			}
-			return rows, err
+			return pageOf(certs, rows), err
 		},
 		enter:   func(r row) *group { return newGroup(r.key, m.certificateScreen(r.key)) },
 		actions: []action{m.retryCertificate()},
@@ -618,17 +619,17 @@ func (m *model) certificateScreen(hostname string) *screen {
 		title:   "Certificate",
 		columns: detailColumns(),
 		empty:   "The server no longer needs a certificate for " + hostname + ".",
-		load: func(ctx context.Context) ([]row, error) {
-			inv, err := m.api().TLS(api.WithListOptions(ctx, &api.ListOptions{Hostname: hostname}))
-			if err != nil || len(inv.Certificates) == 0 {
-				return nil, err
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
+			certs, err := m.api().TLS(ctx, api.ListOptions{Hostname: hostname})
+			if err != nil || len(certs.Items) == 0 {
+				return rowPage{}, err
 			}
-			s := inv.Certificates[0]
+			s := certs.Items[0]
 			kv := [][2]string{{"Hostname", s.Hostname}}
 			if s.Project != "" {
 				kv = append(kv, [2]string{"Project", s.Project})
 			}
-			return fieldRows(wrapFields(append(kv, tlsFields(s)...)), certificateURL(s), s), nil
+			return rowPage{rows: fieldRows(wrapFields(append(kv, tlsFields(s)...)), certificateURL(s), s)}, nil
 		},
 		actions: []action{m.retryCertificate()},
 	}
@@ -660,15 +661,15 @@ func (m *model) namespacesScreen() *screen {
 		},
 		empty:  "No enabled namespaces. Personal namespaces are enabled at login; press n to enable an org.",
 		forges: true,
-		load: func(ctx context.Context) ([]row, error) {
-			ns, err := m.api().Namespaces(ctx)
-			rows := make([]row, 0, len(ns))
-			for _, n := range ns {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ns, err := m.api().Namespaces(ctx, opts)
+			rows := make([]row, 0, len(ns.Items))
+			for _, n := range ns.Items {
 				rows = append(rows, row{key: n.Namespace, data: n, cells: []string{
 					n.Namespace, n.Kind, format.Members(n), format.AccountLabel(n.EnabledBy, n.EnabledByName), format.Date(n.EnabledAt),
 				}})
 			}
-			return rows, err
+			return pageOf(ns, rows), err
 		},
 		enter: func(r row) *group { return newGroup(r.key, m.membersScreen(r.key)) },
 		actions: []action{
@@ -710,12 +711,12 @@ func (m *model) namespacesScreen() *screen {
 			{
 				key: "D", help: "disable + delete projects", needRow: true,
 				run: func(ctx context.Context, r row, _ string) (result, error) {
-					impact, err := m.api().NamespaceImpact(ctx, r.key)
+					impact, err := m.api().NamespaceImpact(ctx, r.key, api.ListOptions{})
 					if err != nil {
 						return result{}, err
 					}
 					var names []string
-					for _, i := range impact {
+					for _, i := range impact.Items {
 						names = append(names, i.Name)
 					}
 					affected := "You can see none of its projects."
@@ -787,14 +788,14 @@ func (m *model) membersScreen(ns string) *screen {
 			{title: "JOINED", width: 16, drop: 2},
 		},
 		empty: "No members: nobody here vouches for " + ns + " until an owner joins it (n on the Namespaces tab).",
-		load: func(ctx context.Context) ([]row, error) {
-			members, err := m.api().Members(ctx, ns)
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			members, err := m.api().Members(ctx, ns, opts)
 			var rows []row
-			for _, mem := range members {
+			for _, mem := range members.Items {
 				status := cmp.Or(format.MemberFlag(mem), mem.Status)
 				rows = append(rows, row{key: mem.Identity, data: mem, cells: []string{mem.Identity, mem.AccountName, status, format.Date(mem.JoinedAt)}})
 			}
-			return rows, err
+			return pageOf(members, rows), err
 		},
 	}
 	if m.isAdmin() {
@@ -818,21 +819,9 @@ func (m *model) membersScreen(ns string) *screen {
 // ---- invites & users (admins) ----
 
 func (m *model) invitesScreen() *screen {
-	create := func(admin bool) func(context.Context, row, string) (result, error) {
-		return func(ctx context.Context, _ row, _ string) (result, error) {
-			inv, err := m.api().CreateInvite(ctx, apitypes.InviteCreateRequest{Expires: api.DefaultInviteExpiry, Admin: admin})
-			if err != nil {
-				return result{}, err
-			}
-			reveal := "Send this to the new person:\n\n  git pages login --server " + m.api().Server() + " --invite " + inv.Code
-			if inv.BrowserURL != "" {
-				reveal += "\n\nOr they open this link to join in a browser:\n\n  " + inv.BrowserURL
-			}
-			return result{
-				status:      fmt.Sprintf("Created invite %d.", inv.ID),
-				revealTitle: fmt.Sprintf("Invite %d (%s, expires %s)", inv.ID, inv.Role, format.Date(inv.ExpiresAt)),
-				reveal:      reveal,
-			}, nil
+	invite := func(admin bool) func(context.Context, row, string) (result, error) {
+		return func(context.Context, row, string) (result, error) {
+			return m.askInviteExpiry(apitypes.InviteCreateRequest{Expires: api.DefaultInviteExpiry, Admin: admin}, "")
 		}
 	}
 	return &screen{
@@ -846,21 +835,21 @@ func (m *model) invitesScreen() *screen {
 			{title: "REDEEMED BY", width: 16, flex: true},
 		},
 		empty: "No invites. Press n to invite someone.",
-		load: func(ctx context.Context) ([]row, error) {
-			is, err := m.api().Invites(ctx)
-			rows := make([]row, 0, len(is))
-			for _, i := range is {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			is, err := m.api().Invites(ctx, opts)
+			rows := make([]row, 0, len(is.Items))
+			for _, i := range is.Items {
 				rows = append(rows, row{key: id(i.ID), data: i, cells: []string{
 					id(i.ID), i.Role, i.Status, format.Date(i.ExpiresAt),
 					format.AccountLabel(i.CreatedBy, i.CreatedByName), format.AccountLabel(i.RedeemedBy, i.RedeemedByName),
 				}})
 			}
-			return rows, err
+			return pageOf(is, rows), err
 		},
 		actions: []action{
-			{key: "n", help: "invite member", run: create(false)},
+			{key: "n", help: "invite member", run: invite(false)},
 			{
-				key: "A", help: "invite admin", run: create(true),
+				key: "A", help: "invite admin", run: invite(true),
 				confirm: func(row, string) string { return "Create an invite that makes the new account a server admin?" },
 			},
 			{
@@ -876,6 +865,29 @@ func (m *model) invitesScreen() *screen {
 			},
 		},
 	}
+}
+
+// askInviteExpiry asks how long an invite is valid, then creates it. problem is why it asks again.
+func (m *model) askInviteExpiry(req apitypes.InviteCreateRequest, problem string) (result, error) {
+	return promptStep(withProblem(problem, "Expires after (e.g. 7d or 12h):"), req.Expires, func(ctx context.Context, expires string) (result, error) {
+		req.Expires = cmp.Or(expires, api.DefaultInviteExpiry)
+		inv, err := m.api().CreateInvite(ctx, req)
+		if e, ok := apierr.As(err); ok && e.Code == "invalid_expiry" {
+			return m.askInviteExpiry(req, errText(err))
+		}
+		if err != nil {
+			return result{}, err
+		}
+		reveal := "Send this to the new person:\n\n  git pages login --server " + m.api().Server() + " --invite " + inv.Code
+		if inv.BrowserURL != "" {
+			reveal += "\n\nOr they open this link to join in a browser:\n\n  " + inv.BrowserURL
+		}
+		return result{
+			status:      fmt.Sprintf("Created invite %d.", inv.ID),
+			revealTitle: fmt.Sprintf("Invite %d (%s, expires %s)", inv.ID, inv.Role, format.Date(inv.ExpiresAt)),
+			reveal:      reveal,
+		}, nil
+	})
 }
 
 func (m *model) usersScreen() *screen {
@@ -900,15 +912,15 @@ func (m *model) usersScreen() *screen {
 			{title: "IDENTITIES", width: 20, flex: true},
 			{title: "PERSONAL NAMESPACES", width: 20, flex: true, drop: 1},
 		},
-		load: func(ctx context.Context) ([]row, error) {
-			us, err := m.api().Users(ctx)
-			rows := make([]row, 0, len(us))
-			for _, u := range us {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			us, err := m.api().Users(ctx, opts)
+			rows := make([]row, 0, len(us.Items))
+			for _, u := range us.Items {
 				rows = append(rows, row{key: id(u.ID), data: u, cells: []string{
 					id(u.ID), u.Name, u.Role, format.Identities(u.Identities), strings.Join(u.PersonalNamespaces, ", "),
 				}})
 			}
-			return rows, err
+			return pageOf(us, rows), err
 		},
 		actions: []action{
 			{
@@ -942,11 +954,11 @@ func (m *model) usersScreen() *screen {
 				key: "D", help: "remove account", needRow: true,
 				run: func(ctx context.Context, r row, _ string) (result, error) {
 					u := user(r)
-					impact, err := m.api().UserImpact(ctx, u.ID)
+					impact, err := m.api().UserImpact(ctx, u.ID, api.ListOptions{})
 					if err != nil {
 						return result{}, err
 					}
-					question := fmt.Sprintf("Remove %s?\nAll their sessions end. %s", account(r), format.Impact(impact))
+					question := fmt.Sprintf("Remove %s?\nAll their sessions end. %s", account(r), format.Impact(impact.Items))
 					return result{prompt: &action{
 						input: func(row) (string, string) { return typedPrompt(question, u.Name), "" },
 						run: func(ctx context.Context, _ row, typed string) (result, error) {
@@ -974,7 +986,7 @@ func (m *model) accountScreen() *screen {
 		columns: []col{{title: "FORGE", width: 16, flex: true}, {title: "USERNAME", width: 16, flex: true}, {title: "USER ID", width: 10, drop: 1}, {title: "TOKEN", width: 24, flex: true}},
 		empty:   "No linked forge identities. Press n to link one.",
 		forges:  true,
-		load: func(ctx context.Context) ([]row, error) {
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			me, err := m.api().Me(ctx)
 			rows := make([]row, 0, len(me.Identities))
 			for _, i := range me.Identities {
@@ -984,7 +996,7 @@ func (m *model) accountScreen() *screen {
 				}
 				rows = append(rows, row{key: i.Ref(), data: i, cells: []string{i.Forge, i.Username, i.UserID, tok}})
 			}
-			return rows, err
+			return rowPage{rows: rows}, err
 		},
 		actions: []action{
 			{

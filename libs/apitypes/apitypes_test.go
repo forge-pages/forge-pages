@@ -5,22 +5,6 @@ import (
 	"testing"
 )
 
-func TestPaths(t *testing.T) {
-	for got, want := range map[string]string{
-		ProjectPath("github.com/acme/docs"):                "/api/v1/projects/github.com%2Facme%2Fdocs",
-		ProjectPreviewPath(CurrentRepoProject, 42):         "/api/v1/projects/_/previews/42",
-		ProjectTokensPath("docs"):                          "/api/v1/projects/docs/tokens",
-		ProjectDomainRecheckPath("docs"):                   "/api/v1/projects/docs/domain/recheck",
-		NamespacePath("/gitlab.com/acme/web team/", false): "/api/v1/namespaces/gitlab.com/acme/web%20team",
-		NamespacePath("github.com/acme", true):             "/api/v1/namespaces/github.com/acme?delete_projects=true",
-		MemberPath("github.com/acme", "github.com/bob"):    "/api/v1/memberships/github.com/acme?identity=github.com%2Fbob",
-	} {
-		if got != want {
-			t.Errorf("got %s, want %s", got, want)
-		}
-	}
-}
-
 func TestPreviewEnvironment(t *testing.T) {
 	if PreviewEnvironment(42) != "pr-42" {
 		t.Fatal(PreviewEnvironment(42))

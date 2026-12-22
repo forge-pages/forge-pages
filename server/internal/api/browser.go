@@ -180,7 +180,7 @@ func (a *API) listSessions(r *request) (any, error) {
 	for _, s := range rows {
 		out = append(out, wire.Session{Id: sessionID(s), Current: s.ID == r.principal.Session.ID, Client: accounts.ClientName(s), CreatedAt: store.Time(s.CreatedAt), LastUsedAt: store.Time(s.LastUsedAt), ExpiresAt: store.Time(s.ExpiresAt)})
 	}
-	return page(r, out, "created_at last_used_at expires_at", "desc")
+	return page(r, out, sessionRows)
 }
 
 func (a *API) revokeSession(r *request) (any, error) {

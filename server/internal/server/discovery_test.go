@@ -39,7 +39,7 @@ func TestRepositoryDiscovery(t *testing.T) {
 			}
 			state := "eligible"
 			if r.Reason != nil {
-				state = *r.Reason
+				state = string(*r.Reason)
 			}
 			if r.Eligible != (r.Reason == nil) {
 				t.Fatalf("%s: eligible %v with reason %v", r.Repo, r.Eligible, r.Reason)

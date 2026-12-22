@@ -73,27 +73,27 @@ func sqlPage[T any](p pageQuery, items []T, total int64) apitypes.Page[T] {
 
 // page filters, sorts and slices rows the caller is allowed to see, in memory. Use it where
 // visibility depends on live forge permissions or the rows don't come from the database (spec
-// 13.2). fields lists the allowed sort keys, the first one being the default.
-func page[T any](r *request, rows []T, fields, order string) (apitypes.Page[T], error) {
-	p, err := parsePage(r, strings.Fields(fields), order)
+// 13.2). c says how.
+func page[T any](r *request, rows []T, c collection[T]) (apitypes.Page[T], error) {
+	keys := make([]string, len(c.sort))
+	for i, k := range c.sort {
+		keys[i] = k.name
+	}
+	p, err := parsePage(r, keys, c.order)
 	if err != nil {
 		return apitypes.Page[T]{}, err
 	}
+	sortBy := c.sort[slices.Index(keys, p.sort)].value
 	type entry struct {
 		index      int
 		value, tie string
 	}
 	entries := make([]entry, 0, len(rows))
 	for i, row := range rows {
-		f := pageFields(row)
-		if p.search != "" && !slices.ContainsFunc(f.search, func(s string) bool { return strings.Contains(store.Fold(s), p.search) }) {
+		if p.search != "" && !slices.ContainsFunc(c.search(row), func(s string) bool { return strings.Contains(store.Fold(s), p.search) }) {
 			continue
 		}
-		value, ok := f.sort[p.sort]
-		if !ok {
-			panic("missing pagination sort key " + p.sort)
-		}
-		entries = append(entries, entry{i, value, f.tie})
+		entries = append(entries, entry{i, sortBy(row), c.tie(row)})
 	}
 	slices.SortStableFunc(entries, func(a, b entry) int {
 		n := cmp.Or(cmp.Compare(a.value, b.value), cmp.Compare(a.tie, b.tie))
@@ -110,12 +110,18 @@ func page[T any](r *request, rows []T, fields, order string) (apitypes.Page[T], 
 	return result, nil
 }
 
-// rowFields are what in-memory paging sorts and searches a row by. Sort values compare as
-// strings, so numbers are zero-padded and times have a fixed width. tie is unique per collection.
-type rowFields struct {
-	sort   map[string]string
-	search []string
-	tie    string
+// collection says how in-memory paging sorts and searches rows. Sort values compare as strings, so
+// numbers are zero-padded and times have a fixed width.
+type collection[T any] struct {
+	sort   []sortKey[T] // the first one is the default
+	order  string       // the default order
+	search func(T) []string
+	tie    func(T) string // orders rows with equal sort values; unique per collection
+}
+
+type sortKey[T any] struct {
+	name  string
+	value func(T) string
 }
 
 func sortID(n int64) string { return strconv.FormatInt(n, 10) }
@@ -126,53 +132,105 @@ func sortNumber(n int64) string { return strings.Repeat("0", max(0, 20-len(sortI
 // sortTime has a fixed width so it sorts as a string, unlike RFC 3339 with trimmed fractions.
 func sortTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000") }
 
-func pageFields(row any) rowFields {
-	switch x := row.(type) {
-	case apitypes.Project:
-		return rowFields{
-			sort:   map[string]string{"name": x.Name, "created_at": sortTime(x.CreatedAt), "updated_at": sortTime(x.UpdatedAt), "repo": x.Repo, "forge": x.Forge},
-			search: []string{x.Name, x.Repo, x.Forge, x.Namespace}, tie: x.Name,
-		}
-	case apitypes.Deployment:
-		return rowFields{
-			sort:   map[string]string{"created_at": sortTime(x.CreatedAt), "id": sortNumber(x.ID), "status": x.Status, "environment": x.Environment},
-			search: []string{sortID(x.ID), x.Status, x.Environment, x.CommitSHA, x.Ref, x.CreatedBy}, tie: sortNumber(x.ID),
-		}
-	case apitypes.Preview:
-		return rowFields{
-			sort:   map[string]string{"number": sortNumber(x.Number), "updated_at": sortTime(x.UpdatedAt), "expires_at": sortTime(x.ExpiresAt)},
-			search: []string{sortID(x.Number), x.URL}, tie: sortNumber(x.Number),
-		}
-	case apitypes.ProjectToken:
-		return rowFields{
-			sort:   map[string]string{"created_at": sortTime(x.CreatedAt), "id": sortNumber(x.ID), "description": x.Description},
-			search: []string{sortID(x.ID), x.Description, x.Repo}, tie: sortNumber(x.ID),
-		}
-	case apitypes.NamespaceMember:
-		return rowFields{
-			sort:   map[string]string{"identity": x.Identity, "joined_at": sortTime(x.JoinedAt)},
-			search: []string{x.Identity, x.AccountName, x.Status}, tie: x.Identity,
-		}
-	case apitypes.TLSStatus:
-		return rowFields{
-			sort:   map[string]string{"attention": strconv.Itoa(apitypes.TLSAttention(x)), "hostname": x.Hostname, "state": x.State, "kind": x.Kind, "project": x.Project},
-			search: []string{x.Hostname, x.State, x.Kind, x.Project}, tie: x.Hostname,
-		}
-	case wire.Session:
-		return rowFields{
-			sort:   map[string]string{"created_at": sortTime(x.CreatedAt), "last_used_at": sortTime(x.LastUsedAt), "expires_at": sortTime(x.ExpiresAt)},
-			search: []string{x.Client}, tie: x.Id,
-		}
-	case wire.Impact:
-		return rowFields{
-			sort:   map[string]string{"name": x.Name, "kind": x.Kind},
-			search: []string{x.Name, x.Kind, x.Action}, tie: x.Kind + "\x00" + x.Name,
-		}
-	case wire.Repository:
-		return rowFields{
-			sort:   map[string]string{"repo": x.Repo, "forge": x.Forge},
-			search: []string{x.Repo}, tie: x.Forge + "\x00" + x.RepoId,
-		}
-	}
-	panic("missing pagination fields")
+var projectRows = collection[apitypes.Project]{
+	sort: []sortKey[apitypes.Project]{
+		{"name", func(p apitypes.Project) string { return p.Name }},
+		{"created_at", func(p apitypes.Project) string { return sortTime(p.CreatedAt) }},
+		{"updated_at", func(p apitypes.Project) string { return sortTime(p.UpdatedAt) }},
+		{"repo", func(p apitypes.Project) string { return p.Repo }},
+		{"forge", func(p apitypes.Project) string { return p.Forge }},
+	},
+	order:  "asc",
+	search: func(p apitypes.Project) []string { return []string{p.Name, p.Repo, p.Forge, p.Namespace} },
+	tie:    func(p apitypes.Project) string { return p.Name },
+}
+
+var deploymentRows = collection[apitypes.Deployment]{
+	sort: []sortKey[apitypes.Deployment]{
+		{"created_at", func(d apitypes.Deployment) string { return sortTime(d.CreatedAt) }},
+		{"id", func(d apitypes.Deployment) string { return sortNumber(d.ID) }},
+		{"status", func(d apitypes.Deployment) string { return d.Status }},
+		{"environment", func(d apitypes.Deployment) string { return d.Environment }},
+	},
+	order: "desc",
+	search: func(d apitypes.Deployment) []string {
+		return []string{sortID(d.ID), d.Status, d.Environment, d.CommitSHA, d.Ref, d.CreatedBy}
+	},
+	tie: func(d apitypes.Deployment) string { return sortNumber(d.ID) },
+}
+
+var previewRows = collection[apitypes.Preview]{
+	sort: []sortKey[apitypes.Preview]{
+		{"number", func(p apitypes.Preview) string { return sortNumber(p.Number) }},
+		{"updated_at", func(p apitypes.Preview) string { return sortTime(p.UpdatedAt) }},
+		{"expires_at", func(p apitypes.Preview) string { return sortTime(p.ExpiresAt) }},
+	},
+	order:  "asc",
+	search: func(p apitypes.Preview) []string { return []string{sortID(p.Number), p.URL} },
+	tie:    func(p apitypes.Preview) string { return sortNumber(p.Number) },
+}
+
+var tokenRows = collection[apitypes.ProjectToken]{
+	sort: []sortKey[apitypes.ProjectToken]{
+		{"created_at", func(t apitypes.ProjectToken) string { return sortTime(t.CreatedAt) }},
+		{"id", func(t apitypes.ProjectToken) string { return sortNumber(t.ID) }},
+		{"description", func(t apitypes.ProjectToken) string { return t.Description }},
+	},
+	order:  "desc",
+	search: func(t apitypes.ProjectToken) []string { return []string{sortID(t.ID), t.Description, t.Repo} },
+	tie:    func(t apitypes.ProjectToken) string { return sortNumber(t.ID) },
+}
+
+var memberRows = collection[apitypes.NamespaceMember]{
+	sort: []sortKey[apitypes.NamespaceMember]{
+		{"identity", func(m apitypes.NamespaceMember) string { return m.Identity }},
+		{"joined_at", func(m apitypes.NamespaceMember) string { return sortTime(m.JoinedAt) }},
+	},
+	order:  "asc",
+	search: func(m apitypes.NamespaceMember) []string { return []string{m.Identity, m.AccountName, m.Status} },
+	tie:    func(m apitypes.NamespaceMember) string { return m.Identity },
+}
+
+var certificateRows = collection[apitypes.TLSStatus]{
+	sort: []sortKey[apitypes.TLSStatus]{
+		{"attention", func(c apitypes.TLSStatus) string { return strconv.Itoa(apitypes.TLSAttention(c)) }},
+		{"hostname", func(c apitypes.TLSStatus) string { return c.Hostname }},
+		{"state", func(c apitypes.TLSStatus) string { return c.State }},
+		{"kind", func(c apitypes.TLSStatus) string { return c.Kind }},
+		{"project", func(c apitypes.TLSStatus) string { return c.Project }},
+	},
+	order:  "asc",
+	search: func(c apitypes.TLSStatus) []string { return []string{c.Hostname, c.State, c.Kind, c.Project} },
+	tie:    func(c apitypes.TLSStatus) string { return c.Hostname },
+}
+
+var sessionRows = collection[wire.Session]{
+	sort: []sortKey[wire.Session]{
+		{"created_at", func(s wire.Session) string { return sortTime(s.CreatedAt) }},
+		{"last_used_at", func(s wire.Session) string { return sortTime(s.LastUsedAt) }},
+		{"expires_at", func(s wire.Session) string { return sortTime(s.ExpiresAt) }},
+	},
+	order:  "desc",
+	search: func(s wire.Session) []string { return []string{s.Client} },
+	tie:    func(s wire.Session) string { return s.Id },
+}
+
+var impactRows = collection[wire.Impact]{
+	sort: []sortKey[wire.Impact]{
+		{"name", func(i wire.Impact) string { return i.Name }},
+		{"kind", func(i wire.Impact) string { return string(i.Kind) }},
+	},
+	order:  "asc",
+	search: func(i wire.Impact) []string { return []string{i.Name, string(i.Kind), string(i.Action)} },
+	tie:    func(i wire.Impact) string { return string(i.Kind) + "\x00" + i.Name },
+}
+
+var repositoryRows = collection[wire.Repository]{
+	sort: []sortKey[wire.Repository]{
+		{"repo", func(r wire.Repository) string { return r.Repo }},
+		{"forge", func(r wire.Repository) string { return r.Forge }},
+	},
+	order:  "asc",
+	search: func(r wire.Repository) []string { return []string{r.Repo} },
+	tie:    func(r wire.Repository) string { return r.Forge + "\x00" + r.RepoId },
 }

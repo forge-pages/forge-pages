@@ -322,7 +322,7 @@ func TestSearchFoldsUnicodeCase(t *testing.T) {
 	alice := e.mustLogin("alice", "")
 	var me struct{ Account struct{ ID int64 } }
 	e.must(e.call("GET", apitypes.MePath, alice, nil, &me))
-	e.must(e.call("PATCH", apitypes.UserPath(me.Account.ID), alice, map[string]string{"name": "ÄRGER Ölmann"}, nil))
+	e.must(e.call("PATCH", userPath(me.Account.ID), alice, map[string]string{"name": "ÄRGER Ölmann"}, nil))
 	e.must(e.call("POST", apitypes.InvitesPath, alice, map[string]any{}, nil))
 
 	for _, q := range []string{"ärger", "ÖLMANN", "Ärger"} {

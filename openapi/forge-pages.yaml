@@ -3474,7 +3474,7 @@ components:
         eligible:
           type: boolean
         reason:
-          type: string
+          "$ref": "#/components/schemas/RegistrationBlock"
         can_enable:
           type: boolean
       required:
@@ -3484,15 +3484,38 @@ components:
         - namespace
         - eligible
         - can_enable
+    RegistrationBlock:
+      type: string
+      description: Why a repository can't be registered.
+      enum:
+        - admin_required
+        - already_registered
+        - namespace_disabled
+    ImpactKind:
+      type: string
+      description: What a removal affects.
+      enum:
+        - project
+        - token
+        - namespace
+    ImpactAction:
+      type: string
+      description: What a removal does to it.
+      enum:
+        - disable_deployments_or_delete
+        - revoke
+        - leave
+        - orphan
+        - disable
     Impact:
       type: object
       properties:
         kind:
-          type: string
+          "$ref": "#/components/schemas/ImpactKind"
         name:
           type: string
         action:
-          type: string
+          "$ref": "#/components/schemas/ImpactAction"
       required:
         - kind
         - name

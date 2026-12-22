@@ -69,9 +69,9 @@ func (c *Client) UnlinkIdentity(ctx context.Context, id int64) (apitypes.Identit
 // ---- projects ----
 
 // Projects lists the projects you can read.
-func (c *Client) Projects(ctx context.Context) ([]apitypes.Project, error) {
+func (c *Client) Projects(ctx context.Context, opts ListOptions) (List[apitypes.Project], error) {
 	request, buildErr := wire.NewListProjectsRequest(c.server, nil)
-	return collect[apitypes.Project](ctx, c, request, buildErr)
+	return collect[apitypes.Project](ctx, c, opts, request, buildErr)
 }
 
 // Project gets a project by name or <host>/<owner>/<repo>.
@@ -99,11 +99,11 @@ func (c *Client) Access(ctx context.Context, ref string) (apitypes.ProjectAccess
 	if err != nil || a.OverrideCount == 0 {
 		return a, err
 	}
-	rows, err := c.Previews(ctx, ref)
+	previews, err := c.Previews(ctx, ref, ListOptions{})
 	if err != nil {
 		return a, err
 	}
-	for _, v := range rows {
+	for _, v := range previews.Items {
 		if v.Access != nil && v.Access.Configured != "inherit" {
 			a.Overrides = append(a.Overrides, apitypes.PreviewAccess{Number: v.Number, EnvironmentAccess: *v.Access})
 		}
@@ -142,9 +142,9 @@ func (c *Client) DeleteProject(ctx context.Context, ref string) error {
 }
 
 // Deployments lists a project's retained deployments.
-func (c *Client) Deployments(ctx context.Context, ref string) ([]apitypes.Deployment, error) {
+func (c *Client) Deployments(ctx context.Context, ref string, opts ListOptions) (List[apitypes.Deployment], error) {
 	request, buildErr := wire.NewListDeploymentsRequest(c.server, ref, nil)
-	return collect[apitypes.Deployment](ctx, c, request, buildErr)
+	return collect[apitypes.Deployment](ctx, c, opts, request, buildErr)
 }
 
 // Deployment returns one of a project's deployments.
@@ -160,9 +160,9 @@ func (c *Client) Rollback(ctx context.Context, ref string, id int64) (apitypes.R
 }
 
 // Previews lists a project's previews.
-func (c *Client) Previews(ctx context.Context, ref string) ([]apitypes.Preview, error) {
+func (c *Client) Previews(ctx context.Context, ref string, opts ListOptions) (List[apitypes.Preview], error) {
 	request, buildErr := wire.NewListPreviewsRequest(c.server, ref, nil)
-	return collect[apitypes.Preview](ctx, c, request, buildErr)
+	return collect[apitypes.Preview](ctx, c, opts, request, buildErr)
 }
 
 // DeletePreview deletes pull/merge request n's preview. CI callers pass
@@ -173,9 +173,9 @@ func (c *Client) DeletePreview(ctx context.Context, ref string, n int64) (apityp
 }
 
 // Tokens lists a repository's project tokens.
-func (c *Client) Tokens(ctx context.Context, ref string) ([]apitypes.ProjectToken, error) {
+func (c *Client) Tokens(ctx context.Context, ref string, opts ListOptions) (List[apitypes.ProjectToken], error) {
 	request, buildErr := wire.NewListTokensRequest(c.server, ref, nil)
-	return collect[apitypes.ProjectToken](ctx, c, request, buildErr)
+	return collect[apitypes.ProjectToken](ctx, c, opts, request, buildErr)
 }
 
 // CreateToken creates a project token; the result holds the secret, shown only once.
@@ -205,9 +205,9 @@ func (c *Client) RecheckDomain(ctx context.Context, ref, domain string) (apitype
 // ---- namespaces ----
 
 // Namespaces lists the enabled namespaces with their members.
-func (c *Client) Namespaces(ctx context.Context) ([]apitypes.Namespace, error) {
+func (c *Client) Namespaces(ctx context.Context, opts ListOptions) (List[apitypes.Namespace], error) {
 	request, buildErr := wire.NewListNamespacesRequest(c.server, nil)
-	return collect[apitypes.Namespace](ctx, c, request, buildErr)
+	return collect[apitypes.Namespace](ctx, c, opts, request, buildErr)
 }
 
 // Namespace fetches one enabled namespace ("<host>/<path>").
@@ -248,10 +248,9 @@ func (c *Client) RemoveMember(ctx context.Context, ns, identity string) (apitype
 // ---- certificates (admins) ----
 
 // TLS lists the certificates the server manages.
-func (c *Client) TLS(ctx context.Context) (apitypes.TLSInventory, error) {
+func (c *Client) TLS(ctx context.Context, opts ListOptions) (List[apitypes.TLSStatus], error) {
 	request, buildErr := wire.NewTlsInventoryRequest(c.server, nil)
-	certs, err := collect[apitypes.TLSStatus](ctx, c, request, buildErr)
-	return apitypes.TLSInventory{Certificates: certs}, err
+	return collect[apitypes.TLSStatus](ctx, c, opts, request, buildErr)
 }
 
 // RetryTLS tries to provision one certificate now; a healthy one just returns its status.
@@ -263,9 +262,9 @@ func (c *Client) RetryTLS(ctx context.Context, hostname string) (apitypes.TLSSta
 // ---- invites and users (admins) ----
 
 // Invites lists the invites.
-func (c *Client) Invites(ctx context.Context) ([]apitypes.Invite, error) {
+func (c *Client) Invites(ctx context.Context, opts ListOptions) (List[apitypes.Invite], error) {
 	request, buildErr := wire.NewListInvitesRequest(c.server, nil)
-	return collect[apitypes.Invite](ctx, c, request, buildErr)
+	return collect[apitypes.Invite](ctx, c, opts, request, buildErr)
 }
 
 // CreateInvite creates an invite; the result holds its code, shown only once.
@@ -281,9 +280,9 @@ func (c *Client) RevokeInvite(ctx context.Context, id int64) error {
 }
 
 // Users lists the accounts with their identities.
-func (c *Client) Users(ctx context.Context) ([]apitypes.User, error) {
+func (c *Client) Users(ctx context.Context, opts ListOptions) (List[apitypes.User], error) {
 	request, buildErr := wire.NewListUsersRequest(c.server, nil)
-	return collect[apitypes.User](ctx, c, request, buildErr)
+	return collect[apitypes.User](ctx, c, opts, request, buildErr)
 }
 
 // PatchUser changes an account's role or name.

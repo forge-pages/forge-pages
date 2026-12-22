@@ -26,6 +26,29 @@ const (
 	ViewerScopes     = "viewer.Scopes"
 )
 
+// Defines values for ImpactAction.
+const (
+	ImpactActionDisable                    ImpactAction = "disable"
+	ImpactActionDisableDeploymentsOrDelete ImpactAction = "disable_deployments_or_delete"
+	ImpactActionLeave                      ImpactAction = "leave"
+	ImpactActionOrphan                     ImpactAction = "orphan"
+	ImpactActionRevoke                     ImpactAction = "revoke"
+)
+
+// Defines values for ImpactKind.
+const (
+	ImpactKindNamespace ImpactKind = "namespace"
+	ImpactKindProject   ImpactKind = "project"
+	ImpactKindToken     ImpactKind = "token"
+)
+
+// Defines values for RegistrationBlock.
+const (
+	RegistrationBlockAdminRequired     RegistrationBlock = "admin_required"
+	RegistrationBlockAlreadyRegistered RegistrationBlock = "already_registered"
+	RegistrationBlockNamespaceDisabled RegistrationBlock = "namespace_disabled"
+)
+
 // Defines values for ListInvitesParamsSort.
 const (
 	ListInvitesParamsSortCreatedAt ListInvitesParamsSort = "created_at"
@@ -119,9 +142,9 @@ const (
 
 // Defines values for ListPreviewsParamsSort.
 const (
-	ExpiresAt ListPreviewsParamsSort = "expires_at"
-	Number    ListPreviewsParamsSort = "number"
-	UpdatedAt ListPreviewsParamsSort = "updated_at"
+	ListPreviewsParamsSortExpiresAt ListPreviewsParamsSort = "expires_at"
+	ListPreviewsParamsSortNumber    ListPreviewsParamsSort = "number"
+	ListPreviewsParamsSortUpdatedAt ListPreviewsParamsSort = "updated_at"
 )
 
 // Defines values for ListPreviewsParamsOrder.
@@ -172,9 +195,9 @@ const (
 
 // Defines values for ListUsersParamsSort.
 const (
-	CreatedAt ListUsersParamsSort = "created_at"
-	Id        ListUsersParamsSort = "id"
-	Name      ListUsersParamsSort = "name"
+	ListUsersParamsSortCreatedAt ListUsersParamsSort = "created_at"
+	ListUsersParamsSortId        ListUsersParamsSort = "id"
+	ListUsersParamsSortName      ListUsersParamsSort = "name"
 )
 
 // Defines values for ListUsersParamsOrder.
@@ -191,8 +214,8 @@ const (
 
 // Defines values for UserImpactParamsOrder.
 const (
-	Asc  UserImpactParamsOrder = "asc"
-	Desc UserImpactParamsOrder = "desc"
+	UserImpactParamsOrderAsc  UserImpactParamsOrder = "asc"
+	UserImpactParamsOrderDesc UserImpactParamsOrder = "desc"
 )
 
 // AccessResult defines model for AccessResult.
@@ -380,10 +403,19 @@ type Identity struct {
 
 // Impact defines model for Impact.
 type Impact struct {
-	Action string `json:"action"`
-	Kind   string `json:"kind"`
-	Name   string `json:"name"`
+	// Action What a removal does to it.
+	Action ImpactAction `json:"action"`
+
+	// Kind What a removal affects.
+	Kind ImpactKind `json:"kind"`
+	Name string     `json:"name"`
 }
+
+// ImpactAction What a removal does to it.
+type ImpactAction string
+
+// ImpactKind What a removal affects.
+type ImpactKind string
 
 // ImpactPage defines model for ImpactPage.
 type ImpactPage struct {
@@ -680,15 +712,20 @@ type ProjectWriteResult struct {
 	Url                string             `json:"url"`
 }
 
+// RegistrationBlock Why a repository can't be registered.
+type RegistrationBlock string
+
 // Repository defines model for Repository.
 type Repository struct {
-	CanEnable bool    `json:"can_enable"`
-	Eligible  bool    `json:"eligible"`
-	Forge     string  `json:"forge"`
-	Namespace string  `json:"namespace"`
-	Reason    *string `json:"reason,omitempty"`
-	Repo      string  `json:"repo"`
-	RepoId    string  `json:"repo_id"`
+	CanEnable bool   `json:"can_enable"`
+	Eligible  bool   `json:"eligible"`
+	Forge     string `json:"forge"`
+	Namespace string `json:"namespace"`
+
+	// Reason Why a repository can't be registered.
+	Reason *RegistrationBlock `json:"reason,omitempty"`
+	Repo   string             `json:"repo"`
+	RepoId string             `json:"repo_id"`
 }
 
 // RepositoryPage defines model for RepositoryPage.

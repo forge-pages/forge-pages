@@ -119,7 +119,7 @@ func varietySetup(t *testing.T) (*env, string) {
 	e.enable(session["carol"], "fakeforge/globex")
 	e.enable(session["dave"], "fakeforge/globex")
 	e.enable(session["bob"], "fakeforge/initech")
-	e.must(e.call(http.MethodDelete, apitypes.MembershipPath("fakeforge/initech"), session["bob"], nil, nil))
+	e.must(e.call(http.MethodDelete, membershipPath("fakeforge/initech"), session["bob"], nil, nil))
 	e.ff.UpdateState(func(s *fakeforge.State) {
 		for i := range s.Orgs {
 			if s.Orgs[i].Login == "globex" {
@@ -135,11 +135,11 @@ func varietySetup(t *testing.T) (*env, string) {
 	e.mustDeploy(e.mint("acme/docs", pr(4)), apitypes.DeployRequest{}, site{"index.html": "pr4"})
 	e.mustDeploy(e.mint("acme/spa", main), apitypes.DeployRequest{}, site{"index.html": "spa"})
 	e.mustDeploy(e.mint("alice/blog", main), apitypes.DeployRequest{}, site{"index.html": "blog"})
-	e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPassword, Password: "correct horse battery"})
-	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
-	e.putAccess(alice, apitypes.ProjectProductionAccessPath("spa"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
+	e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPassword, Password: "correct horse battery"})
+	e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
+	e.putAccess(alice, projectProductionAccessPath("spa"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
 	e.putAccess(alice, "/api/v1/projects/docs/previews/7/access", apitypes.AccessUpdate{Mode: apitypes.AccessPassword, Password: "pending preview"})
-	e.must(e.call(http.MethodPost, apitypes.ProjectTokensPath("docs"), alice, map[string]any{"description": "release pipeline"}, nil))
+	e.must(e.call(http.MethodPost, projectTokensPath("docs"), alice, map[string]any{"description": "release pipeline"}, nil))
 	for range varietyInvites {
 		e.must(e.call(http.MethodPost, apitypes.InvitesPath, alice, apitypes.InviteCreateRequest{}, nil))
 	}
@@ -173,7 +173,7 @@ func varietySetup(t *testing.T) (*env, string) {
 	e.must(e.call(http.MethodGet, apitypes.MePath, alice, nil, &me))
 	// Display only: nobody holds this session's token.
 	if _, err := st.CreateSession(ctx, db.CreateSessionParams{
-		AccountID: me.Account.ID, TokenHash: secretbox.Hash(secretbox.NewToken("fps_")), Client: accounts.ClientCLI, ClientName: "forge-pages CLI v0.5.0",
+		AccountID: me.Account.ID, TokenHash: secretbox.Hash(secretbox.NewToken(accounts.SessionPrefix)), Client: accounts.ClientCLI, ClientName: "forge-pages CLI v0.5.0",
 		CreatedAt: now - 3600, LastUsedAt: now - 600, ExpiresAt: now + 1800,
 	}); err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestVarietyFixture(t *testing.T) {
 		}
 	}
 	var nested apitypes.Namespace
-	e.must(e.call(http.MethodGet, apitypes.NamespacePath("gitlab.example/acme/web team/ops", false), alice, nil, &nested))
+	e.must(e.call(http.MethodGet, namespacePath("gitlab.example/acme/web team/ops", false), alice, nil, &nested))
 	var members []apitypes.NamespaceMember
 	e.must(e.call(http.MethodGet, "/api/v1/memberships?namespace=fakeforge/globex", alice, nil, &members))
 	statuses := map[string]string{}
@@ -295,7 +295,7 @@ func TestVarietyFixture(t *testing.T) {
 		t.Fatalf("private spa answered %d", code)
 	}
 	var change apitypes.MembershipChange
-	e.must(e.call(http.MethodDelete, apitypes.MembershipPath("fakeforge/acme")+"?identity=fakeforge/carol", alice, nil, &change))
+	e.must(e.call(http.MethodDelete, membershipPath("fakeforge/acme")+"?identity=fakeforge/carol", alice, nil, &change))
 	if change.Members != 1 {
 		t.Fatalf("after removing carol: %+v", change)
 	}

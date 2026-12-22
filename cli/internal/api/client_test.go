@@ -35,7 +35,7 @@ func TestClient(t *testing.T) {
 	if err := c.Anonymous().RevokeToken(ctx, 3); err != nil {
 		t.Fatal(err)
 	}
-	_, err := c.Projects(ctx)
+	_, err := c.Projects(ctx, ListOptions{})
 	if e, ok := apierr.As(err); !ok || e.Status != http.StatusNotFound || e.Code != "not_found" || e.Hint != "try again" {
 		t.Fatalf("error: %#v", err)
 	}

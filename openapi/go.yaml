@@ -3,3 +3,5 @@ generate:
   models: true
   client: true
   std-http-server: true
+compatibility:
+  always-prefix-enum-values: true

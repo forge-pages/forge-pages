@@ -20,7 +20,7 @@ func TestPlaywright(t *testing.T) {
 	switch os.Getenv("FP_PLAYWRIGHT") {
 	case "password":
 		e, alice = protectedSetup(t)
-		e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPassword, Password: "correct horse battery"})
+		e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPassword, Password: "correct horse battery"})
 	case "private":
 		e = newEnv(t, "")
 		alice = e.mustLogin("alice", "")
@@ -36,8 +36,8 @@ func TestPlaywright(t *testing.T) {
 		if !st.Domains[0].Verified {
 			t.Fatalf("custom domain not verified: %+v", st.Domains)
 		}
-		e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
-		e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
+		e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
+		e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
 
 	case "domains":
 		e = newEnv(t, "web: {enabled: true}")
@@ -76,9 +76,9 @@ func TestPlaywright(t *testing.T) {
 		case "expire":
 			e.clock.Advance(11 * time.Minute)
 		case "password":
-			e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPassword, Password: "preview password"})
+			e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPassword, Password: "preview password"})
 		case "private":
-			e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
+			e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: apitypes.AccessPrivate})
 		case "anonymous":
 			if code, _ := e.body(docs, "/"); code != http.StatusUnauthorized {
 				t.Fatal(code)

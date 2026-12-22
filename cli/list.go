@@ -15,7 +15,7 @@ type list[T any] struct {
 	use, short     string
 	projectFilters bool
 	picks          []argPick // positional arguments, picked when missing
-	fetch          func(ctx context.Context, c *api.Client, args []string) ([]T, error)
+	fetch          func(ctx context.Context, c *api.Client, args []string, opts api.ListOptions) (api.List[T], error)
 	header         string // tab-separated column titles
 	row            func(T) []string
 }
@@ -40,13 +40,13 @@ func listCmd[T any](g *Globals, l list[T]) *cobra.Command {
 			if err := validateList(cmd, opts); err != nil {
 				return err
 			}
-			items, err := l.fetch(api.WithListOptions(cmd.Context(), &opts), c, args)
+			found, err := l.fetch(cmd.Context(), c, args, opts)
 			if err != nil {
 				return err
 			}
-			g.emit(items, func(w io.Writer) {
-				rows := make([][]string, len(items))
-				for i, it := range items {
+			g.emit(found.Items, func(w io.Writer) {
+				rows := make([][]string, len(found.Items))
+				for i, it := range found.Items {
 					rows[i] = l.row(it)
 				}
 				table(w, l.header, rows)
@@ -81,8 +81,10 @@ func validateList(cmd *cobra.Command, o api.ListOptions) error {
 
 // projectList is a list of one project's items, picked by project name; fetch is a method
 // expression such as (*api.Client).Previews.
-func projectList[T any](l list[T], pick argPick, fetch func(c *api.Client, ctx context.Context, project string) ([]T, error)) list[T] {
+func projectList[T any](l list[T], pick argPick, fetch func(c *api.Client, ctx context.Context, project string, opts api.ListOptions) (api.List[T], error)) list[T] {
 	l.picks = []argPick{pick}
-	l.fetch = func(ctx context.Context, c *api.Client, args []string) ([]T, error) { return fetch(c, ctx, args[0]) }
+	l.fetch = func(ctx context.Context, c *api.Client, args []string, opts api.ListOptions) (api.List[T], error) {
+		return fetch(c, ctx, args[0], opts)
+	}
 	return l
 }

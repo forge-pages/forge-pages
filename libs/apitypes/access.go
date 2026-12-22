@@ -70,7 +70,7 @@ type PreviewAccess struct {
 	EnvironmentAccess
 }
 
-// ProjectAccess is returned by GET ProjectAccessPath.
+// ProjectAccess is returned by GET /projects/{p}/access.
 type ProjectAccess struct {
 	Project string `json:"project"`
 	// RepoPrivate tells whether the repository is not publicly readable; nil when unknown.
@@ -88,7 +88,7 @@ type AccessResult = wire.AccessResult
 // ProjectCreateRequest registers a project before its first upload (POST ProjectsPath).
 type ProjectCreateRequest = wire.ProjectCreateRequest
 
-// ProjectWriteResult is returned by POST ProjectsPath and PATCH ProjectPath: the project, plus the
+// ProjectWriteResult is returned by POST ProjectsPath and PATCH /projects/{p}: the project, plus the
 // passwords the server generated for this request (shown once).
 type ProjectWriteResult struct {
 	Project

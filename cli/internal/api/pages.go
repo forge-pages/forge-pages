@@ -14,27 +14,25 @@ import (
 // maxPageSize is the largest page the server returns (ADR-0016).
 const maxPageSize = 100
 
+// ListOptions say which rows of a collection to fetch. The zero value fetches all of them; with a Page
+// or a Size it is that one page.
 type ListOptions struct {
-	Page, Size, Total                             int
+	Page, Size                                    int
 	Search, Sort, Order, Forge, Namespace, Access string
 	Hostname                                      string // one certificate, by its exact name
-	Eligible                                      bool
-	Failures                                      []string
-}
-type optionsKey struct{}
-
-// WithListOptions scopes pagination to one screen load or list invocation.
-func WithListOptions(ctx context.Context, o *ListOptions) context.Context {
-	return context.WithValue(ctx, optionsKey{}, o)
+	Eligible                                      bool   // only repositories that can be registered
 }
 
-func collect[T any](ctx context.Context, c *Client, request *http.Request, buildErr error) ([]T, error) {
+// List is what a collection answered with.
+type List[T any] struct {
+	Items    []T
+	Total    int      // matching rows on every page
+	Failures []string // forges that couldn't be asked, so their rows are missing
+}
+
+func collect[T any](ctx context.Context, c *Client, opts ListOptions, request *http.Request, buildErr error) (List[T], error) {
 	if buildErr != nil {
-		return nil, buildErr
-	}
-	opts, _ := ctx.Value(optionsKey{}).(*ListOptions)
-	if opts == nil {
-		opts = &ListOptions{}
+		return List[T]{}, buildErr
 	}
 	u := request.URL
 	q := u.Query()
@@ -53,7 +51,7 @@ func collect[T any](ctx context.Context, c *Client, request *http.Request, build
 	case !single:
 		q.Set("page_size", strconv.Itoa(maxPageSize)) // fewest requests for a full traversal
 	}
-	out := []T{}
+	out := List[T]{Items: []T{}}
 	for n := max(opts.Page, 1); ; n++ {
 		if n != 1 {
 			q.Set("page", strconv.Itoa(n))
@@ -61,28 +59,27 @@ func collect[T any](ctx context.Context, c *Client, request *http.Request, build
 		u.RawQuery = q.Encode()
 		p, err := execute[apitypes.Page[T]](ctx, c, request, nil)
 		if err != nil {
-			return nil, fmt.Errorf("page %d: %w", n, err)
+			return List[T]{}, fmt.Errorf("page %d: %w", n, err)
 		}
 		if p.Page != n || p.PageSize < 1 || p.PageSize > maxPageSize || p.Items == nil || p.Total < 0 {
-			return nil, fmt.Errorf("invalid collection response for page %d", n)
+			return List[T]{}, fmt.Errorf("invalid collection response for page %d", n)
 		}
-		opts.Total = p.Total
-		opts.Failures = p.Failures
-		out = append(out, p.Items...)
+		out.Total, out.Failures = p.Total, p.Failures
+		out.Items = append(out.Items, p.Items...)
 		if single || len(p.Items) == 0 || n*p.PageSize >= p.Total {
 			return out, nil
 		}
 	}
 }
 
-func (c *Client) Members(ctx context.Context, ns string) ([]apitypes.NamespaceMember, error) {
+func (c *Client) Members(ctx context.Context, ns string, opts ListOptions) (List[apitypes.NamespaceMember], error) {
 	request, buildErr := wire.NewListMembersRequest(c.server, &wire.ListMembersParams{Namespace: ns})
-	return collect[apitypes.NamespaceMember](ctx, c, request, buildErr)
+	return collect[apitypes.NamespaceMember](ctx, c, opts, request, buildErr)
 }
 
-func (c *Client) Sessions(ctx context.Context) ([]wire.Session, error) {
+func (c *Client) Sessions(ctx context.Context, opts ListOptions) (List[wire.Session], error) {
 	request, buildErr := wire.NewListSessionsRequest(c.server, nil)
-	return collect[wire.Session](ctx, c, request, buildErr)
+	return collect[wire.Session](ctx, c, opts, request, buildErr)
 }
 
 func (c *Client) RevokeSession(ctx context.Context, id string) error {
@@ -100,18 +97,18 @@ func (c *Client) RevokeAll(ctx context.Context, id int64) error {
 	return c.sendEmpty(ctx, request, err)
 }
 
-func (c *Client) UserImpact(ctx context.Context, id int64) ([]wire.Impact, error) {
+func (c *Client) UserImpact(ctx context.Context, id int64, opts ListOptions) (List[wire.Impact], error) {
 	request, buildErr := wire.NewUserImpactRequest(c.server, id, nil)
-	return collect[wire.Impact](ctx, c, request, buildErr)
+	return collect[wire.Impact](ctx, c, opts, request, buildErr)
 }
 
 // NamespaceImpact lists the projects you can see that disabling a namespace affects.
-func (c *Client) NamespaceImpact(ctx context.Context, ns string) ([]wire.Impact, error) {
+func (c *Client) NamespaceImpact(ctx context.Context, ns string, opts ListOptions) (List[wire.Impact], error) {
 	request, buildErr := wire.NewNamespaceImpactRequest(c.server, &wire.NamespaceImpactParams{Namespace: strings.Trim(ns, "/")})
-	return collect[wire.Impact](ctx, c, request, buildErr)
+	return collect[wire.Impact](ctx, c, opts, request, buildErr)
 }
 
-func (c *Client) Repositories(ctx context.Context) ([]wire.Repository, error) {
+func (c *Client) Repositories(ctx context.Context, opts ListOptions) (List[wire.Repository], error) {
 	request, buildErr := wire.NewListRepositoriesRequest(c.server, nil)
-	return collect[wire.Repository](ctx, c, request, buildErr)
+	return collect[wire.Repository](ctx, c, opts, request, buildErr)
 }

@@ -19,8 +19,8 @@ func userCmd(g *Globals) *cobra.Command {
 	userAccessCmds(g, cmd)
 	cmd.AddCommand(listCmd(g, list[apitypes.User]{
 		use: "list", short: "List accounts and their forge identities",
-		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]apitypes.User, error) {
-			return c.Users(ctx)
+		fetch: func(ctx context.Context, c *api.Client, _ []string, opts api.ListOptions) (api.List[apitypes.User], error) {
+			return c.Users(ctx, opts)
 		},
 		header: "ID\tNAME\tROLE\tIDENTITIES\tPERSONAL NAMESPACES",
 		row: func(u apitypes.User) []string {
@@ -106,11 +106,11 @@ func userCmd(g *Globals) *cobra.Command {
 			}
 			name := accountName(cmd, c, id)
 			if !yes {
-				impact, err := c.UserImpact(cmd.Context(), id)
+				impact, err := c.UserImpact(cmd.Context(), id, api.ListOptions{})
 				if err != nil {
 					return err
 				}
-				if err := g.confirm(false, fmt.Sprintf("Remove %s? %s", name, format.Impact(impact))); err != nil {
+				if err := g.confirm(false, fmt.Sprintf("Remove %s? %s", name, format.Impact(impact.Items))); err != nil {
 					return err
 				}
 			}

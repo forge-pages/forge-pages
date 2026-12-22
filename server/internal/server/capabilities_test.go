@@ -45,7 +45,7 @@ func TestCapabilitiesMatchAuthorization(t *testing.T) {
 	}
 	e.mustDeploy(e.mint("acme/docs", pr(1)), apitypes.DeployRequest{}, site{"index.html": "preview"})
 	var tok apitypes.ProjectToken
-	e.must(e.call("POST", apitypes.ProjectTokensPath("docs"), s["alice"], map[string]any{}, &tok))
+	e.must(e.call("POST", projectTokensPath("docs"), s["alice"], map[string]any{}, &tok))
 	actors := []string{"carol", "bob", "dave", "alice"} // whoever may delete goes last
 
 	agree := func(who, what string, capability bool, err *apiError) {
@@ -67,7 +67,7 @@ func TestCapabilitiesMatchAuthorization(t *testing.T) {
 			c := p.Capabilities
 			agree(who, "update", c.Update, e.call("PATCH", "/api/v1/projects/docs", s[who], map[string]any{}, nil))
 			agree(who, "manage_access", c.ManageAccess, e.call("PUT", "/api/v1/projects/docs/access/production", s[who], map[string]any{"mode": "bogus"}, nil))
-			agree(who, "manage_tokens", c.ManageTokens, e.call("GET", apitypes.ProjectTokensPath("docs"), s[who], nil, nil))
+			agree(who, "manage_tokens", c.ManageTokens, e.call("GET", projectTokensPath("docs"), s[who], nil, nil))
 			agree(who, "rollback", c.Rollback, e.call("POST", "/api/v1/projects/docs/rollback", s[who], apitypes.RollbackRequest{DeploymentID: 1 << 40}, nil))
 			// Writers may deploy from CI while the namespace is enabled; CI deploys need no session.
 			if c.Deploy != (p.NamespaceEnabled && (p.Permission == "write" || p.Permission == "admin")) {
@@ -115,7 +115,7 @@ func TestCapabilitiesMatchAuthorization(t *testing.T) {
 	t.Run("tokens", func(t *testing.T) {
 		for _, who := range actors {
 			var ts []apitypes.ProjectToken
-			if err := e.call("GET", apitypes.ProjectTokensPath("docs"), s[who], nil, &ts); err != nil {
+			if err := e.call("GET", projectTokensPath("docs"), s[who], nil, &ts); err != nil {
 				// No list, no capability: nor may the caller revoke the token.
 				agree(who, "token delete", false, e.call("DELETE", fmt.Sprintf("/api/v1/tokens/%d", tok.ID), s[who], nil, nil))
 				continue
@@ -138,11 +138,11 @@ func TestCapabilitiesMatchAuthorization(t *testing.T) {
 		// alice's own row too: removing a member is an admin action, leaving is separate.
 		for _, who := range actors {
 			var ms []apitypes.NamespaceMember
-			e.must(e.call("GET", apitypes.MembershipsPath+"?namespace=fakeforge/acme", s[who], nil, &ms))
+			e.must(e.call("GET", membershipsPath+"?namespace=fakeforge/acme", s[who], nil, &ms))
 			if len(ms) != 1 {
 				t.Fatalf("%s: members %+v", who, ms)
 			}
-			err := e.call("DELETE", apitypes.MemberPath("fakeforge/acme", ms[0].Identity), s[who], nil, nil)
+			err := e.call("DELETE", memberPath("fakeforge/acme", ms[0].Identity), s[who], nil, nil)
 			agree(who, ms[0].Identity+" remove", ms[0].Capabilities.Remove, err)
 			if err == nil { // alice joins again
 				e.enable(s["alice"], "fakeforge/acme")
@@ -152,20 +152,20 @@ func TestCapabilitiesMatchAuthorization(t *testing.T) {
 
 	t.Run("namespace", func(t *testing.T) {
 		// alice leaves: she still owns acme on the forge, so she may disable it without being a member.
-		e.must(e.call("DELETE", apitypes.MembershipPath("fakeforge/acme"), s["alice"], nil, nil))
+		e.must(e.call("DELETE", membershipPath("fakeforge/acme"), s["alice"], nil, nil))
 		for _, who := range actors {
 			var n apitypes.Namespace
-			e.must(e.call("GET", apitypes.NamespacePath("fakeforge/acme", false), s[who], nil, &n))
+			e.must(e.call("GET", namespacePath("fakeforge/acme", false), s[who], nil, &n))
 			var list []apitypes.Namespace
 			e.must(e.call("GET", apitypes.NamespacesPath+"?q=acme", s[who], nil, &list))
 			if len(list) != 1 || list[0].Capabilities != n.Capabilities {
 				t.Errorf("%s: list row %+v, single namespace %+v", who, list, n.Capabilities)
 			}
-			err := e.call("DELETE", apitypes.NamespacePath("fakeforge/acme", false), s[who], nil, nil)
+			err := e.call("DELETE", namespacePath("fakeforge/acme", false), s[who], nil, nil)
 			agree(who, "namespace delete", n.Capabilities.Delete, err)
 			if err == nil { // enable it again, without alice as a member
 				e.enable(s["alice"], "fakeforge/acme")
-				e.must(e.call("DELETE", apitypes.MembershipPath("fakeforge/acme"), s["alice"], nil, nil))
+				e.must(e.call("DELETE", membershipPath("fakeforge/acme"), s["alice"], nil, nil))
 			}
 		}
 	})
@@ -178,10 +178,10 @@ func TestCapabilitiesMatchAuthorization(t *testing.T) {
 				continue
 			}
 			for _, u := range us {
-				agree(who, u.Name+" update", u.Capabilities.Update, e.call("PATCH", apitypes.UserPath(u.ID), s[who], apitypes.UserPatch{Name: &u.Name}, nil))
+				agree(who, u.Name+" update", u.Capabilities.Update, e.call("PATCH", userPath(u.ID), s[who], apitypes.UserPatch{Name: &u.Name}, nil))
 			}
 			for _, u := range us { // removals last: the sole admin can't go, anyone else can
-				agree(who, u.Name+" delete", u.Capabilities.Delete, nilIfState(e.call("DELETE", apitypes.UserPath(u.ID), s[who], nil, nil)))
+				agree(who, u.Name+" delete", u.Capabilities.Delete, nilIfState(e.call("DELETE", userPath(u.ID), s[who], nil, nil)))
 			}
 		}
 	})
@@ -215,23 +215,23 @@ func TestGetNamespace(t *testing.T) {
 	}
 
 	var n apitypes.Namespace
-	e.must(e.call("GET", apitypes.NamespacePath("fakeforge/acme", false), alice, nil, &n))
+	e.must(e.call("GET", namespacePath("fakeforge/acme", false), alice, nil, &n))
 	if n.Namespace != "fakeforge/acme" || n.Kind != "org" || n.MemberCount != 1 || n.EnabledByName != "alice" || !n.Capabilities.Delete {
 		t.Fatalf("namespace %+v", n)
 	}
 	n = apitypes.Namespace{}
-	e.must(e.call("GET", apitypes.NamespacePath("fakeforge/acme/web team/ops", false), dave, nil, &n))
+	e.must(e.call("GET", namespacePath("fakeforge/acme/web team/ops", false), dave, nil, &n))
 	if n.Namespace != "fakeforge/acme/web team/ops" || n.Path != "acme/web team/ops" || n.MemberCount != 0 || !n.Capabilities.Delete {
 		t.Fatalf("nested group %+v", n)
 	}
 	// alice may read it, but she doesn't administer the group on the forge.
 	n = apitypes.Namespace{}
-	e.must(e.call("GET", apitypes.NamespacePath("fakeforge/acme/web team/ops", false), alice, nil, &n))
+	e.must(e.call("GET", namespacePath("fakeforge/acme/web team/ops", false), alice, nil, &n))
 	if n.Capabilities.Delete {
 		t.Fatalf("alice may disable a group she doesn't administer: %+v", n)
 	}
-	e.wantErr(e.call("DELETE", apitypes.NamespacePath("fakeforge/acme/web team/ops", false), alice, nil, nil), 403, "not_namespace_admin")
-	if got := apitypes.NamespacePath("fakeforge/acme/web team/ops", false); got != "/api/v1/namespaces/fakeforge/acme/web%20team/ops" {
+	e.wantErr(e.call("DELETE", namespacePath("fakeforge/acme/web team/ops", false), alice, nil, nil), 403, "not_namespace_admin")
+	if got := namespacePath("fakeforge/acme/web team/ops", false); got != "/api/v1/namespaces/fakeforge/acme/web%20team/ops" {
 		t.Fatalf("path %s", got)
 	}
 	n = apitypes.Namespace{}
@@ -243,9 +243,9 @@ func TestGetNamespace(t *testing.T) {
 	// Every signed-in person may read enabled namespaces; nothing else is found, and only people
 	// with a session can ask.
 	for _, path := range []string{"fakeforge/bob", "fakeforge/acme/web", "nowhere.example/acme"} {
-		e.wantErr(e.call("GET", apitypes.NamespacePath(path, false), alice, nil, nil), 404, "namespace_not_found")
+		e.wantErr(e.call("GET", namespacePath(path, false), alice, nil, nil), 404, "namespace_not_found")
 	}
-	e.wantErr(e.call("GET", apitypes.NamespacePath("fakeforge", false), alice, nil, nil), 400, "invalid_namespace")
-	e.wantErr(e.call("GET", apitypes.NamespacePath("fakeforge/acme", false), "", nil, nil), 401, "unauthenticated")
-	e.wantErr(e.call("GET", apitypes.NamespacePath("fakeforge/acme", false), e.mint("acme/docs", main), nil, nil), 403, "session_required")
+	e.wantErr(e.call("GET", namespacePath("fakeforge", false), alice, nil, nil), 400, "invalid_namespace")
+	e.wantErr(e.call("GET", namespacePath("fakeforge/acme", false), "", nil, nil), 401, "unauthenticated")
+	e.wantErr(e.call("GET", namespacePath("fakeforge/acme", false), e.mint("acme/docs", main), nil, nil), 403, "session_required")
 }
