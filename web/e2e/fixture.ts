@@ -38,7 +38,7 @@ export const test = base.extend<{ mode: string; server: Server }>({
       args: ['--no-proxy-server', '--host-resolver-rules=MAP docs.example.org 127.0.0.1:' + new URL(server.url).port],
     });
     try {
-      const context = await browser.newContext({ reducedMotion: 'reduce' });
+      const context = await browser.newContext({ reducedMotion: 'reduce', timezoneId: 'UTC' });
       const page = await context.newPage();
       page.setDefaultTimeout(7500);
       const issues: string[] = [];

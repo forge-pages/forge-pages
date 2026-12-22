@@ -25,6 +25,15 @@ async function choose(page: Page, label: string, option: string) {
   await page.getByRole('option', { name: option, exact: true }).click();
   await expect(page.getByRole('listbox')).toHaveCount(0);
 }
+// The account menu at the bottom of the navigation holds the account pages, the appearance and Sign out.
+async function accountMenu(page: Page, role: 'menuitem' | 'menuitemradio', name: string) {
+  await page.getByRole('button', { name: /Account menu/ }).click();
+  await page.getByRole(role, { name, exact: true }).click();
+}
+async function createInvite(page: Page) {
+  await page.getByRole('button', { name: 'Create invite' }).first().click();
+  await page.getByRole('dialog', { name: 'Create an invite' }).getByRole('button', { name: 'Create invite' }).click();
+}
 async function check(page: Page, info: TestInfo, name: string) {
   // Never capture one-time credentials; only screens without secrets are compared.
   await expect(page.getByRole('dialog', { name: 'Save your credentials' })).toHaveCount(0);
@@ -58,7 +67,7 @@ for (const { name, mobile, scheme } of variants)
   test(name, async ({ page, server }, info) => {
     await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1400, height: 950 });
     await page.emulateMedia({ colorScheme: scheme });
-    // Use real responses, stabilizing only display metadata with random fixture ports.
+    // Use real responses, stabilizing only random fixture ports and times.
     await page.route('**/api/v1/server', async (route) => {
       const response = await route.fetch();
       await route.fulfill({
@@ -71,6 +80,15 @@ for (const { name, mobile, scheme } of variants)
       const project = await response.json();
       await route.fulfill({ response, json: { ...project, url: project.url.replace(/:\d+/, ':8080') } });
     });
+    await page.route(
+      (url) => url.pathname === '/api/v1/users',
+      async (route) => {
+        const response = await route.fetch();
+        const users = await response.json();
+        for (const user of users.items) user.created_at = '2026-01-01T12:00:00Z';
+        await route.fulfill({ response, json: users });
+      },
+    );
     await page.goto(server.url + '/account/sessions');
     await expect(page.getByText('This instance is unclaimed.', { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue with fakeforge' })).toBeVisible();
@@ -90,12 +108,15 @@ for (const { name, mobile, scheme } of variants)
     const enable = page.getByRole('button', { name: 'Enable namespace' }).first();
     await expect(enable).toBeVisible();
     await enable.click();
-    await page.getByRole('button', { name: 'Confirm' }).click();
+    await page
+      .getByRole('dialog', { name: /^Enable fakeforge\/acme/ })
+      .getByRole('button', { name: 'Enable' })
+      .click();
     await expect(page.getByRole('button', { name: 'Choose' }).first()).toBeVisible();
     await page.getByLabel('Repository', { exact: true }).fill('fakeforge/acme/docs');
     await dismissToasts(page);
-    await choose(page, 'Production policy', 'Password · set or rotate');
-    await choose(page, 'Preview default policy', 'Password · set or rotate');
+    await choose(page, 'Production access', 'Password');
+    await choose(page, 'Preview access', 'Password');
     await page.getByRole('button', { name: 'Register project' }).click();
     await expect(page.getByRole('alertdialog', { name: 'Register fakeforge/acme/docs?' })).toBeVisible();
     await check(page, info, 'confirm');
@@ -107,26 +128,26 @@ for (const { name, mobile, scheme } of variants)
     await check(page, info, 'overview');
     await page.goto(server.url + '/projects/docs/settings');
     await expect(page.getByText('Project settings')).toBeVisible();
-    await expect(page.getByText('Only one administrator remains.', { exact: false })).toBeVisible();
     await check(page, info, 'settings');
     await page.goto(server.url + '/admin/accounts');
     await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible();
     await expect(page.getByRole('row').filter({ hasText: 'fakeforge/alice' })).toContainText('admin');
-    await expect(page.getByText('Only one administrator remains.', { exact: false })).toBeVisible();
+    await expect(page.getByText('This server has one admin.', { exact: false })).toBeVisible();
     await check(page, info, 'admin');
     // The explicit choice overrides the system scheme and survives a reload.
     const other = scheme === 'light' ? 'dark' : 'light';
     if (mobile) await page.getByLabel('Toggle navigation').click();
-    await choose(page, 'Appearance', other === 'dark' ? 'Dark' : 'Light');
+    await accountMenu(page, 'menuitemradio', other === 'dark' ? 'Dark' : 'Light');
+    await expect(page.locator('html')).toHaveClass(other === 'dark' ? /dark/ : /^(?!.*dark)/);
     await page.reload();
     await expect(page.locator('html')).toHaveClass(other === 'dark' ? /dark/ : /^(?!.*dark)/);
     if (mobile) await page.getByLabel('Toggle navigation').click();
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await accountMenu(page, 'menuitem', 'Sign out');
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
-test('scrubs malformed invitations', async ({ page, server }) => {
+test('scrubs malformed invites', async ({ page, server }) => {
   await page.goto(server.url + '/login#invite=%3Cbad%3E');
-  await expect(page.getByText('Invalid invitation.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Invalid invite.', { exact: false })).toBeVisible();
   await expect(page).toHaveURL(server.url + '/login');
 });
 test('owner selection, deployments, rollback, PR override, token replacement and deletion', async ({
@@ -142,10 +163,11 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   };
   await visit('/namespaces');
   await login(page);
-  await page.getByPlaceholder('host/owner or host/group/subgroup').fill('fakeforge/acme');
-  await expect(page.getByRole('combobox', { name: 'Owner identity' })).toHaveText('fakeforge/alice');
-  await button('Enable or join').click();
-  await confirm();
+  await button('Enable or join').first().click();
+  const join = page.getByRole('dialog', { name: 'Enable or join a namespace' });
+  await join.getByLabel('Namespace', { exact: true }).fill('fakeforge/acme');
+  await expect(join).toContainText('Joining as fakeforge/alice');
+  await join.getByRole('button', { name: 'Enable or join' }).click();
   await expect(page.getByText('View projects')).toBeVisible();
   const member = page.getByRole('row').filter({ hasText: 'fakeforge/alice' });
   await expect(member).toBeVisible();
@@ -154,16 +176,17 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await confirm();
   await expect(member).toHaveCount(0);
   await expect(button('Leave')).toHaveCount(0);
-  await button('Enable or join').click();
-  await confirm();
+  await button('Join').click();
+  await page.getByRole('dialog', { name: 'Join fakeforge/acme?' }).getByRole('button', { name: 'Join' }).click();
   await expect(member).toBeVisible();
+  await expect(button('Leave')).toBeVisible();
   await server.command('deploy');
   await visit('/projects/docs/deployments');
   await button('Roll back').first().click();
-  await expect(page.getByRole('alertdialog', { name: 'Roll back docs production?' })).toContainText('target #');
-  const target = (await page.getByRole('alertdialog').textContent())!.match(/target #(\d+)/)![1];
+  await expect(page.getByRole('alertdialog', { name: 'Roll back docs production?' })).toContainText('will serve #');
+  const target = (await page.getByRole('alertdialog').textContent())!.match(/will serve #(\d+)/)![1];
   await confirm();
-  await expect(toasts(page)).toContainText('Saved');
+  await expect(toasts(page)).toContainText('Production serves #' + target);
   // Production now serves the chosen deployment.
   await visit('/projects/docs');
   const production = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Production' }) });
@@ -171,15 +194,17 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await page.goto(server.site);
   await expect(page.locator('body')).toContainText('first');
   await visit('/projects/docs/previews');
+  await button('Set access for a PR').click();
   await page.getByLabel('PR or MR number').fill('9');
-  await choose(page, 'Preview override policy', 'Private · repository readers');
+  await choose(page, 'Preview access', 'Private');
   await button('Update access').click();
   await confirm();
-  await expect(page.getByText('Pending PR 9')).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'PR 9' })).toContainText('Not deployed yet');
   await button('Delete').first().click();
   await confirm();
   await expect(page.getByRole('link', { name: 'PR 3', exact: true })).toHaveCount(0);
   await visit('/projects/docs/tokens');
+  await button('New token').click();
   await page.getByLabel('Description').fill('Pipeline');
   await page.getByLabel('Restrict to PR').fill('9');
   await button('Create token').click();
@@ -193,7 +218,7 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await expect(button('Revoke')).toHaveCount(1);
   await visit('/projects/docs/settings');
   await page.getByLabel('Production branch').fill('release');
-  await choose(page, 'Production policy', 'Password · set or rotate');
+  await choose(page, 'Production access', 'Password');
   // The Spartan checkbox renders its new state on the next change detection, so assert rather than uncheck().
   await page.getByLabel('Generate password').click();
   await expect(page.getByLabel('Generate password')).not.toBeChecked();
@@ -203,14 +228,17 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await page.getByLabel('Repeat password').fill('manual test password');
   await button('Save settings').click();
   await confirm();
-  await expect(page.getByText('Configured password', { exact: false })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Production access' })).toHaveText('Password');
+  await expect(page.getByLabel('Set a new password')).not.toBeChecked();
+  // Nothing left to save.
+  await expect(button('Save settings')).toBeDisabled();
   await expect(page.getByLabel('Production branch')).toHaveValue('release');
   await page.goto(server.site);
   await page.locator('input[type=password]').fill('manual test password');
   await button('Continue').click();
   await expect(page.locator('body')).toContainText('first');
   await visit('/projects/docs/settings');
-  await choose(page, 'Production policy', 'Password · set or rotate');
+  await page.getByLabel('Set a new password').click();
   await button('Save settings').click();
   await confirm();
   await done();
@@ -235,7 +263,7 @@ test('administrator creates and revokes an invite, signs out other clients and e
 }) => {
   await page.goto(server.url + '/admin/invites');
   await login(page);
-  await page.getByRole('button', { name: 'Create invite' }).click();
+  await createInvite(page);
   const dialog = page.getByRole('dialog', { name: 'Save your credentials' });
   await expect(dialog.getByText('Browser link')).toBeVisible();
   // Only the acknowledgement closes the credentials, even after repeated Escape presses or outside clicks.
@@ -307,7 +335,7 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await member.getByText('bob').first().click();
     await expect(member.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await page.goto(server.url + '/admin/invites');
-    await page.getByRole('button', { name: 'Create invite' }).click();
+    await createInvite(page);
     const dialog = page.getByRole('dialog', { name: 'Save your credentials' });
     await dialog.getByRole('button', { name: 'Reveal' }).last().click();
     await expect(dialog.getByLabel('Browser link')).toHaveAttribute('type', 'text');
@@ -325,8 +353,10 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await page.goto(server.url + '/admin/accounts');
     const account = page.locator('tbody tr:not([data-detail])').filter({ hasText: 'fakeforge/bob' });
     const role = account.getByRole('cell').nth(1);
-    // Rename edits inline in the row; the button follows the field while typing.
-    await account.getByRole('button', { name: 'Rename' }).click();
+    // Actions live in a row menu; Rename edits inline, and its button follows the field while typing.
+    const menu = page.getByRole('menu');
+    await account.getByRole('button', { name: 'Actions for bob' }).click();
+    await menu.getByRole('menuitem', { name: 'Rename' }).click();
     await account.getByLabel('Account name').fill('');
     await expect(account.getByRole('button', { name: 'Save name' })).toBeDisabled();
     await account.getByLabel('Account name').fill('robert');
@@ -334,16 +364,15 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await account.getByRole('button', { name: 'Save name' }).click();
     await expect(account.getByRole('cell').first()).toContainText(/robert\s*#2/);
     await expect(role).toHaveText('member');
-    // Secondary account actions live in a row menu: keyboard opens it on the first item, Escape returns focus.
-    const more = account.getByRole('button', { name: 'More actions for robert' });
-    const menu = page.getByRole('menu');
+    // The keyboard opens the menu on the first item, and Escape returns focus.
+    const more = account.getByRole('button', { name: 'Actions for robert' });
     await more.focus();
     await page.keyboard.press('Enter');
     await expect(menu.getByRole('menuitem').first()).toBeFocused();
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expectAccessible(page);
     await page.keyboard.press('ArrowDown');
-    await expect(menu.getByRole('menuitem', { name: 'Revoke all sessions' })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: 'Promote to admin' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(more).toBeFocused();
@@ -362,7 +391,7 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await more.click();
     await menu.getByRole('menuitem', { name: 'Revoke all sessions' }).click();
     await page.getByRole('button', { name: 'Confirm' }).click();
-    await expect(toasts(page)).toContainText('Saved');
+    await expect(toasts(page)).toContainText('Signed out robert.');
     await member.reload();
     await expect(member.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await member.getByRole('button', { name: 'Continue with fakeforge' }).click();
@@ -391,6 +420,10 @@ test('interleaved viewer and dashboard cookies remain independent', async ({ pag
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('button', { name: 'Unlink' })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Unlink' })).toBeDisabled();
+  // Linking that fails returns here and says why.
+  await page.goto(server.url + '/login?error=The%20identity%20is%20already%20linked.');
+  await expect(page).toHaveURL(/\/account\/identities\?error=/);
+  await expect(page.getByRole('alert').filter({ hasText: 'The identity is already linked.' })).toBeVisible();
   await page.goto(server.url + '/auth/viewer/logout');
   await page.getByText('Sign out everywhere').click();
   await page.goto(server.url + '/account');
@@ -406,6 +439,8 @@ test.describe('DNS', () => {
     await page.goto(server.url + '/projects/docs/domains');
     await login(page);
     await expect(page.getByText('Awaiting verification', { exact: false })).toHaveCount(2);
+    // A certificate can only be requested once the name points here.
+    await expect(page.getByRole('button', { name: 'Retry TLS' })).toHaveCount(0);
     await server.command('verify');
     const primary = page.locator('section').filter({ hasText: 'docs.example.org' });
     await primary.getByRole('button', { name: 'Recheck DNS' }).click();
@@ -462,7 +497,7 @@ test('keyboard-only navigation, dialog focus, breadcrumbs, titles, reduced motio
   await page.keyboard.press('Tab');
   await expect(confirm.getByRole('button', { name: 'Confirm' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(toasts(page)).toContainText('Saved');
+  await expect(toasts(page)).toContainText('Signed out everywhere else.');
   await expect(others).toBeFocused();
 
   // Motion is removed when the system asks for reduced motion.
@@ -543,8 +578,7 @@ test('list page, filters and sort live in the URL and survive login, reload and 
   await expect(page).toHaveURL(server.url + '/projects?q=site&page=2&sort=name&order=desc');
   await expect(page.getByText('21–40 of 45')).toBeVisible();
   await expect(page.getByLabel('Search', { exact: true })).toHaveValue('site');
-  await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText('Sort by name');
-  await expect(page.getByRole('combobox', { name: 'Order' })).toHaveText('Descending');
+  await expect(page.getByRole('columnheader', { name: 'Project' })).toHaveAttribute('aria-sort', 'descending');
   expect(Object.fromEntries(requests.at(-1)!)).toMatchObject({ q: 'site', page: '2', sort: 'name', order: 'desc' });
 
   await page.getByRole('link', { name: 'Go to next page' }).click();
@@ -610,7 +644,7 @@ test('managed certificate inventory, hostname detail and retry', async ({ page, 
   await expect(page).toHaveURL(server.url + '/admin/tls/docs.example.org');
   await expect(page.getByRole('link', { name: 'other.example.org' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Retry TLS' }).click();
-  await expect(toasts(page)).toContainText('Saved');
+  await expect(toasts(page)).toContainText('Retrying the certificate for docs.example.org.');
   expect(retried).toEqual([{ hostname: 'docs.example.org' }]);
 });
 
@@ -638,9 +672,20 @@ test.describe('variety', () => {
     await expect(page).toHaveURL(server.url + '/projects?q=demo&page=3');
     await expect(page.getByText('51–60 of 60')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Go to next page' })).toHaveCount(0);
-    await choose(page, 'Sort by', 'Sort by name');
-    await choose(page, 'Order', 'Ascending');
+    // A header sorts one way, then the other, then returns to the default order.
+    const project = page.getByRole('columnheader', { name: 'Project' });
+    await project.getByRole('button').click();
+    await expect(project).toHaveAttribute('aria-sort', 'ascending');
     await expect(page.locator('tbody tr a').first()).toHaveText('demo-001');
+    await project.getByRole('button').click();
+    await expect(project).toHaveAttribute('aria-sort', 'descending');
+    await expect(page.locator('tbody tr a').first()).toHaveText('demo-060');
+    await project.getByRole('button').click();
+    await expect(page).toHaveURL(server.url + '/projects?q=demo');
+    // Typing searches after a pause, without a button.
+    await page.getByLabel('Search', { exact: true }).fill('demo-04');
+    await expect(page).toHaveURL(server.url + '/projects?q=demo-04');
+    await expect(page.locator('tbody tr')).toHaveCount(10);
 
     // Certificates needing attention come first by default: failed, pending, renewal errors, then healthy ones.
     await page.goto(server.url + '/admin/tls');
@@ -650,10 +695,8 @@ test.describe('variety', () => {
     await expect(failed).toContainText('Preview wildcard');
     await expect(page.getByRole('row').filter({ hasText: 'www.spa.example' })).toContainText('rate limited');
     await expect(page.getByRole('row').last()).toContainText('Server certificate');
-    await choose(page, 'Sort by', 'Sort by project');
+    await page.getByRole('columnheader', { name: 'Project' }).getByRole('button').click();
     await expect(page).toHaveURL(/sort=project/);
-    await choose(page, 'Sort by', 'Sort by kind');
-    await expect(page).toHaveURL(/sort=kind/);
     await expectAccessible(page);
     await failed.getByRole('link', { name: 'docs', exact: true }).click();
     await expect(page).toHaveURL(server.url + '/projects/docs/domains');
@@ -674,9 +717,9 @@ test.describe('variety', () => {
     await page.getByRole('link', { name: 'gitlab.example/acme/web team/ops', exact: true }).click();
     await expect(page).toHaveURL(server.url + '/namespaces/gitlab.example/acme/web%20team/ops');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('gitlab.example/acme/web team/ops');
-    await expect(page.getByText('Orphaned. A verified owner can join.')).toBeVisible();
+    await expect(page.getByText('Nobody vouches for this namespace any more.', { exact: false })).toBeVisible();
     // Disabling a group affects its nested projects; only an administrator sees them.
-    const affected = page.locator('section').filter({ hasText: 'Disable namespace' });
+    const affected = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Danger zone' }) });
     await affected.getByText(/affected projects?, including nested groups/).click();
     await expect(affected.getByRole('listitem').filter({ hasText: 'handbook' })).toBeVisible();
     await page.goto(server.url + '/namespaces/gitlab.example/acme/web%20team');
@@ -690,32 +733,32 @@ test.describe('variety', () => {
 
     await page.goto(server.url + '/namespaces/fakeforge/acme');
     const carol = page.getByRole('row').filter({ hasText: 'fakeforge/carol' });
-    await carol.getByRole('button', { name: 'Remove member' }).click();
+    await carol.getByRole('button', { name: 'Remove fakeforge/carol' }).click();
     await page
       .getByRole('alertdialog', { name: 'Remove fakeforge/carol?' })
       .getByRole('button', { name: 'Confirm' })
       .click();
     await expect(carol).toHaveCount(0);
-    await expect(page.locator('dl')).toContainText(/Members\s*1/);
+    await expect(page.locator('tbody tr')).toHaveCount(1);
 
     // A personal namespace can't be left; removing its member disables it.
     await page.goto(server.url + '/namespaces/fakeforge/alice');
     await expect(page.locator('dl')).toContainText(/Kind\s*user/);
     await expect(page.getByRole('button', { name: 'Leave' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Remove member' }).click();
+    await page.getByRole('button', { name: 'Remove fakeforge/alice' }).click();
     await page
       .getByRole('alertdialog', { name: 'Remove fakeforge/alice?' })
       .getByRole('button', { name: 'Confirm' })
       .click();
     await expect(page.getByText('Not enabled or unavailable.', { exact: false })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Disable namespace' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Danger zone' })).toHaveCount(0);
   });
 
   test('offers only what each role may do', async ({ page, server }) => {
     const tabs = page.getByRole('navigation', { name: 'Project sections' }).getByRole('link');
     const accounts = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Accounts' });
     const signOut = async () => {
-      await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await accountMenu(page, 'menuitem', 'Sign out');
       await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     };
     // dave reads the public docs repository.
@@ -757,21 +800,24 @@ test.describe('variety', () => {
     const branch = page.getByLabel('Production branch');
     await expect(branch).toHaveValue('main');
     await branch.fill('half-edited');
-    await choose(page, 'Production policy', 'Public · anyone');
+    // Refreshing the data keeps what was typed.
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.locator('[data-busy=true]')).toHaveCount(0);
+    await expect(branch).toHaveValue('half-edited');
+    await choose(page, 'Production access', 'Public');
     // The same page for another project starts from that project's values.
     await navigate(page, '/projects/spa/settings');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('spa');
     await expect(branch).toHaveValue('main');
-    await expect(page.getByRole('combobox', { name: 'Production policy' })).toHaveText(
-      'Keep default or current policy',
-    );
+    await expect(page.getByRole('combobox', { name: 'Production access' })).toHaveText('Private');
+    await expect(page.getByRole('button', { name: 'Save settings' })).toBeDisabled();
     await branch.fill('bad..branch');
-    await choose(page, 'Production policy', 'Private · repository readers');
+    await choose(page, 'Production access', 'Public');
     await page.getByRole('button', { name: 'Save settings' }).click();
-    await page
-      .getByRole('alertdialog', { name: 'Change protection for spa?' })
-      .getByRole('button', { name: 'Confirm' })
-      .click();
+    // The confirmation names the change.
+    const change = page.getByRole('alertdialog', { name: 'Change access of spa?' });
+    await expect(change).toContainText('Production: private → public.');
+    await change.getByRole('button', { name: 'Confirm' }).click();
     await expect(branch).toHaveAttribute('aria-invalid', 'true');
     await expect(branch).toBeFocused();
     // The message is the control's description, not part of its name.
@@ -789,13 +835,18 @@ test.describe('variety', () => {
     await expect(page.getByRole('button', { name: 'Save settings' })).toBeDisabled();
 
     await page.goto(server.url + '/projects/docs/previews');
-    const number = page.getByLabel('PR or MR number');
-    await number.fill('7');
+    const forPR = page.getByRole('dialog', { name: 'Set access for a PR' });
+    await page.getByRole('button', { name: 'Set access for a PR' }).click();
+    await forPR.getByLabel('PR or MR number').fill('7');
+    await expect(forPR.getByRole('combobox', { name: 'Preview access' })).toHaveText('Password');
+    await expect(forPR.getByRole('button', { name: 'Update access' })).toBeDisabled();
+    await expectAccessible(page);
     await navigate(page, '/projects/spa/previews');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('spa');
-    await expect(number).toHaveValue('');
+    await expect(forPR).toHaveCount(0);
 
     await page.goto(server.url + '/projects/docs/tokens');
+    await page.getByRole('button', { name: 'New token' }).click();
     await page.getByLabel('Description').fill('Release');
     await page.getByLabel('Expiry duration').fill('soon');
     await page.getByRole('button', { name: 'Create token' }).click();
