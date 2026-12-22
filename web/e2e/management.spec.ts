@@ -674,6 +674,38 @@ test.describe('variety', () => {
     await expect(page).toHaveURL(server.url + '/projects?q=demo&page=3');
     await expect(page.getByText('51–60 of 60')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Go to next page' })).toHaveCount(0);
+    // The current page is marked, every nearby page is a link, and the ends are one click away.
+    const pages = page.getByRole('navigation', { name: 'Pages' });
+    await expect(pages.getByRole('link', { name: 'Page 3' })).toHaveAttribute('aria-current', 'page');
+    // The arrow that was used is now disabled, so focus moves to the current page.
+    await expect(pages.getByRole('link', { name: 'Page 3' })).toBeFocused();
+    await expect(pages.getByRole('button', { name: 'Go to last page' })).toBeDisabled();
+    await pages.getByRole('link', { name: 'Go to first page' }).click();
+    await expect(page).toHaveURL(server.url + '/projects?q=demo');
+    await pages.getByRole('link', { name: 'Page 2' }).click();
+    await expect(page.getByText('26–50 of 60')).toBeVisible();
+    // Another page size keeps the first visible row on screen and survives a reload.
+    await choose(page, 'Rows per page', '10 per page');
+    await expect(page.getByText('21–30 of 60')).toBeVisible();
+    await expect(page).toHaveURL(server.url + '/projects?q=demo&page=3&page_size=10');
+    await page.reload();
+    await expect(page.locator('tbody tr')).toHaveCount(10);
+    await pages.getByRole('link', { name: 'Go to last page' }).click();
+    await expect(page.getByText('51–60 of 60')).toBeVisible();
+    await choose(page, 'Rows per page', '100 per page');
+    await expect(page.locator('tbody tr')).toHaveCount(60);
+    await expect(pages).toHaveCount(0);
+    await expectAccessible(page);
+    // Lists inside a page have the same controls, without touching the URL.
+    await page.goto(server.url + '/namespaces/fakeforge/acme');
+    await page.getByRole('button', { name: /affected projects/ }).click();
+    const affected = page.getByRole('navigation', { name: 'Affected project pages' });
+    await affected.getByRole('button', { name: 'Go to last page' }).click();
+    await expect(affected.getByRole('button', { name: 'Page 3' })).toHaveAttribute('aria-current', 'page');
+    await choose(page, 'Rows per page', '50 per page');
+    await expect(affected.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(server.url + '/namespaces/fakeforge/acme');
+    await page.goto(server.url + '/projects?q=demo');
     // A header sorts one way, then the other, then returns to the default order.
     const project = page.getByRole('columnheader', { name: 'Project' });
     await project.getByRole('button').click();

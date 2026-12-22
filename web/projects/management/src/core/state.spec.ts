@@ -43,6 +43,8 @@ describe('Management', () => {
       sort: 'name',
       order: 'desc',
     });
+    expect(normalize({ page_size: '50' }, []).page_size).toBe(50);
+    expect(normalize({ page_size: '1000' }, []).page_size).toBeUndefined();
   });
   it('reads only supported filters from the URL', () => {
     const filters = { forge: text, access: oneOf('public', 'private'), eligible: flag };

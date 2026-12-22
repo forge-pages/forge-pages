@@ -10,17 +10,32 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideArrowDown, lucideArrowUp, lucideChevronsUpDown, lucideSearch } from '@ng-icons/lucide';
+import {
+  lucideArrowDown,
+  lucideArrowUp,
+  lucideChevronLeft,
+  lucideChevronRight,
+  lucideChevronsLeft,
+  lucideChevronsRight,
+  lucideChevronsUpDown,
+  lucideSearch,
+} from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
-import { HlmPaginationImports } from '@spartan-ng/helm/pagination';
+import { HlmPaginationImports, keepPaginationFocus } from '@spartan-ng/helm/pagination';
+import { Select } from './select';
 import { message } from './state';
 import { Alert, Empty, Loading } from './ui';
 
-type Page = { page: number; page_size: number; total: number };
+export type Paging = { page: number; page_size?: number };
+type Page = Required<Paging> & { total: number };
+const pageSizes = [10, 25, 50, 100];
+// More rows than a page has by default. A larger page size must not hide the control that reduces it again.
+const long = (page: Page) => page.total > Math.min(page.page_size, 25);
 // Reads one filter from the URL; undefined when it is absent or not supported.
 type Filter<T> = (raw: string) => T | undefined;
 type Filters = Record<string, Filter<unknown>>;
@@ -42,6 +57,7 @@ export function normalize<S extends string, F extends Filters = Record<never, ne
   const read = (key: string, filter: Filter<unknown>) => (typeof raw[key] === 'string' ? filter(raw[key]) : undefined);
   return {
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    page_size: pageSizes.find((n) => String(n) === raw['page_size']),
     q: read('q', text) as string | undefined,
     sort: sorts.find((s) => s === raw['sort']),
     order,
@@ -49,7 +65,7 @@ export function normalize<S extends string, F extends Filters = Record<never, ne
   };
 }
 
-// A list whose page, search, sort and filters live in the URL. `query` is what the API gets.
+// A list whose page, page size, search, sort and filters live in the URL. `query` is what the API gets.
 export function listing<const S extends string, F extends Filters = Record<never, never>>(
   sorts: readonly S[],
   filters = {} as F,
@@ -77,6 +93,7 @@ export function listing<const S extends string, F extends Filters = Record<never
     filtered,
     change: (key: 'page' | 'q' | (keyof F & string), value: string | number, replaceUrl = false) =>
       update({ [key]: value || null }, replaceUrl),
+    paginate: ({ page, page_size }: Paging) => update({ page: page > 1 ? page : null, page_size: page_size ?? null }),
     // Numbers and dates start with the highest or latest; a third click returns to the default order.
     toggleSort(key: string) {
       const { sort, order } = query();
@@ -86,12 +103,12 @@ export function listing<const S extends string, F extends Filters = Record<never
       else update({ sort: null, order: null });
     },
     clear() {
-      const { sort, order } = query();
-      void router.navigate([], { relativeTo: route, queryParams: { sort, order } });
+      const { sort, order, page_size } = query();
+      void router.navigate([], { relativeTo: route, queryParams: { sort, order, page_size } });
     },
   };
 }
-export type Listing = Pick<ReturnType<typeof listing>, 'filtered' | 'toggleSort' | 'clear'> & {
+export type Listing = Pick<ReturnType<typeof listing>, 'filtered' | 'paginate' | 'toggleSort' | 'clear'> & {
   query: () => { q?: string; sort?: string; order?: 'asc' | 'desc' };
   change: (key: 'page' | 'q', value: string | number, replaceUrl?: boolean) => void;
 };
@@ -128,44 +145,117 @@ export class Sort {
   });
 }
 
-// The visible range and previous/next. Pages live in the URL, or are emitted with `local`.
+// The visible range, the page size and links to the first, previous, nearby, next and last pages. Pages are
+// links that live in the URL, or are emitted with `local`. With `compact`, short lists go without all of it.
 @Component({
   selector: 'fp-pager',
-  imports: [HlmPaginationImports],
-  host: { class: 'flex flex-wrap items-center justify-between gap-2 empty:hidden' },
+  imports: [HlmPaginationImports, HlmButton, NgIcon, NgTemplateOutlet, Select],
+  providers: [provideIcons({ lucideChevronsLeft, lucideChevronLeft, lucideChevronRight, lucideChevronsRight })],
+  host: { class: '@container block empty:hidden' },
   template: `
-    @if (data(); as d) {
-      <p class="text-muted-foreground text-xs tabular-nums">
-        {{ 1 + (d.page - 1) * d.page_size }}–{{ min(d.page * d.page_size, d.total) }} of {{ d.total }}
-      </p>
-      @if (d.page > 1 || d.total > d.page_size) {
-        <nav hlmPagination class="mx-0 w-auto" [attr.aria-label]="label()">
-          <ul hlmPaginationContent>
-            @if (d.page > 1) {
-              <li hlmPaginationItem>
-                @if (local()) {
-                  <hlm-pagination-previous (click)="pick.emit(d.page - 1)" />
-                } @else {
-                  <hlm-pagination-previous
-                    [link]="[]"
-                    [queryParams]="{ page: d.page > 2 ? d.page - 1 : null }"
-                    queryParamsHandling="merge"
-                  />
-                }
-              </li>
-            }
-            @if (d.page * d.page_size < d.total) {
-              <li hlmPaginationItem>
-                @if (local()) {
-                  <hlm-pagination-next (click)="pick.emit(d.page + 1)" />
-                } @else {
-                  <hlm-pagination-next [link]="[]" [queryParams]="{ page: d.page + 1 }" queryParamsHandling="merge" />
-                }
-              </li>
-            }
-          </ul>
-        </nav>
-      }
+    @if (shown(); as d) {
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div class="flex grow items-center justify-between gap-3 @lg:justify-start">
+          <p class="text-muted-foreground text-xs tabular-nums">
+            {{ 1 + (d.page - 1) * d.page_size }}–{{ min(d.page * d.page_size, d.total) }} of {{ d.total }}
+          </p>
+          @if (d.total > sizes[0]) {
+            <fp-select
+              class="w-32"
+              label="Rows per page"
+              hideLabel
+              [options]="options"
+              [value]="'' + d.page_size"
+              (valueChange)="resize(+$event)"
+            />
+          }
+        </div>
+        @if (last() > 1) {
+          <nav hlmPagination class="mx-0 w-auto @max-lg:grow" [aria-label]="label()">
+            <ul hlmPaginationContent>
+              <ng-container *ngTemplateOutlet="step; context: { to: 1, label: 'first', icon: 'lucideChevronsLeft' }" />
+              <ng-container
+                *ngTemplateOutlet="
+                  step;
+                  context: { to: max(1, d.page - 1), label: 'previous', icon: 'lucideChevronLeft' }
+                "
+              />
+              @for (p of pages(); track p) {
+                <li hlmPaginationItem [class]="near(p, d.page) ? '' : '@max-xs:hidden'">
+                  @if (local()) {
+                    <button
+                      type="button"
+                      hlmPaginationLink
+                      class="tabular-nums"
+                      [isActive]="p === d.page"
+                      [attr.aria-label]="'Page ' + p"
+                      (click)="pick.emit({ page: p, page_size: d.page_size })"
+                    >
+                      {{ p }}
+                    </button>
+                  } @else {
+                    <a
+                      hlmPaginationLink
+                      class="tabular-nums"
+                      [isActive]="p === d.page"
+                      [attr.aria-label]="'Page ' + p"
+                      [link]="[]"
+                      [queryParams]="{ page: p > 1 ? p : null }"
+                      queryParamsHandling="merge"
+                      >{{ p }}</a
+                    >
+                  }
+                </li>
+              }
+              <ng-container
+                *ngTemplateOutlet="
+                  step;
+                  context: { to: min(last(), d.page + 1), label: 'next', icon: 'lucideChevronRight' }
+                "
+              />
+              <ng-container
+                *ngTemplateOutlet="step; context: { to: last(), label: 'last', icon: 'lucideChevronsRight' }"
+              />
+            </ul>
+          </nav>
+        }
+      </div>
+      <!-- At either end the arrows stay in place, disabled, so the others don't move under the pointer. -->
+      <ng-template #step let-to="to" let-label="label" let-icon="icon">
+        <li hlmPaginationItem>
+          @if (to === d.page) {
+            <button
+              type="button"
+              hlmBtn
+              variant="ghost"
+              size="icon"
+              disabled
+              [attr.aria-label]="'Go to ' + label + ' page'"
+            >
+              <ng-icon [name]="icon" aria-hidden="true" />
+            </button>
+          } @else if (local()) {
+            <button
+              type="button"
+              hlmPaginationLink
+              [attr.aria-label]="'Go to ' + label + ' page'"
+              (click)="pick.emit({ page: to, page_size: d.page_size })"
+            >
+              <ng-icon [name]="icon" aria-hidden="true" />
+            </button>
+          } @else {
+            <a
+              hlmPaginationLink
+              [attr.aria-label]="'Go to ' + label + ' page'"
+              [link]="[]"
+              [queryParams]="{ page: to > 1 ? to : null }"
+              queryParamsHandling="merge"
+            >
+              <ng-icon [name]="icon" aria-hidden="true" />
+            </a>
+          }
+        </li>
+      </ng-template>
     }
   `,
 })
@@ -173,8 +263,39 @@ export class Pager {
   readonly data = input<Page>();
   readonly label = input('Pages');
   readonly local = input(false, { transform: booleanAttribute });
-  readonly pick = output<number>();
+  readonly compact = input(false, { transform: booleanAttribute });
+  readonly pick = output<Paging>();
+  readonly shown = computed(() => {
+    const d = this.data();
+    return d && (!this.compact() || long(d)) ? d : undefined;
+  });
+  readonly last = computed(() => {
+    const d = this.data();
+    return d ? Math.max(1, Math.ceil(d.total / d.page_size)) : 1;
+  });
+  // Up to five pages around the current one. The arrows lead to the first and last.
+  readonly pages = computed(() => {
+    const count = Math.min(5, this.last());
+    const first = Math.max(1, Math.min((this.data()?.page ?? 1) - 2, this.last() - count + 1));
+    return Array.from({ length: count }, (_, i) => first + i);
+  });
+  readonly sizes = pageSizes;
+  readonly options = pageSizes.map((n) => ({ value: '' + n, label: n + ' per page' }));
   readonly min = Math.min;
+  readonly max = Math.max;
+  constructor() {
+    keepPaginationFocus(this.pages);
+  }
+  // The narrowest screens only have room for the pages next to the current one.
+  near(page: number, current: number) {
+    return Math.abs(page - current) < 2;
+  }
+  // Keeps the first visible row on screen.
+  resize(page_size: number) {
+    const d = this.data();
+    if (d && page_size && page_size !== d.page_size)
+      this.pick.emit({ page: Math.floor(((d.page - 1) * d.page_size) / page_size) + 1, page_size });
+  }
 }
 
 // Data table frame (SimUI data table): a toolbar with search, the page's own filters and its main action, the
@@ -214,8 +335,8 @@ export class Pager {
       } @else {
         <ng-content />
       }
-      @if (data.total > (compact() ? data.page_size : 0)) {
-        <fp-pager [data]="data" />
+      @if (data.total) {
+        <fp-pager [data]="data" [compact]="compact()" (pick)="list().paginate($event)" />
       }
     } @else {
       <fp-loading />
@@ -231,7 +352,7 @@ export class List {
   readonly search = viewChild<ElementRef<HTMLInputElement>>('search');
   readonly searchable = computed(() => {
     const page = this.page();
-    return !this.compact() || this.list().filtered() || (!!page && page.total > page.page_size);
+    return !this.compact() || this.list().filtered() || (!!page && long(page));
   });
   readonly message = message;
   private timer?: ReturnType<typeof setTimeout>;

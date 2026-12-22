@@ -49,7 +49,10 @@ export class Register {
   readonly list = listing(['repo'], { forge: text, namespace: text, eligible: flag });
   readonly repos = this.s.query(
     () => ['repos', this.list.query()],
-    () => this.s.api.get('/api/v1/repositories', { params: { query: { ...this.list.query(), page_size: 10 } } }),
+    () =>
+      this.s.api.get('/api/v1/repositories', {
+        params: { query: { ...this.list.query(), page_size: this.list.query().page_size ?? 10 } },
+      }),
   );
   readonly model = signal({ repo: '', name: '', branch: 'main' });
   readonly fields = form(this.model, (p) => {

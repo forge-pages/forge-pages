@@ -18,7 +18,7 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { Wire } from '@shared/api/client';
 import { applyServerErrors, Fields, fieldId } from '../core/forms';
-import { listing, ListImports, Pager } from '../core/list';
+import { listing, ListImports, Pager, type Paging } from '../core/list';
 import { State, message } from '../core/state';
 import { Alert, PageHeader, Status, initials } from '../core/ui';
 
@@ -186,7 +186,7 @@ class Rename {
                           <button
                             hlmDropdownMenuItem
                             variant="destructive"
-                            (triggered)="page.set(1); review.set(review() === a.id ? 0 : a.id)"
+                            (triggered)="page.set({ page: 1 }); review.set(review() === a.id ? 0 : a.id)"
                           >
                             <ng-icon name="lucideUserMinus" aria-hidden="true" />
                             {{ review() === a.id ? 'Hide removal review' : 'Review removal' }}
@@ -217,14 +217,16 @@ class Rename {
                             <li>No other resources are affected.</li>
                           }
                         </ul>
-                        <div class="flex flex-wrap items-center gap-2">
-                          @if (result.total > result.page_size) {
-                            <fp-pager local label="Removal impact pages" [data]="result" (pick)="page.set($event)" />
-                          }
-                          <button hlmBtn variant="destructive" size="sm" class="ms-auto" (click)="remove(a)">
-                            Remove account
-                          </button>
-                        </div>
+                        <fp-pager
+                          local
+                          compact
+                          label="Removal impact pages"
+                          [data]="result"
+                          (pick)="page.set($event)"
+                        />
+                        <button hlmBtn variant="destructive" size="sm" class="justify-self-end" (click)="remove(a)">
+                          Remove account
+                        </button>
                       }
                     </div>
                   </td>
@@ -247,13 +249,13 @@ export class Accounts {
     () => this.s.api.get('/api/v1/users', { params: { query: this.list.query() } }),
   );
   readonly review = signal(0);
-  readonly page = signal(1);
+  readonly page = signal<Paging>({ page: 1 });
   readonly message = message;
   readonly impact = this.s.query(
     () => ['impact', this.review(), this.page()],
     () =>
       this.s.api.get('/api/v1/users/{id}/impact', {
-        params: { path: { id: this.review() }, query: { page: this.page() } },
+        params: { path: { id: this.review() }, query: this.page() },
       }),
     () => !!this.review(),
   );

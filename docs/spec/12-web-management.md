@@ -34,7 +34,7 @@ Use English and [glossary](../../GLOSSARY.md) terminology. Target WCAG 2.2 AA wi
 
 ## 12.3 Registration and projects
 
-List the project name, forge/repository, active production or no deployment, effective access, preview count, update time and actionable warnings. Link the name to the overview and provide a separate open-site action. Search and sort on the server. Filter by forge, namespace and access. Search while typing. Preserve page, filters and sort in the URL. No separate statistics dashboard.
+List the project name, forge/repository, active production or no deployment, effective access, preview count, update time and actionable warnings. Link the name to the overview and provide a separate open-site action. Search and sort on the server. Filter by forge, namespace and access. Search while typing. Preserve page, page size, filters and sort in the URL. Every paginated list links to the first, previous, nearby, next and last pages and offers 10, 25, 50 or 100 rows per page. No separate statistics dashboard.
 
 In the dashboard and TUI, search repositories across linked identities or enter `<host>/<owner>/<repo>`. Offer forge, namespace and eligible-only filters. Show available repositories and safe reasons for ineligibility, including visible existing projects, missing administration rights or disabled namespaces. For an eligible owner offer inline enablement with a separate confirmation explaining deployment rights for the namespace. Preserve form state. Never reveal hidden projects.
 

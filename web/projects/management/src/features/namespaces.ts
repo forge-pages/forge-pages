@@ -8,7 +8,7 @@ import { HlmCollapsibleImports } from '@spartan-ng/helm/collapsible';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideArrowRight, lucideChevronRight, lucidePlus } from '@ng-icons/lucide';
-import { listing, ListImports, Pager } from '../core/list';
+import { listing, ListImports, Pager, type Paging } from '../core/list';
 import { State, message } from '../core/state';
 import { Alert, Empty, Facts, Loading, PageHeader, Status } from '../core/ui';
 import { NamespaceForm } from './namespace-form';
@@ -270,9 +270,7 @@ class Namespaces {
                         </li>
                       }
                     </ul>
-                    @if (data.total > data.page_size) {
-                      <fp-pager local label="Affected project pages" [data]="data" (pick)="page.set($event)" />
-                    }
+                    <fp-pager local compact label="Affected project pages" [data]="data" (pick)="page.set($event)" />
                   </div>
                 </div>
               } @else {
@@ -325,11 +323,10 @@ class Namespace {
   };
   // A failed refetch keeps the previous data; a namespace that was just disabled must not look enabled.
   readonly current = computed(() => (this.info.isError() ? undefined : this.info.data()));
-  readonly page = signal(1);
+  readonly page = signal<Paging>({ page: 1 });
   readonly impact = this.s.query(
     () => ['namespace-impact', this.name(), this.page()],
-    () =>
-      this.s.api.get('/api/v1/namespace-impact', { params: { query: { namespace: this.name(), page: this.page() } } }),
+    () => this.s.api.get('/api/v1/namespace-impact', { params: { query: { ...this.page(), namespace: this.name() } } }),
     () => !!this.current()?.capabilities?.delete,
   );
   async leave(identity?: string) {
