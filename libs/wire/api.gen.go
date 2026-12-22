@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/repoconfig"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -53,7 +55,7 @@ const (
 const (
 	ListInvitesParamsSortCreatedAt ListInvitesParamsSort = "created_at"
 	ListInvitesParamsSortExpiresAt ListInvitesParamsSort = "expires_at"
-	ListInvitesParamsSortId        ListInvitesParamsSort = "id"
+	ListInvitesParamsSortID        ListInvitesParamsSort = "id"
 )
 
 // Defines values for ListInvitesParamsOrder.
@@ -130,7 +132,7 @@ const (
 const (
 	ListDeploymentsParamsSortCreatedAt   ListDeploymentsParamsSort = "created_at"
 	ListDeploymentsParamsSortEnvironment ListDeploymentsParamsSort = "environment"
-	ListDeploymentsParamsSortId          ListDeploymentsParamsSort = "id"
+	ListDeploymentsParamsSortID          ListDeploymentsParamsSort = "id"
 	ListDeploymentsParamsSortStatus      ListDeploymentsParamsSort = "status"
 )
 
@@ -157,7 +159,7 @@ const (
 const (
 	ListTokensParamsSortCreatedAt   ListTokensParamsSort = "created_at"
 	ListTokensParamsSortDescription ListTokensParamsSort = "description"
-	ListTokensParamsSortId          ListTokensParamsSort = "id"
+	ListTokensParamsSortID          ListTokensParamsSort = "id"
 )
 
 // Defines values for ListTokensParamsOrder.
@@ -178,25 +180,25 @@ const (
 	ListRepositoriesParamsOrderDesc ListRepositoriesParamsOrder = "desc"
 )
 
-// Defines values for TlsInventoryParamsSort.
+// Defines values for TLSInventoryParamsSort.
 const (
-	TlsInventoryParamsSortAttention TlsInventoryParamsSort = "attention"
-	TlsInventoryParamsSortHostname  TlsInventoryParamsSort = "hostname"
-	TlsInventoryParamsSortKind      TlsInventoryParamsSort = "kind"
-	TlsInventoryParamsSortProject   TlsInventoryParamsSort = "project"
-	TlsInventoryParamsSortState     TlsInventoryParamsSort = "state"
+	TLSInventoryParamsSortAttention TLSInventoryParamsSort = "attention"
+	TLSInventoryParamsSortHostname  TLSInventoryParamsSort = "hostname"
+	TLSInventoryParamsSortKind      TLSInventoryParamsSort = "kind"
+	TLSInventoryParamsSortProject   TLSInventoryParamsSort = "project"
+	TLSInventoryParamsSortState     TLSInventoryParamsSort = "state"
 )
 
-// Defines values for TlsInventoryParamsOrder.
+// Defines values for TLSInventoryParamsOrder.
 const (
-	TlsInventoryParamsOrderAsc  TlsInventoryParamsOrder = "asc"
-	TlsInventoryParamsOrderDesc TlsInventoryParamsOrder = "desc"
+	TLSInventoryParamsOrderAsc  TLSInventoryParamsOrder = "asc"
+	TLSInventoryParamsOrderDesc TLSInventoryParamsOrder = "desc"
 )
 
 // Defines values for ListUsersParamsSort.
 const (
 	ListUsersParamsSortCreatedAt ListUsersParamsSort = "created_at"
-	ListUsersParamsSortId        ListUsersParamsSort = "id"
+	ListUsersParamsSortID        ListUsersParamsSort = "id"
 	ListUsersParamsSortName      ListUsersParamsSort = "name"
 )
 
@@ -242,12 +244,12 @@ type Account struct {
 // BrowserSession defines model for BrowserSession.
 type BrowserSession struct {
 	Account   Account `json:"account"`
-	CsrfToken string  `json:"csrf_token"`
+	CSRFToken string  `json:"csrf_token"`
 }
 
 // BrowserStart defines model for BrowserStart.
 type BrowserStart struct {
-	AuthorizationUrl string `json:"authorization_url"`
+	AuthorizationURL string `json:"authorization_url"`
 }
 
 // BrowserStartRequest defines model for BrowserStartRequest.
@@ -263,9 +265,12 @@ type Capabilities struct {
 	Delete       bool `json:"delete"`
 	Deploy       bool `json:"deploy"`
 	ManageAccess bool `json:"manage_access"`
-	ManageTokens bool `json:"manage_tokens"`
-	Rollback     bool `json:"rollback"`
-	Update       bool `json:"update"`
+
+	// ManagePreviews On a project. Set the access of previews and delete them.
+	ManagePreviews bool `json:"manage_previews"`
+	ManageTokens   bool `json:"manage_tokens"`
+	Rollback       bool `json:"rollback"`
+	Update         bool `json:"update"`
 }
 
 // DefaultAccess The server's default modes, which projects follow with `inherit`.
@@ -289,11 +294,11 @@ type DeployProgress struct {
 
 // DeployRequest defines model for DeployRequest.
 type DeployRequest struct {
-	CommitSha *string                `json:"commit_sha,omitempty"`
-	Config    map[string]interface{} `json:"config"`
-	Preview   *int                   `json:"preview,omitempty"`
-	Ref       *string                `json:"ref,omitempty"`
-	Target    string                 `json:"target"`
+	CommitSHA string          `json:"commit_sha,omitempty"`
+	Config    repoconfig.Repo `json:"config"`
+	Preview   int             `json:"preview,omitempty"`
+	Ref       string          `json:"ref,omitempty"`
+	Target    string          `json:"target"`
 }
 
 // DeployResult defines model for DeployResult.
@@ -309,16 +314,16 @@ type DeployResult struct {
 
 // Deployment defines model for Deployment.
 type Deployment struct {
-	Bytes        int64         `json:"bytes"`
-	Capabilities *Capabilities `json:"capabilities,omitempty"`
-	CommitSha    *string       `json:"commit_sha,omitempty"`
-	CreatedAt    time.Time     `json:"created_at"`
-	CreatedBy    string        `json:"created_by"`
-	Environment  string        `json:"environment"`
-	Files        int64         `json:"files"`
-	Id           int64         `json:"id"`
-	Ref          *string       `json:"ref,omitempty"`
-	Status       string        `json:"status"`
+	Bytes        int64        `json:"bytes"`
+	Capabilities Capabilities `json:"capabilities"`
+	CommitSHA    string       `json:"commit_sha,omitempty"`
+	CreatedAt    time.Time    `json:"created_at"`
+	CreatedBy    string       `json:"created_by"`
+	Environment  string       `json:"environment"`
+	Files        int64        `json:"files"`
+	ID           int64        `json:"id"`
+	Ref          string       `json:"ref,omitempty"`
+	Status       string       `json:"status"`
 }
 
 // DeploymentPage defines model for DeploymentPage.
@@ -372,11 +377,23 @@ type EnvironmentAccess struct {
 }
 
 // Error defines model for Error.
-type Error struct {
-	Code    string  `json:"code"`
-	Hint    *string `json:"hint,omitempty"`
-	Message string  `json:"message"`
-}
+type Error = apierr.Error
+
+// ErrorCode What went wrong, for programs. `message` explains it and `hint` says what to do. New releases can add codes,
+// so treat an unknown one by its HTTP status. The statuses each code comes with:
+//
+// - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
+// - 401: `forge_login_expired`, `forge_token_expired`, `forge_token_invalid`, `forge_token_missing`, `invalid_password`, `invalid_token`, `login_required`, `password_required`, `session_invalid`, `unauthenticated`
+// - 403: `access_denied`, `admin_required`, `ci_token_required`, `cross_site`, `csrf_failed`, `deploy_repo_transferred`, `deploy_repo_unverified`, `forbidden`, `invalid_csrf`, `invalid_origin`, `invite_invalid`, `login_failed`, `namespace_not_enabled`, `no_forge_identity`, `not_invited`, `not_namespace_admin`, `not_production_branch`, `preview_mismatch`, `preview_not_allowed`, `production_from_pr`, `production_not_allowed`, `scope_missing`, `session_required`, `transaction_browser_mismatch`
+// - 404: `deployment_not_found`, `identity_not_found`, `invite_not_found`, `login_expired`, `logout_ticket_not_found`, `member_not_found`, `namespace_not_found`, `no_domain`, `not_found`, `project_not_found`, `session_not_found`, `token_not_found`, `transaction_not_found`, `unknown_certificate`, `user_not_found`
+// - 409: `already_active`, `dns_conflict`, `domain_claim_changed`, `identity_linked`, `last_admin`, `last_identity`, `mode_changed`, `name_taken`, `not_member`, `nothing_to_roll_back`, `partial_deletion`, `personal_namespace`, `project_exists`, `superseded`
+// - 413: `file_too_large`, `request_too_large`, `too_large`, `too_many_files`, `upload_too_large`
+// - 429: `login_busy`, `too_many_attempts`
+// - 500: `internal`
+// - 502: `dns_unavailable`, `forge_error`, `tls_unavailable`
+// - 503: `busy`, `forge_unavailable`, `shutting_down`, `viewer_login_unavailable`
+// - 504: `tls_timeout`
+type ErrorCode = string
 
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
@@ -395,9 +412,9 @@ type Forge struct {
 // Identity defines model for Identity.
 type Identity struct {
 	Forge    string `json:"forge"`
-	Id       int64  `json:"id"`
+	ID       int64  `json:"id"`
 	LoggedIn bool   `json:"logged_in"`
-	UserId   string `json:"user_id"`
+	UserID   string `json:"user_id"`
 	Username string `json:"username"`
 }
 
@@ -511,20 +528,20 @@ type MembershipChange struct {
 
 // Namespace defines model for Namespace.
 type Namespace struct {
-	Capabilities  *Capabilities `json:"capabilities,omitempty"`
-	EnabledAt     time.Time     `json:"enabled_at"`
-	EnabledBy     *int64        `json:"enabled_by,omitempty"`
-	EnabledByName *string       `json:"enabled_by_name,omitempty"`
-	Forge         string        `json:"forge"`
-	Id            string        `json:"id"`
-	Kind          string        `json:"kind"`
+	Capabilities  Capabilities `json:"capabilities"`
+	EnabledAt     time.Time    `json:"enabled_at"`
+	EnabledBy     *int64       `json:"enabled_by,omitempty"`
+	EnabledByName string       `json:"enabled_by_name,omitempty"`
+	Forge         string       `json:"forge"`
+	ID            string       `json:"id"`
+	Kind          string       `json:"kind"`
 
 	// Member One of the caller's identities is a member. Reported for a single namespace, not in lists.
-	Member      bool    `json:"member,omitempty"`
-	MemberCount int     `json:"member_count"`
-	Namespace   string  `json:"namespace"`
-	Path        string  `json:"path"`
-	Result      *string `json:"result,omitempty"`
+	Member      bool   `json:"member,omitempty"`
+	MemberCount int    `json:"member_count"`
+	Namespace   string `json:"namespace"`
+	Path        string `json:"path"`
+	Result      string `json:"result,omitempty"`
 }
 
 // NamespaceDisabled defines model for NamespaceDisabled.
@@ -571,24 +588,20 @@ type NamespacePage struct {
 // Preview defines model for Preview.
 type Preview struct {
 	Access       *EnvironmentAccess `json:"access,omitempty"`
-	Capabilities *Capabilities      `json:"capabilities,omitempty"`
-	DeploymentId *int64             `json:"deployment_id,omitempty"`
+	Capabilities Capabilities       `json:"capabilities"`
+	DeploymentID *int64             `json:"deployment_id,omitempty"`
 	ExpiresAt    time.Time          `json:"expires_at"`
 	Number       int64              `json:"number"`
 	UpdatedAt    time.Time          `json:"updated_at"`
-	Url          string             `json:"url"`
+	URL          string             `json:"url"`
 }
 
 // PreviewAccess defines model for PreviewAccess.
 type PreviewAccess struct {
-	Configured       string     `json:"configured"`
-	Effective        string     `json:"effective"`
-	Number           int64      `json:"number"`
-	Pending          *bool      `json:"pending,omitempty"`
-	PendingExpiresAt *time.Time `json:"pending_expires_at,omitempty"`
-	Source           string     `json:"source"`
-	UpdatedAt        *time.Time `json:"updated_at,omitempty"`
-	Warnings         *[]string  `json:"warnings,omitempty"`
+	// Embedded struct due to allOf(#/components/schemas/EnvironmentAccess)
+	EnvironmentAccess `yaml:",inline"`
+	// Embedded fields due to inline allOf schema
+	Number int64 `json:"number"`
 }
 
 // PreviewDeleted defines model for PreviewDeleted.
@@ -609,25 +622,25 @@ type PreviewPage struct {
 // Project defines model for Project.
 type Project struct {
 	ActiveDeployment *int64             `json:"active_deployment,omitempty"`
-	Capabilities     *Capabilities      `json:"capabilities,omitempty"`
+	Capabilities     Capabilities       `json:"capabilities"`
 	CreatedAt        time.Time          `json:"created_at"`
-	Domains          *[]Domain          `json:"domains,omitempty"`
+	Domains          []Domain           `json:"domains,omitempty"`
 	Forge            string             `json:"forge"`
 	Name             string             `json:"name"`
 	Namespace        string             `json:"namespace"`
 	NamespaceEnabled bool               `json:"namespace_enabled"`
-	Permission       *string            `json:"permission,omitempty"`
+	Permission       string             `json:"permission,omitempty"`
 	PreviewAccess    *EnvironmentAccess `json:"preview_access,omitempty"`
-	PreviewTls       *TLSStatus         `json:"preview_tls,omitempty"`
+	PreviewTLS       *TLSStatus         `json:"preview_tls,omitempty"`
 	Previews         int                `json:"previews"`
 	ProductionAccess *EnvironmentAccess `json:"production_access,omitempty"`
 	ProductionBranch string             `json:"production_branch"`
-	ProductionTls    *TLSStatus         `json:"production_tls,omitempty"`
+	ProductionTLS    *TLSStatus         `json:"production_tls,omitempty"`
 	Repo             string             `json:"repo"`
-	RepoId           string             `json:"repo_id"`
+	RepoID           string             `json:"repo_id"`
 	RepoPrivate      *bool              `json:"repo_private,omitempty"`
 	UpdatedAt        time.Time          `json:"updated_at"`
-	Url              string             `json:"url"`
+	URL              string             `json:"url"`
 }
 
 // ProjectAccess defines model for ProjectAccess.
@@ -665,17 +678,17 @@ type ProjectPatch struct {
 
 // ProjectToken defines model for ProjectToken.
 type ProjectToken struct {
-	Capabilities *Capabilities `json:"capabilities,omitempty"`
-	CreatedAt    time.Time     `json:"created_at"`
-	CreatedBy    int64         `json:"created_by"`
-	Description  *string       `json:"description,omitempty"`
-	ExpiresAt    *time.Time    `json:"expires_at,omitempty"`
-	Id           int64         `json:"id"`
-	LastUsedAt   *time.Time    `json:"last_used_at,omitempty"`
-	Preview      *int64        `json:"preview,omitempty"`
-	Repo         string        `json:"repo"`
-	Scopes       []string      `json:"scopes"`
-	Token        *string       `json:"token,omitempty"`
+	Capabilities Capabilities `json:"capabilities"`
+	CreatedAt    time.Time    `json:"created_at"`
+	CreatedBy    int64        `json:"created_by"`
+	Description  string       `json:"description,omitempty"`
+	ExpiresAt    *time.Time   `json:"expires_at,omitempty"`
+	ID           int64        `json:"id"`
+	LastUsedAt   *time.Time   `json:"last_used_at,omitempty"`
+	Preview      *int64       `json:"preview,omitempty"`
+	Repo         string       `json:"repo"`
+	Scopes       []string     `json:"scopes"`
+	Token        string       `json:"token,omitempty"`
 }
 
 // ProjectTokenPage defines model for ProjectTokenPage.
@@ -688,28 +701,11 @@ type ProjectTokenPage struct {
 
 // ProjectWriteResult defines model for ProjectWriteResult.
 type ProjectWriteResult struct {
-	ActiveDeployment   *int64             `json:"active_deployment,omitempty"`
-	Capabilities       *Capabilities      `json:"capabilities,omitempty"`
-	CreatedAt          time.Time          `json:"created_at"`
-	Domains            *[]Domain          `json:"domains,omitempty"`
-	Forge              string             `json:"forge"`
-	Name               string             `json:"name"`
-	Namespace          string             `json:"namespace"`
-	NamespaceEnabled   bool               `json:"namespace_enabled"`
-	Permission         *string            `json:"permission,omitempty"`
-	PreviewAccess      *EnvironmentAccess `json:"preview_access,omitempty"`
-	PreviewPassword    *string            `json:"preview_password,omitempty"`
-	PreviewTls         *TLSStatus         `json:"preview_tls,omitempty"`
-	Previews           int                `json:"previews"`
-	ProductionAccess   *EnvironmentAccess `json:"production_access,omitempty"`
-	ProductionBranch   string             `json:"production_branch"`
-	ProductionPassword *string            `json:"production_password,omitempty"`
-	ProductionTls      *TLSStatus         `json:"production_tls,omitempty"`
-	Repo               string             `json:"repo"`
-	RepoId             string             `json:"repo_id"`
-	RepoPrivate        *bool              `json:"repo_private,omitempty"`
-	UpdatedAt          time.Time          `json:"updated_at"`
-	Url                string             `json:"url"`
+	// Embedded struct due to allOf(#/components/schemas/Project)
+	Project `yaml:",inline"`
+	// Embedded fields due to inline allOf schema
+	PreviewPassword    string `json:"preview_password,omitempty"`
+	ProductionPassword string `json:"production_password,omitempty"`
 }
 
 // RegistrationBlock Why a repository can't be registered.
@@ -725,7 +721,7 @@ type Repository struct {
 	// Reason Why a repository can't be registered.
 	Reason *RegistrationBlock `json:"reason,omitempty"`
 	Repo   string             `json:"repo"`
-	RepoId string             `json:"repo_id"`
+	RepoID string             `json:"repo_id"`
 }
 
 // RepositoryPage defines model for RepositoryPage.
@@ -746,7 +742,7 @@ type RollbackRequest struct {
 type RollbackResult struct {
 	Deployment Deployment `json:"deployment"`
 	Project    string     `json:"project"`
-	Url        string     `json:"url"`
+	URL        string     `json:"url"`
 }
 
 // ServerInfo defines model for ServerInfo.
@@ -770,7 +766,7 @@ type Session struct {
 	CreatedAt  time.Time `json:"created_at"`
 	Current    bool      `json:"current"`
 	ExpiresAt  time.Time `json:"expires_at"`
-	Id         string    `json:"id"`
+	ID         string    `json:"id"`
 	LastUsedAt time.Time `json:"last_used_at"`
 }
 
@@ -827,13 +823,14 @@ type Upload struct {
 
 // User defines model for User.
 type User struct {
-	Capabilities       *Capabilities `json:"capabilities,omitempty"`
-	CreatedAt          time.Time     `json:"created_at"`
-	Id                 int64         `json:"id"`
-	Identities         []Identity    `json:"identities"`
-	Name               string        `json:"name"`
-	PersonalNamespaces []string      `json:"personal_namespaces"`
-	Role               string        `json:"role"`
+	// Embedded struct due to allOf(#/components/schemas/Account)
+	Account `yaml:",inline"`
+	// Embedded fields due to inline allOf schema
+	Capabilities Capabilities `json:"capabilities"`
+	Identities   []Identity   `json:"identities"`
+
+	// PersonalNamespaces The enabled personal namespaces of its identities.
+	PersonalNamespaces []string `json:"personal_namespaces"`
 }
 
 // UserPage defines model for UserPage.
@@ -1205,8 +1202,8 @@ type ListRepositoriesParamsSort string
 // ListRepositoriesParamsOrder defines parameters for ListRepositories.
 type ListRepositoriesParamsOrder string
 
-// TlsInventoryParams defines parameters for TlsInventory.
-type TlsInventoryParams struct {
+// TLSInventoryParams defines parameters for TLSInventory.
+type TLSInventoryParams struct {
 	// Hostname Only the certificate with exactly this name.
 	Hostname *string `form:"hostname,omitempty" json:"hostname,omitempty"`
 	Page     *int    `form:"page,omitempty" json:"page,omitempty"`
@@ -1214,18 +1211,18 @@ type TlsInventoryParams struct {
 	Q        *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Sort attention (the default) puts failed certificates first, then provisioning ones, then those with an error or a failing renewal, then healthy ones, each by hostname.
-	Sort  *TlsInventoryParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
-	Order *TlsInventoryParamsOrder `form:"order,omitempty" json:"order,omitempty"`
+	Sort  *TLSInventoryParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
+	Order *TLSInventoryParamsOrder `form:"order,omitempty" json:"order,omitempty"`
 }
 
-// TlsInventoryParamsSort defines parameters for TlsInventory.
-type TlsInventoryParamsSort string
+// TLSInventoryParamsSort defines parameters for TLSInventory.
+type TLSInventoryParamsSort string
 
-// TlsInventoryParamsOrder defines parameters for TlsInventory.
-type TlsInventoryParamsOrder string
+// TLSInventoryParamsOrder defines parameters for TLSInventory.
+type TLSInventoryParamsOrder string
 
-// TlsRetryParams defines parameters for TlsRetry.
-type TlsRetryParams struct {
+// TLSRetryParams defines parameters for TLSRetry.
+type TLSRetryParams struct {
 	// XForgePagesCSRF Required with a session cookie. Send the session csrf_token and the exact public Origin.
 	XForgePagesCSRF *string `json:"X-Forge-Pages-CSRF,omitempty"`
 }
@@ -1362,8 +1359,8 @@ type RollbackJSONRequestBody = RollbackRequest
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
 type CreateTokenJSONRequestBody = TokenCreateRequest
 
-// TlsRetryJSONRequestBody defines body for TlsRetry for application/json ContentType.
-type TlsRetryJSONRequestBody = TLSRetryRequest
+// TLSRetryJSONRequestBody defines body for TLSRetry for application/json ContentType.
+type TLSRetryJSONRequestBody = TLSRetryRequest
 
 // PatchUserJSONRequestBody defines body for PatchUser for application/json ContentType.
 type PatchUserJSONRequestBody = UserPatch
@@ -1608,13 +1605,13 @@ type ClientInterface interface {
 	// ServerInfo request
 	ServerInfo(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// TlsInventory request
-	TlsInventory(ctx context.Context, params *TlsInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// TLSInventory request
+	TLSInventory(ctx context.Context, params *TLSInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// TlsRetryWithBody request with any body
-	TlsRetryWithBody(ctx context.Context, params *TlsRetryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// TLSRetryWithBody request with any body
+	TLSRetryWithBody(ctx context.Context, params *TLSRetryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	TlsRetry(ctx context.Context, params *TlsRetryParams, body TlsRetryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	TLSRetry(ctx context.Context, params *TLSRetryParams, body TLSRetryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RevokeToken request
 	RevokeToken(ctx context.Context, id int64, params *RevokeTokenParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2347,8 +2344,8 @@ func (c *Client) ServerInfo(ctx context.Context, reqEditors ...RequestEditorFn) 
 	return c.Client.Do(req)
 }
 
-func (c *Client) TlsInventory(ctx context.Context, params *TlsInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewTlsInventoryRequest(c.Server, params)
+func (c *Client) TLSInventory(ctx context.Context, params *TLSInventoryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTLSInventoryRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2359,8 +2356,8 @@ func (c *Client) TlsInventory(ctx context.Context, params *TlsInventoryParams, r
 	return c.Client.Do(req)
 }
 
-func (c *Client) TlsRetryWithBody(ctx context.Context, params *TlsRetryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewTlsRetryRequestWithBody(c.Server, params, contentType, body)
+func (c *Client) TLSRetryWithBody(ctx context.Context, params *TLSRetryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTLSRetryRequestWithBody(c.Server, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2371,8 +2368,8 @@ func (c *Client) TlsRetryWithBody(ctx context.Context, params *TlsRetryParams, c
 	return c.Client.Do(req)
 }
 
-func (c *Client) TlsRetry(ctx context.Context, params *TlsRetryParams, body TlsRetryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewTlsRetryRequest(c.Server, params, body)
+func (c *Client) TLSRetry(ctx context.Context, params *TLSRetryParams, body TLSRetryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTLSRetryRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5514,8 +5511,8 @@ func NewServerInfoRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
-// NewTlsInventoryRequest generates requests for TlsInventory
-func NewTlsInventoryRequest(server string, params *TlsInventoryParams) (*http.Request, error) {
+// NewTLSInventoryRequest generates requests for TLSInventory
+func NewTLSInventoryRequest(server string, params *TLSInventoryParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -5643,19 +5640,19 @@ func NewTlsInventoryRequest(server string, params *TlsInventoryParams) (*http.Re
 	return req, nil
 }
 
-// NewTlsRetryRequest calls the generic TlsRetry builder with application/json body
-func NewTlsRetryRequest(server string, params *TlsRetryParams, body TlsRetryJSONRequestBody) (*http.Request, error) {
+// NewTLSRetryRequest calls the generic TLSRetry builder with application/json body
+func NewTLSRetryRequest(server string, params *TLSRetryParams, body TLSRetryJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewTlsRetryRequestWithBody(server, params, "application/json", bodyReader)
+	return NewTLSRetryRequestWithBody(server, params, "application/json", bodyReader)
 }
 
-// NewTlsRetryRequestWithBody generates requests for TlsRetry with any type of body
-func NewTlsRetryRequestWithBody(server string, params *TlsRetryParams, contentType string, body io.Reader) (*http.Request, error) {
+// NewTLSRetryRequestWithBody generates requests for TLSRetry with any type of body
+func NewTLSRetryRequestWithBody(server string, params *TLSRetryParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -6833,13 +6830,13 @@ type ClientWithResponsesInterface interface {
 	// ServerInfoWithResponse request
 	ServerInfoWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ServerInfoResponse, error)
 
-	// TlsInventoryWithResponse request
-	TlsInventoryWithResponse(ctx context.Context, params *TlsInventoryParams, reqEditors ...RequestEditorFn) (*TlsInventoryResponse, error)
+	// TLSInventoryWithResponse request
+	TLSInventoryWithResponse(ctx context.Context, params *TLSInventoryParams, reqEditors ...RequestEditorFn) (*TLSInventoryResponse, error)
 
-	// TlsRetryWithBodyWithResponse request with any body
-	TlsRetryWithBodyWithResponse(ctx context.Context, params *TlsRetryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TlsRetryResponse, error)
+	// TLSRetryWithBodyWithResponse request with any body
+	TLSRetryWithBodyWithResponse(ctx context.Context, params *TLSRetryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TLSRetryResponse, error)
 
-	TlsRetryWithResponse(ctx context.Context, params *TlsRetryParams, body TlsRetryJSONRequestBody, reqEditors ...RequestEditorFn) (*TlsRetryResponse, error)
+	TLSRetryWithResponse(ctx context.Context, params *TLSRetryParams, body TLSRetryJSONRequestBody, reqEditors ...RequestEditorFn) (*TLSRetryResponse, error)
 
 	// RevokeTokenWithResponse request
 	RevokeTokenWithResponse(ctx context.Context, id int64, params *RevokeTokenParams, reqEditors ...RequestEditorFn) (*RevokeTokenResponse, error)
@@ -7885,7 +7882,7 @@ func (r ServerInfoResponse) StatusCode() int {
 	return 0
 }
 
-type TlsInventoryResponse struct {
+type TLSInventoryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *TLSStatusPage
@@ -7893,7 +7890,7 @@ type TlsInventoryResponse struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r TlsInventoryResponse) Status() string {
+func (r TLSInventoryResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -7901,14 +7898,14 @@ func (r TlsInventoryResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r TlsInventoryResponse) StatusCode() int {
+func (r TLSInventoryResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
 	return 0
 }
 
-type TlsRetryResponse struct {
+type TLSRetryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *TLSStatus
@@ -7916,7 +7913,7 @@ type TlsRetryResponse struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r TlsRetryResponse) Status() string {
+func (r TLSRetryResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -7924,7 +7921,7 @@ func (r TlsRetryResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r TlsRetryResponse) StatusCode() int {
+func (r TLSRetryResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -8781,30 +8778,30 @@ func (c *ClientWithResponses) ServerInfoWithResponse(ctx context.Context, reqEdi
 	return ParseServerInfoResponse(rsp)
 }
 
-// TlsInventoryWithResponse request returning *TlsInventoryResponse
-func (c *ClientWithResponses) TlsInventoryWithResponse(ctx context.Context, params *TlsInventoryParams, reqEditors ...RequestEditorFn) (*TlsInventoryResponse, error) {
-	rsp, err := c.TlsInventory(ctx, params, reqEditors...)
+// TLSInventoryWithResponse request returning *TLSInventoryResponse
+func (c *ClientWithResponses) TLSInventoryWithResponse(ctx context.Context, params *TLSInventoryParams, reqEditors ...RequestEditorFn) (*TLSInventoryResponse, error) {
+	rsp, err := c.TLSInventory(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseTlsInventoryResponse(rsp)
+	return ParseTLSInventoryResponse(rsp)
 }
 
-// TlsRetryWithBodyWithResponse request with arbitrary body returning *TlsRetryResponse
-func (c *ClientWithResponses) TlsRetryWithBodyWithResponse(ctx context.Context, params *TlsRetryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TlsRetryResponse, error) {
-	rsp, err := c.TlsRetryWithBody(ctx, params, contentType, body, reqEditors...)
+// TLSRetryWithBodyWithResponse request with arbitrary body returning *TLSRetryResponse
+func (c *ClientWithResponses) TLSRetryWithBodyWithResponse(ctx context.Context, params *TLSRetryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TLSRetryResponse, error) {
+	rsp, err := c.TLSRetryWithBody(ctx, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseTlsRetryResponse(rsp)
+	return ParseTLSRetryResponse(rsp)
 }
 
-func (c *ClientWithResponses) TlsRetryWithResponse(ctx context.Context, params *TlsRetryParams, body TlsRetryJSONRequestBody, reqEditors ...RequestEditorFn) (*TlsRetryResponse, error) {
-	rsp, err := c.TlsRetry(ctx, params, body, reqEditors...)
+func (c *ClientWithResponses) TLSRetryWithResponse(ctx context.Context, params *TLSRetryParams, body TLSRetryJSONRequestBody, reqEditors ...RequestEditorFn) (*TLSRetryResponse, error) {
+	rsp, err := c.TLSRetry(ctx, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseTlsRetryResponse(rsp)
+	return ParseTLSRetryResponse(rsp)
 }
 
 // RevokeTokenWithResponse request returning *RevokeTokenResponse
@@ -10382,15 +10379,15 @@ func ParseServerInfoResponse(rsp *http.Response) (*ServerInfoResponse, error) {
 	return response, nil
 }
 
-// ParseTlsInventoryResponse parses an HTTP response from a TlsInventoryWithResponse call
-func ParseTlsInventoryResponse(rsp *http.Response) (*TlsInventoryResponse, error) {
+// ParseTLSInventoryResponse parses an HTTP response from a TLSInventoryWithResponse call
+func ParseTLSInventoryResponse(rsp *http.Response) (*TLSInventoryResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &TlsInventoryResponse{
+	response := &TLSInventoryResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -10415,15 +10412,15 @@ func ParseTlsInventoryResponse(rsp *http.Response) (*TlsInventoryResponse, error
 	return response, nil
 }
 
-// ParseTlsRetryResponse parses an HTTP response from a TlsRetryWithResponse call
-func ParseTlsRetryResponse(rsp *http.Response) (*TlsRetryResponse, error) {
+// ParseTLSRetryResponse parses an HTTP response from a TLSRetryWithResponse call
+func ParseTLSRetryResponse(rsp *http.Response) (*TLSRetryResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &TlsRetryResponse{
+	response := &TLSRetryResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -11037,10 +11034,10 @@ type ServerInterface interface {
 	ServerInfo(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/v1/tls)
-	TlsInventory(w http.ResponseWriter, r *http.Request, params TlsInventoryParams)
+	TLSInventory(w http.ResponseWriter, r *http.Request, params TLSInventoryParams)
 
 	// (POST /api/v1/tls/retry)
-	TlsRetry(w http.ResponseWriter, r *http.Request, params TlsRetryParams)
+	TLSRetry(w http.ResponseWriter, r *http.Request, params TLSRetryParams)
 
 	// (DELETE /api/v1/tokens/{id})
 	RevokeToken(w http.ResponseWriter, r *http.Request, id int64, params RevokeTokenParams)
@@ -13356,8 +13353,8 @@ func (siw *ServerInterfaceWrapper) ServerInfo(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
-// TlsInventory operation middleware
-func (siw *ServerInterfaceWrapper) TlsInventory(w http.ResponseWriter, r *http.Request) {
+// TLSInventory operation middleware
+func (siw *ServerInterfaceWrapper) TLSInventory(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 
@@ -13370,7 +13367,7 @@ func (siw *ServerInterfaceWrapper) TlsInventory(w http.ResponseWriter, r *http.R
 	r = r.WithContext(ctx)
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params TlsInventoryParams
+	var params TLSInventoryParams
 
 	// ------------- Optional query parameter "hostname" -------------
 
@@ -13421,7 +13418,7 @@ func (siw *ServerInterfaceWrapper) TlsInventory(w http.ResponseWriter, r *http.R
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.TlsInventory(w, r, params)
+		siw.Handler.TLSInventory(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13431,8 +13428,8 @@ func (siw *ServerInterfaceWrapper) TlsInventory(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// TlsRetry operation middleware
-func (siw *ServerInterfaceWrapper) TlsRetry(w http.ResponseWriter, r *http.Request) {
+// TLSRetry operation middleware
+func (siw *ServerInterfaceWrapper) TLSRetry(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 
@@ -13445,7 +13442,7 @@ func (siw *ServerInterfaceWrapper) TlsRetry(w http.ResponseWriter, r *http.Reque
 	r = r.WithContext(ctx)
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params TlsRetryParams
+	var params TLSRetryParams
 
 	headers := r.Header
 
@@ -13469,7 +13466,7 @@ func (siw *ServerInterfaceWrapper) TlsRetry(w http.ResponseWriter, r *http.Reque
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.TlsRetry(w, r, params)
+		siw.Handler.TLSRetry(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14413,8 +14410,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/projects/{p}/tokens", wrapper.CreateToken)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/repositories", wrapper.ListRepositories)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/server", wrapper.ServerInfo)
-	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tls", wrapper.TlsInventory)
-	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tls/retry", wrapper.TlsRetry)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/tls", wrapper.TLSInventory)
+	m.HandleFunc("POST "+options.BaseURL+"/api/v1/tls/retry", wrapper.TLSRetry)
 	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/tokens/{id}", wrapper.RevokeToken)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/users", wrapper.ListUsers)
 	m.HandleFunc("DELETE "+options.BaseURL+"/api/v1/users/{id}", wrapper.RemoveUser)

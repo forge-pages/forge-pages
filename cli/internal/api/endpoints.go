@@ -92,10 +92,17 @@ func (c *Client) CreateProject(ctx context.Context, req apitypes.ProjectCreateRe
 	return execute[apitypes.ProjectWriteResult](ctx, c, request, err)
 }
 
+// ProjectAccess is a project's access configuration with the previews that have their own.
+type ProjectAccess struct {
+	apitypes.ProjectAccess
+	Overrides []apitypes.PreviewAccess `json:"overrides"`
+}
+
 // Access is a project's access configuration, including PR overrides set before their first deploy.
-func (c *Client) Access(ctx context.Context, ref string) (apitypes.ProjectAccess, error) {
+func (c *Client) Access(ctx context.Context, ref string) (ProjectAccess, error) {
 	request, buildErr := wire.NewGetAccessRequest(c.base(), ref)
-	a, err := execute[apitypes.ProjectAccess](ctx, c, request, buildErr)
+	summary, err := execute[apitypes.ProjectAccess](ctx, c, request, buildErr)
+	a := ProjectAccess{ProjectAccess: summary, Overrides: []apitypes.PreviewAccess{}}
 	if err != nil || a.OverrideCount == 0 {
 		return a, err
 	}
@@ -249,13 +256,13 @@ func (c *Client) RemoveMember(ctx context.Context, ns, identity string) (apitype
 
 // TLS lists the certificates the server manages.
 func (c *Client) TLS(ctx context.Context, opts ListOptions) (List[apitypes.TLSStatus], error) {
-	request, buildErr := wire.NewTlsInventoryRequest(c.base(), nil)
+	request, buildErr := wire.NewTLSInventoryRequest(c.base(), nil)
 	return collect[apitypes.TLSStatus](ctx, c, opts, request, buildErr)
 }
 
 // RetryTLS tries to provision one certificate now; a healthy one just returns its status.
 func (c *Client) RetryTLS(ctx context.Context, hostname string) (apitypes.TLSStatus, error) {
-	request, err := wire.NewTlsRetryRequest(c.base(), nil, apitypes.TLSRetryRequest{Hostname: hostname})
+	request, err := wire.NewTLSRetryRequest(c.base(), nil, apitypes.TLSRetryRequest{Hostname: hostname})
 	return execute[apitypes.TLSStatus](ctx, c, request, err)
 }
 

@@ -114,9 +114,9 @@ func (c *Client) decode(req *http.Request, resp *http.Response, out any) error {
 	}
 	if resp.StatusCode >= 400 {
 		var e apitypes.ErrorResponse
-		if json.Unmarshal(raw, &e) == nil && e.Error != nil {
+		if json.Unmarshal(raw, &e) == nil && e.Error.Code != "" {
 			e.Error.Status = resp.StatusCode
-			return e.Error
+			return &e.Error
 		}
 		return fmt.Errorf("%s %s: HTTP %d: %s", req.Method, req.URL.Path, resp.StatusCode, strings.TrimSpace(string(raw)))
 	}

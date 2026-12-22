@@ -15,6 +15,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
@@ -59,6 +60,9 @@ type Service struct {
 	// HTTPClient is used for OAuth requests the oauth2 package doesn't make (device polling).
 	HTTPClient *http.Client
 
+	// Starts limits the logins one client IP starts, so a single client can't use up what all of them
+	// share: the starts per second below and the pending logins.
+	Starts *throttle.Limiter
 	// CLI logins and dashboard logins have their own start limits, so a flood of one can't
 	// block the other.
 	cliStarts, browserStarts startLimiter

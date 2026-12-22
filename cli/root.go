@@ -112,7 +112,7 @@ func printError(g *Globals, err error) {
 			e = &apierr.Error{Code: "error", Message: err.Error()}
 		}
 		enc := json.NewEncoder(g.Stderr)
-		_ = enc.Encode(apitypes.ErrorResponse{Error: e})
+		_ = enc.Encode(apitypes.ErrorResponse{Error: *e})
 		return
 	}
 	var e *apierr.Error

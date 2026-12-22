@@ -144,7 +144,7 @@ access:
   trusted_proxies: [] # reverse proxies in front of the server, e.g. [127.0.0.1]
 ```
 
-Behind a reverse proxy such as Caddy, list its address in `trusted_proxies`. Otherwise every visitor shares the proxy's address for the sign-in limits, and five wrong passwords lock a policy for everyone behind it. Only list proxies you run: the server then trusts their `X-Forwarded-For` header.
+Behind a reverse proxy such as Caddy, list its address in `trusted_proxies`. Otherwise everyone shares the proxy's address for the sign-in limits: five wrong passwords lock a policy for all visitors, and only 30 dashboard and 30 CLI logins can start per minute. Only list proxies you run: the server then trusts their `X-Forwarded-For` header.
 
 A default applies to every environment without its own setting, immediately and without redeploying. Check `git pages project access <project>` for inherited environments before switching a default to `private`. Repository admins can still make their production or previews public or password protected.
 

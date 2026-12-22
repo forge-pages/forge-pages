@@ -311,7 +311,7 @@ func (v *Service) password(w http.ResponseWriter, r *http.Request) (any, error) 
 	if errors.Is(err, passwords.ErrBusy) {
 		finish(throttle.Aborted)
 		v.Log.Warn("viewer password checks busy", logArgs...)
-		return nil, &retryable{err: apierr.Unavailable("busy", "too many sign-ins are being checked, try again shortly"), after: time.Second}
+		return nil, apierr.Unavailable("busy", "too many sign-ins are being checked, try again shortly").WithRetryAfter(time.Second)
 	}
 	if err != nil {
 		finish(throttle.Aborted)
@@ -362,10 +362,7 @@ func (v *Service) password(w http.ResponseWriter, r *http.Request) (any, error) 
 }
 
 func tooMany(wait time.Duration) error {
-	return &retryable{
-		err:   apierr.TooManyRequests("too_many_attempts", "too many wrong passwords, try again later"),
-		after: wait,
-	}
+	return apierr.TooManyRequests("too_many_attempts", "too many wrong passwords, try again later").WithRetryAfter(wait)
 }
 
 // POST /auth/viewer/api/transactions/{tx}/oauth

@@ -128,7 +128,7 @@ func (e *eligibility) explain(v *wire.Repository, repo forge.Repo, withCanEnable
 		v.Reason = store.Ptr(wire.RegistrationBlockAdminRequired)
 		return nil
 	}
-	_, err := e.a.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: v.Forge, ForgeRepoID: v.RepoId})
+	_, err := e.a.Store.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: v.Forge, ForgeRepoID: v.RepoID})
 	switch {
 	case err == nil:
 		v.Reason = store.Ptr(wire.RegistrationBlockAlreadyRegistered)
@@ -204,7 +204,7 @@ func (a *API) listRepositories(r *request) (any, error) {
 	onlyEligible := q.Get("eligible") == "true"
 	out := []wire.Repository{}
 	for k, repo := range repos {
-		v := wire.Repository{Forge: k.host, Repo: k.host + "/" + repo.Path, RepoId: k.id, Namespace: k.host + "/" + repo.NamespacePath}
+		v := wire.Repository{Forge: k.host, Repo: k.host + "/" + repo.Path, RepoID: k.id, Namespace: k.host + "/" + repo.NamespacePath}
 		if ns := q.Get("namespace"); !inNamespace(ns, v.Namespace) && !inNamespace(ns, repo.NamespacePath) {
 			continue
 		}
@@ -229,7 +229,7 @@ func (a *API) listRepositories(r *request) (any, error) {
 	if !onlyEligible {
 		for i := range result.Items {
 			v := &result.Items[i]
-			if err := e.explain(v, repos[key{v.Forge, v.RepoId}], true); err != nil {
+			if err := e.explain(v, repos[key{v.Forge, v.RepoID}], true); err != nil {
 				return nil, err
 			}
 		}

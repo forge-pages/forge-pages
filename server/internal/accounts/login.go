@@ -15,6 +15,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
@@ -45,6 +46,7 @@ const (
 	loginTTL           = 15 * time.Minute
 	maxPendingLogins   = 512
 	maxStartsPerSecond = 30
+	maxStartsPerIP     = 30 // per minute
 	loginIDLength      = 32 // 16 random bytes, hex encoded
 )
 
@@ -60,8 +62,9 @@ type PollResult struct {
 	LinkedTo *int64
 }
 
-// StartLogin begins a login on a forge. linkTo is set when a logged-in account links another identity.
-func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, linkTo *db.Account, mode string) (*LoginStart, error) {
+// StartLogin begins a login on a forge for a client IP. linkTo is set when a logged-in account links another
+// identity.
+func (s *Service) StartLogin(ctx context.Context, ip, forgeHost, invite string, linkTo *db.Account, mode string) (*LoginStart, error) {
 	f, err := s.loginForge(forgeHost)
 	if err != nil {
 		return nil, err
@@ -73,8 +76,8 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 	if mode == LoginDevice && !useDevice {
 		return nil, apierr.BadRequest("device_flow_unsupported", "%s doesn't support the device flow on this server", f.Host())
 	}
-	if !s.cliStarts.allow(s.Now()) {
-		return nil, loginBusy()
+	if err := s.allowStart(ip, "cli", &s.cliStarts); err != nil {
+		return nil, err
 	}
 	id := secretbox.RandomID(loginIDLength / 2)
 	now := s.Now()
@@ -130,6 +133,22 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 		RequestID: id, Mode: LoginDevice, VerificationURI: da.VerificationURI, VerificationURIComplete: da.VerificationURIComplete,
 		UserCode: da.UserCode, Interval: interval, ExpiresIn: int(time.Unix(params.ExpiresAt, 0).Sub(now).Seconds()),
 	}, nil
+}
+
+// NewStartLimiter returns the limiter of Service.Starts. Dashboard and CLI logins count separately.
+func NewStartLimiter(now func() time.Time) *throttle.Limiter {
+	return throttle.New(maxStartsPerIP, 2*maxStartsPerIP, now)
+}
+
+// allowStart counts a login start against the client's limit and then against the shared one.
+func (s *Service) allowStart(ip, kind string, all *startLimiter) error {
+	if wait, ok := s.Starts.Hit(ip, kind); !ok {
+		return apierr.TooManyRequests("login_busy", "too many logins were started from your network, try again in %s", wait).WithRetryAfter(wait)
+	}
+	if !all.allow(s.Now()) {
+		return loginBusy()
+	}
+	return nil
 }
 
 // startLimiter allows maxStartsPerSecond login starts per second.

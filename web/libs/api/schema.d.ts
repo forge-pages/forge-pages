@@ -822,6 +822,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * @example {
+     *       "id": 1,
+     *       "name": "alice",
+     *       "role": "admin",
+     *       "created_at": "2026-01-12T09:30:00Z"
+     *     }
+     */
     Account: {
       /** Format: int64 */
       id: number;
@@ -830,6 +838,15 @@ export interface components {
       /** Format: date-time */
       created_at: string;
     };
+    /**
+     * @example {
+     *       "id": 1,
+     *       "forge": "github.com",
+     *       "username": "alice",
+     *       "user_id": "583231",
+     *       "logged_in": true
+     *     }
+     */
     Identity: {
       /** Format: int64 */
       id: number;
@@ -838,26 +855,83 @@ export interface components {
       user_id: string;
       logged_in: boolean;
     };
+    /**
+     * @example {
+     *       "account": {
+     *         "id": 1,
+     *         "name": "alice",
+     *         "role": "admin",
+     *         "created_at": "2026-01-12T09:30:00Z"
+     *       },
+     *       "admins": 1,
+     *       "identities": [
+     *         {
+     *           "id": 1,
+     *           "forge": "github.com",
+     *           "username": "alice",
+     *           "user_id": "583231",
+     *           "logged_in": true
+     *         }
+     *       ]
+     *     }
+     */
     Me: {
       account: components['schemas']['Account'];
       admins?: number;
       identities: components['schemas']['Identity'][];
     };
-    User: {
+    /**
+     * @example {
+     *       "id": 1,
+     *       "name": "alice",
+     *       "role": "admin",
+     *       "created_at": "2026-01-12T09:30:00Z",
+     *       "identities": [
+     *         {
+     *           "id": 1,
+     *           "forge": "github.com",
+     *           "username": "alice",
+     *           "user_id": "583231",
+     *           "logged_in": true
+     *         }
+     *       ],
+     *       "personal_namespaces": [
+     *         "github.com/alice"
+     *       ],
+     *       "capabilities": {
+     *         "update": true,
+     *         "delete": false,
+     *         "rollback": false,
+     *         "manage_tokens": false,
+     *         "manage_access": false,
+     *         "manage_previews": false,
+     *         "deploy": false
+     *       }
+     *     }
+     */
+    User: components['schemas']['Account'] & {
       identities: components['schemas']['Identity'][];
+      /** @description The enabled personal namespaces of its identities. */
       personal_namespaces: string[];
-      capabilities?: components['schemas']['Capabilities'];
-      /** Format: int64 */
-      id: number;
-      name: string;
-      role: string;
-      /** Format: date-time */
-      created_at: string;
+      capabilities: components['schemas']['Capabilities'];
     };
     UserPatch: {
       role?: string;
       name?: string;
     };
+    /**
+     * @example {
+     *       "id": 5,
+     *       "role": "member",
+     *       "status": "open",
+     *       "created_by": 1,
+     *       "created_by_name": "alice",
+     *       "created_at": "2026-02-01T09:30:00Z",
+     *       "expires_at": "2026-02-08T09:30:00Z",
+     *       "code": "fpi_…",
+     *       "browser_url": "https://pages.example.com/login#invite=fpi_…"
+     *     }
+     */
     Invite: {
       /** Format: int64 */
       id: number;
@@ -889,6 +963,16 @@ export interface components {
       ref?: string;
       config: Record<string, never>;
     };
+    /**
+     * @example {
+     *       "url": "https://pr-7.docs.pages.example.com",
+     *       "project": "docs",
+     *       "environment": "pr-7",
+     *       "deployment_id": 43,
+     *       "preview": 7,
+     *       "access": "private"
+     *     }
+     */
     DeployResult: {
       url: string;
       project: string;
@@ -903,6 +987,14 @@ export interface components {
       stage: string;
       message: string;
     };
+    /**
+     * @example {
+     *       "progress": {
+     *         "stage": "certificate",
+     *         "message": "Waiting for the certificate of *.docs.pages.example.com"
+     *       }
+     *     }
+     */
     DeployEvent: {
       progress?: components['schemas']['DeployProgress'];
       result?: components['schemas']['DeployResult'];
@@ -913,6 +1005,18 @@ export interface components {
       forge_type: string;
       username: string;
     };
+    /**
+     * @example {
+     *       "csrf_token": "b1946ac92492d234",
+     *       "identities": [
+     *         {
+     *           "forge": "github.com",
+     *           "forge_type": "github",
+     *           "username": "alice"
+     *         }
+     *       ]
+     *     }
+     */
     ViewerSession: {
       csrf_token: string;
       identities: components['schemas']['ViewerIdentity'][];
@@ -922,6 +1026,26 @@ export interface components {
       type: string;
       name: string;
     };
+    /**
+     * @example {
+     *       "host": "docs.pages.example.com",
+     *       "mode": "private",
+     *       "forge": {
+     *         "host": "github.com",
+     *         "type": "github",
+     *         "name": "GitHub"
+     *       },
+     *       "login_available": true,
+     *       "signed_in_as": {
+     *         "forge": "github.com",
+     *         "forge_type": "github",
+     *         "username": "alice"
+     *       },
+     *       "password_granted": false,
+     *       "auto_continue": false,
+     *       "expires_at": "2026-02-03T09:40:00Z"
+     *     }
+     */
     ViewerTransaction: {
       host: string;
       mode: string;
@@ -939,12 +1063,29 @@ export interface components {
     ViewerOAuthStartRequest: {
       switch_account?: boolean;
     };
+    /**
+     * @example {
+     *       "authorize_url": "https://github.com/login/oauth/authorize?client_id=…"
+     *     }
+     */
     ViewerOAuthStart: {
       authorize_url: string;
     };
+    /**
+     * @example {
+     *       "redirect_url": "https://docs.pages.example.com/.forge-pages/auth?code=…"
+     *     }
+     */
     ViewerRedirect: {
       redirect_url: string;
     };
+    /**
+     * @example {
+     *       "host": "docs.pages.example.com",
+     *       "mode": "private",
+     *       "return_url": "https://docs.pages.example.com/"
+     *     }
+     */
     ViewerLogoutInfo: {
       host: string;
       mode: string;
@@ -954,6 +1095,21 @@ export interface components {
       ticket?: string;
       scope: string;
     };
+    /**
+     * @example {
+     *       "audience": "https://pages.example.com",
+     *       "base_domain": "pages.example.com",
+     *       "public_url": "https://pages.example.com",
+     *       "unclaimed": false,
+     *       "version": "0.6.0",
+     *       "web_enabled": true,
+     *       "managed_tls": true,
+     *       "default_access": {
+     *         "production": "public",
+     *         "previews": "private"
+     *       }
+     *     }
+     */
     ServerInfo: {
       audience: string;
       base_domain: string;
@@ -969,6 +1125,15 @@ export interface components {
       production: string;
       previews: string;
     };
+    /**
+     * @example {
+     *       "host": "github.com",
+     *       "type": "github",
+     *       "login": true,
+     *       "device_flow": true,
+     *       "oidc": true
+     *     }
+     */
     Forge: {
       host: string;
       type: string;
@@ -979,8 +1144,9 @@ export interface components {
     /**
      * @example {
      *       "error": {
-     *         "code": "invalid_request",
-     *         "message": "Invalid request"
+     *         "code": "name_taken",
+     *         "message": "project name \"docs\" is already used by github.com/acme/docs.",
+     *         "hint": "Choose another name."
      *       }
      *     }
      */
@@ -1003,19 +1169,37 @@ export interface components {
       updated_at?: string;
       warnings?: string[];
     };
-    PreviewAccess: {
+    /**
+     * @example {
+     *       "number": 7,
+     *       "configured": "password",
+     *       "effective": "password",
+     *       "source": "preview",
+     *       "updated_at": "2026-02-03T09:30:00Z"
+     *     }
+     */
+    PreviewAccess: components['schemas']['EnvironmentAccess'] & {
       /** Format: int64 */
       number: number;
-      configured: string;
-      effective: string;
-      source: string;
-      pending?: boolean;
-      /** Format: date-time */
-      pending_expires_at?: string;
-      /** Format: date-time */
-      updated_at?: string;
-      warnings?: string[];
     };
+    /**
+     * @example {
+     *       "project": "docs",
+     *       "repo_private": false,
+     *       "production": {
+     *         "configured": "public",
+     *         "effective": "public",
+     *         "source": "project",
+     *         "updated_at": "2026-02-02T09:30:00Z"
+     *       },
+     *       "previews": {
+     *         "configured": "inherit",
+     *         "effective": "private",
+     *         "source": "server"
+     *       },
+     *       "override_count": 1
+     *     }
+     */
     ProjectAccess: {
       project: string;
       repo_private?: boolean;
@@ -1023,6 +1207,17 @@ export interface components {
       previews: components['schemas']['EnvironmentAccess'];
       override_count: number;
     };
+    /**
+     * @example {
+     *       "access": {
+     *         "configured": "password",
+     *         "effective": "password",
+     *         "source": "preview",
+     *         "updated_at": "2026-02-03T09:30:00Z"
+     *       },
+     *       "generated_password": "maple-orbit-sunny"
+     *     }
+     */
     AccessResult: {
       access: components['schemas']['EnvironmentAccess'];
       generated_password?: string;
@@ -1034,33 +1229,89 @@ export interface components {
       production_access?: components['schemas']['AccessUpdate'];
       preview_access?: components['schemas']['AccessUpdate'];
     };
-    ProjectWriteResult: {
+    /**
+     * @description The project, plus the passwords generated by this request. They are shown only once.
+     * @example {
+     *       "name": "docs",
+     *       "forge": "github.com",
+     *       "repo": "acme/docs",
+     *       "repo_id": "1296269",
+     *       "production_branch": "main",
+     *       "url": "https://docs.pages.example.com",
+     *       "active_deployment": 42,
+     *       "previews": 1,
+     *       "domains": [
+     *         {
+     *           "domain": "docs.example.com",
+     *           "primary": true,
+     *           "verified": true,
+     *           "checked_at": "2026-02-03T09:30:00Z",
+     *           "needs_txt": false,
+     *           "needs_routing": false,
+     *           "cname_target": "docs.pages.example.com",
+     *           "txt_record": "_forge-pages.docs.example.com",
+     *           "txt_value": "forge-pages-verify=6f1c2a",
+     *           "tls": {
+     *             "hostname": "docs.example.com",
+     *             "state": "ready",
+     *             "expires_at": "2026-05-04T09:30:00Z",
+     *             "kind": "domain",
+     *             "project": "docs"
+     *           }
+     *         }
+     *       ],
+     *       "permission": "admin",
+     *       "production_tls": {
+     *         "hostname": "*.pages.example.com",
+     *         "state": "ready",
+     *         "expires_at": "2026-05-04T09:30:00Z",
+     *         "kind": "server"
+     *       },
+     *       "preview_tls": {
+     *         "hostname": "*.docs.pages.example.com",
+     *         "state": "pending",
+     *         "kind": "previews",
+     *         "project": "docs"
+     *       },
+     *       "namespace": "github.com/acme",
+     *       "namespace_enabled": true,
+     *       "production_access": {
+     *         "configured": "password",
+     *         "effective": "password",
+     *         "source": "project",
+     *         "updated_at": "2026-02-03T09:30:00Z"
+     *       },
+     *       "preview_access": {
+     *         "configured": "inherit",
+     *         "effective": "private",
+     *         "source": "server"
+     *       },
+     *       "created_at": "2026-01-12T09:30:00Z",
+     *       "updated_at": "2026-02-03T09:30:00Z",
+     *       "capabilities": {
+     *         "update": true,
+     *         "delete": true,
+     *         "rollback": true,
+     *         "manage_tokens": true,
+     *         "manage_access": true,
+     *         "manage_previews": true,
+     *         "deploy": true
+     *       },
+     *       "production_password": "maple-orbit-sunny"
+     *     }
+     */
+    ProjectWriteResult: components['schemas']['Project'] & {
       production_password?: string;
       preview_password?: string;
-      name: string;
-      forge: string;
-      repo: string;
-      repo_id: string;
-      production_branch: string;
-      url: string;
-      /** Format: int64 */
-      active_deployment?: number;
-      previews: number;
-      domains?: components['schemas']['Domain'][];
-      permission?: string;
-      production_tls?: components['schemas']['TLSStatus'];
-      preview_tls?: components['schemas']['TLSStatus'];
-      namespace: string;
-      namespace_enabled: boolean;
-      production_access?: components['schemas']['EnvironmentAccess'];
-      preview_access?: components['schemas']['EnvironmentAccess'];
-      repo_private?: boolean;
-      /** Format: date-time */
-      created_at: string;
-      /** Format: date-time */
-      updated_at: string;
-      capabilities?: components['schemas']['Capabilities'];
     };
+    /**
+     * @example {
+     *       "hostname": "*.pages.example.com",
+     *       "state": "ready",
+     *       "expires_at": "2026-05-04T09:30:00Z",
+     *       "kind": "server"
+     *     }
+     */
     TLSStatus: {
       hostname: string;
       state: string;
@@ -1075,12 +1326,33 @@ export interface components {
       /** @description The project a previews or domain certificate is for. Only set where the caller may see the project. */
       project?: string;
     };
-    TLSInventory: {
-      certificates: components['schemas']['TLSStatus'][];
-    };
     TLSRetryRequest: {
       hostname: string;
     };
+    /**
+     * @example {
+     *       "namespace": "github.com/acme",
+     *       "forge": "github.com",
+     *       "path": "acme",
+     *       "id": "9919",
+     *       "kind": "org",
+     *       "enabled_by": 1,
+     *       "enabled_by_name": "alice",
+     *       "enabled_at": "2026-01-12T09:30:00Z",
+     *       "capabilities": {
+     *         "update": false,
+     *         "delete": true,
+     *         "rollback": false,
+     *         "manage_tokens": false,
+     *         "manage_access": false,
+     *         "manage_previews": false,
+     *         "deploy": false
+     *       },
+     *       "member_count": 2,
+     *       "member": true,
+     *       "result": "enabled"
+     *     }
+     */
     Namespace: {
       namespace: string;
       forge: string;
@@ -1093,7 +1365,7 @@ export interface components {
       /** Format: date-time */
       enabled_at: string;
       result?: string;
-      capabilities?: components['schemas']['Capabilities'];
+      capabilities: components['schemas']['Capabilities'];
       member_count: number;
       /** @description One of the caller's identities is a member. Reported for a single namespace, not in lists. */
       member?: boolean;
@@ -1113,6 +1385,14 @@ export interface components {
       /** @description DELETE /api/v1/memberships/{namespace}?identity={identity} is allowed: server admins only. */
       remove: boolean;
     };
+    /**
+     * @example {
+     *       "namespace": "github.com/acme",
+     *       "members": 1,
+     *       "orphaned": false,
+     *       "disabled": false
+     *     }
+     */
     MembershipChange: {
       namespace: string;
       members: number;
@@ -1124,10 +1404,85 @@ export interface components {
       identity?: string;
       namespace: string;
     };
+    /**
+     * @example {
+     *       "deleted_projects": 0,
+     *       "disabled": "github.com/acme"
+     *     }
+     */
     NamespaceDisabled: {
       deleted_projects: number;
       disabled: string;
     };
+    /**
+     * @example {
+     *       "name": "docs",
+     *       "forge": "github.com",
+     *       "repo": "acme/docs",
+     *       "repo_id": "1296269",
+     *       "production_branch": "main",
+     *       "url": "https://docs.pages.example.com",
+     *       "active_deployment": 42,
+     *       "previews": 1,
+     *       "domains": [
+     *         {
+     *           "domain": "docs.example.com",
+     *           "primary": true,
+     *           "verified": true,
+     *           "checked_at": "2026-02-03T09:30:00Z",
+     *           "needs_txt": false,
+     *           "needs_routing": false,
+     *           "cname_target": "docs.pages.example.com",
+     *           "txt_record": "_forge-pages.docs.example.com",
+     *           "txt_value": "forge-pages-verify=6f1c2a",
+     *           "tls": {
+     *             "hostname": "docs.example.com",
+     *             "state": "ready",
+     *             "expires_at": "2026-05-04T09:30:00Z",
+     *             "kind": "domain",
+     *             "project": "docs"
+     *           }
+     *         }
+     *       ],
+     *       "permission": "admin",
+     *       "production_tls": {
+     *         "hostname": "*.pages.example.com",
+     *         "state": "ready",
+     *         "expires_at": "2026-05-04T09:30:00Z",
+     *         "kind": "server"
+     *       },
+     *       "preview_tls": {
+     *         "hostname": "*.docs.pages.example.com",
+     *         "state": "pending",
+     *         "kind": "previews",
+     *         "project": "docs"
+     *       },
+     *       "namespace": "github.com/acme",
+     *       "namespace_enabled": true,
+     *       "production_access": {
+     *         "configured": "public",
+     *         "effective": "public",
+     *         "source": "project",
+     *         "updated_at": "2026-02-02T09:30:00Z"
+     *       },
+     *       "preview_access": {
+     *         "configured": "inherit",
+     *         "effective": "private",
+     *         "source": "server"
+     *       },
+     *       "created_at": "2026-01-12T09:30:00Z",
+     *       "updated_at": "2026-02-03T09:30:00Z",
+     *       "capabilities": {
+     *         "update": true,
+     *         "delete": true,
+     *         "rollback": true,
+     *         "manage_tokens": true,
+     *         "manage_access": true,
+     *         "manage_previews": true,
+     *         "deploy": true
+     *       }
+     *     }
+     */
     Project: {
       name: string;
       forge: string;
@@ -1151,7 +1506,7 @@ export interface components {
       created_at: string;
       /** Format: date-time */
       updated_at: string;
-      capabilities?: components['schemas']['Capabilities'];
+      capabilities: components['schemas']['Capabilities'];
     };
     Domain: {
       domain: string;
@@ -1169,6 +1524,34 @@ export interface components {
       txt_value: string;
       tls?: components['schemas']['TLSStatus'];
     };
+    /**
+     * @example {
+     *       "domains": [
+     *         {
+     *           "domain": "docs.example.com",
+     *           "primary": true,
+     *           "verified": true,
+     *           "checked_at": "2026-02-03T09:30:00Z",
+     *           "needs_txt": false,
+     *           "needs_routing": false,
+     *           "cname_target": "docs.pages.example.com",
+     *           "txt_record": "_forge-pages.docs.example.com",
+     *           "txt_value": "forge-pages-verify=6f1c2a",
+     *           "tls": {
+     *             "hostname": "docs.example.com",
+     *             "state": "ready",
+     *             "expires_at": "2026-05-04T09:30:00Z",
+     *             "kind": "domain",
+     *             "project": "docs"
+     *           }
+     *         }
+     *       ],
+     *       "project": "docs",
+     *       "server_addresses": [
+     *         "203.0.113.10"
+     *       ]
+     *     }
+     */
     DomainStatus: {
       domains: components['schemas']['Domain'][];
       project: string;
@@ -1182,6 +1565,28 @@ export interface components {
       production_access?: components['schemas']['AccessUpdate'];
       preview_access?: components['schemas']['AccessUpdate'];
     };
+    /**
+     * @example {
+     *       "id": 41,
+     *       "environment": "production",
+     *       "status": "inactive",
+     *       "commit_sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+     *       "ref": "refs/heads/main",
+     *       "files": 128,
+     *       "bytes": 2457600,
+     *       "created_by": "oidc:repo:acme/docs:ref:refs/heads/main",
+     *       "created_at": "2026-02-02T09:30:00Z",
+     *       "capabilities": {
+     *         "update": false,
+     *         "delete": false,
+     *         "rollback": true,
+     *         "manage_tokens": false,
+     *         "manage_access": false,
+     *         "manage_previews": false,
+     *         "deploy": false
+     *       }
+     *     }
+     */
     Deployment: {
       /** Format: int64 */
       id: number;
@@ -1196,12 +1601,38 @@ export interface components {
       created_by: string;
       /** Format: date-time */
       created_at: string;
-      capabilities?: components['schemas']['Capabilities'];
+      capabilities: components['schemas']['Capabilities'];
     };
     RollbackRequest: {
       /** Format: int64 */
       deployment_id?: number;
     };
+    /**
+     * @example {
+     *       "deployment": {
+     *         "id": 41,
+     *         "environment": "production",
+     *         "status": "active",
+     *         "commit_sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+     *         "ref": "refs/heads/main",
+     *         "files": 128,
+     *         "bytes": 2457600,
+     *         "created_by": "oidc:repo:acme/docs:ref:refs/heads/main",
+     *         "created_at": "2026-02-02T09:30:00Z",
+     *         "capabilities": {
+     *           "update": false,
+     *           "delete": false,
+     *           "rollback": false,
+     *           "manage_tokens": false,
+     *           "manage_access": false,
+     *           "manage_previews": false,
+     *           "deploy": false
+     *         }
+     *       },
+     *       "project": "docs",
+     *       "url": "https://docs.pages.example.com"
+     *     }
+     */
     RollbackResult: {
       deployment: components['schemas']['Deployment'];
       project: string;
@@ -1218,13 +1649,44 @@ export interface components {
       /** Format: date-time */
       expires_at: string;
       access?: components['schemas']['EnvironmentAccess'];
-      capabilities?: components['schemas']['Capabilities'];
+      capabilities: components['schemas']['Capabilities'];
     };
+    /**
+     * @example {
+     *       "deleted": true,
+     *       "environment": "pr-7",
+     *       "project": "docs"
+     *     }
+     */
     PreviewDeleted: {
       deleted: boolean;
       environment?: string;
       project?: string;
     };
+    /**
+     * @example {
+     *       "id": 3,
+     *       "repo": "github.com/acme/docs",
+     *       "description": "Nightly build",
+     *       "scopes": [
+     *         "preview:deploy"
+     *       ],
+     *       "preview": 7,
+     *       "created_by": 1,
+     *       "created_at": "2026-02-01T09:30:00Z",
+     *       "expires_at": "2026-05-01T09:30:00Z",
+     *       "capabilities": {
+     *         "update": false,
+     *         "delete": true,
+     *         "rollback": false,
+     *         "manage_tokens": false,
+     *         "manage_access": false,
+     *         "manage_previews": false,
+     *         "deploy": false
+     *       },
+     *       "token": "fp_…"
+     *     }
+     */
     ProjectToken: {
       /** Format: int64 */
       id: number;
@@ -1242,7 +1704,7 @@ export interface components {
       /** Format: date-time */
       last_used_at?: string;
       token?: string;
-      capabilities?: components['schemas']['Capabilities'];
+      capabilities: components['schemas']['Capabilities'];
     };
     TokenCreateRequest: {
       scopes?: string[];
@@ -1256,6 +1718,16 @@ export interface components {
       invite: string;
       mode: string;
     };
+    /**
+     * @example {
+     *       "request_id": "5d41402abc4b2a76b9719d911017c592",
+     *       "mode": "device",
+     *       "verification_uri": "https://github.com/login/device",
+     *       "user_code": "WDJB-MJHT",
+     *       "interval": 5,
+     *       "expires_in": 900
+     *     }
+     */
     LoginStart: {
       request_id: string;
       mode: string;
@@ -1270,6 +1742,18 @@ export interface components {
       request_id: string;
       confirmation_code?: string;
     };
+    /**
+     * @example {
+     *       "account": {
+     *         "id": 1,
+     *         "name": "alice",
+     *         "role": "admin",
+     *         "created_at": "2026-01-12T09:30:00Z"
+     *       },
+     *       "session_token": "fps_…",
+     *       "status": "done"
+     *     }
+     */
     LoginPoll: {
       account?: components['schemas']['Account'];
       linked?: boolean;
@@ -1277,16 +1761,149 @@ export interface components {
       status: string;
     };
     Error: {
-      code: string;
+      code: components['schemas']['ErrorCode'];
       message: string;
       hint?: string;
     };
+    /**
+     * @description What went wrong, for programs. `message` explains it and `hint` says what to do. New releases can add codes,
+     *     so treat an unknown one by its HTTP status. The statuses each code comes with:
+     *
+     *     - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
+     *     - 401: `forge_login_expired`, `forge_token_expired`, `forge_token_invalid`, `forge_token_missing`, `invalid_password`, `invalid_token`, `login_required`, `password_required`, `session_invalid`, `unauthenticated`
+     *     - 403: `access_denied`, `admin_required`, `ci_token_required`, `cross_site`, `csrf_failed`, `deploy_repo_transferred`, `deploy_repo_unverified`, `forbidden`, `invalid_csrf`, `invalid_origin`, `invite_invalid`, `login_failed`, `namespace_not_enabled`, `no_forge_identity`, `not_invited`, `not_namespace_admin`, `not_production_branch`, `preview_mismatch`, `preview_not_allowed`, `production_from_pr`, `production_not_allowed`, `scope_missing`, `session_required`, `transaction_browser_mismatch`
+     *     - 404: `deployment_not_found`, `identity_not_found`, `invite_not_found`, `login_expired`, `logout_ticket_not_found`, `member_not_found`, `namespace_not_found`, `no_domain`, `not_found`, `project_not_found`, `session_not_found`, `token_not_found`, `transaction_not_found`, `unknown_certificate`, `user_not_found`
+     *     - 409: `already_active`, `dns_conflict`, `domain_claim_changed`, `identity_linked`, `last_admin`, `last_identity`, `mode_changed`, `name_taken`, `not_member`, `nothing_to_roll_back`, `partial_deletion`, `personal_namespace`, `project_exists`, `superseded`
+     *     - 413: `file_too_large`, `request_too_large`, `too_large`, `too_many_files`, `upload_too_large`
+     *     - 429: `login_busy`, `too_many_attempts`
+     *     - 500: `internal`
+     *     - 502: `dns_unavailable`, `forge_error`, `tls_unavailable`
+     *     - 503: `busy`, `forge_unavailable`, `shutting_down`, `viewer_login_unavailable`
+     *     - 504: `tls_timeout`
+     * @enum {string}
+     */
+    ErrorCode:
+      | 'access_denied'
+      | 'admin_required'
+      | 'already_active'
+      | 'busy'
+      | 'ci_token_required'
+      | 'conflicting_password_sources'
+      | 'cross_site'
+      | 'csrf_failed'
+      | 'deploy_repo_transferred'
+      | 'deploy_repo_unverified'
+      | 'deployment_not_found'
+      | 'device_flow_unsupported'
+      | 'dns_conflict'
+      | 'dns_unavailable'
+      | 'domain_claim_changed'
+      | 'file_too_large'
+      | 'forbidden'
+      | 'forge_error'
+      | 'forge_login_expired'
+      | 'forge_required'
+      | 'forge_token_expired'
+      | 'forge_token_invalid'
+      | 'forge_token_missing'
+      | 'forge_unavailable'
+      | 'identity_linked'
+      | 'identity_not_found'
+      | 'internal'
+      | 'invalid_access_mode'
+      | 'invalid_archive'
+      | 'invalid_branch'
+      | 'invalid_config'
+      | 'invalid_csrf'
+      | 'invalid_entry'
+      | 'invalid_expiry'
+      | 'invalid_identity'
+      | 'invalid_intent'
+      | 'invalid_login_confirmation'
+      | 'invalid_meta'
+      | 'invalid_name'
+      | 'invalid_namespace'
+      | 'invalid_origin'
+      | 'invalid_pagination'
+      | 'invalid_password'
+      | 'invalid_path'
+      | 'invalid_preview'
+      | 'invalid_repo'
+      | 'invalid_request'
+      | 'invalid_return'
+      | 'invalid_role'
+      | 'invalid_scope'
+      | 'invalid_state'
+      | 'invalid_target'
+      | 'invalid_token'
+      | 'invalid_token_scopes'
+      | 'invite_invalid'
+      | 'invite_not_found'
+      | 'last_admin'
+      | 'last_identity'
+      | 'login_busy'
+      | 'login_disabled'
+      | 'login_expired'
+      | 'login_failed'
+      | 'login_required'
+      | 'logout_ticket_not_found'
+      | 'member_not_found'
+      | 'mode_changed'
+      | 'name_taken'
+      | 'namespace_not_enabled'
+      | 'namespace_not_found'
+      | 'no_domain'
+      | 'no_forge_identity'
+      | 'not_found'
+      | 'not_invited'
+      | 'not_member'
+      | 'not_namespace_admin'
+      | 'not_production_branch'
+      | 'nothing_to_change'
+      | 'nothing_to_roll_back'
+      | 'obsolete_production_flag'
+      | 'partial_deletion'
+      | 'password_not_allowed'
+      | 'password_required'
+      | 'password_too_long'
+      | 'password_too_short'
+      | 'path_too_long'
+      | 'personal_namespace'
+      | 'preview_mismatch'
+      | 'preview_not_allowed'
+      | 'production_from_pr'
+      | 'production_not_allowed'
+      | 'project_exists'
+      | 'project_not_found'
+      | 'request_too_large'
+      | 'scope_missing'
+      | 'session_invalid'
+      | 'session_not_found'
+      | 'session_required'
+      | 'shutting_down'
+      | 'superseded'
+      | 'tls_timeout'
+      | 'tls_unavailable'
+      | 'token_not_found'
+      | 'too_large'
+      | 'too_many_attempts'
+      | 'too_many_files'
+      | 'transaction_browser_mismatch'
+      | 'transaction_not_found'
+      | 'unauthenticated'
+      | 'unknown_certificate'
+      | 'unknown_forge'
+      | 'upload_too_large'
+      | 'user_not_found'
+      | 'viewer_login_unavailable';
     Capabilities: {
       update: boolean;
       delete: boolean;
       rollback: boolean;
       manage_tokens: boolean;
       manage_access: boolean;
+      /** @description On a project. Set the access of previews and delete them. */
+      manage_previews: boolean;
       deploy: boolean;
     };
     BrowserStartRequest: {
@@ -1295,9 +1912,25 @@ export interface components {
       invite?: string;
       return_to?: string;
     };
+    /**
+     * @example {
+     *       "authorization_url": "https://github.com/login/oauth/authorize?client_id=…"
+     *     }
+     */
     BrowserStart: {
       authorization_url: string;
     };
+    /**
+     * @example {
+     *       "csrf_token": "b1946ac92492d234",
+     *       "account": {
+     *         "id": 1,
+     *         "name": "alice",
+     *         "role": "admin",
+     *         "created_at": "2026-01-12T09:30:00Z"
+     *       }
+     *     }
+     */
     BrowserSession: {
       csrf_token: string;
       account: components['schemas']['Account'];
@@ -1351,10 +1984,78 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "name": "docs",
+     *           "forge": "github.com",
+     *           "repo": "acme/docs",
+     *           "repo_id": "1296269",
+     *           "production_branch": "main",
+     *           "url": "https://docs.pages.example.com",
+     *           "active_deployment": 42,
+     *           "previews": 1,
+     *           "domains": [
+     *             {
+     *               "domain": "docs.example.com",
+     *               "primary": true,
+     *               "verified": true,
+     *               "checked_at": "2026-02-03T09:30:00Z",
+     *               "needs_txt": false,
+     *               "needs_routing": false,
+     *               "cname_target": "docs.pages.example.com",
+     *               "txt_record": "_forge-pages.docs.example.com",
+     *               "txt_value": "forge-pages-verify=6f1c2a",
+     *               "tls": {
+     *                 "hostname": "docs.example.com",
+     *                 "state": "ready",
+     *                 "expires_at": "2026-05-04T09:30:00Z",
+     *                 "kind": "domain",
+     *                 "project": "docs"
+     *               }
+     *             }
+     *           ],
+     *           "permission": "admin",
+     *           "production_tls": {
+     *             "hostname": "*.pages.example.com",
+     *             "state": "ready",
+     *             "expires_at": "2026-05-04T09:30:00Z",
+     *             "kind": "server"
+     *           },
+     *           "preview_tls": {
+     *             "hostname": "*.docs.pages.example.com",
+     *             "state": "pending",
+     *             "kind": "previews",
+     *             "project": "docs"
+     *           },
+     *           "namespace": "github.com/acme",
+     *           "namespace_enabled": true,
+     *           "production_access": {
+     *             "configured": "public",
+     *             "effective": "public",
+     *             "source": "project",
+     *             "updated_at": "2026-02-02T09:30:00Z"
+     *           },
+     *           "preview_access": {
+     *             "configured": "inherit",
+     *             "effective": "private",
+     *             "source": "server"
+     *           },
+     *           "created_at": "2026-01-12T09:30:00Z",
+     *           "updated_at": "2026-02-03T09:30:00Z",
+     *           "capabilities": {
+     *             "update": true,
+     *             "delete": true,
+     *             "rollback": true,
+     *             "manage_tokens": true,
+     *             "manage_access": true,
+     *             "manage_previews": true,
+     *             "deploy": true
+     *           }
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     ProjectPage: {
@@ -1365,10 +2066,31 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "id": 41,
+     *           "environment": "production",
+     *           "status": "inactive",
+     *           "commit_sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+     *           "ref": "refs/heads/main",
+     *           "files": 128,
+     *           "bytes": 2457600,
+     *           "created_by": "oidc:repo:acme/docs:ref:refs/heads/main",
+     *           "created_at": "2026-02-02T09:30:00Z",
+     *           "capabilities": {
+     *             "update": false,
+     *             "delete": false,
+     *             "rollback": true,
+     *             "manage_tokens": false,
+     *             "manage_access": false,
+     *             "manage_previews": false,
+     *             "deploy": false
+     *           }
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     DeploymentPage: {
@@ -1379,10 +2101,33 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "number": 7,
+     *           "url": "https://pr-7.docs.pages.example.com",
+     *           "deployment_id": 43,
+     *           "updated_at": "2026-02-03T09:30:00Z",
+     *           "expires_at": "2026-02-17T09:30:00Z",
+     *           "access": {
+     *             "configured": "password",
+     *             "effective": "password",
+     *             "source": "preview",
+     *             "updated_at": "2026-02-03T09:30:00Z"
+     *           },
+     *           "capabilities": {
+     *             "update": false,
+     *             "delete": true,
+     *             "rollback": false,
+     *             "manage_tokens": false,
+     *             "manage_access": true,
+     *             "manage_previews": false,
+     *             "deploy": false
+     *           }
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     PreviewPage: {
@@ -1393,10 +2138,32 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "id": 3,
+     *           "repo": "github.com/acme/docs",
+     *           "description": "Nightly build",
+     *           "scopes": [
+     *             "preview:deploy"
+     *           ],
+     *           "preview": 7,
+     *           "created_by": 1,
+     *           "created_at": "2026-02-01T09:30:00Z",
+     *           "expires_at": "2026-05-01T09:30:00Z",
+     *           "capabilities": {
+     *             "update": false,
+     *             "delete": true,
+     *             "rollback": false,
+     *             "manage_tokens": false,
+     *             "manage_access": false,
+     *             "manage_previews": false,
+     *             "deploy": false
+     *           }
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     ProjectTokenPage: {
@@ -1407,10 +2174,31 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "namespace": "github.com/acme",
+     *           "forge": "github.com",
+     *           "path": "acme",
+     *           "id": "9919",
+     *           "kind": "org",
+     *           "enabled_by": 1,
+     *           "enabled_by_name": "alice",
+     *           "enabled_at": "2026-01-12T09:30:00Z",
+     *           "capabilities": {
+     *             "update": false,
+     *             "delete": true,
+     *             "rollback": false,
+     *             "manage_tokens": false,
+     *             "manage_access": false,
+     *             "manage_previews": false,
+     *             "deploy": false
+     *           },
+     *           "member_count": 2
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     NamespacePage: {
@@ -1421,10 +2209,17 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "hostname": "*.pages.example.com",
+     *           "state": "ready",
+     *           "expires_at": "2026-05-04T09:30:00Z",
+     *           "kind": "server"
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     TLSStatusPage: {
@@ -1435,10 +2230,20 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "id": 5,
+     *           "role": "member",
+     *           "status": "open",
+     *           "created_by": 1,
+     *           "created_by_name": "alice",
+     *           "created_at": "2026-02-01T09:30:00Z",
+     *           "expires_at": "2026-02-08T09:30:00Z"
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     InvitePage: {
@@ -1449,10 +2254,38 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "id": 1,
+     *           "name": "alice",
+     *           "role": "admin",
+     *           "created_at": "2026-01-12T09:30:00Z",
+     *           "identities": [
+     *             {
+     *               "id": 1,
+     *               "forge": "github.com",
+     *               "username": "alice",
+     *               "user_id": "583231",
+     *               "logged_in": true
+     *             }
+     *           ],
+     *           "personal_namespaces": [
+     *             "github.com/alice"
+     *           ],
+     *           "capabilities": {
+     *             "update": true,
+     *             "delete": false,
+     *             "rollback": false,
+     *             "manage_tokens": false,
+     *             "manage_access": false,
+     *             "manage_previews": false,
+     *             "deploy": false
+     *           }
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     UserPage: {
@@ -1463,10 +2296,19 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "id": "6c1f0e8b",
+     *           "current": true,
+     *           "client": "Chrome 143 on desktop",
+     *           "created_at": "2026-02-01T09:30:00Z",
+     *           "last_used_at": "2026-02-03T09:30:00Z",
+     *           "expires_at": "2026-03-03T09:30:00Z"
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     SessionPage: {
@@ -1477,10 +2319,16 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "kind": "project",
+     *           "name": "docs",
+     *           "action": "disable_deployments_or_delete"
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     ImpactPage: {
@@ -1491,10 +2339,23 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "forge": "github.com",
+     *           "repo": "acme/website",
+     *           "repo_id": "1300192",
+     *           "namespace": "github.com/acme",
+     *           "eligible": false,
+     *           "reason": "namespace_disabled",
+     *           "can_enable": true
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1,
+     *       "failures": [
+     *         "gitlab.com"
+     *       ]
      *     }
      */
     RepositoryPage: {
@@ -1506,10 +2367,21 @@ export interface components {
     };
     /**
      * @example {
-     *       "items": [],
+     *       "items": [
+     *         {
+     *           "identity": "github.com/alice",
+     *           "account_id": 1,
+     *           "account_name": "alice",
+     *           "status": "owner",
+     *           "joined_at": "2026-01-12T09:30:00Z",
+     *           "capabilities": {
+     *             "remove": true
+     *           }
+     *         }
+     *       ],
      *       "page": 1,
      *       "page_size": 25,
-     *       "total": 0
+     *       "total": 1
      *     }
      */
     NamespaceMemberPage: {

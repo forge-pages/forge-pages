@@ -79,7 +79,7 @@ func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permissi
 	}
 	admin := perm >= forge.Admin
 	writer := perm >= forge.Write
-	v.Capabilities = wire.Capabilities{Update: admin, Delete: admin, ManageTokens: admin, ManageAccess: admin, Rollback: writer, Deploy: writer && v.NamespaceEnabled}
+	v.Capabilities = wire.Capabilities{Update: admin, Delete: admin, ManageTokens: admin, ManageAccess: admin, ManagePreviews: writer, Rollback: writer, Deploy: writer && v.NamespaceEnabled}
 	v.Domains = a.domainViews(ctx, p, x.domains[p.ID])
 	v.ProductionTLS, v.PreviewTLS = a.projectTLS(p)
 	if a.Access != nil {

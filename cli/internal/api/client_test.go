@@ -22,7 +22,7 @@ func TestClient(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(apitypes.ErrorResponse{Error: &apierr.Error{Code: "not_found", Message: "nope", Hint: "try again"}})
+			_ = json.NewEncoder(w).Encode(apitypes.ErrorResponse{Error: apierr.Error{Code: "not_found", Message: "nope", Hint: "try again"}})
 		}
 	}))
 	defer srv.Close()

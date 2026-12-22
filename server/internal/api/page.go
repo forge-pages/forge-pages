@@ -212,7 +212,7 @@ var sessionRows = collection[wire.Session]{
 	},
 	order:  "desc",
 	search: func(s wire.Session) []string { return []string{s.Client} },
-	tie:    func(s wire.Session) string { return s.Id },
+	tie:    func(s wire.Session) string { return s.ID },
 }
 
 var impactRows = collection[wire.Impact]{
@@ -232,5 +232,5 @@ var repositoryRows = collection[wire.Repository]{
 	},
 	order:  "asc",
 	search: func(r wire.Repository) []string { return []string{r.Repo} },
-	tie:    func(r wire.Repository) string { return r.Forge + "\x00" + r.RepoId },
+	tie:    func(r wire.Repository) string { return r.Forge + "\x00" + r.RepoID },
 }

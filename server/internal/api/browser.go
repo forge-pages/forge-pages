@@ -121,7 +121,7 @@ func (a *API) browserSession(r *request) (any, error) {
 	if r.browserToken == "" {
 		return nil, apierr.Unauthorized("unauthenticated", "browser login required")
 	}
-	return wire.BrowserSession{Account: accountViewOf(*r.principal.Account), CsrfToken: csrf(r.browserToken)}, nil
+	return wire.BrowserSession{Account: accountViewOf(*r.principal.Account), CSRFToken: csrf(r.browserToken)}, nil
 }
 
 // localRoute reports whether dest is a dashboard page to return to after a login, never another site.
@@ -161,12 +161,12 @@ func (a *API) startBrowserLogin(r *request) (any, error) {
 		invite = *body.Invite
 	}
 	binding := secretbox.RandomID(32)
-	target, err := a.Accounts.BeginManagement(r.ctx(), body.Forge, invite, dest, binding, link)
+	target, err := a.Accounts.BeginManagement(r.ctx(), a.clientIP(r), body.Forge, invite, dest, binding, link)
 	if err != nil {
 		return nil, err
 	}
 	a.setManagementCookie(r.w, "flow", flowCookie(binding, dest), flowCookieAge, http.SameSiteLaxMode)
-	return wire.BrowserStart{AuthorizationUrl: target}, nil
+	return wire.BrowserStart{AuthorizationURL: target}, nil
 }
 
 func (a *API) finishManagementLogin(w http.ResponseWriter, r *http.Request) {
@@ -222,7 +222,7 @@ func (a *API) listSessions(r *request) (any, error) {
 	}
 	out := []wire.Session{}
 	for _, s := range rows {
-		out = append(out, wire.Session{Id: sessionID(s), Current: s.ID == r.principal.Session.ID, Client: accounts.ClientName(s), CreatedAt: store.Time(s.CreatedAt), LastUsedAt: store.Time(s.LastUsedAt), ExpiresAt: store.Time(s.ExpiresAt)})
+		out = append(out, wire.Session{ID: sessionID(s), Current: s.ID == r.principal.Session.ID, Client: accounts.ClientName(s), CreatedAt: store.Time(s.CreatedAt), LastUsedAt: store.Time(s.LastUsedAt), ExpiresAt: store.Time(s.ExpiresAt)})
 	}
 	return page(r, out, sessionRows)
 }

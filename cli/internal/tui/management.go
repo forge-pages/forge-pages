@@ -27,7 +27,7 @@ func (m *model) sessionsScreen() *screen {
 				if s.Current {
 					client += " (this session)"
 				}
-				rows = append(rows, row{key: s.Id, data: s, cells: []string{client, format.Date(s.CreatedAt), format.Date(s.LastUsedAt), format.Date(s.ExpiresAt)}})
+				rows = append(rows, row{key: s.ID, data: s, cells: []string{client, format.Date(s.CreatedAt), format.Date(s.LastUsedAt), format.Date(s.ExpiresAt)}})
 			}
 			return pageOf(ss, rows), err
 		},

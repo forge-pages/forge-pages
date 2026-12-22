@@ -239,3 +239,31 @@ func TestDeployedPreviewsFilter(t *testing.T) {
 		t.Fatalf("all %+v, deployed %+v", all, deployed)
 	}
 }
+
+// A list with public previews asks whether the repository is private once, even when the forge can't say
+// and there is nothing to cache.
+func TestPreviewListLooksUpPrivacyOnce(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	e.enable(alice, "fakeforge/acme")
+	for n := 1; n <= 3; n++ {
+		e.mustDeploy(e.mint("acme/docs", pr(n)), apitypes.DeployRequest{}, site{"index.html": "preview"})
+	}
+	var lookups atomic.Int64
+	ff := e.forge.h
+	e.forge.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only this lookup is anonymous.
+		if strings.Contains(r.URL.Path, "/repositories/") && r.Header.Get("Authorization") == "" {
+			lookups.Add(1)
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		ff.ServeHTTP(w, r)
+	})
+	e.clock.Advance(time.Hour) // past what the deploys cached
+	var previews []apitypes.Preview
+	e.must(e.call("GET", "/api/v1/projects/docs/previews", alice, nil, &previews))
+	if n := lookups.Load(); len(previews) != 3 || n != 1 {
+		t.Fatalf("%d previews took %d lookups", len(previews), n)
+	}
+}

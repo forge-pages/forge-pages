@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/forge-pages/forge-pages/libs/apierr"
-	"github.com/forge-pages/forge-pages/libs/repoconfig"
 	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
@@ -18,13 +16,7 @@ const (
 )
 
 // DeployRequest is the deploy metadata sent by the CLI.
-type DeployRequest struct {
-	Target    string          `json:"target"`
-	Preview   int             `json:"preview,omitempty"`
-	CommitSHA string          `json:"commit_sha,omitempty"`
-	Ref       string          `json:"ref,omitempty"`
-	Config    repoconfig.Repo `json:"config"`
-}
+type DeployRequest = wire.DeployRequest
 
 // DeployResult is returned to the CLI.
 type DeployResult = wire.DeployResult
@@ -46,11 +38,7 @@ type DeployProgress = wire.DeployProgress
 
 // DeployEvent is one line of a progress stream. Exactly one field is set. The last line has the
 // result or the error: a stream that ends without either was interrupted.
-type DeployEvent struct {
-	Progress *DeployProgress `json:"progress,omitempty"`
-	Result   *DeployResult   `json:"result,omitempty"`
-	Error    *apierr.Error   `json:"error,omitempty"`
-}
+type DeployEvent = wire.DeployEvent
 
 // EnvironmentProduction is the environment name of a project's production.
 const EnvironmentProduction = "production"

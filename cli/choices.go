@@ -113,7 +113,7 @@ func sessionArg() argPick {
 				if s.Current {
 					label += " (this session)"
 				}
-				out = append(out, Choice{Value: s.Id, Label: label})
+				out = append(out, Choice{Value: s.ID, Label: label})
 			}
 			return out, err
 		},

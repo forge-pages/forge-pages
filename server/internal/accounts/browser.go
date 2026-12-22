@@ -15,7 +15,7 @@ import (
 // CLI logins.
 const ManagementStatePrefix = "web_"
 
-func (s *Service) BeginManagement(ctx context.Context, host, invite, destination, binding string, link *db.Session) (string, error) {
+func (s *Service) BeginManagement(ctx context.Context, ip, host, invite, destination, binding string, link *db.Session) (string, error) {
 	f, err := s.loginForge(host)
 	if err != nil {
 		return "", err
@@ -23,8 +23,8 @@ func (s *Service) BeginManagement(ctx context.Context, host, invite, destination
 	if len(invite) > 64 {
 		return "", apierr.BadRequest("invite_invalid", "invite too long")
 	}
-	if !s.browserStarts.allow(s.Now()) {
-		return "", loginBusy()
+	if err := s.allowStart(ip, "dashboard", &s.browserStarts); err != nil {
+		return "", err
 	}
 	state := ManagementStatePrefix + secretbox.RandomID(24)
 	now := s.Now()

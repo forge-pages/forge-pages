@@ -67,7 +67,7 @@ func TestManagementBrowser(t *testing.T) {
 	call("POST", "auth/browser", strings.Replace(body, "/projects", "//example.org", 1), e.url, "", "", 400, nil)
 	// Denying the login at the forge keeps where it was going, so trying again leads there.
 	call("POST", "auth/browser", strings.Replace(body, "/projects", "/projects/docs?page=2", 1), e.url, "", "", 200, &start)
-	denied, _ := url.Parse(start.AuthorizationUrl)
+	denied, _ := url.Parse(start.AuthorizationURL)
 	back, err := c.Get(e.url + "/auth/fakeforge/callback?error=access_denied&state=" + url.QueryEscape(denied.Query().Get("state")))
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestManagementBrowser(t *testing.T) {
 	binding := jar.Cookies(origin)
 	callback := func(forge string) string {
 		t.Helper()
-		u, err := url.Parse(start.AuthorizationUrl)
+		u, err := url.Parse(start.AuthorizationURL)
 		if err != nil || u.Query().Get("state") == "" || u.Query().Get("code_challenge_method") != "S256" {
 			t.Fatal("expected OAuth state and PKCE")
 		}
@@ -101,7 +101,7 @@ func TestManagementBrowser(t *testing.T) {
 	expired(&http.Client{CheckRedirect: c.CheckRedirect}, callback("fakeforge"))
 	expired(c, callback("wrongforge"))
 	expired(c, callback("fakeforge")+"tampered")
-	resp, err := c.Get(start.AuthorizationUrl)
+	resp, err := c.Get(start.AuthorizationURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestManagementBrowser(t *testing.T) {
 	expired(c, resp.Request.URL.String())
 	var session wire.BrowserSession
 	call("GET", "auth/session", "", "", "", "", 200, &session)
-	if session.CsrfToken == "" || session.Account.Name != "alice" || session.Account.Role != "admin" {
+	if session.CSRFToken == "" || session.Account.Name != "alice" || session.Account.Role != "admin" {
 		t.Fatal("missing account or CSRF")
 	}
 	// Rebuild the router with management off, keeping the same session store.
@@ -132,15 +132,15 @@ func TestManagementBrowser(t *testing.T) {
 	}
 	call("GET", "me", "", "", "", "", 200, nil)
 	e.ff.AutoApprove = "dave"
-	call("POST", "auth/browser", strings.Replace(body, "login", "link", 1), e.url, session.CsrfToken, "", 200, &start)
-	linked, err := c.Get(start.AuthorizationUrl)
+	call("POST", "auth/browser", strings.Replace(body, "login", "link", 1), e.url, session.CSRFToken, "", 200, &start)
+	linked, err := c.Get(start.AuthorizationURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	linked.Body.Close()
 	var after wire.BrowserSession
 	call("GET", "auth/session", "", "", "", "", 200, &after)
-	if after.CsrfToken != session.CsrfToken || after.Account.ID != session.Account.ID {
+	if after.CSRFToken != session.CSRFToken || after.Account.ID != session.Account.ID {
 		t.Fatal("link replaced session")
 	}
 	var me apitypes.Me
@@ -151,7 +151,7 @@ func TestManagementBrowser(t *testing.T) {
 	cli := e.mustLogin("alice", "")
 	call("GET", "me", "", "", "", "Bearer invalid", 401, nil)
 	call("POST", "auth/logout", "", "", "", "", 403, nil)
-	call("POST", "auth/logout", "", "https://other.pages.localhost", session.CsrfToken, "", 403, nil)
+	call("POST", "auth/logout", "", "https://other.pages.localhost", session.CSRFToken, "", 403, nil)
 	call("POST", "auth/logout", "", e.url, "wrong", "", 403, nil)
 	var sessions wire.SessionPage
 	call("GET", "me/sessions", "", "", "", "", 200, &sessions)
@@ -177,12 +177,12 @@ func TestManagementBrowser(t *testing.T) {
 	if _, err := e.srv.Store.DB.Exec("CREATE TRIGGER keep_sessions BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'busy'); END"); err != nil {
 		t.Fatal(err)
 	}
-	call("POST", "auth/logout", "", e.url, session.CsrfToken, "", 500, nil)
+	call("POST", "auth/logout", "", e.url, session.CSRFToken, "", 500, nil)
 	call("GET", "auth/session", "", "", "", "", 200, nil)
 	if _, err := e.srv.Store.DB.Exec("DROP TRIGGER keep_sessions"); err != nil {
 		t.Fatal(err)
 	}
-	call("POST", "auth/logout", "", e.url, session.CsrfToken, "", 204, nil)
+	call("POST", "auth/logout", "", e.url, session.CSRFToken, "", 204, nil)
 	call("GET", "auth/session", "", "", "", "", 401, nil)
 	e.must(e.call("GET", apitypes.MePath, cli, nil, nil))
 	call("POST", "auth/browser", body, e.url, "", "", 200, &start)
@@ -230,7 +230,7 @@ func TestManagementContract(t *testing.T) {
 		t.Fatalf("page %+v", page)
 	}
 	e.must(e.call("GET", "/api/v1/me/sessions", token, nil, &page))
-	e.must(e.call("DELETE", "/api/v1/me/sessions/"+page.Items[0].Id, token, nil, nil))
+	e.must(e.call("DELETE", "/api/v1/me/sessions/"+page.Items[0].ID, token, nil, nil))
 	e.wantErr(e.call("GET", "/api/v1/me", token, nil, nil), 401, "session_invalid")
 }
 
@@ -312,7 +312,7 @@ func browserLogin(t *testing.T, e *env, user string) (*http.Client, string) {
 	req.Header.Set("Content-Type", "application/json")
 	var start wire.BrowserStart
 	browserJSON(t, c, req, http.StatusOK, &start)
-	resp, err := c.Get(start.AuthorizationUrl)
+	resp, err := c.Get(start.AuthorizationURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func browserLogin(t *testing.T, e *env, user string) (*http.Client, string) {
 	req, _ = http.NewRequest(http.MethodGet, e.url+"/api/v1/auth/session", nil)
 	var session wire.BrowserSession
 	browserJSON(t, c, req, http.StatusOK, &session)
-	return c, session.CsrfToken
+	return c, session.CSRFToken
 }
 
 func browserJSON(t *testing.T, c *http.Client, req *http.Request, want int, out any) {
@@ -440,7 +440,7 @@ func TestManagementSessionLifetimeAndIsolation(t *testing.T) {
 	var users wire.UserPage
 	e.must(e.call("GET", apitypes.UsersPath+"?q=bob", alice, nil, &users))
 	bob := users.Items[0]
-	e.must(e.call("DELETE", userPath(bob.Id)+"/sessions", alice, nil, nil))
+	e.must(e.call("DELETE", userPath(bob.ID)+"/sessions", alice, nil, nil))
 	me(browser, http.StatusUnauthorized)
 	e.must(e.call("GET", apitypes.UsersPath+"?q=bob", alice, nil, &users))
 	if users.Items[0].Identities[0].LoggedIn {
@@ -457,7 +457,7 @@ func TestManagementSessionLifetimeAndIsolation(t *testing.T) {
 	// Expiry, unlike signing out, keeps the forge tokens: bob's project tokens for private repositories
 	// still need them.
 	e.srv.GC(t.Context())
-	ids, err := e.srv.Store.ListAccountIdentities(t.Context(), bob.Id)
+	ids, err := e.srv.Store.ListAccountIdentities(t.Context(), bob.ID)
 	if err != nil || len(ids) != 1 || ids[0].AccessToken == nil {
 		t.Fatal("forge token dropped when the sessions expired")
 	}
@@ -534,7 +534,7 @@ func TestInviteBrowserLink(t *testing.T) {
 // flood displaces the oldest pending logins instead of filling a cap, and dashboard starts have
 // a rate limit of their own.
 func TestBrowserLoginFlood(t *testing.T) {
-	e := newEnv(t, "web: { enabled: true }")
+	e := newEnv(t, "web: { enabled: true }\naccess: { trusted_proxies: [127.0.0.1] }")
 	e.ff.AutoApprove = "alice"
 	browser := func() *http.Client {
 		jar, _ := cookiejar.New(nil)
@@ -545,11 +545,12 @@ func TestBrowserLoginFlood(t *testing.T) {
 			return nil
 		}}
 	}
-	start := func(c *http.Client) (int, string) {
+	start := func(c *http.Client, ip string) (int, string) {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodPost, e.url+"/api/v1/auth/browser", strings.NewReader(`{"forge":"fakeforge","intent":"login"}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Origin", e.url)
+		req.Header.Set("X-Forwarded-For", ip)
 		resp, err := c.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -557,7 +558,7 @@ func TestBrowserLoginFlood(t *testing.T) {
 		defer resp.Body.Close()
 		var out wire.BrowserStart
 		_ = json.NewDecoder(resp.Body).Decode(&out)
-		return resp.StatusCode, out.AuthorizationUrl
+		return resp.StatusCode, out.AuthorizationURL
 	}
 	finish := func(c *http.Client, target string) string {
 		t.Helper()
@@ -571,13 +572,13 @@ func TestBrowserLoginFlood(t *testing.T) {
 
 	e.clock.Freeze()
 	early := browser()
-	_, earlyURL := start(early)
+	_, earlyURL := start(early, "192.0.2.1")
 	attacker := &http.Client{}
 	for i := range 600 {
 		if i%30 == 29 {
 			e.clock.Advance(time.Second)
 		}
-		if code, _ := start(attacker); code != http.StatusOK {
+		if code, _ := start(attacker, fmt.Sprintf("198.51.100.%d", i%200)); code != http.StatusOK {
 			t.Fatalf("start %d: %d", i, code)
 		}
 	}
@@ -590,20 +591,59 @@ func TestBrowserLoginFlood(t *testing.T) {
 		t.Fatalf("displaced login: %q", got)
 	}
 	late := browser()
-	if code, target := start(late); code != http.StatusOK || finish(late, target) != "/projects" {
+	if code, target := start(late, "192.0.2.1"); code != http.StatusOK || finish(late, target) != "/projects" {
 		t.Fatalf("login after the flood: %d", code)
 	}
 
 	// Exhausting the dashboard's per-second limit leaves CLI logins alone.
 	e.clock.Advance(time.Second)
-	for range 30 {
-		start(attacker)
+	for i := range 30 {
+		start(attacker, fmt.Sprintf("203.0.113.%d", i))
 	}
-	if code, _ := start(attacker); code != http.StatusTooManyRequests {
+	if code, _ := start(attacker, "203.0.113.30"); code != http.StatusTooManyRequests {
 		t.Fatalf("31st start in a second: %d", code)
 	}
 	if _, err := e.login("bob", ""); err != nil && err.Code == "login_busy" {
 		t.Fatalf("CLI login throttled by dashboard starts: %v", err)
+	}
+}
+
+// One client can't use up the logins all clients share: it runs into a limit of its own first.
+func TestLoginStartsPerClient(t *testing.T) {
+	e := newEnv(t, "web: { enabled: true }\naccess: { trusted_proxies: [127.0.0.1] }")
+	e.clock.Freeze()
+	start := func(path, body, ip string) *http.Response {
+		t.Helper()
+		e.clock.Advance(100 * time.Millisecond) // stays below the shared limit per second
+		req, _ := http.NewRequest(http.MethodPost, e.url+path, strings.NewReader(body))
+		req.Header.Set("Origin", e.url)
+		req.Header.Set("X-Forwarded-For", ip)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	dashboard := func(ip string) *http.Response {
+		return start("/api/v1/auth/browser", `{"forge":"fakeforge","intent":"login"}`, ip)
+	}
+	cli := func(ip string) *http.Response {
+		return start(apitypes.LoginStartPath, `{"forge":"fakeforge"}`, ip)
+	}
+	const flooder, other = "198.51.100.1", "192.0.2.1"
+	for name, kind := range map[string]func(string) *http.Response{"dashboard": dashboard, "CLI": cli} {
+		for i := range 30 {
+			if resp := kind(flooder); resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s login %d: %d", name, i+1, resp.StatusCode)
+			}
+		}
+		if resp := kind(flooder); resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" {
+			t.Fatalf("31st %s login in a minute: %d %v", name, resp.StatusCode, resp.Header)
+		}
+		if resp := kind(other); resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s login of another client: %d", name, resp.StatusCode)
+		}
 	}
 }
 

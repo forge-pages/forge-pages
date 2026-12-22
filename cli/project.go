@@ -381,24 +381,13 @@ func projectAccessCmd(g *Globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out := projectAccessJSON{ProjectAccess: a, Overrides: a.Overrides}
-			if out.Overrides == nil {
-				out.Overrides = []apitypes.PreviewAccess{}
-			}
-			g.emit(out, func(w io.Writer) { printProjectAccess(w, a) })
+			g.emit(a, func(w io.Writer) { printProjectAccess(w, a) })
 			return nil
 		},
 	}
 }
 
-// projectAccessJSON is what project access --json prints: the API response plus the per-PR
-// overrides the CLI fetched from the previews.
-type projectAccessJSON struct {
-	apitypes.ProjectAccess
-	Overrides []apitypes.PreviewAccess `json:"overrides"`
-}
-
-func printProjectAccess(w io.Writer, a apitypes.ProjectAccess) {
+func printProjectAccess(w io.Writer, a api.ProjectAccess) {
 	fmt.Fprintf(w, "Project:            %s\n", a.Project)
 	if a.RepoPrivate != nil {
 		fmt.Fprintf(w, "Repository is:      %s\n", format.RepoVisibility(*a.RepoPrivate))

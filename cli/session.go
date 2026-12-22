@@ -20,7 +20,7 @@ func sessionCmd(g *Globals) *cobra.Command {
 			return c.Sessions(ctx, opts)
 		},
 		row: func(s wire.Session) []string {
-			return []string{s.Id, s.Client, fmt.Sprint(s.Current), format.Date(s.CreatedAt), format.Date(s.LastUsedAt), format.Date(s.ExpiresAt)}
+			return []string{s.ID, s.Client, fmt.Sprint(s.Current), format.Date(s.CreatedAt), format.Date(s.LastUsedAt), format.Date(s.ExpiresAt)}
 		},
 	}))
 	cmd.AddCommand(&cobra.Command{Use: "revoke <id>", Args: cobra.MaximumNArgs(1), Short: "Revoke one session", RunE: func(cmd *cobra.Command, args []string) error {

@@ -65,21 +65,10 @@ type AccessUpdate = wire.AccessUpdate
 type EnvironmentAccess = wire.EnvironmentAccess
 
 // PreviewAccess is the access of one pull/merge request's preview.
-type PreviewAccess struct {
-	Number int64 `json:"number"`
-	EnvironmentAccess
-}
+type PreviewAccess = wire.PreviewAccess
 
 // ProjectAccess is returned by GET /projects/{p}/access.
-type ProjectAccess struct {
-	Project string `json:"project"`
-	// RepoPrivate tells whether the repository is not publicly readable; nil when unknown.
-	RepoPrivate   *bool             `json:"repo_private,omitempty"`
-	Production    EnvironmentAccess `json:"production"`
-	Previews      EnvironmentAccess `json:"previews"` // the preview default
-	OverrideCount int               `json:"override_count"`
-	Overrides     []PreviewAccess   `json:"-"`
-}
+type ProjectAccess = wire.ProjectAccess
 
 // AccessResult is returned by every access update. GeneratedPassword is set only when the server
 // generated one, and only in this response.
@@ -90,11 +79,7 @@ type ProjectCreateRequest = wire.ProjectCreateRequest
 
 // ProjectWriteResult is returned by POST ProjectsPath and PATCH /projects/{p}: the project, plus the
 // passwords the server generated for this request (shown once).
-type ProjectWriteResult struct {
-	Project
-	ProductionPassword string `json:"production_password,omitempty"`
-	PreviewPassword    string `json:"preview_password,omitempty"`
-}
+type ProjectWriteResult = wire.ProjectWriteResult
 
 // Project token scopes (spec 11.5).
 const (

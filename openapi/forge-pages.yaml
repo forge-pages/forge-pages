@@ -2280,7 +2280,6 @@ components:
         id:
           type: integer
           format: int64
-          x-go-name: ID
         name:
           type: string
         role:
@@ -2293,6 +2292,11 @@ components:
         - name
         - role
         - created_at
+      example:
+        id: 1
+        name: alice
+        role: admin
+        created_at: "2026-01-12T09:30:00Z"
     Identity:
       type: object
       properties:
@@ -2313,6 +2317,12 @@ components:
         - username
         - user_id
         - logged_in
+      example:
+        id: 1
+        forge: github.com
+        username: alice
+        user_id: "583231"
+        logged_in: true
     Me:
       type: object
       properties:
@@ -2327,36 +2337,60 @@ components:
       required:
         - account
         - identities
-    User:
-      type: object
-      properties:
+      example:
+        account:
+          id: 1
+          name: alice
+          role: admin
+          created_at: "2026-01-12T09:30:00Z"
+        admins: 1
         identities:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Identity"
+          - id: 1
+            forge: github.com
+            username: alice
+            user_id: "583231"
+            logged_in: true
+    User:
+      allOf:
+        - "$ref": "#/components/schemas/Account"
+        - type: object
+          properties:
+            identities:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Identity"
+            personal_namespaces:
+              type: array
+              description: The enabled personal namespaces of its identities.
+              items:
+                type: string
+            capabilities:
+              "$ref": "#/components/schemas/Capabilities"
+          required:
+            - identities
+            - personal_namespaces
+            - capabilities
+      example:
+        id: 1
+        name: alice
+        role: admin
+        created_at: "2026-01-12T09:30:00Z"
+        identities:
+          - id: 1
+            forge: github.com
+            username: alice
+            user_id: "583231"
+            logged_in: true
         personal_namespaces:
-          type: array
-          items:
-            type: string
+          - github.com/alice
         capabilities:
-          "$ref": "#/components/schemas/Capabilities"
-        id:
-          type: integer
-          format: int64
-        name:
-          type: string
-        role:
-          type: string
-        created_at:
-          type: string
-          format: date-time
-      required:
-        - identities
-        - personal_namespaces
-        - id
-        - name
-        - role
-        - created_at
+          update: true
+          delete: false
+          rollback: false
+          manage_tokens: false
+          manage_access: false
+          manage_previews: false
+          deploy: false
     UserPatch:
       type: object
       properties:
@@ -2370,7 +2404,6 @@ components:
         id:
           type: integer
           format: int64
-          x-go-name: ID
         role:
           type: string
         status:
@@ -2401,7 +2434,6 @@ components:
           x-go-type-skip-optional-pointer: true
         browser_url:
           type: string
-          x-go-name: BrowserURL
           x-go-type-skip-optional-pointer: true
       required:
         - id
@@ -2409,6 +2441,16 @@ components:
         - status
         - created_at
         - expires_at
+      example:
+        id: 5
+        role: member
+        status: open
+        created_by: 1
+        created_by_name: alice
+        created_at: "2026-02-01T09:30:00Z"
+        expires_at: "2026-02-08T09:30:00Z"
+        code: "fpi_…"
+        browser_url: "https://pages.example.com/login#invite=fpi_…"
     InviteCreateRequest:
       type: object
       properties:
@@ -2426,12 +2468,18 @@ components:
           type: string
         preview:
           type: integer
+          x-go-type-skip-optional-pointer: true
         commit_sha:
           type: string
+          x-go-type-skip-optional-pointer: true
         ref:
           type: string
+          x-go-type-skip-optional-pointer: true
         config:
           type: object
+          x-go-type: repoconfig.Repo
+          x-go-type-import:
+            path: github.com/forge-pages/forge-pages/libs/repoconfig
       required:
         - target
         - config
@@ -2440,7 +2488,6 @@ components:
       properties:
         url:
           type: string
-          x-go-name: URL
         project:
           type: string
         environment:
@@ -2448,7 +2495,6 @@ components:
         deployment_id:
           type: integer
           format: int64
-          x-go-name: DeploymentID
         preview:
           type: integer
           x-go-type-skip-optional-pointer: true
@@ -2465,6 +2511,13 @@ components:
         - project
         - environment
         - deployment_id
+      example:
+        url: https://pr-7.docs.pages.example.com
+        project: docs
+        environment: pr-7
+        deployment_id: 43
+        preview: 7
+        access: private
     DeployProgress:
       type: object
       properties:
@@ -2484,6 +2537,10 @@ components:
           "$ref": "#/components/schemas/DeployResult"
         error:
           "$ref": "#/components/schemas/Error"
+      example:
+        progress:
+          stage: certificate
+          message: "Waiting for the certificate of *.docs.pages.example.com"
     ViewerIdentity:
       type: object
       properties:
@@ -2502,7 +2559,6 @@ components:
       properties:
         csrf_token:
           type: string
-          x-go-name: CSRFToken
         identities:
           type: array
           items:
@@ -2510,6 +2566,12 @@ components:
       required:
         - csrf_token
         - identities
+      example:
+        csrf_token: b1946ac92492d234
+        identities:
+          - forge: github.com
+            forge_type: github
+            username: alice
     ViewerForge:
       type: object
       properties:
@@ -2550,6 +2612,21 @@ components:
         - password_granted
         - auto_continue
         - expires_at
+      example:
+        host: docs.pages.example.com
+        mode: private
+        forge:
+          host: github.com
+          type: github
+          name: GitHub
+        login_available: true
+        signed_in_as:
+          forge: github.com
+          forge_type: github
+          username: alice
+        password_granted: false
+        auto_continue: false
+        expires_at: "2026-02-03T09:40:00Z"
     ViewerPasswordRequest:
       type: object
       properties:
@@ -2568,17 +2645,19 @@ components:
       properties:
         authorize_url:
           type: string
-          x-go-name: AuthorizeURL
       required:
         - authorize_url
+      example:
+        authorize_url: "https://github.com/login/oauth/authorize?client_id=…"
     ViewerRedirect:
       type: object
       properties:
         redirect_url:
           type: string
-          x-go-name: RedirectURL
       required:
         - redirect_url
+      example:
+        redirect_url: "https://docs.pages.example.com/.forge-pages/auth?code=…"
     ViewerLogoutInfo:
       type: object
       properties:
@@ -2588,11 +2667,14 @@ components:
           type: string
         return_url:
           type: string
-          x-go-name: ReturnURL
       required:
         - host
         - mode
         - return_url
+      example:
+        host: docs.pages.example.com
+        mode: private
+        return_url: https://docs.pages.example.com/
     ViewerLogoutRequest:
       type: object
       properties:
@@ -2612,7 +2694,6 @@ components:
           type: string
         public_url:
           type: string
-          x-go-name: PublicURL
         unclaimed:
           type: boolean
         version:
@@ -2621,7 +2702,6 @@ components:
           type: boolean
         managed_tls:
           type: boolean
-          x-go-name: ManagedTLS
         default_access:
           "$ref": "#/components/schemas/DefaultAccess"
       required:
@@ -2633,6 +2713,17 @@ components:
         - web_enabled
         - managed_tls
         - default_access
+      example:
+        audience: https://pages.example.com
+        base_domain: pages.example.com
+        public_url: https://pages.example.com
+        unclaimed: false
+        version: "0.6.0"
+        web_enabled: true
+        managed_tls: true
+        default_access:
+          production: public
+          previews: private
     DefaultAccess:
       type: object
       description: The server's default modes, which projects follow with `inherit`.
@@ -2657,13 +2748,18 @@ components:
           type: boolean
         oidc:
           type: boolean
-          x-go-name: OIDC
       required:
         - host
         - type
         - login
         - device_flow
         - oidc
+      example:
+        host: github.com
+        type: github
+        login: true
+        device_flow: true
+        oidc: true
     ErrorResponse:
       type: object
       properties:
@@ -2673,8 +2769,9 @@ components:
         - error
       example:
         error:
-          code: invalid_request
-          message: Invalid request
+          code: name_taken
+          message: 'project name "docs" is already used by github.com/acme/docs.'
+          hint: Choose another name.
     AccessUpdate:
       type: object
       properties:
@@ -2716,34 +2813,21 @@ components:
         - effective
         - source
     PreviewAccess:
-      type: object
-      properties:
-        number:
-          type: integer
-          format: int64
-        configured:
-          type: string
-        effective:
-          type: string
-        source:
-          type: string
-        pending:
-          type: boolean
-        pending_expires_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-        warnings:
-          type: array
-          items:
-            type: string
-      required:
-        - number
-        - configured
-        - effective
-        - source
+      allOf:
+        - "$ref": "#/components/schemas/EnvironmentAccess"
+        - type: object
+          properties:
+            number:
+              type: integer
+              format: int64
+          required:
+            - number
+      example:
+        number: 7
+        configured: password
+        effective: password
+        source: preview
+        updated_at: "2026-02-03T09:30:00Z"
     ProjectAccess:
       type: object
       properties:
@@ -2762,6 +2846,19 @@ components:
         - production
         - previews
         - override_count
+      example:
+        project: docs
+        repo_private: false
+        production:
+          configured: public
+          effective: public
+          source: project
+          updated_at: "2026-02-02T09:30:00Z"
+        previews:
+          configured: inherit
+          effective: private
+          source: server
+        override_count: 1
     AccessResult:
       type: object
       properties:
@@ -2772,6 +2869,13 @@ components:
           x-go-type-skip-optional-pointer: true
       required:
         - access
+      example:
+        access:
+          configured: password
+          effective: password
+          source: preview
+          updated_at: "2026-02-03T09:30:00Z"
+        generated_password: maple-orbit-sunny
     ProjectCreateRequest:
       type: object
       properties:
@@ -2790,69 +2894,75 @@ components:
       required:
         - repo
     ProjectWriteResult:
-      type: object
-      properties:
-        production_password:
-          type: string
-        preview_password:
-          type: string
-        name:
-          type: string
-        forge:
-          type: string
-        repo:
-          type: string
-        repo_id:
-          type: string
-        production_branch:
-          type: string
-        url:
-          type: string
-        active_deployment:
-          type: integer
-          format: int64
-        previews:
-          type: integer
+      description: The project, plus the passwords generated by this request. They are shown only once.
+      allOf:
+        - "$ref": "#/components/schemas/Project"
+        - type: object
+          properties:
+            production_password:
+              type: string
+              x-go-type-skip-optional-pointer: true
+            preview_password:
+              type: string
+              x-go-type-skip-optional-pointer: true
+      example:
+        name: docs
+        forge: github.com
+        repo: acme/docs
+        repo_id: "1296269"
+        production_branch: main
+        url: https://docs.pages.example.com
+        active_deployment: 42
+        previews: 1
         domains:
-          type: array
-          items:
-            "$ref": "#/components/schemas/Domain"
-        permission:
-          type: string
+          - domain: docs.example.com
+            primary: true
+            verified: true
+            checked_at: "2026-02-03T09:30:00Z"
+            needs_txt: false
+            needs_routing: false
+            cname_target: docs.pages.example.com
+            txt_record: "_forge-pages.docs.example.com"
+            txt_value: "forge-pages-verify=6f1c2a"
+            tls:
+              hostname: docs.example.com
+              state: ready
+              expires_at: "2026-05-04T09:30:00Z"
+              kind: domain
+              project: docs
+        permission: admin
         production_tls:
-          "$ref": "#/components/schemas/TLSStatus"
+          hostname: "*.pages.example.com"
+          state: ready
+          expires_at: "2026-05-04T09:30:00Z"
+          kind: server
         preview_tls:
-          "$ref": "#/components/schemas/TLSStatus"
-        namespace:
-          type: string
-        namespace_enabled:
-          type: boolean
+          hostname: "*.docs.pages.example.com"
+          state: pending
+          kind: previews
+          project: docs
+        namespace: github.com/acme
+        namespace_enabled: true
         production_access:
-          "$ref": "#/components/schemas/EnvironmentAccess"
+          configured: password
+          effective: password
+          source: project
+          updated_at: "2026-02-03T09:30:00Z"
         preview_access:
-          "$ref": "#/components/schemas/EnvironmentAccess"
-        repo_private:
-          type: boolean
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
+          configured: inherit
+          effective: private
+          source: server
+        created_at: "2026-01-12T09:30:00Z"
+        updated_at: "2026-02-03T09:30:00Z"
         capabilities:
-          "$ref": "#/components/schemas/Capabilities"
-      required:
-        - name
-        - forge
-        - repo
-        - repo_id
-        - production_branch
-        - url
-        - previews
-        - namespace
-        - namespace_enabled
-        - created_at
-        - updated_at
+          update: true
+          delete: true
+          rollback: true
+          manage_tokens: true
+          manage_access: true
+          manage_previews: true
+          deploy: true
+        production_password: maple-orbit-sunny
     TLSStatus:
       type: object
       properties:
@@ -2888,15 +2998,11 @@ components:
       required:
         - hostname
         - state
-    TLSInventory:
-      type: object
-      properties:
-        certificates:
-          type: array
-          items:
-            "$ref": "#/components/schemas/TLSStatus"
-      required:
-        - certificates
+      example:
+        hostname: "*.pages.example.com"
+        state: ready
+        expires_at: "2026-05-04T09:30:00Z"
+        kind: server
     TLSRetryRequest:
       type: object
       properties:
@@ -2922,11 +3028,13 @@ components:
           format: int64
         enabled_by_name:
           type: string
+          x-go-type-skip-optional-pointer: true
         enabled_at:
           type: string
           format: date-time
         result:
           type: string
+          x-go-type-skip-optional-pointer: true
         capabilities:
           "$ref": "#/components/schemas/Capabilities"
         member_count:
@@ -2943,6 +3051,27 @@ components:
         - kind
         - enabled_at
         - member_count
+        - capabilities
+      example:
+        namespace: github.com/acme
+        forge: github.com
+        path: acme
+        id: "9919"
+        kind: org
+        enabled_by: 1
+        enabled_by_name: alice
+        enabled_at: "2026-01-12T09:30:00Z"
+        capabilities:
+          update: false
+          delete: true
+          rollback: false
+          manage_tokens: false
+          manage_access: false
+          manage_previews: false
+          deploy: false
+        member_count: 2
+        member: true
+        result: enabled
     NamespaceMember:
       type: object
       properties:
@@ -2951,7 +3080,6 @@ components:
         account_id:
           type: integer
           format: int64
-          x-go-name: AccountID
         account_name:
           type: string
         status:
@@ -2993,6 +3121,11 @@ components:
         - members
         - orphaned
         - disabled
+      example:
+        namespace: github.com/acme
+        members: 1
+        orphaned: false
+        disabled: false
     NamespaceEnableRequest:
       type: object
       properties:
@@ -3014,6 +3147,9 @@ components:
       required:
         - deleted_projects
         - disabled
+      example:
+        deleted_projects: 0
+        disabled: github.com/acme
     Project:
       type: object
       properties:
@@ -3038,8 +3174,10 @@ components:
           type: array
           items:
             "$ref": "#/components/schemas/Domain"
+          x-go-type-skip-optional-pointer: true
         permission:
           type: string
+          x-go-type-skip-optional-pointer: true
         production_tls:
           "$ref": "#/components/schemas/TLSStatus"
         preview_tls:
@@ -3074,6 +3212,64 @@ components:
         - namespace_enabled
         - created_at
         - updated_at
+        - capabilities
+      example:
+        name: docs
+        forge: github.com
+        repo: acme/docs
+        repo_id: "1296269"
+        production_branch: main
+        url: https://docs.pages.example.com
+        active_deployment: 42
+        previews: 1
+        domains:
+          - domain: docs.example.com
+            primary: true
+            verified: true
+            checked_at: "2026-02-03T09:30:00Z"
+            needs_txt: false
+            needs_routing: false
+            cname_target: docs.pages.example.com
+            txt_record: "_forge-pages.docs.example.com"
+            txt_value: "forge-pages-verify=6f1c2a"
+            tls:
+              hostname: docs.example.com
+              state: ready
+              expires_at: "2026-05-04T09:30:00Z"
+              kind: domain
+              project: docs
+        permission: admin
+        production_tls:
+          hostname: "*.pages.example.com"
+          state: ready
+          expires_at: "2026-05-04T09:30:00Z"
+          kind: server
+        preview_tls:
+          hostname: "*.docs.pages.example.com"
+          state: pending
+          kind: previews
+          project: docs
+        namespace: github.com/acme
+        namespace_enabled: true
+        production_access:
+          configured: public
+          effective: public
+          source: project
+          updated_at: "2026-02-02T09:30:00Z"
+        preview_access:
+          configured: inherit
+          effective: private
+          source: server
+        created_at: "2026-01-12T09:30:00Z"
+        updated_at: "2026-02-03T09:30:00Z"
+        capabilities:
+          update: true
+          delete: true
+          rollback: true
+          manage_tokens: true
+          manage_access: true
+          manage_previews: true
+          deploy: true
     Domain:
       type: object
       properties:
@@ -3091,7 +3287,6 @@ components:
           x-go-type-skip-optional-pointer: true
         needs_txt:
           type: boolean
-          x-go-name: NeedsTXT
         needs_routing:
           type: boolean
         failing_since:
@@ -3099,17 +3294,12 @@ components:
           format: date-time
         cname_target:
           type: string
-          x-go-name: CNAMETarget
         txt_record:
           type: string
-          x-go-name: TXTRecord
         txt_value:
           type: string
-          x-go-name: TXTValue
         tls:
-          allOf:
-            - "$ref": "#/components/schemas/TLSStatus"
-          x-go-name: TLS
+          "$ref": "#/components/schemas/TLSStatus"
       required:
         - domain
         - primary
@@ -3136,6 +3326,26 @@ components:
       required:
         - domains
         - project
+      example:
+        domains:
+          - domain: docs.example.com
+            primary: true
+            verified: true
+            checked_at: "2026-02-03T09:30:00Z"
+            needs_txt: false
+            needs_routing: false
+            cname_target: docs.pages.example.com
+            txt_record: "_forge-pages.docs.example.com"
+            txt_value: "forge-pages-verify=6f1c2a"
+            tls:
+              hostname: docs.example.com
+              state: ready
+              expires_at: "2026-05-04T09:30:00Z"
+              kind: domain
+              project: docs
+        project: docs
+        server_addresses:
+          - "203.0.113.10"
     DomainRecheckRequest:
       type: object
       properties:
@@ -3163,8 +3373,10 @@ components:
           type: string
         commit_sha:
           type: string
+          x-go-type-skip-optional-pointer: true
         ref:
           type: string
+          x-go-type-skip-optional-pointer: true
         files:
           type: integer
           format: int64
@@ -3186,13 +3398,31 @@ components:
         - bytes
         - created_by
         - created_at
+        - capabilities
+      example:
+        id: 41
+        environment: production
+        status: inactive
+        commit_sha: "9fceb02d0ae598e95dc970b74767f19372d61af8"
+        ref: refs/heads/main
+        files: 128
+        bytes: 2457600
+        created_by: oidc:repo:acme/docs:ref:refs/heads/main
+        created_at: "2026-02-02T09:30:00Z"
+        capabilities:
+          update: false
+          delete: false
+          rollback: true
+          manage_tokens: false
+          manage_access: false
+          manage_previews: false
+          deploy: false
     RollbackRequest:
       type: object
       properties:
         deployment_id:
           type: integer
           format: int64
-          x-go-name: DeploymentID
           x-go-type-skip-optional-pointer: true
     RollbackResult:
       type: object
@@ -3207,6 +3437,27 @@ components:
         - deployment
         - project
         - url
+      example:
+        deployment:
+          id: 41
+          environment: production
+          status: active
+          commit_sha: "9fceb02d0ae598e95dc970b74767f19372d61af8"
+          ref: refs/heads/main
+          files: 128
+          bytes: 2457600
+          created_by: oidc:repo:acme/docs:ref:refs/heads/main
+          created_at: "2026-02-02T09:30:00Z"
+          capabilities:
+            update: false
+            delete: false
+            rollback: false
+            manage_tokens: false
+            manage_access: false
+            manage_previews: false
+            deploy: false
+        project: docs
+        url: https://docs.pages.example.com
     Preview:
       type: object
       properties:
@@ -3233,6 +3484,7 @@ components:
         - url
         - updated_at
         - expires_at
+        - capabilities
     PreviewDeleted:
       type: object
       properties:
@@ -3246,6 +3498,10 @@ components:
           x-go-type-skip-optional-pointer: true
       required:
         - deleted
+      example:
+        deleted: true
+        environment: pr-7
+        project: docs
     ProjectToken:
       type: object
       properties:
@@ -3256,6 +3512,7 @@ components:
           type: string
         description:
           type: string
+          x-go-type-skip-optional-pointer: true
         scopes:
           type: array
           items:
@@ -3277,6 +3534,7 @@ components:
           format: date-time
         token:
           type: string
+          x-go-type-skip-optional-pointer: true
         capabilities:
           "$ref": "#/components/schemas/Capabilities"
       required:
@@ -3285,6 +3543,26 @@ components:
         - scopes
         - created_by
         - created_at
+        - capabilities
+      example:
+        id: 3
+        repo: github.com/acme/docs
+        description: Nightly build
+        scopes:
+          - preview:deploy
+        preview: 7
+        created_by: 1
+        created_at: "2026-02-01T09:30:00Z"
+        expires_at: "2026-05-01T09:30:00Z"
+        capabilities:
+          update: false
+          delete: true
+          rollback: false
+          manage_tokens: false
+          manage_access: false
+          manage_previews: false
+          deploy: false
+        token: "fp_…"
     TokenCreateRequest:
       type: object
       properties:
@@ -3322,23 +3600,19 @@ components:
       properties:
         request_id:
           type: string
-          x-go-name: RequestID
         mode:
           type: string
         verification_uri:
           type: string
-          x-go-name: VerificationURI
           x-go-type-skip-optional-pointer: true
         verification_uri_complete:
           type: string
-          x-go-name: VerificationURIComplete
           x-go-type-skip-optional-pointer: true
         user_code:
           type: string
           x-go-type-skip-optional-pointer: true
         browser_url:
           type: string
-          x-go-name: BrowserURL
           x-go-type-skip-optional-pointer: true
         interval:
           type: integer
@@ -3349,12 +3623,18 @@ components:
         - mode
         - interval
         - expires_in
+      example:
+        request_id: "5d41402abc4b2a76b9719d911017c592"
+        mode: device
+        verification_uri: https://github.com/login/device
+        user_code: WDJB-MJHT
+        interval: 5
+        expires_in: 900
     LoginPollRequest:
       type: object
       properties:
         request_id:
           type: string
-          x-go-name: RequestID
         confirmation_code:
           type: string
           x-go-type-skip-optional-pointer: true
@@ -3375,11 +3655,22 @@ components:
           type: string
       required:
         - status
+      example:
+        account:
+          id: 1
+          name: alice
+          role: admin
+          created_at: "2026-01-12T09:30:00Z"
+        session_token: "fps_…"
+        status: done
     Error:
+      x-go-type: apierr.Error
+      x-go-type-import:
+        path: github.com/forge-pages/forge-pages/libs/apierr
       type: object
       properties:
         code:
-          type: string
+          "$ref": "#/components/schemas/ErrorCode"
         message:
           type: string
         hint:
@@ -3387,6 +3678,138 @@ components:
       required:
         - code
         - message
+    ErrorCode:
+      type: string
+      x-go-type: string
+      description: |-
+        What went wrong, for programs. `message` explains it and `hint` says what to do. New releases can add codes,
+        so treat an unknown one by its HTTP status. The statuses each code comes with:
+
+        - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
+        - 401: `forge_login_expired`, `forge_token_expired`, `forge_token_invalid`, `forge_token_missing`, `invalid_password`, `invalid_token`, `login_required`, `password_required`, `session_invalid`, `unauthenticated`
+        - 403: `access_denied`, `admin_required`, `ci_token_required`, `cross_site`, `csrf_failed`, `deploy_repo_transferred`, `deploy_repo_unverified`, `forbidden`, `invalid_csrf`, `invalid_origin`, `invite_invalid`, `login_failed`, `namespace_not_enabled`, `no_forge_identity`, `not_invited`, `not_namespace_admin`, `not_production_branch`, `preview_mismatch`, `preview_not_allowed`, `production_from_pr`, `production_not_allowed`, `scope_missing`, `session_required`, `transaction_browser_mismatch`
+        - 404: `deployment_not_found`, `identity_not_found`, `invite_not_found`, `login_expired`, `logout_ticket_not_found`, `member_not_found`, `namespace_not_found`, `no_domain`, `not_found`, `project_not_found`, `session_not_found`, `token_not_found`, `transaction_not_found`, `unknown_certificate`, `user_not_found`
+        - 409: `already_active`, `dns_conflict`, `domain_claim_changed`, `identity_linked`, `last_admin`, `last_identity`, `mode_changed`, `name_taken`, `not_member`, `nothing_to_roll_back`, `partial_deletion`, `personal_namespace`, `project_exists`, `superseded`
+        - 413: `file_too_large`, `request_too_large`, `too_large`, `too_many_files`, `upload_too_large`
+        - 429: `login_busy`, `too_many_attempts`
+        - 500: `internal`
+        - 502: `dns_unavailable`, `forge_error`, `tls_unavailable`
+        - 503: `busy`, `forge_unavailable`, `shutting_down`, `viewer_login_unavailable`
+        - 504: `tls_timeout`
+      enum:
+        - access_denied
+        - admin_required
+        - already_active
+        - busy
+        - ci_token_required
+        - conflicting_password_sources
+        - cross_site
+        - csrf_failed
+        - deploy_repo_transferred
+        - deploy_repo_unverified
+        - deployment_not_found
+        - device_flow_unsupported
+        - dns_conflict
+        - dns_unavailable
+        - domain_claim_changed
+        - file_too_large
+        - forbidden
+        - forge_error
+        - forge_login_expired
+        - forge_required
+        - forge_token_expired
+        - forge_token_invalid
+        - forge_token_missing
+        - forge_unavailable
+        - identity_linked
+        - identity_not_found
+        - internal
+        - invalid_access_mode
+        - invalid_archive
+        - invalid_branch
+        - invalid_config
+        - invalid_csrf
+        - invalid_entry
+        - invalid_expiry
+        - invalid_identity
+        - invalid_intent
+        - invalid_login_confirmation
+        - invalid_meta
+        - invalid_name
+        - invalid_namespace
+        - invalid_origin
+        - invalid_pagination
+        - invalid_password
+        - invalid_path
+        - invalid_preview
+        - invalid_repo
+        - invalid_request
+        - invalid_return
+        - invalid_role
+        - invalid_scope
+        - invalid_state
+        - invalid_target
+        - invalid_token
+        - invalid_token_scopes
+        - invite_invalid
+        - invite_not_found
+        - last_admin
+        - last_identity
+        - login_busy
+        - login_disabled
+        - login_expired
+        - login_failed
+        - login_required
+        - logout_ticket_not_found
+        - member_not_found
+        - mode_changed
+        - name_taken
+        - namespace_not_enabled
+        - namespace_not_found
+        - no_domain
+        - no_forge_identity
+        - not_found
+        - not_invited
+        - not_member
+        - not_namespace_admin
+        - not_production_branch
+        - nothing_to_change
+        - nothing_to_roll_back
+        - obsolete_production_flag
+        - partial_deletion
+        - password_not_allowed
+        - password_required
+        - password_too_long
+        - password_too_short
+        - path_too_long
+        - personal_namespace
+        - preview_mismatch
+        - preview_not_allowed
+        - production_from_pr
+        - production_not_allowed
+        - project_exists
+        - project_not_found
+        - request_too_large
+        - scope_missing
+        - session_invalid
+        - session_not_found
+        - session_required
+        - shutting_down
+        - superseded
+        - tls_timeout
+        - tls_unavailable
+        - token_not_found
+        - too_large
+        - too_many_attempts
+        - too_many_files
+        - transaction_browser_mismatch
+        - transaction_not_found
+        - unauthenticated
+        - unknown_certificate
+        - unknown_forge
+        - upload_too_large
+        - user_not_found
+        - viewer_login_unavailable
     Capabilities:
       type: object
       properties:
@@ -3400,6 +3823,9 @@ components:
           type: boolean
         manage_access:
           type: boolean
+        manage_previews:
+          type: boolean
+          description: On a project. Set the access of previews and delete them.
         deploy:
           type: boolean
       required:
@@ -3408,6 +3834,7 @@ components:
         - rollback
         - manage_tokens
         - manage_access
+        - manage_previews
         - deploy
     BrowserStartRequest:
       type: object
@@ -3430,6 +3857,8 @@ components:
           type: string
       required:
         - authorization_url
+      example:
+        authorization_url: "https://github.com/login/oauth/authorize?client_id=…"
     BrowserSession:
       type: object
       properties:
@@ -3440,6 +3869,13 @@ components:
       required:
         - csrf_token
         - account
+      example:
+        csrf_token: b1946ac92492d234
+        account:
+          id: 1
+          name: alice
+          role: admin
+          created_at: "2026-01-12T09:30:00Z"
     Session:
       type: object
       properties:
@@ -3559,10 +3995,66 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - name: docs
+            forge: github.com
+            repo: acme/docs
+            repo_id: "1296269"
+            production_branch: main
+            url: https://docs.pages.example.com
+            active_deployment: 42
+            previews: 1
+            domains:
+              - domain: docs.example.com
+                primary: true
+                verified: true
+                checked_at: "2026-02-03T09:30:00Z"
+                needs_txt: false
+                needs_routing: false
+                cname_target: docs.pages.example.com
+                txt_record: "_forge-pages.docs.example.com"
+                txt_value: "forge-pages-verify=6f1c2a"
+                tls:
+                  hostname: docs.example.com
+                  state: ready
+                  expires_at: "2026-05-04T09:30:00Z"
+                  kind: domain
+                  project: docs
+            permission: admin
+            production_tls:
+              hostname: "*.pages.example.com"
+              state: ready
+              expires_at: "2026-05-04T09:30:00Z"
+              kind: server
+            preview_tls:
+              hostname: "*.docs.pages.example.com"
+              state: pending
+              kind: previews
+              project: docs
+            namespace: github.com/acme
+            namespace_enabled: true
+            production_access:
+              configured: public
+              effective: public
+              source: project
+              updated_at: "2026-02-02T09:30:00Z"
+            preview_access:
+              configured: inherit
+              effective: private
+              source: server
+            created_at: "2026-01-12T09:30:00Z"
+            updated_at: "2026-02-03T09:30:00Z"
+            capabilities:
+              update: true
+              delete: true
+              rollback: true
+              manage_tokens: true
+              manage_access: true
+              manage_previews: true
+              deploy: true
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     DeploymentPage:
       type: object
       properties:
@@ -3582,10 +4074,27 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - id: 41
+            environment: production
+            status: inactive
+            commit_sha: "9fceb02d0ae598e95dc970b74767f19372d61af8"
+            ref: refs/heads/main
+            files: 128
+            bytes: 2457600
+            created_by: oidc:repo:acme/docs:ref:refs/heads/main
+            created_at: "2026-02-02T09:30:00Z"
+            capabilities:
+              update: false
+              delete: false
+              rollback: true
+              manage_tokens: false
+              manage_access: false
+              manage_previews: false
+              deploy: false
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     PreviewPage:
       type: object
       properties:
@@ -3605,10 +4114,28 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - number: 7
+            url: https://pr-7.docs.pages.example.com
+            deployment_id: 43
+            updated_at: "2026-02-03T09:30:00Z"
+            expires_at: "2026-02-17T09:30:00Z"
+            access:
+              configured: password
+              effective: password
+              source: preview
+              updated_at: "2026-02-03T09:30:00Z"
+            capabilities:
+              update: false
+              delete: true
+              rollback: false
+              manage_tokens: false
+              manage_access: true
+              manage_previews: false
+              deploy: false
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     ProjectTokenPage:
       type: object
       properties:
@@ -3628,10 +4155,27 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - id: 3
+            repo: github.com/acme/docs
+            description: Nightly build
+            scopes:
+              - preview:deploy
+            preview: 7
+            created_by: 1
+            created_at: "2026-02-01T09:30:00Z"
+            expires_at: "2026-05-01T09:30:00Z"
+            capabilities:
+              update: false
+              delete: true
+              rollback: false
+              manage_tokens: false
+              manage_access: false
+              manage_previews: false
+              deploy: false
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     NamespacePage:
       type: object
       properties:
@@ -3651,10 +4195,27 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - namespace: github.com/acme
+            forge: github.com
+            path: acme
+            id: "9919"
+            kind: org
+            enabled_by: 1
+            enabled_by_name: alice
+            enabled_at: "2026-01-12T09:30:00Z"
+            capabilities:
+              update: false
+              delete: true
+              rollback: false
+              manage_tokens: false
+              manage_access: false
+              manage_previews: false
+              deploy: false
+            member_count: 2
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     TLSStatusPage:
       type: object
       properties:
@@ -3674,10 +4235,14 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - hostname: "*.pages.example.com"
+            state: ready
+            expires_at: "2026-05-04T09:30:00Z"
+            kind: server
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     InvitePage:
       type: object
       properties:
@@ -3697,10 +4262,17 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - id: 5
+            role: member
+            status: open
+            created_by: 1
+            created_by_name: alice
+            created_at: "2026-02-01T09:30:00Z"
+            expires_at: "2026-02-08T09:30:00Z"
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     UserPage:
       type: object
       properties:
@@ -3720,10 +4292,30 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - id: 1
+            name: alice
+            role: admin
+            created_at: "2026-01-12T09:30:00Z"
+            identities:
+              - id: 1
+                forge: github.com
+                username: alice
+                user_id: "583231"
+                logged_in: true
+            personal_namespaces:
+              - github.com/alice
+            capabilities:
+              update: true
+              delete: false
+              rollback: false
+              manage_tokens: false
+              manage_access: false
+              manage_previews: false
+              deploy: false
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     SessionPage:
       type: object
       properties:
@@ -3743,10 +4335,16 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - id: "6c1f0e8b"
+            current: true
+            client: Chrome 143 on desktop
+            created_at: "2026-02-01T09:30:00Z"
+            last_used_at: "2026-02-03T09:30:00Z"
+            expires_at: "2026-03-03T09:30:00Z"
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     ImpactPage:
       type: object
       properties:
@@ -3766,10 +4364,13 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - kind: project
+            name: docs
+            action: disable_deployments_or_delete
         page: 1
         page_size: 25
-        total: 0
+        total: 1
     RepositoryPage:
       type: object
       properties:
@@ -3793,10 +4394,19 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - forge: github.com
+            repo: acme/website
+            repo_id: "1300192"
+            namespace: github.com/acme
+            eligible: false
+            reason: namespace_disabled
+            can_enable: true
         page: 1
         page_size: 25
-        total: 0
+        total: 1
+        failures:
+          - gitlab.com
     NamespaceMemberPage:
       type: object
       properties:
@@ -3816,10 +4426,17 @@ components:
         - page_size
         - total
       example:
-        items: []
+        items:
+          - identity: github.com/alice
+            account_id: 1
+            account_name: alice
+            status: owner
+            joined_at: "2026-01-12T09:30:00Z"
+            capabilities:
+              remove: true
         page: 1
         page_size: 25
-        total: 0
+        total: 1
   securitySchemes:
     viewer:
       type: apiKey

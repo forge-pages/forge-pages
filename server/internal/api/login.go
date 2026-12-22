@@ -7,6 +7,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/viewer"
@@ -38,7 +39,12 @@ func (a *API) loginStart(r *request) (any, error) {
 	if r.principal != nil && r.principal.IsHuman() {
 		link = r.principal.Account
 	}
-	return a.Accounts.StartLogin(r.ctx(), body.Forge, body.Invite, link, body.Mode)
+	return a.Accounts.StartLogin(r.ctx(), a.clientIP(r), body.Forge, body.Invite, link, body.Mode)
+}
+
+// clientIP is the address login limits count.
+func (a *API) clientIP(r *request) string {
+	return throttle.ClientIP(r.Request, a.Cfg.TrustedProxies())
 }
 
 // loginForges lists the forges that have an OAuth app configured.

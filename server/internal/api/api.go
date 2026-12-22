@@ -276,7 +276,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) { httpjson.Write(w, sta
 
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if e := a.clientError(r, err); e != nil {
-		writeJSON(w, e.Status, apitypes.ErrorResponse{Error: e})
+		httpjson.WriteError(a.Log, w, r, e)
 	}
 }
 

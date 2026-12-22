@@ -194,7 +194,7 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	s.Namespaces = namespaces.New(allowlist, credentials, s.Deploy, log, now)
 	s.Accounts = &accounts.Service{
 		Store: st, Creds: credentials, Box: box, Cfg: cfg, Namespaces: s.Namespaces, OnChange: s.Perms.Invalidate,
-		Log: log, Now: now, HTTPClient: client,
+		Log: log, Now: now, HTTPClient: client, Starts: accounts.NewStartLimiter(now),
 	}
 	s.Verifier = oidc.NewVerifier(cfg, client, now)
 
