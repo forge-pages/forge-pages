@@ -84,6 +84,8 @@
           variant="ghost"
           size="icon-lg"
           aria-label="Toggle navigation"
+          hlmTooltip="Toggle navigation · Ctrl/⌘ B"
+          position="bottom"
           [attr.aria-expanded]="sidebar.isMobile() ? sidebar.openMobile() : sidebar.open()"
           (click)="sidebar.toggleSidebar()"
         >

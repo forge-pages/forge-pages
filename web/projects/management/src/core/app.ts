@@ -41,6 +41,7 @@ import { HlmKbdImports } from '@spartan-ng/helm/kbd';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
 import { HlmToasterImports } from '@spartan-ng/helm/sonner';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { toast } from '@spartan-ng/brain/sonner';
 import { Logo } from '@shared/branding/logo';
 import { ENDED, State } from './state';
@@ -270,6 +271,7 @@ export class Login {
     HlmLabelImports,
     HlmSidebarImports,
     HlmToasterImports,
+    HlmTooltipImports,
   ],
   providers: [
     provideIcons({

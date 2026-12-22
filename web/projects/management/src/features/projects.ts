@@ -29,6 +29,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowRight,
@@ -202,6 +203,7 @@ class Projects {
     HlmCardImports,
     HlmFieldImports,
     HlmInputGroupImports,
+    HlmTooltipImports,
     DatePipe,
     List,
     Access,

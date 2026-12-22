@@ -11,6 +11,7 @@ import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
+import { HlmPaginationImports } from '@spartan-ng/helm/pagination';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideBan,
@@ -237,6 +238,7 @@ class Rename {
     Rename,
     NgIcon,
     HlmDropdownMenuImports,
+    HlmPaginationImports,
     PageHeader,
     Status,
     Alert,
@@ -375,24 +377,20 @@ class Rename {
                         </ul>
                         <div class="flex flex-wrap items-center gap-2">
                           @if (result.total > result.page_size) {
-                            <button
-                              hlmBtn
-                              variant="outline"
-                              size="sm"
-                              [disabled]="result.page <= 1"
-                              (click)="page.set(result.page - 1)"
-                            >
-                              Previous
-                            </button>
-                            <button
-                              hlmBtn
-                              variant="outline"
-                              size="sm"
-                              [disabled]="result.page * result.page_size >= result.total"
-                              (click)="page.set(result.page + 1)"
-                            >
-                              Next
-                            </button>
+                            <nav hlmPagination aria-label="Removal impact pages" class="mx-0 w-auto">
+                              <ul hlmPaginationContent>
+                                @if (result.page > 1) {
+                                  <li hlmPaginationItem>
+                                    <hlm-pagination-previous (click)="page.set(result.page - 1)" />
+                                  </li>
+                                }
+                                @if (result.page * result.page_size < result.total) {
+                                  <li hlmPaginationItem>
+                                    <hlm-pagination-next (click)="page.set(result.page + 1)" />
+                                  </li>
+                                }
+                              </ul>
+                            </nav>
                           }
                           <button hlmBtn variant="destructive" size="sm" class="ms-auto" (click)="remove(a)">
                             <ng-icon name="lucideTrash2" aria-hidden="true" />Remove account

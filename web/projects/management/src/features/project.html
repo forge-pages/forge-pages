@@ -73,7 +73,7 @@
               <dt>Active deployment</dt>
               <dd>
                 @if (active.data(); as a) {
-                  <a [routerLink]="[url('deployments'), a.id]" [title]="a.commit_sha"
+                  <a [routerLink]="[url('deployments'), a.id]" [hlmTooltip]="a.commit_sha ?? ''"
                     >#{{ a.id }} {{ short(a.commit_sha) }}</a
                   >
                   <span class="text-muted-foreground ms-2">{{ a.created_at | date: 'medium' }}</span>
@@ -139,7 +139,7 @@
                   @for (d of deployments.data()?.items?.slice(0, 5); track d.id) {
                     <tr hlmTr>
                       <td hlmTd class="ps-4">
-                        <a [routerLink]="[url('deployments'), d.id]" [title]="d.commit_sha"
+                        <a [routerLink]="[url('deployments'), d.id]" [hlmTooltip]="d.commit_sha ?? ''"
                           >#{{ d.id }} {{ short(d.commit_sha) }}</a
                         >
                       </td>
@@ -270,7 +270,7 @@
                     @for (d of deployments.data()?.items; track d.id) {
                       <tr hlmTr>
                         <td hlmTd class="ps-3">
-                          <a [routerLink]="[url('deployments'), d.id]" [title]="d.commit_sha"
+                          <a [routerLink]="[url('deployments'), d.id]" [hlmTooltip]="d.commit_sha ?? ''"
                             >#{{ d.id }} {{ short(d.commit_sha) }}</a
                           >
                         </td>
