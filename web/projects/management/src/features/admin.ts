@@ -5,6 +5,10 @@ import { FormField, form, required, validate } from '@angular/forms/signals';
 import { applyServerErrors, Fields, fieldId } from '../core/forms';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
+import { provideSpartanHlm } from '@spartan-ng/helm/utils';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideEllipsis } from '@ng-icons/lucide';
 import { Wire } from '@shared/api/client';
 import { State, message } from '../core/state';
 import { List, listing } from '../core/list';
@@ -163,7 +167,8 @@ class Rename {
 }
 
 @Component({
-  imports: [List, HlmButton, Rename],
+  imports: [List, HlmButton, Rename, NgIcon, HlmDropdownMenuImports],
+  providers: [provideIcons({ lucideEllipsis })],
   template: `
     <h1>Accounts</h1>
     <fp-list [list]="list" [page]="accounts.data()" [error]="accounts.error()">
@@ -207,24 +212,39 @@ class Rename {
                   @if (editing() !== a.id) {
                     <button hlmBtn variant="outline" size="sm" (click)="editing.set(a.id)">Rename</button>
                   }
-                  @if (!last(a)) {
-                    <button hlmBtn variant="outline" size="sm" (click)="role(a)">
-                      {{ a.role === 'admin' ? 'Demote' : 'Promote' }}
+                  @if (!last(a) || a.id !== s.account()?.id) {
+                    <button
+                      hlmBtn
+                      variant="ghost"
+                      size="icon-sm"
+                      [hlmDropdownMenuTrigger]="more"
+                      [align]="menuAlign"
+                      [attr.aria-label]="'More actions for ' + a.name"
+                    >
+                      <ng-icon name="lucideEllipsis" aria-hidden="true" />
                     </button>
-                  }
-                  @if (a.id !== s.account()?.id) {
-                    <button hlmBtn variant="outline" size="sm" (click)="revoke(a)">Revoke all sessions</button>
-                    @if (a.capabilities?.delete && !last(a)) {
-                      <button
-                        hlmBtn
-                        variant="destructive"
-                        size="sm"
-                        [attr.aria-expanded]="review() === a.id"
-                        (click)="page.set(1); review.set(review() === a.id ? 0 : a.id)"
-                      >
-                        Review removal
-                      </button>
-                    }
+                    <ng-template #more>
+                      <div hlmDropdownMenu class="row-menu">
+                        @if (!last(a)) {
+                          <button hlmDropdownMenuItem (triggered)="role(a)">
+                            {{ a.role === 'admin' ? 'Demote to member' : 'Promote to admin' }}
+                          </button>
+                        }
+                        @if (a.id !== s.account()?.id) {
+                          <button hlmDropdownMenuItem (triggered)="revoke(a)">Revoke all sessions</button>
+                          @if (a.capabilities?.delete && !last(a)) {
+                            <div hlmDropdownMenuSeparator role="separator"></div>
+                            <button
+                              hlmDropdownMenuItem
+                              variant="destructive"
+                              (triggered)="page.set(1); review.set(review() === a.id ? 0 : a.id)"
+                            >
+                              {{ review() === a.id ? 'Hide removal review' : 'Review removal' }}
+                            </button>
+                          }
+                        }
+                      </div>
+                    </ng-template>
                   }
                 </div>
               </td>
@@ -285,6 +305,8 @@ class Rename {
 })
 class Accounts {
   readonly s = inject(State);
+  // The menu opens toward the content: actions sit at the row's end on wide screens and its start on narrow ones.
+  readonly menuAlign = matchMedia('(max-width:760px)').matches ? ('start' as const) : ('end' as const);
   readonly editing = signal(0);
   readonly list = listing('name', 'created_at', 'id');
   readonly accounts = this.s.query(
@@ -454,9 +476,17 @@ class TLS {
     this.s.write(this.s.api.post('/api/v1/tls/retry', { body: { hostname } }));
   }
 }
+// Only the administration pages open CDK overlays (row menus); providing the overlay defaults here keeps the
+// overlay module out of the initial bundle.
 export const routes: Routes = [
-  { path: 'accounts', component: Accounts },
-  { path: 'invites', component: Invites },
-  { path: 'tls', component: TLS },
-  { path: 'tls/:host', component: TLS },
+  {
+    path: '',
+    providers: [provideSpartanHlm()],
+    children: [
+      { path: 'accounts', component: Accounts },
+      { path: 'invites', component: Invites },
+      { path: 'tls', component: TLS },
+      { path: 'tls/:host', component: TLS },
+    ],
+  },
 ];
