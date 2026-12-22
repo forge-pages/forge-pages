@@ -146,7 +146,9 @@
         <section>
           <div class="card-head">
             <h2>Active previews</h2>
-            <span class="badge">{{ p.previews }}</span>
+            @if (p.previews) {
+              <span class="badge">{{ p.previews }}</span>
+            }
             <div class="head-actions">
               <a hlmBtn variant="outline" size="sm" [routerLink]="url('previews')">View all</a>
             </div>
@@ -277,15 +279,17 @@
               <h2>Project settings</h2>
               <small translate="no">{{ p.forge }}/{{ p.repo }}</small>
             </div>
-            <label
-              >Production branch<input
-                hlmInput
-                autocomplete="off"
-                spellcheck="false"
-                [formField]="settingsFields.branch"
-                [fpInvalid]="settingsFields.branch"
-                [fpInvalidId]="ids.branch" /><fp-error [field]="settingsFields.branch" [id]="ids.branch"
-            /></label>
+            <div class="split">
+              <label
+                >Production branch<input
+                  hlmInput
+                  autocomplete="off"
+                  spellcheck="false"
+                  [formField]="settingsFields.branch"
+                  [fpInvalid]="settingsFields.branch"
+                  [fpInvalidId]="ids.branch" /><fp-error [field]="settingsFields.branch" [id]="ids.branch"
+              /></label>
+            </div>
             <div class="split">
               <fp-access #prod label="Production" [current]="p.production_access" />
               <fp-access #preview label="Preview default" [current]="p.preview_access" />
@@ -388,16 +392,18 @@
         @if (p.capabilities?.rollback) {
           <section class="form">
             <div class="card-head"><h2>Preview access override</h2></div>
-            <label
-              >PR or MR number<input
-                hlmInput
-                inputmode="numeric"
-                autocomplete="off"
-                [formField]="prFields.number"
-                [fpInvalid]="prFields.number"
-                [fpInvalidId]="ids.number" /><fp-error [field]="prFields.number" [id]="ids.number"
-            /></label>
-            <fp-access #pr label="Preview override" [current]="override.data()" />
+            <div class="split">
+              <label
+                >PR or MR number<input
+                  hlmInput
+                  inputmode="numeric"
+                  autocomplete="off"
+                  [formField]="prFields.number"
+                  [fpInvalid]="prFields.number"
+                  [fpInvalidId]="ids.number" /><fp-error [field]="prFields.number" [id]="ids.number"
+              /></label>
+            </div>
+            <div class="split"><fp-access #pr label="Preview override" [current]="override.data()" /></div>
             <div class="form-actions">
               <button
                 hlmBtn

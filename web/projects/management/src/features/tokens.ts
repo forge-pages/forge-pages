@@ -73,8 +73,8 @@ import { Empty } from '../core/ui';
       <p class="muted">
         Preview deploy includes deletion. When replacing, migrate your pipeline before revoking the old token.
       </p>
-      <label>Description<input hlmInput autocomplete="off" [formField]="fields.description" /></label>
-      <div class="form-row">
+      <div class="split">
+        <label class="full">Description<input hlmInput autocomplete="off" [formField]="fields.description" /></label>
         <label
           >Expiry duration<input
             hlmInput

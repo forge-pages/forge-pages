@@ -542,10 +542,21 @@ fp-empty p {
 fp-access label:not(.line) {
   max-width: 34rem;
 }
+/* One two-column form grid: fields, access editors and their hints share column edges. */
 .split {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  gap: 0 2rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 1.25rem;
+  max-width: 52rem;
+}
+.form > .warning {
+  max-width: 52rem;
+}
+.split > .full {
+  grid-column: 1 / -1;
+}
+.split > p.full {
+  margin: 0 0 0.4rem;
 }
 .form-row {
   display: flex;
@@ -583,6 +594,48 @@ fp-access label:not(.line) {
   justify-content: flex-end;
   margin-top: 1.2rem;
 }
+fp-list {
+  display: block;
+}
+/* Row overflow menus: secondary actions behind one icon button. */
+.row-menu {
+  min-width: 12rem;
+}
+.row-menu [role='menuitem'] {
+  font-size: 13px;
+}
+section > fp-list > :last-child {
+  margin-bottom: 0;
+}
+section > fp-list > .filters:first-child {
+  margin-top: 0;
+}
+/* Long secondary lists stay folded behind a one-line summary. */
+details.more {
+  margin-top: 1rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.8rem;
+}
+details.more > summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--link);
+  font-weight: 550;
+}
+details.more > summary:hover {
+  text-decoration: underline;
+}
+.grid-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.35rem 1.25rem;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+details.more .pager {
+  margin-bottom: 0;
+}
 @media (min-width: 761px) {
   .compact aside {
     display: none;
@@ -616,11 +669,15 @@ fp-access label:not(.line) {
     z-index: 4;
     overflow: auto;
   }
-  .line button {
+  .line button:not([size^='icon']) {
     max-width: 100%;
     white-space: normal;
     height: auto;
     min-height: 36px;
+  }
+  .line button[size^='icon'] {
+    width: 36px;
+    height: 36px;
   }
   main {
     padding: 1rem;
@@ -703,6 +760,9 @@ fp-access label:not(.line) {
   .facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.15rem;
+  }
+  .split {
+    grid-template-columns: minmax(0, 1fr);
   }
   .facts dd + dt {
     margin-top: 0.55rem;

@@ -81,41 +81,43 @@
 </fp-list>
 <section class="form">
   <div class="card-head"><h2>Repository details</h2></div>
-  <label
-    >Repository<input
-      hlmInput
-      placeholder="host/owner/repository…"
-      autocomplete="off"
-      spellcheck="false"
-      [formField]="fields.repo"
-      [fpInvalid]="fields.repo"
-      [fpInvalidId]="ids.repo" /><fp-error [field]="fields.repo" [id]="ids.repo"
-  /></label>
-  <label
-    >Project name (optional)<input
-      hlmInput
-      autocomplete="off"
-      spellcheck="false"
-      [placeholder]="suggested()"
-      [formField]="fields.name"
-      [fpInvalid]="fields.name"
-      [fpInvalidId]="ids.name" /><fp-error [field]="fields.name" [id]="ids.name"
-  /></label>
-  @if (suggested()) {
-    <p class="muted">
-      Expected hostname <code>{{ model().name || suggested() }}.{{ s.info.data()?.base_domain }}</code
-      >. If taken, try {{ suggested() }}-{{ model().repo.split('/').at(-2) }}.
-    </p>
-  }
-  <label
-    >Production branch<input
-      hlmInput
-      autocomplete="off"
-      spellcheck="false"
-      [formField]="fields.branch"
-      [fpInvalid]="fields.branch"
-      [fpInvalidId]="ids.branch" /><fp-error [field]="fields.branch" [id]="ids.branch"
-  /></label>
+  <div class="split">
+    <label class="full"
+      >Repository<input
+        hlmInput
+        placeholder="host/owner/repository…"
+        autocomplete="off"
+        spellcheck="false"
+        [formField]="fields.repo"
+        [fpInvalid]="fields.repo"
+        [fpInvalidId]="ids.repo" /><fp-error [field]="fields.repo" [id]="ids.repo"
+    /></label>
+    <label
+      >Project name (optional)<input
+        hlmInput
+        autocomplete="off"
+        spellcheck="false"
+        [placeholder]="suggested()"
+        [formField]="fields.name"
+        [fpInvalid]="fields.name"
+        [fpInvalidId]="ids.name" /><fp-error [field]="fields.name" [id]="ids.name"
+    /></label>
+    <label
+      >Production branch<input
+        hlmInput
+        autocomplete="off"
+        spellcheck="false"
+        [formField]="fields.branch"
+        [fpInvalid]="fields.branch"
+        [fpInvalidId]="ids.branch" /><fp-error [field]="fields.branch" [id]="ids.branch"
+    /></label>
+    @if (suggested()) {
+      <p class="muted full">
+        Expected hostname <code>{{ model().name || suggested() }}.{{ s.info.data()?.base_domain }}</code
+        >. If taken, try {{ suggested() }}-{{ model().repo.split('/').at(-2) }}.
+      </p>
+    }
+  </div>
   <div class="split"><fp-access #prod label="Production" /><fp-access #preview label="Preview default" /></div>
   <p class="warning">{{ warning }}</p>
   <div class="form-actions">

@@ -126,7 +126,7 @@ class Namespaces {
       <p role="alert">Not enabled or unavailable. {{ message(info.error()) }}</p>
     }
     <section>
-      <div class="card-head"><h2>Members</h2></div>
+      <div class="card-head"><h2>Your membership</h2></div>
       <p class="muted">
         Membership confirms ownership without granting project access. A personal namespace can't be left; disable it
         instead. Removing its member disables it, and a group without members becomes orphaned.
@@ -139,44 +139,47 @@ class Namespaces {
         }
       </div>
     </section>
-    <fp-list [list]="list" [page]="members.data()" [error]="members.error()">
-      @if (members.data()?.items?.length) {
-        <table class="table">
-          <thead>
-            <tr>
-              <th scope="col">Identity</th>
-              <th scope="col">Account</th>
-              <th scope="col">Ownership</th>
-              <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (m of members.data()?.items; track m.identity) {
+    <section>
+      <div class="card-head"><h2>Members</h2></div>
+      <fp-list [list]="list" [page]="members.data()" [error]="members.error()">
+        @if (members.data()?.items?.length) {
+          <table class="table">
+            <thead>
               <tr>
-                <td data-label="Identity">
-                  <strong translate="no">{{ m.identity }}</strong>
-                </td>
-                <td data-label="Account">
-                  {{ m.account_name }} <span class="muted">#{{ m.account_id }}</span>
-                </td>
-                <td data-label="Ownership">
-                  <span [class]="tone(m.status)">{{ statuses[m.status] ?? m.status }}</span>
-                </td>
-                <td class="actions">
-                  @if (m.capabilities.remove) {
-                    <button hlmBtn variant="outline" size="sm" (click)="leave(m.identity)">Remove member</button>
-                  }
-                </td>
+                <th scope="col">Identity</th>
+                <th scope="col">Account</th>
+                <th scope="col">Ownership</th>
+                <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
               </tr>
-            }
-          </tbody>
-        </table>
-      } @else if (members.isSuccess()) {
-        <fp-empty icon="lucideUsers" title="No members"
-          >A verified owner can join to vouch for this namespace.</fp-empty
-        >
-      }
-    </fp-list>
+            </thead>
+            <tbody>
+              @for (m of members.data()?.items; track m.identity) {
+                <tr>
+                  <td data-label="Identity">
+                    <strong translate="no">{{ m.identity }}</strong>
+                  </td>
+                  <td data-label="Account">
+                    {{ m.account_name }} <span class="muted">#{{ m.account_id }}</span>
+                  </td>
+                  <td data-label="Ownership">
+                    <span [class]="tone(m.status)">{{ statuses[m.status] ?? m.status }}</span>
+                  </td>
+                  <td class="actions">
+                    @if (m.capabilities.remove) {
+                      <button hlmBtn variant="outline" size="sm" (click)="leave(m.identity)">Remove member</button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else if (members.isSuccess()) {
+          <fp-empty icon="lucideUsers" title="No members"
+            >A verified owner can join to vouch for this namespace.</fp-empty
+          >
+        }
+      </fp-list>
+    </section>
     @if (current()?.capabilities?.delete && impact.data(); as data) {
       <section>
         <div class="card-head">
@@ -185,35 +188,46 @@ class Namespaces {
             <button hlmBtn variant="outline" size="sm" (click)="disable(false)">Disable</button>
           </div>
         </div>
-        <p class="muted">
-          Block new deployments while keeping existing sites online. Visible affected projects, including nested groups,
-          are listed below.
-        </p>
-        @if (data.items.length) {
-          <ul>
-            @for (row of data.items; track row.name) {
-              <li translate="no">{{ row.name }}</li>
+        <p class="muted">Block new deployments while keeping existing sites online.</p>
+        @if (data.total) {
+          <details class="more">
+            <summary>
+              {{ data.total }} affected {{ data.total === 1 ? 'project' : 'projects' }}, including nested groups
+            </summary>
+            <ul class="grid-list">
+              @for (row of data.items; track row.name) {
+                <li translate="no">{{ row.name }}</li>
+              }
+            </ul>
+            @if (data.total > data.page_size) {
+              <div class="line pager">
+                <small
+                  >{{ 1 + (data.page - 1) * data.page_size }}–{{ min(data.page * data.page_size, data.total) }} of
+                  {{ data.total }}</small
+                >
+                <button
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  [disabled]="data.page === 1"
+                  (click)="page.set(data.page - 1)"
+                >
+                  Previous
+                </button>
+                <button
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  [disabled]="data.page * data.page_size >= data.total"
+                  (click)="page.set(data.page + 1)"
+                >
+                  Next
+                </button>
+              </div>
             }
-          </ul>
+          </details>
         } @else {
           <p class="muted">No visible projects are affected.</p>
-        }
-        @if (data.total > data.page_size) {
-          <div class="line pager">
-            <small>{{ data.total }} projects</small>
-            <button hlmBtn variant="outline" size="sm" [disabled]="data.page === 1" (click)="page.set(data.page - 1)">
-              Previous
-            </button>
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              [disabled]="data.page * data.page_size >= data.total"
-              (click)="page.set(data.page + 1)"
-            >
-              Next
-            </button>
-          </div>
         }
       </section>
       <section class="danger">
@@ -255,6 +269,7 @@ class Namespace {
   readonly current = computed(() => (this.info.isError() ? undefined : this.info.data()));
   readonly own = computed(() => this.members.data()?.items.some((m) => m.account_id === this.s.account()?.id));
   readonly page = signal(1);
+  readonly min = Math.min;
   readonly impact = this.s.query(
     () => ['namespace-impact', this.name(), this.page()],
     () =>
