@@ -64,7 +64,7 @@
               }
             }
             @if (passwordError(); as message) {
-              <p id="password-error" class="text-destructive text-sm" role="alert">{{ message }}</p>
+              <hlm-field-error id="password-error" forceShow>{{ message }}</hlm-field-error>
             }
           </div>
           @if (waitSeconds() > 0) {

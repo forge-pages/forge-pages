@@ -1,6 +1,6 @@
 import { Component, computed, Directive, input } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { submit, type FieldTree } from '@angular/forms/signals';
+import { submit, validate, type FieldTree, type SchemaPath } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideTriangleAlert } from '@ng-icons/lucide';
 import { HlmFieldError } from '@spartan-ng/helm/field';
@@ -13,6 +13,13 @@ export type FieldMap = Partial<Record<string, Field | Field[]>>;
 let ids = 0;
 export function fieldId(name: string) {
   return 'fp-' + name + '-' + ++ids;
+}
+
+// A production branch: any name, but not only spaces; the server checks the rest.
+export function branchName(path: SchemaPath<string>) {
+  validate(path, ({ value }) =>
+    value().trim() ? undefined : { kind: 'required', message: 'Enter a production branch.' },
+  );
 }
 
 // Shown after the person leaves the field, or at once for a server error.

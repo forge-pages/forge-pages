@@ -1,90 +1,51 @@
-import { Owner } from './owner';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmInput } from '@spartan-ng/helm/input';
-import { List, listing } from '../core/list';
-import { State, message } from '../core/state';
-import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
-import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmCollapsibleImports } from '@spartan-ng/helm/collapsible';
-import { HlmPaginationImports } from '@spartan-ng/helm/pagination';
+import { HlmTableImports } from '@spartan-ng/helm/table';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideArrowRight,
-  lucideChevronRight,
-  lucideLogOut,
-  lucidePower,
-  lucideTrash2,
-  lucideUserMinus,
-  lucideUserPlus,
-} from '@ng-icons/lucide';
+import { lucideArrowRight, lucideChevronRight, lucidePlus } from '@ng-icons/lucide';
+import { listing, ListImports, Pager } from '../core/list';
+import { State, message } from '../core/state';
+import { Alert, Empty, Facts, Loading, PageHeader, Status } from '../core/ui';
+import { NamespaceForm } from './namespace-form';
 
-// SimUI page header + inline form card + data table.
+// SimUI page header + data table; enabling and joining open a dialog.
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
-    Owner,
-    List,
+    ListImports,
     RouterLink,
     HlmButton,
-    HlmInput,
     HlmTableImports,
-    HlmCardImports,
-    HlmFieldImports,
     DatePipe,
     Empty,
+    NamespaceForm,
     PageHeader,
     Status,
     NgIcon,
   ],
-  providers: [provideIcons({ lucideUserPlus })],
+  providers: [provideIcons({ lucidePlus })],
   template: `
     <fp-page-header title="Namespaces">
       <p description>Forge owners and groups whose repositories may deploy sites here.</p>
+      <button actions hlmBtn (click)="joining.set(true)">
+        <ng-icon name="lucidePlus" aria-hidden="true" />Enable or join
+      </button>
     </fp-page-header>
-    <section hlmCard>
-      <div hlmCardHeader>
-        <h2 hlmCardTitle>Enable or join a namespace</h2>
-        <p hlmCardDescription>
-          Membership vouches for ownership and grants no project rights. Use an identity with ownership on the forge.
-        </p>
-      </div>
-      <div hlmCardContent>
-        <div class="flex flex-wrap items-end gap-3">
-          <div hlmField class="max-w-md flex-[1_1_16rem]">
-            <label hlmFieldLabel for="namespace-input">Namespace</label>
-            <input
-              hlmInput
-              #ns
-              id="namespace-input"
-              autocomplete="off"
-              spellcheck="false"
-              (input)="target.set(ns.value)"
-              placeholder="host/owner or host/group/subgroup"
-            />
-          </div>
-          <fp-owner #owner class="flex-[0_1_16rem]" [namespace]="target()" />
-          <button hlmBtn (click)="join(ns.value, owner.choice())">
-            <ng-icon name="lucideUserPlus" aria-hidden="true" />Enable or join
-          </button>
-        </div>
-      </div>
-    </section>
-    <fp-list [list]="list" [page]="namespaces.data()" [error]="namespaces.error()">
+    <fp-list [list]="list" [page]="namespaces.data()" [error]="namespaces.error()" placeholder="Search namespaces…">
       @if (namespaces.data()?.items?.length) {
         <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
           <table hlmTable>
             <thead hlmTHead>
               <tr hlmTr>
-                <th hlmTh scope="col" class="ps-3">Namespace</th>
-                <th hlmTh scope="col">Kind</th>
+                <th hlmTh fpSort="namespace" [list]="list" class="ps-3">Namespace</th>
+                <th hlmTh scope="col" class="max-md:hidden">Kind</th>
                 <th hlmTh scope="col" class="text-end">Members</th>
-                <th hlmTh scope="col">Enabled</th>
+                <th hlmTh fpSort="enabled_at" [list]="list" class="max-md:hidden">Enabled</th>
                 <th hlmTh scope="col" class="pe-3">Status</th>
               </tr>
             </thead>
@@ -96,11 +57,11 @@ import {
                       n.namespace
                     }}</a>
                   </td>
-                  <td hlmTd>{{ n.kind }}</td>
+                  <td hlmTd class="max-md:hidden">{{ n.kind }}</td>
                   <td hlmTd class="text-end tabular-nums">{{ n.member_count }}</td>
-                  <td hlmTd class="tabular-nums">
+                  <td hlmTd class="tabular-nums max-md:hidden">
                     <div class="grid">
-                      {{ n.enabled_at | date: 'medium' }}
+                      {{ n.enabled_at | date }}
                       <span class="text-muted-foreground">by {{ n.enabled_by_name || 'unknown' }}</span>
                     </div>
                   </td>
@@ -118,238 +79,221 @@ import {
       } @else {
         <fp-empty icon="lucideBuilding2" title="No namespaces yet"
           >Enable a namespace you own on the forge so its repositories can deploy sites.
+          <button actions hlmBtn (click)="joining.set(true)">
+            <ng-icon name="lucidePlus" aria-hidden="true" />Enable or join
+          </button>
           <a links routerLink="/account/identities">Link an identity</a>
         </fp-empty>
       }
     </fp-list>
+    @if (joining()) {
+      <fp-namespace-form (saved)="s.router.navigateByUrl('/namespaces/' + $event)" (closed)="joining.set(false)" />
+    }
   `,
 })
 class Namespaces {
-  readonly target = signal('');
   readonly s = inject(State);
-  readonly list = listing('namespace', 'enabled_at');
+  readonly joining = signal(false);
+  readonly list = listing(['namespace', 'enabled_at']);
   readonly namespaces = this.s.query(
     () => ['namespaces', this.list.query()],
     () => this.s.api.get('/api/v1/namespaces', { params: { query: this.list.query() } }),
   );
-  async join(namespace: string, identity: string) {
-    if (
-      await this.s.confirm(
-        'Enable or join ' + namespace + '?',
-        'Enabling allows repository writers in this namespace to deploy sites.',
-      )
-    )
-      this.s.write(
-        this.s.api.post('/api/v1/namespaces', { body: { namespace, identity: identity || undefined } }),
-        (v) => void this.s.router.navigateByUrl('/namespaces/' + v.namespace),
-      );
-  }
 }
 
-// Namespace detail (SimUI detail page): header with action, details card, membership and members cards,
-// then disable with a collapsible list of affected projects and the danger zone.
+// Namespace detail (SimUI detail page): header with the membership action, facts, members, then the danger zone
+// with a collapsible list of affected projects.
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
-    Owner,
-    List,
+    ListImports,
+    Pager,
     RouterLink,
     HlmButton,
     HlmTableImports,
     HlmCardImports,
     HlmCollapsibleImports,
-    HlmPaginationImports,
     DatePipe,
     Empty,
+    Loading,
+    NamespaceForm,
     PageHeader,
     Facts,
     Status,
     Alert,
     NgIcon,
   ],
-  providers: [
-    provideIcons({
-      lucideUserPlus,
-      lucideUserMinus,
-      lucideLogOut,
-      lucidePower,
-      lucideTrash2,
-      lucideChevronRight,
-      lucideArrowRight,
-    }),
-  ],
+  providers: [provideIcons({ lucideChevronRight, lucideArrowRight })],
   template: `
     <fp-page-header [title]="name()">
       <a actions hlmBtn variant="outline" routerLink="/projects" [queryParams]="{ namespace: name() }"
         >View projects<ng-icon name="lucideArrowRight" aria-hidden="true"
       /></a>
+      <ng-container actions>
+        @if (current(); as n) {
+          @if (!n.member) {
+            <button hlmBtn (click)="joining.set(true)">Join</button>
+          } @else if (n.kind !== 'user') {
+            <button hlmBtn variant="outline" (click)="leave()">Leave</button>
+          }
+        }
+      </ng-container>
     </fp-page-header>
     @if (current(); as n) {
       @if (!n.member_count) {
-        <fp-alert>Orphaned. A verified owner can join.</fp-alert>
+        <fp-alert>Nobody vouches for this namespace any more. Someone who owns it on the forge can join.</fp-alert>
       }
       <section hlmCard>
-        <div hlmCardHeader>
-          <h2 hlmCardTitle>Details</h2>
-        </div>
         <div hlmCardContent>
           <dl fpFacts>
             <dt>Kind</dt>
             <dd>{{ n.kind }}</dd>
             <dt>Enabled</dt>
             <dd>
-              {{ n.enabled_at | date: 'medium' }}
+              {{ n.enabled_at | date }}
               <span class="text-muted-foreground ms-1">by {{ n.enabled_by_name || 'unknown' }}</span>
             </dd>
-            <dt>Members</dt>
-            <dd>{{ n.member_count }}</dd>
           </dl>
         </div>
       </section>
-    } @else if (info.isError()) {
-      <fp-alert tone="error" role="alert">Not enabled or unavailable. {{ message(info.error()) }}</fp-alert>
-    }
-    <section hlmCard>
-      <div hlmCardHeader>
-        <h2 hlmCardTitle>Your membership</h2>
-        <p hlmCardDescription>
-          Membership confirms ownership without granting project access. A personal namespace can't be left; disable it
-          instead. Removing its member disables it, and a group without members becomes orphaned.
-        </p>
-      </div>
-      <div hlmCardContent>
-        <div class="flex flex-wrap items-end gap-3">
-          <fp-owner #owner class="flex-[0_1_18rem]" [namespace]="name()" />
-          <button hlmBtn (click)="join(owner.choice())">
-            <ng-icon name="lucideUserPlus" aria-hidden="true" />Enable or join
-          </button>
-          @if (own() && current()?.kind !== 'user') {
-            <button hlmBtn variant="outline" (click)="leave()">
-              <ng-icon name="lucideLogOut" aria-hidden="true" />Leave
-            </button>
-          }
-        </div>
-      </div>
-    </section>
-    <section hlmCard>
-      <div hlmCardHeader>
-        <h2 hlmCardTitle>Members</h2>
-        <p hlmCardDescription>Identities that vouch for this namespace.</p>
-      </div>
-      <div hlmCardContent>
-        <fp-list [list]="list" [page]="members.data()" [error]="members.error()">
-          @if (members.data()?.items?.length) {
-            <div hlmTableContainer class="ring-foreground/10 ring-1">
-              <table hlmTable>
-                <thead hlmTHead>
-                  <tr hlmTr>
-                    <th hlmTh scope="col" class="ps-3">Identity</th>
-                    <th hlmTh scope="col">Account</th>
-                    <th hlmTh scope="col">Ownership</th>
-                    <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody hlmTBody>
-                  @for (m of members.data()?.items; track m.identity) {
-                    <tr hlmTr>
-                      <td hlmTd class="ps-3 font-medium" translate="no">{{ m.identity }}</td>
-                      <td hlmTd>
-                        {{ m.account_name }} <span class="text-muted-foreground">#{{ m.account_id }}</span>
-                      </td>
-                      <td hlmTd><fp-status [value]="m.status" [label]="statuses[m.status] ?? m.status" /></td>
-                      <td hlmTd class="pe-3 text-end">
-                        @if (m.capabilities.remove) {
-                          <button hlmBtn variant="outline" size="sm" (click)="leave(m.identity)">
-                            <ng-icon name="lucideUserMinus" aria-hidden="true" />Remove member
-                          </button>
-                        }
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          } @else if (members.isSuccess()) {
-            <fp-empty icon="lucideUsers" title="No members"
-              >A verified owner can join to vouch for this namespace.</fp-empty
-            >
-          }
-        </fp-list>
-      </div>
-    </section>
-    @if (current()?.capabilities?.delete && impact.data(); as data) {
       <section hlmCard>
         <div hlmCardHeader>
-          <h2 hlmCardTitle>Disable namespace</h2>
-          <p hlmCardDescription>Block new deployments while keeping existing sites online.</p>
-          <div hlmCardAction>
-            <button hlmBtn variant="outline" size="sm" (click)="disable(false)">
-              <ng-icon name="lucidePower" aria-hidden="true" />Disable
-            </button>
-          </div>
+          <h2 hlmCardTitle>Members</h2>
+          <p hlmCardDescription>
+            @if (n.kind === 'user') {
+              A personal namespace has one member. Removing them disables it.
+            } @else {
+              They vouch for the namespace. Membership grants no project rights.
+            }
+          </p>
         </div>
         <div hlmCardContent>
-          @if (data.total) {
-            <div hlmCollapsible [(expanded)]="affectedOpen" class="border-t pt-3">
-              <button
-                hlmCollapsibleTrigger
-                class="text-link inline-flex items-center gap-1.5 text-xs font-medium hover:underline"
-              >
-                <ng-icon
-                  name="lucideChevronRight"
-                  size="16"
-                  aria-hidden="true"
-                  class="transition-transform motion-reduce:transition-none"
-                  [class.rotate-90]="affectedOpen()"
-                />
-                {{ data.total }} affected {{ data.total === 1 ? 'project' : 'projects' }}, including nested groups
-              </button>
-              <div hlmCollapsibleContent>
-                <ul class="mt-3 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-1.5 text-xs">
-                  @for (row of data.items; track row.name) {
-                    <li translate="no">{{ row.name }}</li>
-                  }
-                </ul>
-                @if (data.total > data.page_size) {
-                  <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <p class="text-muted-foreground text-xs tabular-nums">
-                      {{ 1 + (data.page - 1) * data.page_size }}–{{ min(data.page * data.page_size, data.total) }} of
-                      {{ data.total }}
-                    </p>
-                    <nav hlmPagination aria-label="Affected project pages" class="mx-0 w-auto">
-                      <ul hlmPaginationContent>
-                        @if (data.page > 1) {
-                          <li hlmPaginationItem>
-                            <hlm-pagination-previous (click)="page.set(data.page - 1)" />
-                          </li>
-                        }
-                        @if (data.page * data.page_size < data.total) {
-                          <li hlmPaginationItem>
-                            <hlm-pagination-next (click)="page.set(data.page + 1)" />
-                          </li>
-                        }
-                      </ul>
-                    </nav>
-                  </div>
-                }
+          <fp-list
+            [list]="list"
+            [page]="members.data()"
+            [error]="members.error()"
+            compact
+            placeholder="Search members…"
+          >
+            @if (members.data()?.items?.length) {
+              <div hlmTableContainer class="ring-foreground/10 ring-1">
+                <table hlmTable>
+                  <thead hlmTHead>
+                    <tr hlmTr>
+                      <th hlmTh fpSort="identity" [list]="list" class="ps-3">Identity</th>
+                      <th hlmTh scope="col" class="max-md:hidden">Account</th>
+                      <th hlmTh scope="col">Ownership</th>
+                      <th hlmTh fpSort="joined_at" [list]="list" class="max-md:hidden">Joined</th>
+                      <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody hlmTBody>
+                    @for (m of members.data()?.items; track m.identity) {
+                      <tr hlmTr>
+                        <td hlmTd class="ps-3 font-medium" translate="no">{{ m.identity }}</td>
+                        <td hlmTd class="max-md:hidden">
+                          {{ m.account_name }} <span class="text-muted-foreground">#{{ m.account_id }}</span>
+                        </td>
+                        <td hlmTd><fp-status [value]="m.status" [label]="statuses[m.status] ?? m.status" /></td>
+                        <td hlmTd class="tabular-nums max-md:hidden">{{ m.joined_at | date }}</td>
+                        <td hlmTd class="pe-3 text-end">
+                          @if (m.capabilities.remove) {
+                            <button
+                              hlmBtn
+                              variant="outline"
+                              size="sm"
+                              [attr.aria-label]="'Remove ' + m.identity"
+                              (click)="leave(m.identity)"
+                            >
+                              Remove
+                            </button>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
               </div>
-            </div>
-          } @else {
-            <p class="text-muted-foreground text-xs">No visible projects are affected.</p>
-          }
+            } @else {
+              <fp-empty icon="lucideUsers" title="No members"
+                >Someone who owns this namespace on the forge can join.</fp-empty
+              >
+            }
+          </fp-list>
         </div>
       </section>
-      <section hlmCard class="ring-destructive/40">
-        <div hlmCardHeader>
-          <h2 hlmCardTitle class="text-destructive">Danger zone</h2>
-          <p hlmCardDescription>Also remove all affected sites. Some projects may be hidden.</p>
-          <div hlmCardAction>
-            <button hlmBtn variant="destructive" (click)="disable(true)">
-              <ng-icon name="lucideTrash2" aria-hidden="true" />Disable and delete projects
-            </button>
+      @if (n.capabilities?.delete) {
+        <section hlmCard class="ring-destructive/40">
+          <div hlmCardHeader>
+            <h2 hlmCardTitle class="text-destructive">Danger zone</h2>
           </div>
-        </div>
-      </section>
+          <div hlmCardContent class="grid gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="grid gap-0.5">
+                <h3 class="font-medium">Disable this namespace</h3>
+                <p class="text-muted-foreground">Blocks new deployments. Existing sites stay online.</p>
+              </div>
+              <button hlmBtn variant="outline" (click)="disable(false)">Disable</button>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <div class="grid gap-0.5">
+                <h3 class="font-medium">Disable it and delete its projects</h3>
+                <p class="text-muted-foreground">Also removes every site, including ones you may not see here.</p>
+              </div>
+              <button hlmBtn variant="destructive" (click)="disable(true)">Disable and delete projects</button>
+            </div>
+            @if (impact.error(); as error) {
+              <fp-alert tone="error">{{ message(error) }}</fp-alert>
+            } @else if (impact.data(); as data) {
+              @if (data.total) {
+                <div hlmCollapsible [(expanded)]="affectedOpen" class="border-t pt-4">
+                  <button
+                    hlmCollapsibleTrigger
+                    class="text-link inline-flex items-center gap-1.5 text-xs font-medium hover:underline"
+                  >
+                    <ng-icon
+                      name="lucideChevronRight"
+                      size="16"
+                      aria-hidden="true"
+                      class="transition-transform motion-reduce:transition-none"
+                      [class.rotate-90]="affectedOpen()"
+                    />
+                    {{ data.total }} affected {{ data.total === 1 ? 'project' : 'projects' }}, including nested groups
+                  </button>
+                  <div hlmCollapsibleContent>
+                    <ul class="my-3 grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-1.5">
+                      @for (row of data.items; track row.name) {
+                        <li>
+                          <a translate="no" class="text-link hover:underline" [routerLink]="['/projects', row.name]">{{
+                            row.name
+                          }}</a>
+                        </li>
+                      }
+                    </ul>
+                    @if (data.total > data.page_size) {
+                      <fp-pager local label="Affected project pages" [data]="data" (pick)="page.set($event)" />
+                    }
+                  </div>
+                </div>
+              } @else {
+                <p class="text-muted-foreground border-t pt-4">No projects you can see are affected.</p>
+              }
+            }
+          </div>
+        </section>
+      }
+    } @else if (info.isError()) {
+      <fp-alert tone="error">Not enabled or unavailable. {{ message(info.error()) }}</fp-alert>
+      <button hlmBtn class="justify-self-start" (click)="joining.set(true)">Enable or join</button>
+    } @else {
+      <fp-loading />
+    }
+    @if (joining()) {
+      <fp-namespace-form
+        [namespace]="name()"
+        [verb]="current() ? 'Join' : 'Enable or join'"
+        (closed)="joining.set(false)"
+      />
     }
   `,
 })
@@ -362,7 +306,8 @@ class Namespace {
       .map((s) => s.path)
       .join('/'),
   );
-  readonly list = listing('identity', 'joined_at');
+  readonly list = listing(['identity', 'joined_at']);
+  readonly joining = signal(false);
   readonly members = this.s.query(
     () => ['members', this.name(), this.list.query()],
     () =>
@@ -380,57 +325,55 @@ class Namespace {
   };
   // A failed refetch keeps the previous data; a namespace that was just disabled must not look enabled.
   readonly current = computed(() => (this.info.isError() ? undefined : this.info.data()));
-  readonly own = computed(() => this.members.data()?.items.some((m) => m.account_id === this.s.account()?.id));
   readonly page = signal(1);
-  readonly min = Math.min;
   readonly impact = this.s.query(
     () => ['namespace-impact', this.name(), this.page()],
     () =>
       this.s.api.get('/api/v1/namespace-impact', { params: { query: { namespace: this.name(), page: this.page() } } }),
     () => !!this.current()?.capabilities?.delete,
   );
-  async join(identity: string) {
-    if (
-      await this.s.confirm(
-        'Enable or join ' + this.name() + '?',
-        'Enabling grants deployment rights to repository writers.',
-      )
-    )
-      this.s.write(
-        this.s.api.post('/api/v1/namespaces', { body: { namespace: this.name(), identity: identity || undefined } }),
-      );
-  }
   async leave(identity?: string) {
+    const personal = this.current()?.kind === 'user';
     if (
       await this.s.confirm(
         identity ? 'Remove ' + identity + '?' : 'Leave ' + this.name() + '?',
-        'Removing the last member disables a personal namespace or orphans a group.',
+        personal
+          ? 'This disables the namespace: existing sites stay online and new deployments stop.'
+          : 'Without members a group is orphaned. Its projects keep working until someone disables it.',
       )
     )
-      this.s.write(
+      void this.s.write(
         this.s.api.delete('/api/v1/memberships/{ns}', { params: { path: { ns: this.name() }, query: { identity } } }),
+        () => (identity ? 'Removed ' + identity + '.' : 'Left ' + this.name() + '.'),
       );
   }
   async disable(cascade: boolean) {
     if (
-      await this.s.confirm(
-        cascade ? 'Delete all projects?' : 'Disable namespace?',
+      !(await this.s.confirm(
+        cascade ? 'Disable ' + this.name() + ' and delete its projects?' : 'Disable ' + this.name() + '?',
         cascade
-          ? 'This permanently removes sites, including nested groups. Partial failures require another review.'
-          : 'Existing sites keep serving. New deployments stop.',
+          ? 'This permanently removes its sites, including nested groups. If some deletions fail, review it again.'
+          : 'Existing sites stay online. New deployments stop.',
         cascade ? this.name() : '',
-      )
-    ) {
-      this.s.write(
-        this.s.api.delete('/api/v1/namespaces/{ns}', {
-          params: { path: { ns: this.name() }, query: { delete_projects: cascade } },
-        }),
-        (result) => {
-          this.s.notice.set('Disabled ' + result.disabled + '. Deleted ' + result.deleted_projects + ' projects.');
-          void this.s.router.navigate(['/namespaces']);
-        },
-      );
-    }
+      ))
+    )
+      return;
+    void this.s.write(
+      this.s.api.delete('/api/v1/namespaces/{ns}', {
+        params: { path: { ns: this.name() }, query: { delete_projects: cascade } },
+      }),
+      (result) => {
+        void this.s.router.navigate(['/namespaces']);
+        return (
+          'Disabled ' +
+          result.disabled +
+          '.' +
+          (cascade
+            ? ' Deleted ' + result.deleted_projects + (result.deleted_projects === 1 ? ' project.' : ' projects.')
+            : '')
+        );
+      },
+    );
   }
 }
 export const routes: Routes = [

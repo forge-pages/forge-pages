@@ -4,13 +4,13 @@ import { DatePipe } from '@angular/common';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Wire } from '@shared/api/client';
 import { State } from '../core/state';
-import { List, listing } from '../core/list';
-import { Facts, PageHeader, Status, initials, tabList, tabTrigger } from '../core/ui';
+import { listing, ListImports } from '../core/list';
+import { Alert, Facts, PageHeader, RouteTabs, Status, initials } from '../core/ui';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideBan, lucideLogOut, lucidePencil, lucideUnlink, lucideUserPlus } from '@ng-icons/lucide';
+import { lucideUserPlus } from '@ng-icons/lucide';
 
 // Account settings (SimUI settings page): route tabs, then profile details, identities or sessions.
 @Component({
@@ -22,41 +22,33 @@ import { lucideBan, lucideLogOut, lucidePencil, lucideUnlink, lucideUserPlus } f
     HlmCardImports,
     HlmAvatarImports,
     DatePipe,
-    List,
+    ListImports,
+    Alert,
     PageHeader,
+    RouteTabs,
     Facts,
     Status,
     NgIcon,
   ],
-  providers: [provideIcons({ lucideLogOut, lucideBan, lucideUnlink, lucidePencil, lucideUserPlus })],
+  providers: [provideIcons({ lucideUserPlus })],
   template: `
     <fp-page-header title="Account">
       <p description>Your profile, the forge identities linked to it and where you are signed in.</p>
     </fp-page-header>
-    <div class="group/tabs -mt-2 overflow-x-auto border-b" data-orientation="horizontal">
-      <nav aria-label="Account sections" data-variant="line" [class]="tabList">
-        @for (tab of tabs; track tab[0]) {
-          <a
-            [class]="tabTrigger"
-            [routerLink]="tab[1]"
-            [attr.data-active]="(section || 'profile') === tab[0] ? '' : null"
-            [attr.aria-current]="(section || 'profile') === tab[0] ? 'page' : null"
-            >{{ tab[2] }}</a
-          >
-        }
-      </nav>
-    </div>
+    <fp-route-tabs label="Account sections" [tabs]="tabs" />
     @if (s.me.data(); as me) {
       @switch (section) {
         @case ('identities') {
+          @if (linkError) {
+            <fp-alert tone="error" title="Identity not linked">{{ linkError }}</fp-alert>
+          }
           <section hlmCard>
             <div hlmCardHeader>
               <h2 hlmCardTitle>Linked identities</h2>
               <p hlmCardDescription>
+                Forge accounts that can sign in to this account.
                 @if (me.identities.length <= 1) {
-                  Link another identity before removing the last one.
-                } @else {
-                  Forge accounts that can sign in to this account.
+                  Link another one before you unlink this one.
                 }
               </p>
             </div>
@@ -87,7 +79,7 @@ import { lucideBan, lucideLogOut, lucidePencil, lucideUnlink, lucideUserPlus } f
                           [disabled]="me.identities.length <= 1"
                           (click)="unlink(i)"
                         >
-                          <ng-icon name="lucideUnlink" aria-hidden="true" />Unlink
+                          Unlink
                         </button>
                       </td>
                     </tr>
@@ -118,21 +110,19 @@ import { lucideBan, lucideLogOut, lucidePencil, lucideUnlink, lucideUserPlus } f
               <h2 hlmCardTitle>Sessions</h2>
               <p hlmCardDescription>Browsers and CLI clients signed in to your account.</p>
               <div hlmCardAction>
-                <button hlmBtn variant="outline" size="sm" (click)="others()">
-                  <ng-icon name="lucideLogOut" aria-hidden="true" />Sign out everywhere else
-                </button>
+                <button hlmBtn variant="outline" size="sm" (click)="others()">Sign out everywhere else</button>
               </div>
             </div>
             <div hlmCardContent>
-              <fp-list [list]="list" [page]="sessions.data()" [error]="sessions.error()">
+              <fp-list [list]="list" [page]="sessions.data()" [error]="sessions.error()" compact>
                 <div hlmTableContainer class="ring-foreground/10 ring-1">
                   <table hlmTable>
                     <thead hlmTHead>
                       <tr hlmTr>
                         <th hlmTh scope="col" class="ps-3">Client</th>
-                        <th hlmTh scope="col">Created</th>
-                        <th hlmTh scope="col">Last used</th>
-                        <th hlmTh scope="col">Expires</th>
+                        <th hlmTh fpSort="created_at" [list]="list" class="max-md:hidden">Signed in</th>
+                        <th hlmTh fpSort="last_used_at" [list]="list">Last used</th>
+                        <th hlmTh fpSort="expires_at" [list]="list" class="max-md:hidden">Expires</th>
                         <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
                       </tr>
                     </thead>
@@ -147,13 +137,11 @@ import { lucideBan, lucideLogOut, lucidePencil, lucideUnlink, lucideUserPlus } f
                               }
                             </span>
                           </td>
-                          <td hlmTd class="tabular-nums">{{ row.created_at | date: 'medium' }}</td>
-                          <td hlmTd class="tabular-nums">{{ row.last_used_at | date: 'medium' }}</td>
-                          <td hlmTd class="tabular-nums">{{ row.expires_at | date: 'medium' }}</td>
+                          <td hlmTd class="tabular-nums max-md:hidden">{{ row.created_at | date }}</td>
+                          <td hlmTd class="tabular-nums">{{ row.last_used_at | date }}</td>
+                          <td hlmTd class="tabular-nums max-md:hidden">{{ row.expires_at | date }}</td>
                           <td hlmTd class="pe-3 text-end">
-                            <button hlmBtn variant="outline" size="sm" (click)="revoke(row)">
-                              <ng-icon name="lucideBan" aria-hidden="true" />Revoke
-                            </button>
+                            <button hlmBtn variant="outline" size="sm" (click)="revoke(row)">Revoke</button>
                           </td>
                         </tr>
                       }
@@ -171,9 +159,7 @@ import { lucideBan, lucideLogOut, lucidePencil, lucideUnlink, lucideUserPlus } f
               <p hlmCardDescription>How you appear to other people on this server.</p>
               @if (s.admin()) {
                 <div hlmCardAction>
-                  <a hlmBtn variant="outline" size="sm" routerLink="/admin/accounts"
-                    ><ng-icon name="lucidePencil" aria-hidden="true" />Rename in Accounts</a
-                  >
+                  <a hlmBtn variant="outline" size="sm" routerLink="/admin/accounts">Rename in Accounts</a>
                 </div>
               }
             </div>
@@ -184,18 +170,14 @@ import { lucideBan, lucideLogOut, lucidePencil, lucideUnlink, lucideUserPlus } f
                 >
                 <div class="grid">
                   <span class="text-sm font-medium">{{ me.account.name }}</span>
-                  <span class="text-muted-foreground text-xs">{{ me.account.role }}</span>
+                  <span class="text-muted-foreground text-xs">Account #{{ me.account.id }}</span>
                 </div>
               </div>
               <dl fpFacts>
-                <dt>Name</dt>
-                <dd>{{ me.account.name }}</dd>
-                <dt>Account</dt>
-                <dd>#{{ me.account.id }}</dd>
                 <dt>Role</dt>
                 <dd><fp-status [value]="me.account.role" /></dd>
                 <dt>Joined</dt>
-                <dd>{{ me.account.created_at | date: 'medium' }}</dd>
+                <dd>{{ me.account.created_at | date }}</dd>
               </dl>
             </div>
           </section>
@@ -208,14 +190,18 @@ class Account {
   readonly s = inject(State);
   readonly section = inject(ActivatedRoute).snapshot.routeConfig?.path;
   readonly tabs = [
-    ['profile', '/account', 'Profile'],
-    ['identities', '/account/identities', 'Identities'],
-    ['sessions', '/account/sessions', 'Sessions'],
-  ];
-  readonly tabList = tabList;
-  readonly tabTrigger = tabTrigger;
+    { path: '', label: 'Profile' },
+    { path: 'identities', label: 'Identities' },
+    { path: 'sessions', label: 'Sessions' },
+  ].map(({ path, label }) => ({
+    label,
+    url: path ? '/account/' + path : '/account',
+    active: (this.section ?? '') === path,
+  }));
+  // Linking comes back here with the reason when it fails (main.ts).
+  readonly linkError = inject(ActivatedRoute).snapshot.queryParamMap.get('error');
   readonly initials = initials;
-  readonly list = listing('created_at', 'last_used_at', 'expires_at');
+  readonly list = listing(['created_at', 'last_used_at', 'expires_at']);
   readonly sessions = this.s.query(
     () => ['sessions', this.list.query()],
     () => this.s.api.get('/api/v1/me/sessions', { params: { query: this.list.query() } }),
@@ -228,7 +214,10 @@ class Account {
         'This can disable its personal namespace, remove memberships and orphan groups without another owner.',
       )
     )
-      this.s.write(this.s.api.delete('/api/v1/me/identities/{id}', { params: { path: { id: i.id } } }));
+      void this.s.write(
+        this.s.api.delete('/api/v1/me/identities/{id}', { params: { path: { id: i.id } } }),
+        () => 'Unlinked ' + i.forge + '/' + i.username + '.',
+      );
   }
   async revoke(row: Wire['Session']) {
     if (
@@ -237,8 +226,9 @@ class Account {
         row.current ? 'This signs you out now.' : 'This client must sign in again.',
       )
     )
-      this.s.write(this.s.api.delete('/api/v1/me/sessions/{id}', { params: { path: { id: row.id } } }), () => {
+      void this.s.write(this.s.api.delete('/api/v1/me/sessions/{id}', { params: { path: { id: row.id } } }), () => {
         if (row.current) this.s.end(true);
+        return 'Session revoked.';
       });
   }
   async others() {
@@ -248,7 +238,10 @@ class Account {
         'All other browsers and CLI sessions will need to sign in again.',
       )
     )
-      this.s.write(this.s.api.delete('/api/v1/me/sessions', { params: { query: { except_current: true } } }));
+      void this.s.write(
+        this.s.api.delete('/api/v1/me/sessions', { params: { query: { except_current: true } } }),
+        () => 'Signed out everywhere else.',
+      );
   }
 }
 export const routes: Routes = ['', 'sessions', 'identities'].map((path) => ({ path, component: Account }));

@@ -1,7 +1,7 @@
 import { afterNextRender, computed, inject, Injectable, Injector, signal } from '@angular/core';
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { injectQuery, QueryClient } from '@tanstack/angular-query';
+import { hashKey, injectQuery, QueryClient } from '@tanstack/angular-query';
 import { Observable, firstValueFrom, catchError, throwError } from 'rxjs';
 import { injectApi, Wire } from '@shared/api/client';
 
@@ -38,10 +38,18 @@ export function readInvite() {
   if (url.hash) history.replaceState(null, '', url.pathname + url.search);
   return code;
 }
+// A toast: success confirms what happened, everything else is a problem to act on.
+export type Notice = { tone: 'success' | 'error'; text: string };
+
+// Whether two query keys read the same list with different parameters (the trailing object).
+function sameList(a: readonly unknown[], b: readonly unknown[]) {
+  const params = (key: readonly unknown[]) => typeof key.at(-1) === 'object';
+  return params(a) && params(b) && hashKey(a.slice(0, -1)) === hashKey(b.slice(0, -1));
+}
 export function message(e: unknown) {
   const detail = e instanceof HttpErrorResponse ? e.error?.error : undefined;
   if (detail?.code?.includes('invite'))
-    return 'Invalid, expired or already used invitation. Ask an administrator for a new code.';
+    return 'Invalid, expired or already used invite. Ask an administrator for a new code.';
   return detail?.message
     ? [detail.message, detail.hint].filter(Boolean).join(' ')
     : 'Could not reach the server. Check your connection.';
@@ -58,9 +66,7 @@ export class State {
   readonly session = signal<Wire['BrowserSession'] | undefined>(undefined);
   readonly account = computed(() => this.session()?.account);
   readonly admin = computed(() => this.account()?.role === 'admin');
-  readonly notice = signal('');
-  // Confirmations read as success; every other notice is a problem to act on.
-  readonly noticeOk = computed(() => /^(Saved|Copied|Disabled )/.test(this.notice()));
+  readonly notice = signal<Notice | undefined>(undefined);
   // The value copied last, for a moment, so its button can show a check.
   readonly copied = signal('');
   readonly pending = signal(false);
@@ -98,8 +104,14 @@ export class State {
       }
       this.session.set(next);
     } catch (e) {
-      if (!(e instanceof HttpErrorResponse && e.status === 401)) this.notice.set(message(e));
+      if (!(e instanceof HttpErrorResponse && e.status === 401)) this.fail(message(e));
     }
+  }
+  succeed(text: string) {
+    this.notice.set({ tone: 'success', text });
+  }
+  fail(text: string) {
+    this.notice.set({ tone: 'error', text });
   }
   // An explicit sign-out opens Login; an expired or replaced session signs in again on the same page.
   end(signedOut = false) {
@@ -120,12 +132,18 @@ export class State {
     enabled = () => true,
     poll?: (v: T) => boolean,
   ) {
-    return injectQuery(() => ({
-      queryKey: [this.account()?.id, ...(typeof resource === 'function' ? resource() : resource)],
-      enabled: !!this.account() && enabled(),
-      queryFn: () => firstValueFrom(request()),
-      refetchInterval: (q) => (q.state.data && poll?.(q.state.data) ? 15000 : false),
-    }));
+    return injectQuery(() => {
+      const queryKey = [this.account()?.id, ...(typeof resource === 'function' ? resource() : resource)];
+      return {
+        queryKey,
+        enabled: !!this.account() && enabled(),
+        queryFn: () => firstValueFrom(request()),
+        // Searching, sorting and paging keep the rows on screen until the new ones arrive.
+        placeholderData: (previous: unknown, query?: { queryKey: readonly unknown[] }) =>
+          (query && sameList(query.queryKey, queryKey) ? previous : undefined) as never,
+        refetchInterval: (q: { state: { data?: T } }) => (q.state.data && poll?.(q.state.data) ? 15000 : false),
+      };
+    });
   }
   confirm(title: string, detail: string, name = '') {
     this.opener = document.activeElement;
@@ -139,11 +157,11 @@ export class State {
   async copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);
-      this.notice.set('Copied.');
+      this.succeed('Copied.');
       this.copied.set(value);
       setTimeout(() => this.copied.update((v) => (v === value ? '' : v)), 1500);
     } catch {
-      this.notice.set('Clipboard unavailable. Select the value to copy it.');
+      this.fail('Clipboard unavailable. Select the value to copy it.');
     }
   }
   // Return focus to the opener once it is enabled again, or to the main region when it is gone.
@@ -161,32 +179,32 @@ export class State {
   // After a server validation error, focus the first field that reports it.
   focusInvalid() {
     this.opener = null;
-    afterNextRender(() => document.querySelector<HTMLElement>('#content [aria-invalid="true"]')?.focus(), {
+    afterNextRender(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), {
       injector: this.injector,
     });
   }
   // Secret-bearing requests bypass the mutation cache entirely, including mutation variables.
   // `toFields` attaches a validation error to form fields (core/forms.ts) and reports whether it did.
-  async write<T>(request: Observable<T>, success?: (data: T) => void, toFields?: (e: unknown) => boolean) {
+  // `success` may return what to say instead of "Saved."
+  async write<T>(request: Observable<T>, success?: (data: T) => string | void, toFields?: (e: unknown) => boolean) {
     if (this.pending()) return;
     const opener = this.opener ?? document.activeElement;
     const session = this.session();
     let invalidField = false;
     this.pending.set(true);
-    this.notice.set('');
+    this.notice.set(undefined);
     try {
       const data = await firstValueFrom(request);
       if (this.session()?.csrf_token !== session?.csrf_token) return;
-      this.notice.set('Saved.');
-      success?.(data);
+      this.succeed(success?.(data) || 'Saved.');
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 403) await this.init();
       if (toFields?.(e)) {
-        this.notice.set('Check the highlighted field.');
+        this.fail('Check the highlighted field.');
         invalidField = true;
         return;
       }
-      this.notice.set(
+      this.fail(
         message(e) +
           (e instanceof HttpErrorResponse && e.status > 0 && e.status < 500
             ? ''
@@ -205,12 +223,14 @@ export class State {
     const route =
       location.pathname === '/login' || location.pathname === '/' ? '/projects' : location.pathname + location.search;
     const invite = link ? undefined : this.invite()?.trim() || undefined;
-    this.invite.set('');
     return this.write(
       this.api.post('/api/v1/auth/browser', {
         body: { forge, intent: link ? 'link' : 'login', invite, return_to: route },
       }),
-      (result) => location.assign(result.authorization_url),
+      (result) => {
+        this.invite.set(''); // kept until now, so a failed start doesn't lose the code
+        location.assign(result.authorization_url);
+      },
     );
   }
   logout() {

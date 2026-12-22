@@ -15,66 +15,77 @@
         >
       </hlm-sidebar-header>
       <hlm-sidebar-content>
-        <nav aria-label="Main">
-          <hlm-sidebar-group>
-            <ul hlmSidebarMenu>
-              @for (item of pages(); track item[1]) {
-                <li hlmSidebarMenuItem>
-                  <a
-                    hlmSidebarMenuButton
-                    class="text-sm"
-                    [routerLink]="item[1]"
-                    routerLinkActive
-                    #main="routerLinkActive"
-                    [isActive]="main.isActive"
-                    [attr.aria-current]="main.isActive ? 'page' : null"
-                    ><ng-icon [name]="item[2]" aria-hidden="true" /><span>{{ item[0] }}</span></a
-                  >
-                </li>
+        <nav aria-label="Main" class="flex flex-1 flex-col">
+          @for (group of nav(); track group.label) {
+            <hlm-sidebar-group [class.mt-auto]="$last">
+              @if (group.label) {
+                <div hlmSidebarGroupLabel>{{ group.label }}</div>
               }
-            </ul>
-          </hlm-sidebar-group>
+              <ul hlmSidebarMenu>
+                @for (item of group.pages; track item[1]) {
+                  <li hlmSidebarMenuItem>
+                    <a
+                      hlmSidebarMenuButton
+                      class="text-sm"
+                      [routerLink]="item[1]"
+                      routerLinkActive
+                      #main="routerLinkActive"
+                      [isActive]="main.isActive"
+                      [attr.aria-current]="main.isActive ? 'page' : null"
+                      ><ng-icon [name]="item[2]" aria-hidden="true" /><span>{{ item[0] }}</span></a
+                    >
+                  </li>
+                }
+              </ul>
+            </hlm-sidebar-group>
+          }
         </nav>
       </hlm-sidebar-content>
-      <hlm-sidebar-footer>
-        <nav aria-label="Account" class="grid gap-2">
-          <div class="flex items-center gap-2 px-2 py-1">
-            <span hlmAvatar class="size-8"
-              ><span hlmAvatarFallback aria-hidden="true">{{ initials(account.name) }}</span></span
-            >
-            <span class="grid leading-tight">
-              <strong class="truncate text-sm">{{ account.name }}</strong>
-              <small class="text-muted-foreground text-xs">{{ account.role }} · #{{ account.id }}</small>
-            </span>
-          </div>
-          <ul hlmSidebarMenu>
+      <hlm-sidebar-footer class="border-t">
+        <button
+          hlmSidebarMenuButton
+          size="lg"
+          side="top"
+          align="start"
+          [closeMobileSidebarOnClick]="false"
+          [hlmDropdownMenuTrigger]="accountMenu"
+        >
+          <span hlmAvatar class="size-8" aria-hidden="true"
+            ><span hlmAvatarFallback>{{ initials(account.name) }}</span></span
+          >
+          <span class="grid min-w-0 flex-1 leading-tight">
+            <strong class="truncate text-sm">{{ account.name }}</strong>
+            <small class="text-muted-foreground text-xs">{{ account.role }}</small>
+          </span>
+          <span class="sr-only">Account menu</span>
+          <ng-icon name="lucideChevronsUpDown" class="ms-auto" aria-hidden="true" />
+        </button>
+        <ng-template #accountMenu>
+          <div hlmDropdownMenu class="min-w-56">
             @for (item of accountPages; track item[1]) {
-              <li hlmSidebarMenuItem>
-                <a
-                  hlmSidebarMenuButton
-                  class="text-sm"
-                  [routerLink]="item[1]"
-                  routerLinkActive
-                  #acct="routerLinkActive"
-                  [routerLinkActiveOptions]="{ exact: true }"
-                  [isActive]="acct.isActive"
-                  [attr.aria-current]="acct.isActive ? 'page' : null"
-                  ><ng-icon [name]="item[2]" aria-hidden="true" /><span>{{ item[0] }}</span></a
-                >
-              </li>
+              <button hlmDropdownMenuItem (triggered)="go(item[1])">
+                <ng-icon [name]="item[2]" aria-hidden="true" />{{ item[0] }}
+              </button>
             }
-          </ul>
-          <fp-select
-            class="px-2"
-            label="Appearance"
-            [options]="themes"
-            [value]="theme.theme()"
-            (valueChange)="theme.setTheme($any($event))"
-          />
-          <button hlmBtn variant="outline" class="mx-2" [disabled]="s.pending()" (click)="s.logout()">
-            <ng-icon name="lucideLogOut" data-icon="inline-start" aria-hidden="true" />Sign out
-          </button>
-        </nav>
+            <div hlmDropdownMenuSeparator role="separator"></div>
+            <div hlmDropdownMenuGroup role="group" aria-label="Appearance">
+              <div hlmDropdownMenuLabel>Appearance</div>
+              @for (t of themes; track t.value) {
+                <button
+                  hlmDropdownMenuRadio
+                  [checked]="theme.theme() === t.value"
+                  (triggered)="theme.setTheme(t.value)"
+                >
+                  {{ t.label }}<hlm-dropdown-menu-radio-indicator />
+                </button>
+              }
+            </div>
+            <div hlmDropdownMenuSeparator role="separator"></div>
+            <button hlmDropdownMenuItem [disabled]="s.pending()" (triggered)="s.logout()">
+              <ng-icon name="lucideLogOut" aria-hidden="true" />Sign out
+            </button>
+          </div>
+        </ng-template>
       </hlm-sidebar-footer>
     </hlm-sidebar>
     <main hlmSidebarInset class="min-w-0">
@@ -83,6 +94,7 @@
           hlmBtn
           variant="ghost"
           size="icon-lg"
+          class="not-hover:aria-expanded:bg-transparent"
           aria-label="Toggle navigation"
           hlmTooltip="Toggle navigation · Ctrl/⌘ B"
           position="bottom"
@@ -91,38 +103,18 @@
         >
           <ng-icon name="lucidePanelLeft" aria-hidden="true" />
         </button>
-        <button hlmBtn variant="outline" class="ms-auto" (click)="open()">
-          <ng-icon name="lucideSearch" data-icon="inline-start" aria-hidden="true" />Search
-          <kbd hlmKbd class="hidden md:inline-flex">⌘K</kbd>
-        </button>
-        <button hlmBtn variant="ghost" (click)="s.cache.invalidateQueries()">
-          <ng-icon
-            name="lucideRefreshCw"
-            data-icon="inline-start"
-            aria-hidden="true"
-            class="motion-safe:data-[busy=true]:animate-spin"
-            [attr.data-busy]="fetching() > 0"
-          />Refresh
-        </button>
-      </header>
-      <!-- The page content; inert behind the mobile navigation sheet. -->
-      <div
-        id="content"
-        tabindex="-1"
-        class="mx-auto grid w-full max-w-6xl gap-5 px-4 py-5 outline-none md:px-8 md:py-7"
-        [attr.inert]="sidebar.isMobile() && sidebar.openMobile() ? '' : null"
-      >
-        <nav hlmBreadcrumb aria-label="Breadcrumb">
-          <ol hlmBreadcrumbList>
+        <nav hlmBreadcrumb aria-label="Breadcrumb" class="min-w-0 flex-1">
+          <ol hlmBreadcrumbList class="flex-nowrap">
             @for (c of crumbs(); track $index) {
               @if (!$first) {
-                <li hlmBreadcrumbSeparator></li>
+                <li hlmBreadcrumbSeparator class="hidden md:block"></li>
               }
-              <li hlmBreadcrumbItem>
+              <!-- Narrow screens have room for the page itself; its ancestors are in the navigation. -->
+              <li hlmBreadcrumbItem [class]="$last ? 'min-w-0' : 'hidden shrink-0 md:inline-flex'">
                 @if (c.url) {
                   <a hlmBreadcrumbLink [link]="c.url">{{ c.label }}</a>
                 } @else if ($last) {
-                  <span hlmBreadcrumbPage>{{ c.label }}</span>
+                  <span hlmBreadcrumbPage class="truncate">{{ c.label }}</span>
                 } @else {
                   <span>{{ c.label }}</span>
                 }
@@ -130,9 +122,34 @@
             }
           </ol>
         </nav>
-        @if (s.me.data()?.admins === 1 && s.admin()) {
-          <fp-alert>Only one administrator remains. <a routerLink="/admin/invites">Invite another</a></fp-alert>
-        }
+        <button hlmBtn variant="outline" class="max-md:size-8 max-md:px-0" (click)="open()">
+          <ng-icon name="lucideSearch" aria-hidden="true" /><span class="max-md:sr-only">Search</span>
+          <kbd hlmKbd class="hidden md:inline-flex">⌘K</kbd>
+        </button>
+        <button
+          hlmBtn
+          variant="ghost"
+          size="icon"
+          aria-label="Refresh"
+          hlmTooltip="Refresh"
+          position="bottom"
+          (click)="s.cache.invalidateQueries()"
+        >
+          <ng-icon
+            name="lucideRefreshCw"
+            aria-hidden="true"
+            class="motion-safe:data-[busy=true]:animate-spin"
+            [attr.data-busy]="fetching() > 0"
+          />
+        </button>
+      </header>
+      <!-- The page content; inert behind the mobile navigation sheet. -->
+      <div
+        id="content"
+        tabindex="-1"
+        class="mx-auto grid w-full max-w-6xl gap-5 px-4 py-6 outline-none md:px-8 md:py-8"
+        [attr.inert]="sidebar.isMobile() && sidebar.openMobile() ? '' : null"
+      >
         <fieldset class="min-w-0" [disabled]="s.pending()"><router-outlet /></fieldset>
       </div>
     </main>
@@ -152,7 +169,7 @@
   (stateChange)="searching.set($event === 'open')"
 >
   <hlm-command (searchChange)="filter.set($event)">
-    <label class="sr-only" for="palette-search">Search destinations</label>
+    <label hlmLabel class="sr-only" for="palette-search">Search destinations</label>
     <hlm-command-input inputId="palette-search" placeholder="Find a page, project or namespace" />
     <hlm-command-list>
       <div *hlmCommandEmptyState hlmCommandEmpty>No results</div>
@@ -210,7 +227,7 @@
     @if (s.confirmation(); as c) {
       <hlm-alert-dialog-header>
         <h2 hlmAlertDialogTitle>{{ c.title }}</h2>
-        <p hlmAlertDialogDescription>{{ c.detail }}</p>
+        <p hlmAlertDialogDescription class="whitespace-pre-line">{{ c.detail }}</p>
       </hlm-alert-dialog-header>
       @if (c.name) {
         <div class="grid gap-2">

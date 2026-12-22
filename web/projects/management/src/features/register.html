@@ -1,50 +1,42 @@
 <fp-page-header title="Register project">
-  <p description>Choose a repository you administer, or enter its full path below. Registration uploads nothing.</p>
+  <p description>Choose a repository you administer, or enter its path below. Registration uploads nothing.</p>
 </fp-page-header>
-<fp-list [list]="list" [page]="repos.data()" [error]="repos.error()">
+<fp-list [list]="list" [page]="repos.data()" [error]="repos.error()" placeholder="Search repositories…">
+  <fp-forge-filter filters [value]="list.query().forge" (changed)="list.change('forge', $event)" />
   <input
     filters
     hlmInput
-    class="flex-[1_1_9rem]"
-    aria-label="Forge"
-    placeholder="Forge"
-    [value]="filters().forge ?? ''"
-    (change)="list.change('forge', $event.target.value)"
-  />
-  <input
-    filters
-    hlmInput
-    class="flex-[1_1_9rem]"
+    class="flex-[1_1_9rem] sm:max-w-44"
     aria-label="Namespace"
-    placeholder="Namespace"
-    [value]="filters().namespace ?? ''"
+    placeholder="Any namespace"
+    [value]="list.query().namespace ?? ''"
     (change)="list.change('namespace', $event.target.value)"
   />
   <div filters hlmField orientation="horizontal" class="h-8 w-auto flex-none items-center">
     <hlm-checkbox
       inputId="eligible-only"
-      [checked]="!!filters().eligible"
+      [checked]="!!list.query().eligible"
       (checkedChange)="list.change('eligible', $event ? 'true' : '')"
     />
     <label hlmFieldLabel for="eligible-only">Eligible only</label>
   </div>
   @for (f of repos.data()?.failures; track f) {
-    <fp-alert>{{ f }} · Try manual entry.</fp-alert>
+    <fp-alert>{{ f }} didn't answer, so its repositories are missing. You can enter a path below.</fp-alert>
   }
   @if (repos.data()?.items?.length) {
     <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
       <table hlmTable>
         <thead hlmTHead>
           <tr hlmTr>
-            <th hlmTh scope="col">Repository</th>
+            <th hlmTh fpSort="repo" [list]="list" class="ps-3">Repository</th>
             <th hlmTh scope="col">Status</th>
-            <th hlmTh scope="col" class="text-end"><span class="sr-only">Actions</span></th>
+            <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody hlmTBody>
           @for (r of repos.data()?.items; track r.forge + r.repo_id) {
-            <tr hlmTr>
-              <td hlmTd class="font-medium" translate="no">{{ r.repo }}</td>
+            <tr hlmTr [attr.data-state]="model().repo === path(r) ? 'selected' : null">
+              <td hlmTd class="min-w-48 ps-3 font-medium whitespace-normal" translate="no">{{ r.repo }}</td>
               <td hlmTd>
                 @if (r.eligible) {
                   <fp-status value="Available" />
@@ -52,18 +44,19 @@
                   <span class="text-muted-foreground">{{ reasons[r.reason ?? ''] ?? r.reason }}</span>
                 }
               </td>
-              <td hlmTd>
-                <div class="flex items-end justify-end gap-2">
-                  @if (r.can_enable) {
-                    <fp-owner #owner class="w-56" [namespace]="r.namespace" />
-                    <button hlmBtn variant="outline" size="sm" (click)="enable(r, owner.choice())">
-                      <ng-icon name="lucideUserPlus" aria-hidden="true" />Enable namespace
-                    </button>
-                  }
-                  @if (r.eligible) {
-                    <button hlmBtn variant="outline" size="sm" (click)="select(r)">Choose</button>
-                  }
-                </div>
+              <td hlmTd class="pe-3 text-end">
+                @if (r.can_enable) {
+                  <button hlmBtn variant="outline" size="sm" (click)="enabling.set(r)">Enable namespace</button>
+                }
+                @if (r.eligible) {
+                  <button hlmBtn variant="outline" size="sm" (click)="select(r)">
+                    @if (model().repo === path(r)) {
+                      <ng-icon name="lucideCheck" aria-hidden="true" />Chosen
+                    } @else {
+                      Choose
+                    }
+                  </button>
+                }
               </td>
             </tr>
           }
@@ -73,16 +66,13 @@
   } @else {
     <fp-empty icon="lucideFolderGit2" title="No repositories found"
       >Repositories you administer on linked forges appear here. You can also enter a path below.
-      <a links routerLink="/account/identities" class="text-link underline-offset-4 hover:underline"
-        >Link an identity</a
-      >
+      <a links routerLink="/account/identities">Link an identity</a>
     </fp-empty>
   }
 </fp-list>
-<section hlmCard>
+<section hlmCard #details class="scroll-mt-4">
   <div hlmCardHeader>
-    <h2 hlmCardTitle>Repository details</h2>
-    <p hlmCardDescription>The repository, its project name and the branch that serves production.</p>
+    <h2 hlmCardTitle>Project details</h2>
   </div>
   <div hlmCardContent>
     <div hlmFieldGroup class="grid gap-5 sm:grid-cols-2">
@@ -90,7 +80,7 @@
         <label hlmFieldLabel [for]="ids.repo + '-input'">Repository</label>
         <input
           hlmInput
-          placeholder="host/owner/repository…"
+          placeholder="host/owner/repository"
           autocomplete="off"
           spellcheck="false"
           [id]="ids.repo + '-input'"
@@ -113,6 +103,12 @@
           [fpInvalidId]="ids.name"
         />
         <fp-error [field]="fields.name" [id]="ids.name" />
+        @if (suggested()) {
+          <p hlmFieldDescription>
+            Served at <code translate="no">{{ model().name || suggested() }}.{{ s.info.data()?.base_domain }}</code
+            >. If that is taken, try {{ suggested() }}-{{ model().repo.split('/').at(-2) }}.
+          </p>
+        }
       </div>
       <div hlmField>
         <label hlmFieldLabel [for]="ids.branch + '-input'">Production branch</label>
@@ -127,15 +123,8 @@
         />
         <fp-error [field]="fields.branch" [id]="ids.branch" />
       </div>
-      @if (suggested()) {
-        <p hlmFieldDescription class="sm:col-span-2">
-          Expected hostname <code>{{ model().name || suggested() }}.{{ s.info.data()?.base_domain }}</code
-          >. If taken, try {{ suggested() }}-{{ model().repo.split('/').at(-2) }}.
-        </p>
-      }
       <fp-access #prod label="Production" />
-      <fp-access #preview label="Preview default" />
-      <fp-alert class="sm:col-span-2">{{ warning }}</fp-alert>
+      <fp-access #preview label="Preview" />
     </div>
   </div>
   <div hlmCardFooter class="justify-end gap-2">
@@ -144,3 +133,6 @@
     </button>
   </div>
 </section>
+@if (enabling(); as r) {
+  <fp-namespace-form verb="Enable" [namespace]="r.namespace" (saved)="select(r)" (closed)="enabling.set(undefined)" />
+}

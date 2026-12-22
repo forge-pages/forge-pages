@@ -1,4 +1,5 @@
 import { inject, provideAppInitializer } from '@angular/core';
+import { DATE_PIPE_DEFAULT_OPTIONS } from '@angular/common';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angular/common/http';
 import { provideRouter, Routes } from '@angular/router';
@@ -14,7 +15,19 @@ const routes: Routes = [
   {
     path: 'login',
     component: Login,
-    canActivate: [() => !inject(State).session() || inject(State).router.parseUrl('/projects')],
+    // Linking an identity comes back here too when it fails; its error belongs to Identities.
+    canActivate: [
+      (route) => {
+        const { session, router } = inject(State);
+        const error = route.queryParamMap.get('error');
+        return (
+          !session() ||
+          (error
+            ? router.createUrlTree(['/account/identities'], { queryParams: { error } })
+            : router.parseUrl('/projects'))
+        );
+      },
+    ],
   },
   { path: '**', canMatch: [() => !inject(State).session()], component: Login },
   {
@@ -40,6 +53,7 @@ bootstrapApplication(App, {
     provideHttpClient(withNoXsrfProtection(), withInterceptors([management])),
     provideTheme(withThemeStorage()),
     provideSpartanHlm(),
+    { provide: DATE_PIPE_DEFAULT_OPTIONS, useValue: { dateFormat: 'MMM d, y, HH:mm' } },
     provideHlmSidebarConfig({ mobileBreakpoint: '767px', sidebarCookieName: 'fp_sidebar' }),
     provideTanStackQuery(
       () =>

@@ -33,6 +33,10 @@
     font-weight: 500;
     text-underline-offset: 3px;
   }
+  /* A table's first column links every row; color there would shout. */
+  td a:not([data-slot]) {
+    color: inherit;
+  }
   a:not([data-slot]):hover {
     text-decoration: underline;
   }

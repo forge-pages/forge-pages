@@ -6,6 +6,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideBuilding2,
   lucideCheck,
+  lucideChevronsUpDown,
   lucideCircleHelp,
   lucideCopy,
   lucideEye,
@@ -36,6 +37,7 @@ import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmCheckboxImports } from '@spartan-ng/helm/checkbox';
 import { HlmCommandImports } from '@spartan-ng/helm/command';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmKbdImports } from '@spartan-ng/helm/kbd';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
@@ -45,17 +47,17 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { toast } from '@spartan-ng/brain/sonner';
 import { Logo } from '@shared/branding/logo';
 import { ENDED, State } from './state';
-import { Alert, Empty, PageHeader, Select, initials } from './ui';
+import { Alert, Empty, PageHeader, initials } from './ui';
 
 @Component({
   selector: 'fp-about',
-  imports: [HlmButton, NgIcon, HlmInputGroupImports],
+  imports: [NgIcon, HlmInputGroupImports, HlmLabelImports],
   providers: [provideIcons({ lucideCheck, lucideCopy })],
   template: `
     <div class="grid gap-3">
       <h2 class="text-base font-semibold">forge-pages · {{ s.info.data()?.version }}</h2>
       <p class="text-muted-foreground">Host static sites and pull request previews from your Git repositories.</p>
-      <label class="text-muted-foreground text-xs" for="login-command">Sign in from the terminal</label>
+      <label hlmLabel for="login-command">Sign in from the terminal</label>
       <hlm-input-group>
         <input hlmInputGroupInput id="login-command" readonly class="font-mono" [value]="s.command()" />
         <hlm-input-group-addon align="inline-end">
@@ -199,9 +201,9 @@ export class NotFound {}
             <fp-alert>This instance is unclaimed. The first person to sign in becomes its administrator.</fp-alert>
           }
           @if (error) {
-            <fp-alert tone="error" role="alert">{{
+            <fp-alert tone="error">{{
               error.includes('invite')
-                ? 'Invalid, expired or already used invitation. Request a new code.'
+                ? 'Invalid, expired or already used invite. Ask an administrator for a new code.'
                 : 'Sign-in failed or expired. Try again.'
             }}</fp-alert>
           }
@@ -211,19 +213,21 @@ export class NotFound {}
             >
           }
           @if (s.invite() === null) {
-            <fp-alert tone="error" role="alert">Invalid invitation. Enter the code manually.</fp-alert>
+            <fp-alert tone="error">Invalid invite. Enter the code by hand.</fp-alert>
           }
-          <div class="grid gap-2">
-            <label hlmLabel for="invite-code">Invitation code (optional)</label>
-            <input
-              hlmInput
-              id="invite-code"
-              type="password"
-              autocomplete="off"
-              [value]="s.invite() ?? ''"
-              (input)="s.invite.set($event.target.value)"
-            />
-          </div>
+          @if (inviting()) {
+            <div class="grid gap-2">
+              <label hlmLabel for="invite-code">Invite code</label>
+              <input
+                hlmInput
+                id="invite-code"
+                type="password"
+                autocomplete="off"
+                [value]="s.invite() ?? ''"
+                (input)="s.invite.set($event.target.value)"
+              />
+            </div>
+          }
           @for (f of s.providers(); track f.host) {
             <button class="w-full" hlmBtn size="lg" [disabled]="s.pending()" (click)="s.login(f.host)">
               Continue with {{ f.host }}
@@ -232,6 +236,11 @@ export class NotFound {}
             @if (!s.forges.isPending()) {
               <fp-alert>No login provider available. Ask the operator to configure forge OAuth.</fp-alert>
             }
+          }
+          @if (!inviting() && !s.info.data()?.unclaimed && s.providers().length) {
+            <button hlmBtn variant="link" size="sm" class="justify-self-center" (click)="invited.set(true)">
+              I have an invite
+            </button>
           }
         </div>
         <div hlmCardFooter class="border-t pt-6"><fp-about class="w-full" /></div>
@@ -243,6 +252,9 @@ export class Login {
   readonly s = inject(State);
   readonly error = new URLSearchParams(location.search).get('error');
   readonly ended = sessionStorage.getItem(ENDED) === '1';
+  // Only new accounts need an invite: the field appears for an invite link, a rejected code or on request.
+  readonly invited = signal(this.s.invite() !== '' || !!this.error?.includes('invite'));
+  readonly inviting = computed(() => this.invited() && !this.s.info.data()?.unclaimed);
   constructor() {
     sessionStorage.removeItem(ENDED);
   }
@@ -258,14 +270,13 @@ export class Login {
     HlmButton,
     HlmInput,
     NgIcon,
-    Select,
-    Alert,
     HlmAlertDialogImports,
     HlmAvatarImports,
     HlmBreadcrumbImports,
     HlmCheckboxImports,
     HlmCommandImports,
     HlmDialogImports,
+    HlmDropdownMenuImports,
     HlmInputGroupImports,
     HlmKbdImports,
     HlmLabelImports,
@@ -277,6 +288,7 @@ export class Login {
     provideIcons({
       lucideBuilding2,
       lucideCheck,
+      lucideChevronsUpDown,
       lucideCircleHelp,
       lucideCopy,
       lucideEye,
@@ -320,20 +332,29 @@ export class App {
     { value: 'system', label: 'System' },
     { value: 'light', label: 'Light' },
     { value: 'dark', label: 'Dark' },
-  ];
+  ] as const;
   // Label, route and lucide icon; the same icons mark these concepts in empty states.
-  readonly pages = computed(() => [
-    ['Projects', '/projects', 'lucideFolderGit2'],
-    ['Namespaces', '/namespaces', 'lucideBuilding2'],
+  readonly nav = computed(() => [
+    {
+      label: '',
+      pages: [
+        ['Projects', '/projects', 'lucideFolderGit2'],
+        ['Namespaces', '/namespaces', 'lucideBuilding2'],
+      ],
+    },
     ...(this.s.admin()
       ? [
-          ['Accounts', '/admin/accounts', 'lucideUsers'],
-          ['Invites', '/admin/invites', 'lucideMailPlus'],
-          ...(this.s.info.data()?.managed_tls ? [['TLS', '/admin/tls', 'lucideShieldCheck']] : []),
+          {
+            label: 'Administration',
+            pages: [
+              ['Accounts', '/admin/accounts', 'lucideUsers'],
+              ['Invites', '/admin/invites', 'lucideMailPlus'],
+              ...(this.s.info.data()?.managed_tls ? [['TLS', '/admin/tls', 'lucideShieldCheck']] : []),
+            ],
+          },
         ]
       : []),
-    ['Help', '/help', 'lucideCircleHelp'],
-    ['About', '/about', 'lucideInfo'],
+    { label: null, pages: [['Help', '/help', 'lucideCircleHelp']] },
   ]);
   readonly accountPages = [
     ['Profile', '/account', 'lucideUser'],
@@ -353,7 +374,8 @@ export class App {
     () => this.searching(),
   );
   readonly actions = computed(() => [
-    ...this.pages(),
+    ...this.nav().flatMap((group) => group.pages),
+    ['About', '/about', 'lucideInfo'],
     ['Register project', '/projects/register/new', 'lucidePlus'],
     ...this.accountPages,
   ]);
@@ -387,11 +409,10 @@ export class App {
     });
     // Notices become toasts in Sonner's polite live region; they never carry secrets.
     effect(() => {
-      const text = this.s.notice();
-      if (!text) return;
-      if (this.s.noticeOk()) toast.success(text);
-      else toast.error(text);
-      this.s.notice.set('');
+      const notice = this.s.notice();
+      if (!notice) return;
+      toast[notice.tone](notice.text);
+      this.s.notice.set(undefined);
     });
   }
   readonly initials = initials;

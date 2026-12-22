@@ -1,89 +1,210 @@
-import { Component, computed, effect, inject, input } from '@angular/core';
+import {
+  booleanAttribute,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  input,
+  output,
+  viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideSearch } from '@ng-icons/lucide';
+import { lucideArrowDown, lucideArrowUp, lucideChevronsUpDown, lucideSearch } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmPaginationImports } from '@spartan-ng/helm/pagination';
 import { message } from './state';
-import { Alert, Empty, Loading, Select, type Option } from './ui';
+import { Alert, Empty, Loading } from './ui';
 
 type Page = { page: number; page_size: number; total: number };
-export function normalize<S extends string>(raw: Record<string, string>, sorts: readonly S[]) {
+// Reads one filter from the URL; undefined when it is absent or not supported.
+type Filter<T> = (raw: string) => T | undefined;
+type Filters = Record<string, Filter<unknown>>;
+type Values<F extends Filters> = { [K in keyof F]: ReturnType<F[K]> };
+
+export const text: Filter<string> = (raw) => raw.trim() || undefined;
+export const flag: Filter<true> = (raw) => (raw === 'true' ? true : undefined);
+export function oneOf<const T extends string>(...values: T[]): Filter<T> {
+  return (raw) => values.find((v) => v === raw);
+}
+
+export function normalize<S extends string, F extends Filters = Record<never, never>>(
+  raw: Record<string, string>,
+  sorts: readonly S[],
+  filters = {} as F,
+) {
   const page = Number(raw['page']);
   const order = raw['order'] === 'desc' ? ('desc' as const) : raw['order'] === 'asc' ? ('asc' as const) : undefined;
+  const read = (key: string, filter: Filter<unknown>) => (typeof raw[key] === 'string' ? filter(raw[key]) : undefined);
   return {
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
-    q: typeof raw['q'] === 'string' ? raw['q'].trim() || undefined : undefined,
+    q: read('q', text) as string | undefined,
     sort: sorts.find((s) => s === raw['sort']),
     order,
+    ...(Object.fromEntries(Object.entries(filters).map(([key, filter]) => [key, read(key, filter)])) as Values<F>),
   };
 }
-export function listing<const S extends string>(...sorts: S[]) {
+
+// A list whose page, search, sort and filters live in the URL. `query` is what the API gets.
+export function listing<const S extends string, F extends Filters = Record<never, never>>(
+  sorts: readonly S[],
+  filters = {} as F,
+) {
   const route = inject(ActivatedRoute),
     router = inject(Router);
   const params = toSignal(route.queryParams, { initialValue: route.snapshot.queryParams });
-  const query = computed(() => normalize(params(), sorts));
-  // Corrections replace the history entry so Back still leaves the list.
-  function change(key: string, value: string | number, replaceUrl = false) {
+  const query = computed(() => normalize(params(), sorts, filters));
+  // Corrections and typing replace the history entry, so Back still leaves the list.
+  function update(queryParams: Record<string, string | number | null>, replaceUrl = false) {
     void router.navigate([], {
       relativeTo: route,
       replaceUrl,
       queryParamsHandling: 'merge',
-      queryParams: { page: null, [key]: value || null },
+      queryParams: { page: null, ...queryParams },
     });
   }
   // Search and filters narrow a list; paging and ordering don't.
-  const filtered = computed(() =>
-    Object.entries(params()).some(([key, value]) => !['page', 'sort', 'order'].includes(key) && !!value),
-  );
-  function clear() {
-    const { sort, order } = query();
-    void router.navigate([], { relativeTo: route, queryParams: { sort, order } });
-  }
-  return { sorts, query, params, change, filtered, clear };
+  const filtered = computed(() => {
+    const values: Record<string, unknown> = query();
+    return ['q', ...Object.keys(filters)].some((key) => values[key] !== undefined);
+  });
+  return {
+    query,
+    filtered,
+    change: (key: 'page' | 'q' | (keyof F & string), value: string | number, replaceUrl = false) =>
+      update({ [key]: value || null }, replaceUrl),
+    // Numbers and dates start with the highest or latest; a third click returns to the default order.
+    toggleSort(key: string) {
+      const { sort, order } = query();
+      const first = /^(id|number)$|_at$/.test(key) ? 'desc' : 'asc';
+      if (sort !== key) update({ sort: key, order: first });
+      else if ((order ?? 'asc') === first) update({ sort: key, order: first === 'asc' ? 'desc' : 'asc' });
+      else update({ sort: null, order: null });
+    },
+    clear() {
+      const { sort, order } = query();
+      void router.navigate([], { relativeTo: route, queryParams: { sort, order } });
+    },
+  };
 }
-// Data table frame (SimUI data table): a toolbar with search, sort and the page's own filters, the projected
-// table or empty state, then URL-driven pagination with the visible range.
+export type Listing = Pick<ReturnType<typeof listing>, 'filtered' | 'toggleSort' | 'clear'> & {
+  query: () => { q?: string; sort?: string; order?: 'asc' | 'desc' };
+  change: (key: 'page' | 'q', value: string | number, replaceUrl?: boolean) => void;
+};
+
+// A sortable column header (SimUI data table): <th hlmTh fpSort="name" [list]="list">Project</th>.
+@Component({
+  selector: 'th[fpSort]',
+  imports: [HlmButton, NgIcon],
+  providers: [provideIcons({ lucideArrowUp, lucideArrowDown, lucideChevronsUpDown })],
+  host: { scope: 'col', '[attr.aria-sort]': 'direction()' },
+  template: `
+    <button hlmBtn variant="ghost" size="sm" class="-mx-2 px-2" (click)="list().toggleSort(fpSort())">
+      <ng-content />
+      <ng-icon
+        aria-hidden="true"
+        [name]="
+          direction() === 'ascending'
+            ? 'lucideArrowUp'
+            : direction() === 'descending'
+              ? 'lucideArrowDown'
+              : 'lucideChevronsUpDown'
+        "
+        [class.opacity-50]="!direction()"
+      />
+    </button>
+  `,
+})
+export class Sort {
+  readonly fpSort = input.required<string>();
+  readonly list = input.required<Listing>();
+  readonly direction = computed(() => {
+    const { sort, order } = this.list().query();
+    return sort !== this.fpSort() ? null : order === 'desc' ? 'descending' : 'ascending';
+  });
+}
+
+// The visible range and previous/next. Pages live in the URL, or are emitted with `local`.
+@Component({
+  selector: 'fp-pager',
+  imports: [HlmPaginationImports],
+  host: { class: 'flex flex-wrap items-center justify-between gap-2 empty:hidden' },
+  template: `
+    @if (data(); as d) {
+      <p class="text-muted-foreground text-xs tabular-nums">
+        {{ 1 + (d.page - 1) * d.page_size }}–{{ min(d.page * d.page_size, d.total) }} of {{ d.total }}
+      </p>
+      @if (d.page > 1 || d.total > d.page_size) {
+        <nav hlmPagination class="mx-0 w-auto" [attr.aria-label]="label()">
+          <ul hlmPaginationContent>
+            @if (d.page > 1) {
+              <li hlmPaginationItem>
+                @if (local()) {
+                  <hlm-pagination-previous (click)="pick.emit(d.page - 1)" />
+                } @else {
+                  <hlm-pagination-previous
+                    [link]="[]"
+                    [queryParams]="{ page: d.page > 2 ? d.page - 1 : null }"
+                    queryParamsHandling="merge"
+                  />
+                }
+              </li>
+            }
+            @if (d.page * d.page_size < d.total) {
+              <li hlmPaginationItem>
+                @if (local()) {
+                  <hlm-pagination-next (click)="pick.emit(d.page + 1)" />
+                } @else {
+                  <hlm-pagination-next [link]="[]" [queryParams]="{ page: d.page + 1 }" queryParamsHandling="merge" />
+                }
+              </li>
+            }
+          </ul>
+        </nav>
+      }
+    }
+  `,
+})
+export class Pager {
+  readonly data = input<Page>();
+  readonly label = input('Pages');
+  readonly local = input(false, { transform: booleanAttribute });
+  readonly pick = output<number>();
+  readonly min = Math.min;
+}
+
+// Data table frame (SimUI data table): a toolbar with search, the page's own filters and its main action, the
+// projected table or empty state, then pagination. With `compact`, short lists go without the search.
 @Component({
   selector: 'fp-list',
-  imports: [HlmButton, HlmInputGroupImports, HlmPaginationImports, NgIcon, Empty, Select, Loading, Alert],
+  imports: [HlmButton, HlmInputGroupImports, NgIcon, Empty, Loading, Alert, Pager],
   providers: [provideIcons({ lucideSearch })],
-  host: { class: 'grid gap-4' },
+  host: { class: 'grid min-w-0 gap-3' },
   template: `
-    <div class="flex flex-wrap items-end gap-2">
-      <div hlmInputGroup class="min-w-48 flex-[2_1_14rem]">
-        <div hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" /></div>
-        <input
-          hlmInputGroupInput
-          type="search"
-          aria-label="Search"
-          placeholder="Search…"
-          [value]="list().query().q ?? ''"
-          (change)="list().change('q', $any($event.target).value)"
-        />
-      </div>
-      <fp-select
-        hideLabel
-        class="flex-[1_1_9rem]"
-        label="Sort by"
-        [options]="sorts()"
-        [value]="list().query().sort ?? ''"
-        (valueChange)="list().change('sort', $event)"
-      />
-      <fp-select
-        hideLabel
-        class="flex-[1_1_9rem]"
-        label="Order"
-        [options]="orders"
-        [value]="list().query().order ?? ''"
-        (valueChange)="list().change('order', $event)"
-      />
-      <ng-content select="[filters]" />
+    <div class="flex flex-wrap items-center gap-2 empty:hidden">
+      @if (searchable()) {
+        <div hlmInputGroup class="min-w-48 flex-[1_1_14rem] sm:max-w-xs">
+          <div hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" /></div>
+          <input
+            #search
+            hlmInputGroupInput
+            type="search"
+            aria-label="Search"
+            [placeholder]="placeholder()"
+            (input)="type(search.value)"
+            (keydown.enter)="flush(search.value)"
+          />
+        </div>
+        <ng-content select="[filters]" />
+      }
+      <ng-content select="[actions]" />
     </div>
     @if (error()) {
-      <fp-alert tone="error" role="alert">{{ message(error()) }}</fp-alert>
+      <fp-alert tone="error">{{ message(error()) }}</fp-alert>
     } @else if (page(); as data) {
       @if (!data.total && list().filtered()) {
         <fp-empty icon="lucideSearchX" title="No matches"
@@ -93,42 +214,8 @@ export function listing<const S extends string>(...sorts: S[]) {
       } @else {
         <ng-content />
       }
-      @if (data.total > 0) {
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="text-muted-foreground text-xs tabular-nums">
-            {{ 1 + (data.page - 1) * data.page_size }}–{{ min(data.page * data.page_size, data.total) }} of
-            {{ data.total }}
-          </p>
-          @if (data.page > 1 || data.total > data.page_size) {
-            <nav hlmPagination aria-label="Pages" class="mx-0 w-auto">
-              <ul hlmPaginationContent>
-                @if (data.page > 1) {
-                  <li hlmPaginationItem>
-                    <hlm-pagination-previous
-                      [link]="[]"
-                      [queryParams]="{ page: data.page > 2 ? data.page - 1 : null }"
-                      queryParamsHandling="merge"
-                    />
-                  </li>
-                }
-                <li hlmPaginationItem>
-                  <span class="text-muted-foreground px-2 text-xs tabular-nums"
-                    >Page {{ data.page }} of {{ pages(data) }}</span
-                  >
-                </li>
-                @if (data.page * data.page_size < data.total) {
-                  <li hlmPaginationItem>
-                    <hlm-pagination-next
-                      [link]="[]"
-                      [queryParams]="{ page: data.page + 1 }"
-                      queryParamsHandling="merge"
-                    />
-                  </li>
-                }
-              </ul>
-            </nav>
-          }
-        </div>
+      @if (data.total > (compact() ? data.page_size : 0)) {
+        <fp-pager [data]="data" />
       }
     } @else {
       <fp-loading />
@@ -138,22 +225,33 @@ export function listing<const S extends string>(...sorts: S[]) {
 export class List {
   readonly page = input<Page>();
   readonly error = input<unknown>();
-  readonly list = input.required<ReturnType<typeof listing>>();
-  readonly sorts = computed<Option[]>(() => [
-    { value: '', label: 'Default sort' },
-    ...this.list().sorts.map((s) => ({ value: s, label: 'Sort by ' + s.replaceAll('_', ' ') })),
-  ]);
-  readonly orders: Option[] = [
-    { value: '', label: 'Default order' },
-    { value: 'asc', label: 'Ascending' },
-    { value: 'desc', label: 'Descending' },
-  ];
-  readonly min = Math.min;
+  readonly list = input.required<Listing>();
+  readonly placeholder = input('Search…');
+  readonly compact = input(false, { transform: booleanAttribute });
+  readonly search = viewChild<ElementRef<HTMLInputElement>>('search');
+  readonly searchable = computed(() => {
+    const page = this.page();
+    return !this.compact() || this.list().filtered() || (!!page && page.total > page.page_size);
+  });
   readonly message = message;
-  pages(data: Page) {
-    return Math.max(1, Math.ceil(data.total / data.page_size));
+  private timer?: ReturnType<typeof setTimeout>;
+  // Search follows typing after a short pause; Enter searches at once.
+  type(value: string) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(value), 250);
+  }
+  flush(value: string) {
+    clearTimeout(this.timer);
+    if (value.trim() !== (this.list().query().q ?? '')) this.list().change('q', value.trim(), true);
   }
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+    // The URL fills the field, except while someone is typing in it.
+    effect(() => {
+      const field = this.search()?.nativeElement,
+        q = this.list().query().q ?? '';
+      if (field && field !== document.activeElement) field.value = q;
+    });
     effect(() => {
       const page = this.page();
       if (page && page.page > 1 && (page.page - 1) * page.page_size >= page.total)
@@ -161,3 +259,4 @@ export class List {
     });
   }
 }
+export const ListImports = [List, Sort] as const;
