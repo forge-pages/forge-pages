@@ -5,64 +5,138 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { Wire } from '@shared/api/client';
 import { State } from '../core/state';
 import { List, listing } from '../core/list';
+import { tone } from '../core/ui';
 
 @Component({
   imports: [RouterLink, HlmButton, DatePipe, List],
   template: `
     <h1>Account</h1>
-    <nav class="line">
-      <a routerLink="/account">Profile</a><a routerLink="/account/identities">Identities</a
-      ><a routerLink="/account/sessions">Sessions</a>
+    <nav class="tabs" aria-label="Account sections">
+      @for (tab of tabs; track tab[0]) {
+        <a
+          [routerLink]="tab[1]"
+          [class.current]="(section || 'profile') === tab[0]"
+          [attr.aria-current]="(section || 'profile') === tab[0] ? 'page' : null"
+          >{{ tab[2] }}</a
+        >
+      }
     </nav>
     @if (s.me.data(); as me) {
       @switch (section) {
         @case ('identities') {
-          <h2>Linked identities</h2>
-          @for (i of me.identities; track i.id) {
-            <div class="row">
-              <strong>{{ i.forge }}/{{ i.username }}</strong
-              ><span>{{ i.logged_in ? 'Connected' : 'Login expired' }}</span>
-              <button hlmBtn variant="outline" [disabled]="me.identities.length <= 1" (click)="unlink(i)">
-                Unlink
-              </button>
+          <section>
+            <div class="card-head"><h2>Linked identities</h2></div>
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Identity</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (i of me.identities; track i.id) {
+                  <tr>
+                    <td data-label="Identity">
+                      <strong translate="no">{{ i.forge }}/{{ i.username }}</strong>
+                    </td>
+                    <td data-label="Status">
+                      <span [class]="tone(i.logged_in ? 'connected' : 'login expired')">{{
+                        i.logged_in ? 'Connected' : 'Login expired'
+                      }}</span>
+                    </td>
+                    <td class="actions">
+                      <button
+                        hlmBtn
+                        variant="outline"
+                        size="sm"
+                        [disabled]="me.identities.length <= 1"
+                        (click)="unlink(i)"
+                      >
+                        Unlink
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            @if (me.identities.length <= 1) {
+              <p class="muted">Link another identity before removing the last one.</p>
+            }
+          </section>
+          <section>
+            <div class="card-head"><h2>Link an identity</h2></div>
+            <p class="muted">Link each forge account you use so its namespaces and repositories are available here.</p>
+            <div class="line">
+              @for (f of s.providers(); track f.host) {
+                <button hlmBtn variant="outline" (click)="s.login(f.host, true)">Link with {{ f.host }}</button>
+              }
             </div>
-          }
-          @if (me.identities.length <= 1) {
-            <p>Link another identity before removing the last one.</p>
-          }
-          <h2>Link an identity</h2>
-          @for (f of s.providers(); track f.host) {
-            <button hlmBtn (click)="s.login(f.host, true)">Link with {{ f.host }}</button>
-          }
+          </section>
         }
         @case ('sessions') {
-          <div class="line">
+          <div class="card-head">
             <h2>Sessions</h2>
-            <button class="push" hlmBtn variant="outline" (click)="others()">Sign out everywhere else</button>
+            <div class="head-actions">
+              <button hlmBtn variant="outline" (click)="others()">Sign out everywhere else</button>
+            </div>
           </div>
           <fp-list [list]="list" [page]="sessions.data()" [error]="sessions.error()">
-            @for (row of sessions.data()?.items; track row.id) {
-              <div class="row">
-                <strong
-                  >{{ row.client }} {{ row.current ? '· Current' : ''
-                  }}<small>Created {{ row.created_at | date: 'medium' }}</small></strong
-                >
-                <div>
-                  Last used {{ row.last_used_at | date: 'medium'
-                  }}<small>Expires {{ row.expires_at | date: 'medium' }}</small>
-                </div>
-                <button hlmBtn variant="outline" (click)="revoke(row)">Revoke</button>
-              </div>
-            }
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">Client</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Last used</th>
+                  <th scope="col">Expires</th>
+                  <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of sessions.data()?.items; track row.id) {
+                  <tr>
+                    <td data-label="Client">
+                      <span class="line"
+                        >{{ row.client }}
+                        @if (row.current) {
+                          <span class="badge">Current</span>
+                        }
+                      </span>
+                    </td>
+                    <td data-label="Created" class="date">{{ row.created_at | date: 'medium' }}</td>
+                    <td data-label="Last used" class="date">{{ row.last_used_at | date: 'medium' }}</td>
+                    <td data-label="Expires" class="date">{{ row.expires_at | date: 'medium' }}</td>
+                    <td class="actions">
+                      <button hlmBtn variant="outline" size="sm" (click)="revoke(row)">Revoke</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
           </fp-list>
         }
         @default {
           <section>
-            <h2>{{ me.account.name }} · #{{ me.account.id }}</h2>
-            <p>{{ me.account.role }} · Joined {{ me.account.created_at | date: 'medium' }}</p>
-            @if (s.admin()) {
-              <a routerLink="/admin/accounts">Rename in Accounts</a>
-            }
+            <div class="card-head">
+              <h2>Profile</h2>
+              @if (s.admin()) {
+                <div class="head-actions">
+                  <a hlmBtn variant="outline" size="sm" routerLink="/admin/accounts">Rename in Accounts</a>
+                </div>
+              }
+            </div>
+            <dl class="facts">
+              <dt>Name</dt>
+              <dd>{{ me.account.name }}</dd>
+              <dt>Account</dt>
+              <dd>#{{ me.account.id }}</dd>
+              <dt>Role</dt>
+              <dd>
+                <span class="badge">{{ me.account.role }}</span>
+              </dd>
+              <dt>Joined</dt>
+              <dd>{{ me.account.created_at | date: 'medium' }}</dd>
+            </dl>
           </section>
         }
       }
@@ -72,6 +146,12 @@ import { List, listing } from '../core/list';
 class Account {
   readonly s = inject(State);
   readonly section = inject(ActivatedRoute).snapshot.routeConfig?.path;
+  readonly tabs = [
+    ['profile', '/account', 'Profile'],
+    ['identities', '/account/identities', 'Identities'],
+    ['sessions', '/account/sessions', 'Sessions'],
+  ];
+  readonly tone = tone;
   readonly list = listing('created_at', 'last_used_at', 'expires_at');
   readonly sessions = this.s.query(
     () => ['sessions', this.list.query()],

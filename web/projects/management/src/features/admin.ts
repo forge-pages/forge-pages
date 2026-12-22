@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { FormField, form, required, validate } from '@angular/forms/signals';
@@ -8,47 +8,83 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
 import { State, message } from '../core/state';
 import { List, listing } from '../core/list';
+import { Empty, tone } from '../core/ui';
 
 @Component({
-  imports: [HlmButton, HlmInput, DatePipe, List, FormField, Fields],
+  imports: [HlmButton, HlmInput, DatePipe, List, FormField, Fields, Empty],
   template: `
     <h1>Invites</h1>
     <section>
-      <label
-        >Expiry duration<input
-          hlmInput
-          [formField]="fields.expires"
-          [fpInvalid]="fields.expires"
-          [fpInvalidId]="ids.expires" /><fp-error [field]="fields.expires" [id]="ids.expires"
-      /></label>
-      <label class="line"><input type="checkbox" [formField]="fields.admin" />Grant administrator access</label>
-      <button hlmBtn [disabled]="fields().invalid()" (click)="create()">Create invite</button>
+      <div class="card-head"><h2>Create invite</h2></div>
+      <div class="form-row">
+        <label
+          >Expiry duration<input
+            hlmInput
+            autocomplete="off"
+            placeholder="7d…"
+            [formField]="fields.expires"
+            [fpInvalid]="fields.expires"
+            [fpInvalidId]="ids.expires" /><fp-error [field]="fields.expires" [id]="ids.expires"
+        /></label>
+        <label class="line"><input type="checkbox" [formField]="fields.admin" />Grant administrator access</label>
+        <button hlmBtn [disabled]="fields().invalid()" (click)="create()">Create invite</button>
+      </div>
     </section>
     <fp-list [list]="list" [page]="invites.data()" [error]="invites.error()">
-      @for (i of invites.data()?.items; track i.id) {
-        <div class="row">
-          <strong
-            >#{{ i.id }} · {{ i.role }} · {{ i.status
-            }}<small>By {{ i.created_by_name }} #{{ i.created_by }}</small></strong
-          >
-          <div>
-            Expires {{ i.expires_at | date: 'medium' }}
-            @if (i.redeemed_at) {
-              <small>Redeemed by {{ i.redeemed_by_name }} · {{ i.redeemed_at | date: 'medium' }}</small>
+      @if (invites.data()?.items?.length) {
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Invite</th>
+              <th scope="col">Role</th>
+              <th scope="col">Status</th>
+              <th scope="col">Created by</th>
+              <th scope="col">Expires</th>
+              <th scope="col">Redeemed</th>
+              <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (i of invites.data()?.items; track i.id) {
+              <tr>
+                <td data-label="Invite">#{{ i.id }}</td>
+                <td data-label="Role">
+                  <span class="badge">{{ i.role }}</span>
+                </td>
+                <td data-label="Status">
+                  <span [class]="tone(i.status)">{{ i.status }}</span>
+                </td>
+                <td data-label="Created by">
+                  {{ i.created_by_name }} <span class="muted">#{{ i.created_by }}</span>
+                </td>
+                <td data-label="Expires" class="date">{{ i.expires_at | date: 'medium' }}</td>
+                <td data-label="Redeemed" class="date">
+                  @if (i.redeemed_at) {
+                    {{ i.redeemed_by_name }}<small>{{ i.redeemed_at | date: 'medium' }}</small>
+                  } @else {
+                    <span class="muted">Not yet</span>
+                  }
+                </td>
+                <td class="actions">
+                  @if (i.status === 'open') {
+                    <button hlmBtn variant="outline" size="sm" (click)="revoke(i.id)">Revoke</button>
+                  }
+                </td>
+              </tr>
             }
-          </div>
-          @if (i.status === 'open') {
-            <button hlmBtn variant="outline" (click)="revoke(i.id)">Revoke</button>
-          }
-        </div>
-      } @empty {
-        <p>No invites.</p>
+          </tbody>
+        </table>
+      } @else {
+        <fp-empty icon="lucideMail" title="No invites yet"
+          >Create an invite so a teammate can sign in. Each code works once.</fp-empty
+        >
       }
     </fp-list>
   `,
 })
 class Invites {
   readonly s = inject(State);
+  readonly tone = tone;
   readonly list = listing('created_at', 'id', 'expires_at');
   readonly invites = this.s.query(
     () => ['invites', this.list.query()],
@@ -81,26 +117,31 @@ class Invites {
   }
 }
 
-// Renaming one account; the button follows the field as it is typed.
+// Renaming one account inline in its table row; the button follows the field as it is typed.
 @Component({
   selector: 'fp-rename',
   imports: [HlmButton, HlmInput, FormField, Fields],
   host: { style: 'display: block' },
   template: `
     <label
-      >Account name<input hlmInput [formField]="fields.name" [fpInvalid]="fields.name" [fpInvalidId]="id" /><fp-error
-        [field]="fields.name"
-        [id]="id"
+      >Account name<input
+        hlmInput
+        autocomplete="off"
+        spellcheck="false"
+        [formField]="fields.name"
+        [fpInvalid]="fields.name"
+        [fpInvalidId]="id" /><fp-error [field]="fields.name" [id]="id"
     /></label>
     <div class="line">
-      <button hlmBtn variant="outline" [disabled]="fields().invalid()" (click)="rename()">Rename</button>
-      <ng-content />
+      <button hlmBtn size="sm" [disabled]="fields().invalid()" (click)="rename()">Save name</button>
+      <button hlmBtn variant="ghost" size="sm" (click)="done.emit()">Cancel</button>
     </div>
   `,
 })
 class Rename {
   readonly s = inject(State);
   readonly account = input.required<Wire['User']>();
+  readonly done = output();
   readonly model = linkedSignal(() => ({ name: this.account().name }));
   readonly fields = form(this.model, (p) =>
     validate(p.name, ({ value }) => (value().trim() ? undefined : { kind: 'required', message: 'Enter a name.' })),
@@ -112,7 +153,10 @@ class Rename {
         params: { path: { id: this.account().id } },
         body: { name: this.model().name.trim() },
       }),
-      () => void this.s.init(),
+      () => {
+        this.done.emit();
+        void this.s.init();
+      },
       (e) => applyServerErrors(e, { invalid_name: this.fields.name }),
     );
   }
@@ -123,63 +167,125 @@ class Rename {
   template: `
     <h1>Accounts</h1>
     <fp-list [list]="list" [page]="accounts.data()" [error]="accounts.error()">
-      @for (a of accounts.data()?.items; track a.id) {
-        <section>
-          <h2>{{ a.name }} · #{{ a.id }} · {{ a.role }}</h2>
-          <p>
-            Identities ·
-            @for (i of a.identities; track i.id) {
-              {{ i.forge }}/{{ i.username }}{{ $last ? '' : ', ' }}
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col">Account</th>
+            <th scope="col">Role</th>
+            <th scope="col">Identities</th>
+            <th scope="col">Personal namespaces</th>
+            <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (a of accounts.data()?.items; track a.id) {
+            <tr>
+              <td data-label="Account">
+                @if (editing() === a.id) {
+                  <fp-rename [account]="a" (done)="editing.set(0)" />
+                } @else {
+                  <strong>{{ a.name }}</strong><small>#{{ a.id }}</small>
+                }
+              </td>
+              <td data-label="Role">
+                <span class="badge">{{ a.role }}</span>
+              </td>
+              <td data-label="Identities">
+                @for (i of a.identities; track i.id) {
+                  <span class="block" translate="no">{{ i.forge }}/{{ i.username }}</span>
+                }
+              </td>
+              <td data-label="Namespaces">
+                @for (n of a.personal_namespaces; track n) {
+                  <span class="block" translate="no">{{ n }}</span>
+                } @empty {
+                  <span class="muted">None</span>
+                }
+              </td>
+              <td class="actions">
+                <div class="line">
+                  @if (editing() !== a.id) {
+                    <button hlmBtn variant="outline" size="sm" (click)="editing.set(a.id)">Rename</button>
+                  }
+                  @if (!last(a)) {
+                    <button hlmBtn variant="outline" size="sm" (click)="role(a)">
+                      {{ a.role === 'admin' ? 'Demote' : 'Promote' }}
+                    </button>
+                  }
+                  @if (a.id !== s.account()?.id) {
+                    <button hlmBtn variant="outline" size="sm" (click)="revoke(a)">Revoke all sessions</button>
+                    @if (a.capabilities?.delete && !last(a)) {
+                      <button
+                        hlmBtn
+                        variant="destructive"
+                        size="sm"
+                        [attr.aria-expanded]="review() === a.id"
+                        (click)="page.set(1); review.set(review() === a.id ? 0 : a.id)"
+                      >
+                        Review removal
+                      </button>
+                    }
+                  }
+                </div>
+              </td>
+            </tr>
+            @if (review() === a.id) {
+              <tr class="detail">
+                <td colspan="5">
+                  <h3>Removal impact for {{ a.name }}</h3>
+                  <p class="muted">
+                    Tokens and sessions are revoked. Personal namespaces can be disabled and groups orphaned.
+                  </p>
+                  @if (impact.error()) {
+                    <p role="alert">{{ message(impact.error()) }}</p>
+                  } @else if (impact.data(); as result) {
+                    <ul>
+                      @for (row of result.items; track $index) {
+                        <li>
+                          {{ row.kind }} · <span translate="no">{{ row.name }}</span> · {{ row.action }}
+                        </li>
+                      } @empty {
+                        <li>No other resources are affected.</li>
+                      }
+                    </ul>
+                    <div class="line">
+                      @if (result.total > result.page_size) {
+                        <button
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          [disabled]="result.page <= 1"
+                          (click)="page.set(result.page - 1)"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          [disabled]="result.page * result.page_size >= result.total"
+                          (click)="page.set(result.page + 1)"
+                        >
+                          Next
+                        </button>
+                      }
+                      <button hlmBtn variant="destructive" size="sm" class="push" (click)="remove(a)">
+                        Remove account
+                      </button>
+                    </div>
+                  }
+                </td>
+              </tr>
             }
-          </p>
-          @if (a.personal_namespaces.length) {
-            <p>Personal namespaces · {{ a.personal_namespaces.join(', ') }}</p>
           }
-          <fp-rename [account]="a">
-            @if (!last(a)) {
-              <button hlmBtn variant="outline" (click)="role(a)">
-                {{ a.role === 'admin' ? 'Demote' : 'Promote' }}
-              </button>
-            }
-            @if (a.id !== s.account()?.id) {
-              <button hlmBtn variant="outline" (click)="revoke(a)">Revoke all sessions</button>
-              @if (a.capabilities?.delete && !last(a)) {
-                <button hlmBtn variant="destructive" (click)="page.set(1); review.set(a.id)">Review removal</button>
-              }
-            }
-          </fp-rename>
-          @if (review() === a.id) {
-            <h3>Removal impact</h3>
-            <p>Tokens and sessions are revoked. Personal namespaces can be disabled and groups orphaned.</p>
-            @if (impact.error()) {
-              <p role="alert">{{ message(impact.error()) }}</p>
-            } @else if (impact.data(); as result) {
-              @for (row of result.items; track $index) {
-                <p>{{ row.kind }} · {{ row.name }} · {{ row.action }}</p>
-              }
-              <div class="line">
-                <button hlmBtn variant="outline" [disabled]="result.page <= 1" (click)="page.set(result.page - 1)">
-                  Previous
-                </button>
-                <button
-                  hlmBtn
-                  variant="outline"
-                  [disabled]="result.page * result.page_size >= result.total"
-                  (click)="page.set(result.page + 1)"
-                >
-                  Next
-                </button>
-                <button hlmBtn variant="destructive" (click)="remove(a)">Remove account</button>
-              </div>
-            }
-          }
-        </section>
-      }
+        </tbody>
+      </table>
     </fp-list>
   `,
 })
 class Accounts {
   readonly s = inject(State);
+  readonly editing = signal(0);
   readonly list = listing('name', 'created_at', 'id');
   readonly accounts = this.s.query(
     () => ['users', this.list.query()],
@@ -224,43 +330,110 @@ class Accounts {
   }
 }
 @Component({
-  imports: [List, RouterLink, HlmButton, DatePipe],
+  imports: [List, RouterLink, HlmButton, DatePipe, Empty],
   template: `
     <h1>Managed certificates</h1>
-    @if (s.info.data()?.managed_tls) {
-      <fp-list [list]="list" [page]="tls.data()" [error]="tls.error()">
-        @for (t of rows(); track t.hostname) {
-          <section>
-            <h2>
-              <a [routerLink]="['/admin/tls', t.hostname]">{{ t.hostname }}</a> · {{ t.state }}
-            </h2>
-            <p>
-              {{ kinds[t.kind ?? ''] ?? 'Not managed by this server' }}
+    @if (!s.info.data()?.managed_tls) {
+      @if (s.info.isSuccess()) {
+        <fp-empty icon="lucideShieldCheck" title="Managed certificates are disabled"
+          >This server doesn't request certificates itself.</fp-empty
+        >
+      }
+    } @else if (host) {
+      @for (t of rows(); track t.hostname) {
+        <section>
+          <div class="card-head">
+            <h2 translate="no">{{ t.hostname }}</h2>
+            <span [class]="tone(t.state)">{{ t.state }}</span>
+            <div class="head-actions">
+              <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">Retry TLS</button>
+            </div>
+          </div>
+          <dl class="facts">
+            <dt>Kind</dt>
+            <dd>{{ kinds[t.kind ?? ''] ?? '' }}</dd>
+            <dt>Project</dt>
+            <dd>
               @if (t.project) {
-                · <a [routerLink]="['/projects', t.project, 'domains']">{{ t.project }}</a>
+                <a [routerLink]="['/projects', t.project, 'domains']">{{ t.project }}</a>
+              } @else {
+                <span class="muted">None</span>
               }
-            </p>
-            <p>
-              Expires {{ (t.expires_at | date: 'medium') || 'unknown' }} · Next attempt
-              {{ (t.next_attempt | date: 'medium') || 'unscheduled' }}
-            </p>
-            @if (t.last_error || t.renewal_error) {
-              <p class="warning">{{ t.last_error }} {{ t.renewal_error }}</p>
-            }
-            <button hlmBtn (click)="retry(t.hostname)">Retry TLS</button>
-          </section>
-        } @empty {
-          <p>No matching certificates.</p>
+            </dd>
+            <dt>Expires</dt>
+            <dd>{{ (t.expires_at | date: 'medium') || 'Unknown' }}</dd>
+            <dt>Next attempt</dt>
+            <dd>{{ (t.next_attempt | date: 'medium') || 'Unscheduled' }}</dd>
+          </dl>
+          @if (t.last_error || t.renewal_error) {
+            <p class="warning">⚠ {{ t.last_error }} {{ t.renewal_error }}</p>
+          }
+        </section>
+      } @empty {
+        @if (tls.isSuccess()) {
+          <fp-empty icon="lucideShieldCheck" title="No certificate for this hostname"
+            >This server doesn't manage a certificate for {{ host }}.</fp-empty
+          >
+        }
+      }
+    } @else {
+      <fp-list [list]="list" [page]="tls.data()" [error]="tls.error()">
+        @if (rows()?.length) {
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Hostname</th>
+                <th scope="col">State</th>
+                <th scope="col">Project</th>
+                <th scope="col">Expires</th>
+                <th scope="col">Next attempt</th>
+                <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (t of rows(); track t.hostname) {
+                <tr>
+                  <td data-label="Hostname">
+                    <a translate="no" [routerLink]="['/admin/tls', t.hostname]">{{ t.hostname }}</a>
+                    <small>{{ kinds[t.kind ?? ''] ?? '' }}</small>
+                    @if (t.last_error || t.renewal_error) {
+                      <small class="error-text">⚠ {{ t.last_error }} {{ t.renewal_error }}</small>
+                    }
+                  </td>
+                  <td data-label="State">
+                    <span [class]="tone(t.state)">{{ t.state }}</span>
+                  </td>
+                  <td data-label="Project">
+                    @if (t.project) {
+                      <a [routerLink]="['/projects', t.project, 'domains']">{{ t.project }}</a>
+                    } @else {
+                      <span class="muted">None</span>
+                    }
+                  </td>
+                  <td data-label="Expires" class="date">{{ (t.expires_at | date: 'medium') || 'Unknown' }}</td>
+                  <td data-label="Next attempt" class="date">
+                    {{ (t.next_attempt | date: 'medium') || 'Unscheduled' }}
+                  </td>
+                  <td class="actions">
+                    <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">Retry TLS</button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <fp-empty icon="lucideShieldCheck" title="No managed certificates yet"
+            >Certificates appear here once the server requests them for its hostnames and custom domains.</fp-empty
+          >
         }
       </fp-list>
-    } @else if (s.info.isSuccess()) {
-      <p>Managed certificates are disabled.</p>
     }
   `,
 })
 class TLS {
   readonly s = inject(State);
   readonly list = listing('hostname', 'state', 'kind', 'project');
+  readonly tone = tone;
   readonly kinds: Record<string, string> = {
     server: 'Server certificate (API host, base domain and production sites)',
     previews: 'Preview wildcard',

@@ -7,36 +7,70 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { List, listing } from '../core/list';
 import { State, message } from '../core/state';
+import { Empty, tone } from '../core/ui';
 
 @Component({
-  imports: [Owner, List, RouterLink, HlmButton, HlmInput, DatePipe],
+  imports: [Owner, List, RouterLink, HlmButton, HlmInput, DatePipe, Empty],
   template: `
     <h1>Namespaces</h1>
-    <p>Membership vouches for ownership and grants no project rights. Use an identity with ownership on the forge.</p>
-    <label
-      >Namespace<input hlmInput #ns (input)="target.set(ns.value)" placeholder="host/owner or host/group/subgroup"
-    /></label>
-    <fp-owner #owner [namespace]="target()" /><button hlmBtn (click)="join(ns.value, owner.choice())">
-      Enable or join
-    </button>
+    <section>
+      <div class="card-head"><h2>Enable or join a namespace</h2></div>
+      <p class="muted">
+        Membership vouches for ownership and grants no project rights. Use an identity with ownership on the forge.
+      </p>
+      <div class="form-row">
+        <label
+          >Namespace<input
+            hlmInput
+            #ns
+            autocomplete="off"
+            spellcheck="false"
+            (input)="target.set(ns.value)"
+            placeholder="host/owner or host/group/subgroup"
+        /></label>
+        <fp-owner #owner [namespace]="target()" />
+        <button hlmBtn (click)="join(ns.value, owner.choice())">Enable or join</button>
+      </div>
+    </section>
     <fp-list [list]="list" [page]="namespaces.data()" [error]="namespaces.error()">
-      @for (n of namespaces.data()?.items; track n.namespace) {
-        <div class="row">
-          <a [routerLink]="'/namespaces/' + n.namespace">{{ n.namespace }}</a><span
-            >{{ n.kind }} · {{ n.member_count }} members<small
-              >Enabled by {{ n.enabled_by_name || 'unknown' }} · {{ n.enabled_at | date: 'medium' }}</small
-            ></span
-          >
-          @if (!n.member_count) {
-            <strong>⚠ Orphaned</strong>
-          } @else {
-            Enabled
-          }
-        </div>
-      } @empty {
-        <p>
-          No namespaces found. <a routerLink="/account/identities">Link an identity</a> or enable a namespace above.
-        </p>
+      @if (namespaces.data()?.items?.length) {
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Namespace</th>
+              <th scope="col">Kind</th>
+              <th scope="col" class="num">Members</th>
+              <th scope="col">Enabled</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (n of namespaces.data()?.items; track n.namespace) {
+              <tr>
+                <td data-label="Namespace">
+                  <a translate="no" [routerLink]="'/namespaces/' + n.namespace">{{ n.namespace }}</a>
+                </td>
+                <td data-label="Kind">{{ n.kind }}</td>
+                <td data-label="Members" class="num">{{ n.member_count }}</td>
+                <td data-label="Enabled" class="date">
+                  {{ n.enabled_at | date: 'medium' }}<small>by {{ n.enabled_by_name || 'unknown' }}</small>
+                </td>
+                <td data-label="Status">
+                  @if (!n.member_count) {
+                    <span class="badge bad">Orphaned</span>
+                  } @else {
+                    <span class="badge">Enabled</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else {
+        <fp-empty icon="lucideBoxes" title="No namespaces yet"
+          >Enable a namespace you own on the forge so its repositories can deploy sites.
+          <a links routerLink="/account/identities">Link an identity</a>
+        </fp-empty>
       }
     </fp-list>
   `,
@@ -64,72 +98,130 @@ class Namespaces {
 }
 
 @Component({
-  imports: [Owner, List, RouterLink, HlmButton],
+  imports: [Owner, List, RouterLink, HlmButton, DatePipe, Empty],
   template: `
-    <h1>{{ name() }}</h1>
+    <div class="page-head">
+      <h1 translate="no">{{ name() }}</h1>
+      <div class="head-actions">
+        <a hlmBtn variant="outline" routerLink="/projects" [queryParams]="{ namespace: name() }">View projects</a>
+      </div>
+    </div>
     @if (current(); as n) {
-      <p>{{ n.kind }} · Enabled by {{ n.enabled_by_name }} · {{ n.member_count }} members</p>
       @if (!n.member_count) {
         <p class="warning">Orphaned. A verified owner can join.</p>
       }
+      <section>
+        <dl class="facts">
+          <dt>Kind</dt>
+          <dd>{{ n.kind }}</dd>
+          <dt>Enabled</dt>
+          <dd>
+            {{ n.enabled_at | date: 'medium' }}<small>by {{ n.enabled_by_name || 'unknown' }}</small>
+          </dd>
+          <dt>Members</dt>
+          <dd>{{ n.member_count }}</dd>
+        </dl>
+      </section>
     } @else if (info.isError()) {
       <p role="alert">Not enabled or unavailable. {{ message(info.error()) }}</p>
     }
-    <a routerLink="/projects" [queryParams]="{ namespace: name() }">View projects</a>
-    <h2>Members</h2>
-    <p>
-      Membership confirms ownership without granting project access. A personal namespace can't be left; disable it
-      instead. Removing its member disables it, and a group without members becomes orphaned.
-    </p>
-    <fp-owner #owner [namespace]="name()" />
-    <div class="line">
-      <button hlmBtn (click)="join(owner.choice())">Enable or join</button>
-      @if (own() && current()?.kind !== 'user') {
-        <button hlmBtn variant="outline" (click)="leave()">Leave</button>
-      }
-    </div>
+    <section>
+      <div class="card-head"><h2>Members</h2></div>
+      <p class="muted">
+        Membership confirms ownership without granting project access. A personal namespace can't be left; disable it
+        instead. Removing its member disables it, and a group without members becomes orphaned.
+      </p>
+      <div class="form-row">
+        <fp-owner #owner [namespace]="name()" />
+        <button hlmBtn (click)="join(owner.choice())">Enable or join</button>
+        @if (own() && current()?.kind !== 'user') {
+          <button hlmBtn variant="outline" (click)="leave()">Leave</button>
+        }
+      </div>
+    </section>
     <fp-list [list]="list" [page]="members.data()" [error]="members.error()">
-      @for (m of members.data()?.items; track m.identity) {
-        <div class="row">
-          <strong
-            >{{ m.identity }}<small>{{ m.account_name }} #{{ m.account_id }}</small></strong
-          >
-          <span>{{ statuses[m.status] ?? m.status }}</span>
-          @if (m.capabilities.remove) {
-            <button hlmBtn variant="outline" (click)="leave(m.identity)">Remove member</button>
-          }
-        </div>
+      @if (members.data()?.items?.length) {
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Identity</th>
+              <th scope="col">Account</th>
+              <th scope="col">Ownership</th>
+              <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (m of members.data()?.items; track m.identity) {
+              <tr>
+                <td data-label="Identity">
+                  <strong translate="no">{{ m.identity }}</strong>
+                </td>
+                <td data-label="Account">
+                  {{ m.account_name }} <span class="muted">#{{ m.account_id }}</span>
+                </td>
+                <td data-label="Ownership">
+                  <span [class]="tone(m.status)">{{ statuses[m.status] ?? m.status }}</span>
+                </td>
+                <td class="actions">
+                  @if (m.capabilities.remove) {
+                    <button hlmBtn variant="outline" size="sm" (click)="leave(m.identity)">Remove member</button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else if (members.isSuccess()) {
+        <fp-empty icon="lucideUsers" title="No members"
+          >A verified owner can join to vouch for this namespace.</fp-empty
+        >
       }
     </fp-list>
     @if (current()?.capabilities?.delete && impact.data(); as data) {
       <section>
-        <h2>Disable namespace</h2>
-        <p>
+        <div class="card-head">
+          <h2>Disable namespace</h2>
+          <div class="head-actions">
+            <button hlmBtn variant="outline" size="sm" (click)="disable(false)">Disable</button>
+          </div>
+        </div>
+        <p class="muted">
           Block new deployments while keeping existing sites online. Visible affected projects, including nested groups,
           are listed below.
         </p>
-        @for (row of data.items; track row.name) {
-          <p>{{ row.name }}</p>
+        @if (data.items.length) {
+          <ul>
+            @for (row of data.items; track row.name) {
+              <li translate="no">{{ row.name }}</li>
+            }
+          </ul>
+        } @else {
+          <p class="muted">No visible projects are affected.</p>
         }
-        <div class="line">
-          <button hlmBtn variant="outline" [disabled]="data.page === 1" (click)="page.set(data.page - 1)">
-            Previous
-          </button>
-          <button
-            hlmBtn
-            variant="outline"
-            [disabled]="data.page * data.page_size >= data.total"
-            (click)="page.set(data.page + 1)"
-          >
-            Next
-          </button>
-        </div>
-        <p><button hlmBtn (click)="disable(false)">Disable</button></p>
+        @if (data.total > data.page_size) {
+          <div class="line pager">
+            <small>{{ data.total }} projects</small>
+            <button hlmBtn variant="outline" size="sm" [disabled]="data.page === 1" (click)="page.set(data.page - 1)">
+              Previous
+            </button>
+            <button
+              hlmBtn
+              variant="outline"
+              size="sm"
+              [disabled]="data.page * data.page_size >= data.total"
+              (click)="page.set(data.page + 1)"
+            >
+              Next
+            </button>
+          </div>
+        }
       </section>
       <section class="danger">
-        <h2>Danger zone</h2>
-        <p>Also remove all affected sites. Some projects may be hidden.</p>
-        <button hlmBtn variant="destructive" (click)="disable(true)">Disable and delete projects</button>
+        <div class="card-head"><h2>Danger zone</h2></div>
+        <div class="line">
+          <p>Also remove all affected sites. Some projects may be hidden.</p>
+          <button hlmBtn variant="destructive" class="push" (click)="disable(true)">Disable and delete projects</button>
+        </div>
       </section>
     }
   `,
@@ -153,10 +245,11 @@ class Namespace {
     () => ['namespace', this.name()],
     () => this.s.api.get('/api/v1/namespaces/{ns}', { params: { path: { ns: this.name() } } }),
   );
+  readonly tone = tone;
   readonly statuses: Record<string, string> = {
     owner: 'Verified owner',
-    not_owner: '⚠ No longer owner',
-    unverified: '⚠ Ownership not verified',
+    not_owner: 'No longer owner',
+    unverified: 'Ownership not verified',
   };
   // A failed refetch keeps the previous data; a namespace that was just disabled must not look enabled.
   readonly current = computed(() => (this.info.isError() ? undefined : this.info.data()));
