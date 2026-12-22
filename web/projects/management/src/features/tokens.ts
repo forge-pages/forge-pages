@@ -6,7 +6,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { Wire } from '@shared/api/client';
 import { Confirm } from '../core/confirm';
 import { Secrets } from '../core/secrets';
-import { Server } from '../core/server';
+import { Key, Server } from '../core/server';
 import { TextField } from '../core/text-field';
 import { listing, ListImports } from '../core/list';
 import { Empty, FormDialog, Status } from '../core/ui';
@@ -17,6 +17,26 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucidePlus } from '@ng-icons/lucide';
 
 const scopes = ['production:read', 'production:deploy', 'preview:read', 'preview:deploy'];
+
+// Removing the account that created a token revokes it, so its removal impact lists them.
+function tokenChanges(project: string): Key[] {
+  return [
+    ['project', project, 'tokens'],
+    ['accounts', 'impact'],
+  ];
+}
+
+// How long a token is valid, in the largest unit that is exact: 90d, 12h, 90m.
+export function lifetime(created: string, expires: string) {
+  const seconds = Math.max(1, Math.round((Date.parse(expires) - Date.parse(created)) / 1000));
+  for (const [unit, size] of [
+    ['d', 86400],
+    ['h', 3600],
+    ['m', 60],
+  ] as const)
+    if (seconds % size === 0) return seconds / size + unit;
+  return seconds + 's';
+}
 
 // Creates a token, or with `replaces` one like it; the old one keeps working until it is revoked.
 @Component({
@@ -85,11 +105,7 @@ class TokenForm {
       description: t?.description ?? '',
       preview: t?.preview?.toString() ?? '',
       scopes: t?.scopes ?? ['preview:deploy'],
-      expires: !t
-        ? '90d'
-        : t.expires_at
-          ? Math.max(1, Math.round((Date.parse(t.expires_at) - Date.parse(t.created_at)) / 86400000)) + 'd'
-          : 'never',
+      expires: !t ? '90d' : t.expires_at ? lifetime(t.created_at, t.expires_at) : 'never',
     };
   });
   // A token for one preview can't reach production.
@@ -117,7 +133,7 @@ class TokenForm {
         body: { ...v, preview: Number(v.preview) || undefined, scopes: this.allowed() },
       }),
       {
-        changes: [['project', this.project(), 'tokens']],
+        changes: tokenChanges(this.project()),
         done: ({ token }) => {
           if (token) this.secrets.show([{ label: 'Project token', value: token }]);
           this.closed.emit();
@@ -229,7 +245,7 @@ export class Tokens {
       )
     )
       void this.server.write(this.server.api.delete('/api/v1/tokens/{id}', { params: { path: { id: t.id } } }), {
-        changes: [['project', this.project(), 'tokens']],
+        changes: tokenChanges(this.project()),
         done: () => 'Revoked token #' + t.id + '.',
       });
   }

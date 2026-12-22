@@ -113,6 +113,13 @@ describe('SignIn', () => {
     expect(text(fixture)).toContain('Opening the site');
   });
 
+  it('opens a site that became public while its forge sign-in was cancelled', async () => {
+    api.transaction.mockResolvedValue({ ...privateTx, mode: 'public', login_available: false });
+    api.complete.mockResolvedValue({ redirect_url: 'https://pr-3.docs.pages.example.com/.forge-pages/auth?code=1' });
+    await open('/?tx=abc&error=oauth_denied');
+    expect(location.replace).toHaveBeenCalledWith('https://pr-3.docs.pages.example.com/.forge-pages/auth?code=1');
+  });
+
   it('completes immediately when the site became public', async () => {
     api.transaction.mockResolvedValue({ host: 'docs.example.com', mode: 'public', expires_at: '' });
     api.complete.mockResolvedValue({ redirect_url: 'https://docs.example.com/.forge-pages/auth?code=c' });

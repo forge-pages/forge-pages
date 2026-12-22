@@ -56,6 +56,9 @@ export type LogoutView = 'loading' | 'choose' | 'done' | 'error';
                 @if (info(); as site) {
                   Sign out of <span class="font-medium break-all text-foreground">{{ site.host }}</span>, or end every
                   forge-pages viewer session in this browser.
+                } @else if (expired()) {
+                  This sign-out link has expired or was already used, so you may still be signed in to the site. Open
+                  its sign-out page again, or end every forge-pages viewer session in this browser.
                 } @else {
                   You are already signed out of that site. You can still end every forge-pages viewer session in this
                   browser.
@@ -144,7 +147,9 @@ export class Logout implements OnInit {
     enabled: false,
     gcTime: 0,
   }));
-  protected readonly info = computed(() => this.signedIn.data()?.info);
+  protected readonly info = computed(() => (this.expired() ? null : this.signedIn.data()?.info));
+  /** The ticket is unknown to the server. That says nothing about the session it was made for. */
+  protected readonly expired = signal(false);
   protected readonly identities = computed(() => this.signedIn.data()?.identities ?? []);
   protected readonly scope = signal<ViewerLogoutScope>('policy');
   protected readonly busy = signal(false);
@@ -161,12 +166,13 @@ export class Logout implements OnInit {
     }
   }
 
-  /** The site behind a ticket; null when the ticket is unknown, so already used or expired. */
+  /** The site behind a ticket; null when the ticket is unknown. */
   private async site(ticket: string) {
     try {
       return await this.api.logoutInfo(ticket);
     } catch (err) {
       if (err instanceof ViewerApiError && err.code === 'logout_ticket_not_found') {
+        this.expired.set(true);
         return null;
       }
       throw err;
@@ -185,8 +191,9 @@ export class Logout implements OnInit {
       this.show('done');
     } catch (err) {
       if (err instanceof ViewerApiError && err.code === 'logout_ticket_not_found') {
-        // Already gone: the outcome the viewer asked for.
-        this.show('done');
+        // It expired while this page was open, and nothing was signed out.
+        this.expired.set(true);
+        this.show('choose');
         return;
       }
       this.fail(err);

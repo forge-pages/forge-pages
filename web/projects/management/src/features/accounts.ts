@@ -18,7 +18,7 @@ import { Wire } from '@shared/api/client';
 import { applyServerErrors } from '../core/forms';
 import { listing, ListImports, Pager, type Paging } from '../core/list';
 import { Confirm } from '../core/confirm';
-import { message } from '../core/errors';
+import { current, message } from '../core/errors';
 import { namespaceChanges, Server } from '../core/server';
 import { Session } from '../core/session';
 import { TextField } from '../core/text-field';
@@ -200,7 +200,8 @@ class Rename {
                       </p>
                       @if (impact.error()) {
                         <fp-alert tone="error">{{ message(impact.error()) }}</fp-alert>
-                      } @else if (impact.data(); as result) {
+                      }
+                      @if (current(impact); as result) {
                         <ul class="grid list-disc gap-1 ps-5">
                           @for (row of result.items; track $index) {
                             <li>
@@ -217,7 +218,14 @@ class Rename {
                           [data]="result"
                           (pick)="page.set($event)"
                         />
-                        <button hlmBtn variant="destructive" size="sm" class="justify-self-end" (click)="remove(a)">
+                        <button
+                          hlmBtn
+                          variant="destructive"
+                          size="sm"
+                          class="justify-self-end"
+                          [disabled]="impact.isError()"
+                          (click)="remove(a)"
+                        >
                           Remove account
                         </button>
                       }
@@ -249,6 +257,7 @@ export class Accounts {
   readonly review = signal(0);
   readonly page = signal<Paging>({ page: 1 });
   readonly message = message;
+  readonly current = current;
   readonly impact = this.server.query(
     () => ['accounts', 'impact', this.review(), this.page()],
     () =>
@@ -299,7 +308,7 @@ export class Accounts {
       )
     )
       void this.server.write(this.server.api.delete('/api/v1/users/{id}', { params: { path: { id: a.id } } }), {
-        changes: [['accounts'], ['me'], ['invites'], ...namespaceChanges],
+        changes: [['me'], ['invites'], ...namespaceChanges],
         done: () => {
           this.review.set(0);
           return 'Removed ' + a.name + '.';

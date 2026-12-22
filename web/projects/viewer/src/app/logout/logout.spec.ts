@@ -69,11 +69,27 @@ describe('Logout', () => {
     expect(text(fixture)).toContain('Every forge-pages viewer session');
   });
 
-  it('treats an unknown ticket as already signed out of that site', async () => {
+  it('does not claim that an unknown ticket signed anyone out', async () => {
     api.logoutInfo.mockRejectedValue(apiError(404, 'logout_ticket_not_found'));
     const fixture = await open('/logout?ticket=gone');
-    expect(text(fixture)).toContain('already signed out');
+    expect(text(fixture)).toContain('you may still be signed in');
     expect(text(fixture)).not.toContain('Sign out of this site');
+    expect(text(fixture)).toContain('Sign out everywhere');
+  });
+
+  it('says so when the ticket expires while the page is open', async () => {
+    api.logoutInfo.mockResolvedValue({
+      host: 'docs.example.com',
+      mode: 'private',
+      return_url: 'https://docs.example.com/',
+    });
+    api.logout.mockRejectedValue(apiError(404, 'logout_ticket_not_found'));
+    const fixture = await open('/logout?ticket=tk');
+    button(fixture, 'Sign out of this site').click();
+    await settle(fixture);
+    expect(text(fixture)).not.toContain("You're signed out");
+    expect(text(fixture)).toContain('you may still be signed in');
+    expect(text(fixture)).toContain('Sign out everywhere');
   });
 
   it('shows an error and retries', async () => {

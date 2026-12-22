@@ -189,7 +189,7 @@ export class Loading {
   imports: [Alert, HlmDialogImports, HlmFieldImports, HlmButton],
   host: { '[attr.title]': 'null' },
   template: `
-    <hlm-dialog #dialog="hlmDialog" state="open" (stateChanged)="changed($event, dialog)">
+    <hlm-dialog #dialog="hlmDialog" state="open" (stateChanged)="changed($event, dialog)" (closed)="removed(dialog)">
       <hlm-dialog-content *hlmDialogPortal="let ctx" class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <hlm-dialog-header>
           <h2 hlmDialogTitle>{{ title() }}</h2>
@@ -233,6 +233,12 @@ export class FormDialog implements OnDestroy {
   changed(state: string, dialog: HlmDialog) {
     if (state !== 'closed') return;
     if (this.pending()) dialog.open();
+    else this.closed.emit();
+  }
+  // The browser's Back removes every overlay without a state change. This page can stay, when only its list
+  // parameters change; the old overlay is still being removed.
+  removed(dialog: HlmDialog) {
+    if (this.pending()) setTimeout(() => dialog.open());
     else this.closed.emit();
   }
 }

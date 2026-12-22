@@ -7,7 +7,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { listing, ListImports } from '../core/list';
-import { message, temporary } from '../core/errors';
+import { current, message } from '../core/errors';
 import { Server } from '../core/server';
 import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
 
@@ -169,10 +169,7 @@ export class TLS {
     (v) => v.items.some((t) => t.state === 'pending' || !!t.next_attempt),
   );
   // While the server is unreachable what was loaded stays; after a refusal it goes.
-  readonly rows = computed(() => {
-    const error = this.tls.error();
-    return error && !temporary(error) ? undefined : this.tls.data()?.items;
-  });
+  readonly rows = computed(() => current(this.tls)?.items);
   retry(hostname: string) {
     void this.server.write(this.server.api.post('/api/v1/tls/retry', { body: { hostname } }), {
       changes: [['certificates'], ['project']],

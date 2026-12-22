@@ -9,7 +9,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { Wire } from '@shared/api/client';
 import { Confirm } from '../core/confirm';
-import { message } from '../core/errors';
+import { current, message } from '../core/errors';
 import { listing, ListImports } from '../core/list';
 import { Server } from '../core/server';
 import { Alert, Empty, Facts, Loading, short, size, Status } from '../core/ui';
@@ -37,7 +37,7 @@ import { activeDeployment, deploymentQuery, projectUrl } from './project-shared'
   providers: [provideIcons({ lucideUndo2 })],
   template: `
     @if (selected()) {
-      @if (detail.data(); as d) {
+      @if (shown(); as d) {
         <section hlmCard>
           <div hlmCardHeader>
             <h2 hlmCardTitle class="flex items-center gap-2">
@@ -163,6 +163,7 @@ export class ProjectDeployments {
     () => !this.project().active_deployment, // until the first deployment, like the project itself
   );
   readonly detail = deploymentQuery(() => this.project().name, this.selected);
+  readonly shown = computed(() => current(this.detail));
   readonly active = activeDeployment(this.project);
   readonly message = message;
   readonly short = short;
@@ -177,8 +178,8 @@ export class ProjectDeployments {
       ['#' + v.id, short(v.commit_sha), formatDate(v.created_at, 'MMM d, y, HH:mm', this.locale), v.files + ' files']
         .filter(Boolean)
         .join(' · ');
-    const current = this.active.data();
-    const now = current ? 'Now: ' + describe(current) : id ? 'Now: #' + id : 'Production serves nothing now.';
+    const active = current(this.active);
+    const now = active ? 'Now: ' + describe(active) : id ? 'Now: #' + id : 'Production serves nothing now.';
     if (!(await this.confirm.ask('Roll back ' + name + ' production?', now + '\nThen: ' + describe(d)))) return;
     void this.server.write(
       this.server.api.post('/api/v1/projects/{p}/rollback', {

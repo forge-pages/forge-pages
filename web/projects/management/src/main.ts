@@ -8,6 +8,7 @@ import { provideTheme, withThemeStorage } from 'dfx-theme';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
 import { provideHlmSidebarConfig } from '@spartan-ng/helm/sidebar';
 import { App } from './core/app';
+import { Auth } from './core/auth';
 import { Login } from './core/login';
 import { AboutPage, HelpPage, NotFound } from './core/pages';
 import { management, Session } from './core/session';
@@ -65,6 +66,9 @@ bootstrapApplication(App, {
           },
         }),
     ),
-    provideAppInitializer(() => inject(Session).refresh()),
+    provideAppInitializer(() => {
+      inject(Auth); // takes an invite out of the URL before anything waits for the server
+      return inject(Session).refresh();
+    }),
   ],
 });

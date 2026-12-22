@@ -29,7 +29,11 @@ export class Confirm {
   selector: 'fp-confirm-dialog',
   imports: [HlmAlertDialogImports, HlmFieldImports, HlmInput],
   template: `
-    <hlm-alert-dialog [state]="confirm.question() ? 'open' : 'closed'" (stateChanged)="closed($event)">
+    <hlm-alert-dialog
+      [state]="confirm.question() ? 'open' : 'closed'"
+      (stateChanged)="closed($event)"
+      (closed)="closed('closed')"
+    >
       <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
         @if (confirm.question(); as q) {
           <hlm-alert-dialog-header>
@@ -73,7 +77,8 @@ export class ConfirmDialog {
       if (this.confirm.question()) this.typed.set('');
     });
   }
-  // Escape closes the dialog; only answer when the question is still waiting.
+  // Escape closes the dialog, and so does the browser's Back, without a state change. Only answer when the
+  // question is still waiting.
   closed(state: string) {
     if (state === 'closed' && this.confirm.question()) this.confirm.answer(false);
   }

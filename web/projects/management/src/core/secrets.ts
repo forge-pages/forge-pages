@@ -3,7 +3,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideEye, lucideEyeOff } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { HlmDialog, HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { Copy } from './clipboard';
@@ -23,13 +23,16 @@ export class Secrets {
   }
 }
 
-// Only the acknowledgement closes it: Escape and outside presses are ignored, and it reopens while secrets remain.
+// Only the acknowledgement closes it: Escape and outside presses are ignored, and it reopens after the browser's
+// Back, which removes every overlay.
 @Component({
   selector: 'fp-secrets-dialog',
   imports: [Copy, HlmButton, HlmCheckbox, HlmDialogImports, HlmFieldImports, HlmInputGroupImports, NgIcon],
   providers: [provideIcons({ lucideEye, lucideEyeOff })],
   template: `
     <hlm-dialog
+      #dialog="hlmDialog"
+      (closed)="closed(dialog)"
       [state]="secrets.shown().length ? 'open' : 'closed'"
       [disableClose]="true"
       [closeOnOutsidePointerEvents]="false"
@@ -90,6 +93,10 @@ export class SecretsDialog {
         focus.restore();
       }
     });
+  }
+  closed(dialog: HlmDialog) {
+    // The old overlay is still being removed.
+    setTimeout(() => this.secrets.shown().length && dialog.open());
   }
   toggle(i: number) {
     this.revealed.update((a) => (a.includes(i) ? a.filter((x) => x !== i) : [...a, i]));

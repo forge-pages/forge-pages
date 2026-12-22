@@ -30,6 +30,9 @@ export function credentials(v: Wire['ProjectWriteResult']): Secret[] {
 }
 
 // What a change does to who can read a site, one sentence per consequence; shown before it is saved.
+// Before the server says whether the repository is private.
+export const publicNote = 'Anyone can read it, even if the repository is private.';
+
 export function consequences(
   editor: Access,
   about: { repoPrivate?: boolean; overrides?: number; existing?: string } = {},
@@ -50,11 +53,7 @@ export function consequences(
   ];
   if (from === 'password' && to !== 'password') lines.push('The password no longer protects it.');
   if (to === 'public' && about.repoPrivate !== false)
-    lines.push(
-      about.repoPrivate
-        ? 'The repository is private: this publishes the built site to anyone.'
-        : 'Anyone can read it, even if the repository is private.',
-    );
+    lines.push(about.repoPrivate ? 'The repository is private: this publishes the built site to anyone.' : publicNote);
   if (update.mode === 'inherit' && !parent) lines.push('The ' + editor.parent() + ' may let more people in.');
   if (about.existing) lines.push(about.existing);
   if (about.overrides)

@@ -10,7 +10,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideArrowRight, lucideChevronRight, lucidePlus } from '@ng-icons/lucide';
 import { listing, ListImports, Pager, type Paging } from '../core/list';
 import { Confirm } from '../core/confirm';
-import { message, temporary } from '../core/errors';
+import { current, message, temporary } from '../core/errors';
 import { namespaceChanges, Server } from '../core/server';
 import { Alert, Empty, Facts, Loading, PageHeader, Status } from '../core/ui';
 import { NamespaceForm } from './namespace-form';
@@ -246,13 +246,18 @@ class Namespaces {
             <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
               <div class="grid gap-0.5">
                 <h3 class="font-medium">Disable it and delete its projects</h3>
-                <p class="text-muted-foreground">Also removes every site, including ones you may not see here.</p>
+                <p class="text-muted-foreground">
+                  Also removes every project whose repository is in it, with its sites.
+                </p>
               </div>
-              <button hlmBtn variant="destructive" (click)="disable(true)">Disable and delete projects</button>
+              <button hlmBtn variant="destructive" [disabled]="impact.isError()" (click)="disable(true)">
+                Disable and delete projects
+              </button>
             </div>
             @if (impact.error(); as error) {
               <fp-alert tone="error">{{ message(error) }}</fp-alert>
-            } @else if (impact.data(); as data) {
+            }
+            @if (affected(); as data) {
               @if (data.total) {
                 <div hlmCollapsible [(expanded)]="affectedOpen" class="border-t pt-4">
                   <button
@@ -282,7 +287,7 @@ class Namespaces {
                   </div>
                 </div>
               } @else {
-                <p class="text-muted-foreground border-t pt-4">No projects you can see are affected.</p>
+                <p class="text-muted-foreground border-t pt-4">No projects are affected.</p>
               }
             }
           </div>
@@ -338,10 +343,7 @@ class Namespace {
   };
   // A failed refetch keeps the previous data. Show it while the server is unreachable, but a namespace that was
   // just disabled must not look enabled.
-  readonly current = computed(() => {
-    const error = this.info.error();
-    return error && !temporary(error) ? undefined : this.info.data();
-  });
+  readonly current = computed(() => current(this.info));
   readonly page = linkedSignal<string, Paging>({ source: this.name, computation: () => ({ page: 1 }) });
   readonly impact = this.server.query(
     () => ['namespace', this.name(), 'impact', this.page()],
@@ -351,6 +353,7 @@ class Namespace {
       }),
     () => !!this.current()?.capabilities?.delete,
   );
+  readonly affected = computed(() => current(this.impact));
   async leave(identity?: string) {
     const personal = this.current()?.kind === 'user';
     if (

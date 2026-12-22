@@ -9,7 +9,7 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { Wire } from '@shared/api/client';
 import { Copy } from '../core/clipboard';
-import { message } from '../core/errors';
+import { current, message } from '../core/errors';
 import { Server } from '../core/server';
 import { Alert, Facts, short, Status } from '../core/ui';
 import { deploySnippet } from './ci-snippets';
@@ -83,7 +83,7 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
           </dd>
           <dt>Active deployment</dt>
           <dd>
-            @if (active.data(); as a) {
+            @if (current(active); as a) {
               <a [routerLink]="[url('deployments'), a.id]" [hlmTooltip]="a.commit_sha ?? ''"
                 >#{{ a.id }} {{ short(a.commit_sha) }}</a
               >
@@ -93,11 +93,11 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
               }
             } @else if (project().active_deployment) {
               <a [routerLink]="[url('deployments'), project().active_deployment]">#{{ project().active_deployment }}</a>
-              @if (active.error()) {
-                <span class="text-muted-foreground ms-2">{{ message(active.error()) }}</span>
-              }
             } @else {
               <span class="text-muted-foreground">None yet</span>
+            }
+            @if (active.error()) {
+              <span class="text-muted-foreground ms-2">{{ message(active.error()) }}</span>
             }
           </dd>
         </dl>
@@ -148,7 +148,7 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
     @if (deployments.error() || previews.error(); as error) {
       <fp-alert tone="error">{{ message(error) }}</fp-alert>
     }
-    @if (deployments.data()?.items?.length) {
+    @if (current(deployments)?.items?.length) {
       <section hlmCard>
         <div hlmCardHeader>
           <h2 hlmCardTitle>Recent deployments</h2>
@@ -169,7 +169,7 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
               </tr>
             </thead>
             <tbody hlmTBody>
-              @for (d of deployments.data()?.items?.slice(0, 5); track d.id) {
+              @for (d of current(deployments)?.items?.slice(0, 5); track d.id) {
                 <tr hlmTr>
                   <td hlmTd class="ps-4">
                     <a [routerLink]="[url('deployments'), d.id]" [hlmTooltip]="d.commit_sha ?? ''"
@@ -236,10 +236,13 @@ export class ProjectOverview {
     () => !this.project().active_deployment, // until the first deployment, like the project itself
   );
   readonly previews = this.server.query(
-    () => ['project', this.project().name, 'previews', {}],
-    () => this.server.api.get('/api/v1/projects/{p}/previews', { params: { path: this.path() } }),
+    () => ['project', this.project().name, 'previews', { deployed: true }],
+    () =>
+      this.server.api.get('/api/v1/projects/{p}/previews', {
+        params: { path: this.path(), query: { deployed: true } },
+      }),
   );
-  readonly deployed = computed(() => this.previews.data()?.items.filter((v) => v.url) ?? []);
+  readonly deployed = computed(() => current(this.previews)?.items ?? []);
   readonly warnings = computed(() => {
     const { production_access, preview_access } = this.project();
     return [...new Set([...(production_access?.warnings ?? []), ...(preview_access?.warnings ?? [])])];
@@ -248,6 +251,7 @@ export class ProjectOverview {
     deploySnippet(this.server.forges.data()?.find((f) => f.host === this.project().forge)?.type, this.server.url()),
   );
   readonly message = message;
+  readonly current = current;
   readonly needsAttention = needsAttention;
   readonly short = short;
   url(tab: string) {

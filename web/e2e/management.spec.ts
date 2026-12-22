@@ -145,6 +145,20 @@ for (const { name, mobile, scheme } of variants)
     await accountMenu(page, 'menuitem', 'Sign out');
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
+test('takes an invite out of the URL before the server answers', async ({ page, server }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/v1/auth/session', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto(server.url + '/login#invite=abc123');
+  await expect(page).toHaveURL(server.url + '/login');
+  answer();
+  const start = page.waitForRequest('**/api/v1/auth/browser');
+  await page.getByRole('button', { name: 'Continue with fakeforge' }).click();
+  expect((await start).postDataJSON().invite).toBe('abc123');
+});
 test('scrubs malformed invites', async ({ page, server }) => {
   await page.goto(server.url + '/login#invite=%3Cbad%3E');
   await expect(page.getByText('Invalid invite.', { exact: false })).toBeVisible();
@@ -969,6 +983,88 @@ test.describe('variety', () => {
     await save.click();
     await expect(toasts(page)).toContainText('Saved.');
     await expect(save).toBeDisabled();
+
+    // The browser's Back removes dialogs, but not a running request, its error or credentials to save. The page
+    // stays here, because only its list parameters change.
+    await page.goto(server.url + '/projects/docs/tokens');
+    const reordered = async () => {
+      await page.getByRole('columnheader', { name: 'Token' }).getByRole('button').click();
+      await expect(page).toHaveURL(/[?&]sort=description/);
+    };
+    let finish = () => {};
+    const waiting = new Promise<void>((resolve) => (finish = resolve));
+    await page.unroute('**/api/v1/projects/docs/tokens');
+    await page.route('**/api/v1/projects/docs/tokens', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await waiting;
+      await route.fulfill({ status: 503, json: {} });
+    });
+    await reordered();
+    await page.getByRole('button', { name: 'New token' }).click();
+    await dialog.getByRole('button', { name: 'Create token' }).click();
+    await expect(dialog.getByLabel('Description')).toBeDisabled();
+    await page.goBack();
+    await expect(dialog).toBeVisible();
+    finish();
+    await expect(dialog.getByRole('alert')).toContainText('Check the result before retrying.');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    // Without a request it closes, and can be opened again.
+    await page.unroute('**/api/v1/projects/docs/tokens');
+    await reordered();
+    await page.getByRole('button', { name: 'New token' }).click();
+    await expect(dialog).toBeVisible();
+    await page.goBack();
+    await expect(dialog).toHaveCount(0);
+    await reordered();
+    await page.getByRole('button', { name: 'New token' }).click();
+    await dialog.getByLabel('Expiry duration').fill('1h');
+    await dialog.getByRole('button', { name: 'Create token' }).click();
+    const credentials = page.getByRole('dialog', { name: 'Save your credentials' });
+    await expect(credentials).toBeVisible();
+    await page.goBack();
+    await expect(credentials).toBeVisible();
+    await credentials.getByLabel('I saved these credentials').click();
+    await credentials.getByRole('button', { name: 'Done' }).click();
+    await expect(credentials).toHaveCount(0);
+
+    // A replacement lasts as long as the token it replaces.
+    await page.getByRole('button', { name: 'Replace' }).first().click();
+    const replacement = page.getByRole('dialog', { name: /^Replace token/ });
+    await expect(replacement.getByLabel('Expiry duration')).toHaveValue('1h');
+    await page.keyboard.press('Escape');
+    await expect(replacement).toHaveCount(0);
+
+    // Back answers a question with no, and the next one appears.
+    await reordered();
+    const question = page.getByRole('alertdialog', { name: /^Revoke token/ });
+    await page.getByRole('button', { name: 'Revoke' }).first().click();
+    await expect(question).toBeVisible();
+    await page.goBack();
+    await expect(question).toHaveCount(0);
+    await page.getByRole('button', { name: 'Revoke' }).first().click();
+    await expect(question).toBeVisible();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+
+    // A deployment that is gone leaves with its actions; an outage keeps it.
+    await page.goto(server.url + '/projects/docs');
+    await page
+      .getByRole('row', { name: /production/ })
+      .getByRole('link')
+      .first()
+      .click();
+    const deployment = page.getByRole('heading', { name: /^Deployment #/ });
+    await expect(deployment).toBeVisible();
+    for (const [status, shown] of [
+      [503, 1],
+      [404, 0],
+    ]) {
+      await page.route('**/api/v1/projects/docs/deployments/*', (route) => route.fulfill({ status, json: {} }));
+      await page.getByRole('button', { name: 'Refresh' }).click();
+      await expect(page.getByRole('alert').first()).toBeVisible();
+      await expect(deployment).toHaveCount(shown);
+    }
 
     // Quick navigation finds an action by its name and its project.
     await page.keyboard.press('ControlOrMeta+k');

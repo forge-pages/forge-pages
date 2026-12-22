@@ -1,7 +1,7 @@
 import { defaultNames, needsAttention } from './project-shared';
 
 describe('project helpers', () => {
-  // The same rules as server/internal/projects/naming.
+  // The same rules as libs/naming.
   it.each([
     ['github.com/acme/my.site', ['my-site', 'my-site-acme']],
     ['gitlab.com/Acme/Web_Team/Docs', ['docs', 'docs-web-team-acme']],

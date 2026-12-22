@@ -16,7 +16,7 @@ import { Server } from '../core/server';
 import { TextField } from '../core/text-field';
 import { flag, listing, ListImports, text } from '../core/list';
 import { Alert, Empty, PageHeader, Status } from '../core/ui';
-import { Access, consequences, credentials, passwordFields } from './access';
+import { Access, consequences, credentials, passwordFields, publicNote } from './access';
 import { ForgeFilter, NamespaceFilter } from './filters';
 import { NamespaceForm } from './namespace-form';
 import { defaultNames } from './project-shared';
@@ -98,7 +98,10 @@ export class Register {
       const inherited = editor.inherited();
       return editor.value()
         ? consequences(editor)
-        : [editor.label() + ': ' + editor.parent() + (inherited ? ' (' + inherited + ')' : '') + '.'];
+        : [
+            editor.label() + ': ' + editor.parent() + (inherited ? ' (' + inherited + ')' : '') + '.',
+            ...(inherited === 'public' ? [publicNote] : []),
+          ];
     });
     if (!(await this.confirm.ask('Register ' + repo + '?', [site, ...access].join('\n')))) return;
     const body = {
@@ -119,7 +122,7 @@ export class Register {
     this.prod().clearSecrets();
     this.preview().clearSecrets();
     await this.server.write(this.server.api.post('/api/v1/projects', { body }), {
-      changes: [['projects'], ['repositories']],
+      changes: [['projects'], ['repositories'], ['namespace']],
       done: (v) => {
         this.prod().clear();
         this.preview().clear();

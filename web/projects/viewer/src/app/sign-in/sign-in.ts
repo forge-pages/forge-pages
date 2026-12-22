@@ -145,13 +145,17 @@ export class SignIn implements OnInit {
       await this.api.session();
       const { data } = await this.transaction.refetch({ throwOnError: true });
       const tx = data!;
+      if (tx.mode === 'public') {
+        await this.complete(); // also after a failed forge sign-in: the site needs none any more
+        return;
+      }
       if (oauthError) {
         // Coming back from a failed forge sign-in: never loop into another automatic attempt.
         this.notice.set(OAUTH_ERRORS[oauthError] ?? OAUTH_ERRORS['oauth_failed']);
         this.showForMode(tx);
         return;
       }
-      if (tx.mode === 'public' || tx.auto_continue) {
+      if (tx.auto_continue) {
         await this.complete();
         return;
       }

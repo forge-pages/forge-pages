@@ -168,7 +168,14 @@ export class ProjectSettings {
       )
     )
       void this.server.write(this.server.api.delete('/api/v1/projects/{p}', { params: { path: this.path() } }), {
-        changes: [['project', name], ['projects'], ['namespace'], ['repositories'], ['certificates']],
+        changes: [
+          ['project', name],
+          ['projects'],
+          ['namespace'],
+          ['repositories'],
+          ['certificates'],
+          ['accounts', 'impact'],
+        ],
         done: () => {
           void this.router.navigate(['/projects']);
           return 'Deleted ' + name + '.';

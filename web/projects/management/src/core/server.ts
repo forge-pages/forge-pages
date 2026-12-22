@@ -15,8 +15,15 @@ export type Resource =
   'me' | 'projects' | 'project' | 'namespaces' | 'namespace' | 'repositories' | 'accounts' | 'invites' | 'certificates';
 export type Key = readonly [Resource, ...unknown[]];
 
-// What enabling, joining, leaving or disabling a namespace changes.
-export const namespaceChanges: Key[] = [['namespaces'], ['namespace'], ['projects'], ['project'], ['repositories']];
+// What enabling, joining, leaving or disabling a namespace changes. Accounts list their personal ones.
+export const namespaceChanges: Key[] = [
+  ['namespaces'],
+  ['namespace'],
+  ['projects'],
+  ['project'],
+  ['repositories'],
+  ['accounts'],
+];
 
 export type Write<T> = {
   // The start of the keys whose data the request changes. They are read again, also after a failure: the request
