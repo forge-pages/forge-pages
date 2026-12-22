@@ -1,9 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { submit, validate, type FieldTree, type SchemaPath } from '@angular/forms/signals';
+import type { Wire } from '@shared/api/client';
 
 type Field = FieldTree<string>;
-// API error codes (spec 13: `error.code`, `error.message`, optional `error.hint`) that belong to a field.
-export type FieldMap = Partial<Record<string, Field | Field[]>>;
+// API error codes (spec 13.1) that belong to a field.
+export type FieldMap = Partial<Record<Wire['ErrorCode'], Field | Field[]>>;
 
 let ids = 0;
 export function fieldId(name: string) {
@@ -33,9 +34,9 @@ function setServerError(field: Field, message: string) {
 
 // Maps an API error to fields. Returns whether any field took it.
 export function applyServerErrors(e: unknown, fields: FieldMap) {
-  const detail = e instanceof HttpErrorResponse ? e.error?.error : undefined;
+  const detail: Wire['Error'] | undefined = e instanceof HttpErrorResponse ? e.error?.error : undefined;
   const target = detail?.code ? fields[detail.code] : undefined;
-  if (!target) return false;
+  if (!detail || !target) return false;
   const message = [detail.message, detail.hint].filter(Boolean).join(' ');
   for (const field of [target].flat()) void setServerError(field, message);
   return true;

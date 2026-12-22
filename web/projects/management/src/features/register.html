@@ -29,7 +29,7 @@
           @for (r of repos.data()?.items; track r.forge + r.repo_id) {
             <tr hlmTr [attr.data-state]="model().repo === path(r) ? 'selected' : null">
               <td hlmTd class="min-w-48 ps-3 font-medium whitespace-normal" translate="no">{{ r.repo }}</td>
-              <td hlmTd>
+              <td hlmTd data-label="Status">
                 @if (r.eligible) {
                   <fp-status value="Available" />
                 } @else {

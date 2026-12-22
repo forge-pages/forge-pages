@@ -183,7 +183,7 @@ export class Loading {
 
 // A dialog with a form, open for as long as it is rendered: create it when it opens, so it starts fresh, and
 // remove it on `closed`. Its submit button goes in the `actions` slot next to Cancel; Enter in a field submits too.
-// It stays open while its request runs, and shows what went wrong itself.
+// It stays open until its request is answered, and shows what went wrong itself.
 @Component({
   selector: 'fp-dialog',
   imports: [Alert, HlmDialogImports, HlmFieldImports, HlmButton],
@@ -222,6 +222,8 @@ export class FormDialog implements OnDestroy {
     const notice = this.notices.latest();
     return notice?.tone === 'error' ? notice.text : undefined;
   });
+  // After an error the page is still read again, but nothing can be lost any more.
+  private readonly waiting = computed(() => this.pending() && !this.problem());
   constructor() {
     this.notices.dialogs++;
   }
@@ -232,13 +234,13 @@ export class FormDialog implements OnDestroy {
   // Escape, the backdrop and X would lose the input, or hide that the request still worked.
   changed(state: string, dialog: HlmDialog) {
     if (state !== 'closed') return;
-    if (this.pending()) dialog.open();
+    if (this.waiting()) dialog.open();
     else this.closed.emit();
   }
   // The browser's Back removes every overlay without a state change. This page can stay, when only its list
   // parameters change; the old overlay is still being removed.
   removed(dialog: HlmDialog) {
-    if (this.pending()) setTimeout(() => dialog.open());
+    if (this.waiting()) setTimeout(() => dialog.open());
     else this.closed.emit();
   }
 }

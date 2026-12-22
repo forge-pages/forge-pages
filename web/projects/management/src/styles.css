@@ -47,3 +47,70 @@
     font-size: 0.95em;
   }
 }
+
+/* On narrow screens a table's rows become stacked cards: the first cell is the title, the others show their
+   column in front (data-label), and the header keeps only its sort buttons. Unlayered, to win over the
+   utilities of the table components. */
+@media (width < 48rem) {
+  [data-slot='table'] {
+    &,
+    & > thead,
+    & > tbody,
+    & > tbody > tr,
+    & > tbody > tr > td {
+      display: block;
+    }
+    /* Headers without a sort button stay for assistive technology only. */
+    & > thead:not(:has(button)),
+    & > thead th:not(:has(button)) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    & > thead > tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0 1rem;
+      padding: 0.25rem 1rem;
+      &::before {
+        content: 'Sort by';
+        content: 'Sort by' / '';
+        color: var(--muted-foreground);
+      }
+    }
+    & > thead th {
+      height: auto;
+      padding: 0;
+    }
+    & > tbody > tr {
+      padding-block: 0.5rem;
+    }
+    & > tbody > tr > td {
+      position: relative;
+      padding: 0.25rem 1rem;
+      text-align: start;
+      white-space: normal;
+      &[data-label] {
+        min-height: 1.75rem;
+        padding-inline-start: 8rem;
+        &::before {
+          content: attr(data-label);
+          content: attr(data-label) / '';
+          position: absolute;
+          inset-inline-start: 1rem;
+          color: var(--muted-foreground);
+        }
+      }
+      & > .justify-end {
+        justify-content: flex-start;
+      }
+      /* A row without actions. */
+      &:empty {
+        display: none;
+      }
+    }
+  }
+}

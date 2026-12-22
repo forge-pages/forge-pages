@@ -45,9 +45,9 @@ import { NamespaceForm } from './namespace-form';
             <thead hlmTHead>
               <tr hlmTr>
                 <th hlmTh fpSort="namespace" [list]="list" class="ps-3">Namespace</th>
-                <th hlmTh scope="col" class="max-md:hidden">Kind</th>
+                <th hlmTh scope="col">Kind</th>
                 <th hlmTh scope="col" class="text-end">Members</th>
-                <th hlmTh fpSort="enabled_at" [list]="list" class="max-md:hidden">Enabled</th>
+                <th hlmTh fpSort="enabled_at" [list]="list">Enabled</th>
                 <th hlmTh scope="col" class="pe-3">Status</th>
               </tr>
             </thead>
@@ -59,15 +59,15 @@ import { NamespaceForm } from './namespace-form';
                       n.namespace
                     }}</a>
                   </td>
-                  <td hlmTd class="max-md:hidden">{{ n.kind }}</td>
-                  <td hlmTd class="text-end tabular-nums">{{ n.member_count }}</td>
-                  <td hlmTd class="tabular-nums max-md:hidden">
+                  <td hlmTd data-label="Kind">{{ n.kind }}</td>
+                  <td hlmTd data-label="Members" class="text-end tabular-nums">{{ n.member_count }}</td>
+                  <td hlmTd data-label="Enabled" class="tabular-nums">
                     <div class="grid">
                       {{ n.enabled_at | date }}
                       <span class="text-muted-foreground">by {{ n.enabled_by_name || 'unknown' }}</span>
                     </div>
                   </td>
-                  <td hlmTd class="pe-3">
+                  <td hlmTd data-label="Status" class="pe-3">
                     <fp-status
                       [value]="n.member_count ? 'enabled' : 'orphaned'"
                       [label]="n.member_count ? 'Enabled' : 'Orphaned'"
@@ -189,9 +189,9 @@ class Namespaces {
                   <thead hlmTHead>
                     <tr hlmTr>
                       <th hlmTh fpSort="identity" [list]="list" class="ps-3">Identity</th>
-                      <th hlmTh scope="col" class="max-md:hidden">Account</th>
+                      <th hlmTh scope="col">Account</th>
                       <th hlmTh scope="col">Ownership</th>
-                      <th hlmTh fpSort="joined_at" [list]="list" class="max-md:hidden">Joined</th>
+                      <th hlmTh fpSort="joined_at" [list]="list">Joined</th>
                       <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
                     </tr>
                   </thead>
@@ -199,11 +199,13 @@ class Namespaces {
                     @for (m of members.data()?.items; track m.identity) {
                       <tr hlmTr>
                         <td hlmTd class="ps-3 font-medium" translate="no">{{ m.identity }}</td>
-                        <td hlmTd class="max-md:hidden">
+                        <td hlmTd data-label="Account">
                           {{ m.account_name }} <span class="text-muted-foreground">#{{ m.account_id }}</span>
                         </td>
-                        <td hlmTd><fp-status [value]="m.status" [label]="statuses[m.status] ?? m.status" /></td>
-                        <td hlmTd class="tabular-nums max-md:hidden">{{ m.joined_at | date }}</td>
+                        <td hlmTd data-label="Ownership">
+                          <fp-status [value]="m.status" [label]="statuses[m.status] ?? m.status" />
+                        </td>
+                        <td hlmTd data-label="Joined" class="tabular-nums">{{ m.joined_at | date }}</td>
                         <td hlmTd class="pe-3 text-end">
                           @if (m.capabilities.remove) {
                             <button
@@ -230,7 +232,7 @@ class Namespaces {
           </fp-list>
         </div>
       </section>
-      @if (n.capabilities?.delete) {
+      @if (n.capabilities.delete) {
         <section hlmCard class="ring-destructive/40">
           <div hlmCardHeader>
             <h2 hlmCardTitle class="text-destructive">Danger zone</h2>
@@ -351,7 +353,7 @@ class Namespace {
       this.server.api.get('/api/v1/namespace-impact', {
         params: { query: { ...this.page(), namespace: this.name() } },
       }),
-    () => !!this.current()?.capabilities?.delete,
+    () => !!this.current()?.capabilities.delete,
   );
   readonly affected = computed(() => current(this.impact));
   async leave(identity?: string) {

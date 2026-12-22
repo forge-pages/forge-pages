@@ -76,7 +76,7 @@ import { lucideUserPlus } from '@ng-icons/lucide';
                   @for (i of me.identities; track i.id) {
                     <tr hlmTr>
                       <td hlmTd class="ps-4 font-medium" translate="no">{{ i.forge }}/{{ i.username }}</td>
-                      <td hlmTd>
+                      <td hlmTd data-label="Status">
                         <fp-status
                           [value]="i.logged_in ? 'connected' : 'login expired'"
                           [label]="i.logged_in ? 'Connected' : 'Login expired'"
@@ -131,9 +131,9 @@ import { lucideUserPlus } from '@ng-icons/lucide';
                     <thead hlmTHead>
                       <tr hlmTr>
                         <th hlmTh scope="col" class="ps-3">Client</th>
-                        <th hlmTh fpSort="created_at" [list]="list" class="max-md:hidden">Signed in</th>
+                        <th hlmTh fpSort="created_at" [list]="list">Signed in</th>
                         <th hlmTh fpSort="last_used_at" [list]="list">Last used</th>
-                        <th hlmTh fpSort="expires_at" [list]="list" class="max-md:hidden">Expires</th>
+                        <th hlmTh fpSort="expires_at" [list]="list">Expires</th>
                         <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
                       </tr>
                     </thead>
@@ -148,9 +148,9 @@ import { lucideUserPlus } from '@ng-icons/lucide';
                               }
                             </span>
                           </td>
-                          <td hlmTd class="tabular-nums max-md:hidden">{{ row.created_at | date }}</td>
-                          <td hlmTd class="tabular-nums">{{ row.last_used_at | date }}</td>
-                          <td hlmTd class="tabular-nums max-md:hidden">{{ row.expires_at | date }}</td>
+                          <td hlmTd data-label="Signed in" class="tabular-nums">{{ row.created_at | date }}</td>
+                          <td hlmTd data-label="Last used" class="tabular-nums">{{ row.last_used_at | date }}</td>
+                          <td hlmTd data-label="Expires" class="tabular-nums">{{ row.expires_at | date }}</td>
                           <td hlmTd class="pe-3 text-end">
                             <button hlmBtn variant="outline" size="sm" (click)="revoke(row)">Revoke</button>
                           </td>

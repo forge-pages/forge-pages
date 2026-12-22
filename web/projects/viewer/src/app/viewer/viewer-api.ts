@@ -37,7 +37,7 @@ export function toApiError(err: unknown): ViewerApiError {
   if (!(err instanceof HttpErrorResponse)) {
     return new ViewerApiError(0, 'network_error', 'The request failed.', undefined);
   }
-  const body = err.error as { error?: { code?: string; message?: string } } | null;
+  const body = err.error as { error?: { code?: ViewerErrorCode; message?: string } } | null;
   const retry = Number.parseInt(err.headers?.get('Retry-After') ?? '', 10);
   return new ViewerApiError(
     err.status,

@@ -112,8 +112,8 @@ class Rename {
               <th hlmTh fpSort="name" [list]="list" class="ps-3">Account</th>
               <th hlmTh scope="col">Role</th>
               <th hlmTh scope="col">Identities</th>
-              <th hlmTh scope="col" class="max-md:hidden">Personal namespaces</th>
-              <th hlmTh fpSort="created_at" [list]="list" class="max-md:hidden">Joined</th>
+              <th hlmTh scope="col">Personal namespaces</th>
+              <th hlmTh fpSort="created_at" [list]="list">Joined</th>
               <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -131,20 +131,20 @@ class Rename {
                     </div>
                   </div>
                 </td>
-                <td hlmTd><fp-status [value]="a.role" /></td>
-                <td hlmTd>
+                <td hlmTd data-label="Role"><fp-status [value]="a.role" /></td>
+                <td hlmTd data-label="Identities">
                   @for (i of a.identities; track i.id) {
                     <span class="block" translate="no">{{ i.forge }}/{{ i.username }}</span>
                   }
                 </td>
-                <td hlmTd class="max-md:hidden">
+                <td hlmTd data-label="Namespaces">
                   @for (n of a.personal_namespaces; track n) {
                     <span class="block" translate="no">{{ n }}</span>
                   } @empty {
                     <span class="text-muted-foreground">None</span>
                   }
                 </td>
-                <td hlmTd class="tabular-nums max-md:hidden">{{ a.created_at | date }}</td>
+                <td hlmTd data-label="Joined" class="tabular-nums">{{ a.created_at | date }}</td>
                 <td hlmTd class="pe-3 text-end">
                   <button
                     hlmBtn
@@ -174,7 +174,7 @@ class Rename {
                         <button hlmDropdownMenuItem (triggered)="revoke(a)">
                           <ng-icon name="lucideLogOut" aria-hidden="true" />Revoke all sessions
                         </button>
-                        @if (a.capabilities?.delete && !last(a)) {
+                        @if (a.capabilities.delete && !last(a)) {
                           <div hlmDropdownMenuSeparator role="separator"></div>
                           <button
                             hlmDropdownMenuItem

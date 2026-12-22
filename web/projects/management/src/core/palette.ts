@@ -70,7 +70,7 @@ export function searchTerm(typed: string) {
                 >
                   <ng-icon name="lucideFolderGit2" aria-hidden="true" />Project · {{ p.name }}
                 </button>
-                @if (p.capabilities?.update) {
+                @if (p.capabilities.update) {
                   <button
                     hlmCommandItem
                     [value]="'Edit settings · ' + p.name + place(p)"
@@ -79,7 +79,7 @@ export function searchTerm(typed: string) {
                     <ng-icon name="lucideSettings" aria-hidden="true" />Edit settings · {{ p.name }}
                   </button>
                 }
-                @if (p.capabilities?.manage_tokens) {
+                @if (p.capabilities.manage_tokens) {
                   <button
                     hlmCommandItem
                     [value]="'Manage tokens · ' + p.name + place(p)"

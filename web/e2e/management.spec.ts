@@ -1005,10 +1005,19 @@ test.describe('variety', () => {
     await expect(dialog.getByLabel('Description')).toBeDisabled();
     await page.goBack();
     await expect(dialog).toBeVisible();
+    // The error can be dismissed before the list has been read again.
+    let reread = () => {};
+    const rereading = new Promise<void>((resolve) => (reread = resolve));
+    await page.route('**/api/v1/projects/docs/tokens?*', async (route) => {
+      await rereading;
+      await route.fallback();
+    });
     finish();
     await expect(dialog.getByRole('alert')).toContainText('Check the result before retrying.');
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    reread();
+    await page.unroute('**/api/v1/projects/docs/tokens?*');
 
     // Without a request it closes, and can be opened again.
     await page.unroute('**/api/v1/projects/docs/tokens');

@@ -60,9 +60,9 @@ import { Register } from './register';
                 <th hlmTh fpSort="name" [list]="list" class="ps-3">Project</th>
                 <th hlmTh scope="col">Production</th>
                 <th hlmTh scope="col">Access</th>
-                <th hlmTh scope="col" class="text-end max-md:hidden">Previews</th>
-                <th hlmTh fpSort="updated_at" [list]="list" class="max-md:hidden">Updated</th>
-                <th hlmTh scope="col" class="pe-3 text-end max-md:hidden"><span class="sr-only">Actions</span></th>
+                <th hlmTh scope="col" class="text-end">Previews</th>
+                <th hlmTh fpSort="updated_at" [list]="list">Updated</th>
+                <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -88,7 +88,7 @@ import { Register } from './register';
                       }
                     </div>
                   </td>
-                  <td hlmTd>
+                  <td hlmTd data-label="Production">
                     @if (p.active_deployment) {
                       <a [routerLink]="['/projects', p.name, 'deployments', p.active_deployment]"
                         >#{{ p.active_deployment }}</a
@@ -97,10 +97,10 @@ import { Register } from './register';
                       <span class="text-muted-foreground">Not deployed</span>
                     }
                   </td>
-                  <td hlmTd><fp-status [value]="p.production_access?.effective" /></td>
-                  <td hlmTd class="text-end tabular-nums max-md:hidden">{{ p.previews }}</td>
-                  <td hlmTd class="tabular-nums max-md:hidden">{{ p.updated_at | date }}</td>
-                  <td hlmTd class="pe-3 text-end max-md:hidden">
+                  <td hlmTd data-label="Access"><fp-status [value]="p.production_access?.effective" /></td>
+                  <td hlmTd data-label="Previews" class="text-end tabular-nums">{{ p.previews }}</td>
+                  <td hlmTd data-label="Updated" class="tabular-nums">{{ p.updated_at | date }}</td>
+                  <td hlmTd class="pe-3 text-end">
                     @if (p.active_deployment) {
                       <a
                         hlmBtn

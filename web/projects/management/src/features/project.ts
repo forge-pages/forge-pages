@@ -73,7 +73,7 @@ import { Tokens } from './tokens';
             <fp-project-domains [project]="p" />
           }
           @case ('tokens') {
-            @if (p.capabilities?.manage_tokens) {
+            @if (p.capabilities.manage_tokens) {
               <fp-tokens [project]="p.name" />
             } @else {
               <fp-alert tone="error">You do not have permission to manage project tokens.</fp-alert>
@@ -113,7 +113,7 @@ export class Project {
       'deployments',
       'previews',
       'domains',
-      ...(this.project.data()?.capabilities?.manage_tokens ? ['tokens'] : []),
+      ...(this.project.data()?.capabilities.manage_tokens ? ['tokens'] : []),
       'settings',
     ].map((tab) => ({
       label: tab.charAt(0).toUpperCase() + tab.slice(1),

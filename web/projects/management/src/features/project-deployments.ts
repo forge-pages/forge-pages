@@ -43,7 +43,7 @@ import { activeDeployment, deploymentQuery, projectUrl } from './project-shared'
             <h2 hlmCardTitle class="flex items-center gap-2">
               Deployment #{{ d.id }} <fp-status [value]="d.status" />
             </h2>
-            @if (d.capabilities?.rollback) {
+            @if (d.capabilities.rollback) {
               <div hlmCardAction>
                 <button hlmBtn size="sm" (click)="rollback(d)">
                   <ng-icon name="lucideUndo2" aria-hidden="true" />Roll back
@@ -93,9 +93,9 @@ import { activeDeployment, deploymentQuery, projectUrl } from './project-shared'
                   <th hlmTh fpSort="id" [list]="list" class="ps-3">Deployment</th>
                   <th hlmTh fpSort="environment" [list]="list">Environment</th>
                   <th hlmTh fpSort="status" [list]="list">Status</th>
-                  <th hlmTh scope="col" class="max-lg:hidden">Ref</th>
+                  <th hlmTh scope="col" class="md:max-lg:hidden">Ref</th>
                   <th hlmTh fpSort="created_at" [list]="list">Created</th>
-                  <th hlmTh scope="col" class="text-end max-md:hidden">Size</th>
+                  <th hlmTh scope="col" class="text-end">Size</th>
                   <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -107,25 +107,25 @@ import { activeDeployment, deploymentQuery, projectUrl } from './project-shared'
                         >#{{ d.id }} {{ short(d.commit_sha) }}</a
                       >
                     </td>
-                    <td hlmTd>{{ d.environment }}</td>
-                    <td hlmTd><fp-status [value]="d.status" /></td>
-                    <td hlmTd class="max-lg:hidden">
+                    <td hlmTd data-label="Environment">{{ d.environment }}</td>
+                    <td hlmTd data-label="Status"><fp-status [value]="d.status" /></td>
+                    <td hlmTd data-label="Ref" class="md:max-lg:hidden">
                       <code translate="no">{{ d.ref }}</code>
                     </td>
-                    <td hlmTd class="tabular-nums">
+                    <td hlmTd data-label="Created" class="tabular-nums">
                       <div class="grid">
                         {{ d.created_at | date }}
                         <span class="text-muted-foreground" translate="no">{{ d.created_by }}</span>
                       </div>
                     </td>
-                    <td hlmTd class="text-end tabular-nums max-md:hidden">
+                    <td hlmTd data-label="Size" class="text-end tabular-nums">
                       <div class="grid">
                         {{ size(d.bytes) }}
                         <span class="text-muted-foreground">{{ d.files }} {{ d.files === 1 ? 'file' : 'files' }}</span>
                       </div>
                     </td>
                     <td hlmTd class="pe-3 text-end">
-                      @if (d.capabilities?.rollback) {
+                      @if (d.capabilities.rollback) {
                         <button hlmBtn variant="outline" size="sm" (click)="rollback(d)">
                           <ng-icon name="lucideUndo2" aria-hidden="true" />Roll back
                         </button>

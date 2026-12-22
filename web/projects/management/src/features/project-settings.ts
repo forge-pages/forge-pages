@@ -24,7 +24,7 @@ import { AccessMode } from './project-shared';
   imports: [Access, AccessMode, Alert, Facts, HlmButton, HlmCardImports, HlmFieldImports, NgIcon, TextField],
   providers: [provideIcons({ lucideTrash2 })],
   template: `
-    @if (project().capabilities?.update) {
+    @if (project().capabilities.update) {
       <form hlmCard novalidate (submit)="$event.preventDefault(); save()">
         <div hlmCardHeader>
           <h2 hlmCardTitle>Project settings</h2>
@@ -90,7 +90,7 @@ import { AccessMode } from './project-shared';
         </div>
       </section>
     }
-    @if (project().capabilities?.delete) {
+    @if (project().capabilities.delete) {
       <section hlmCard class="ring-destructive/40">
         <div hlmCardHeader>
           <h2 hlmCardTitle class="text-destructive">Danger zone</h2>
@@ -116,7 +116,7 @@ export class ProjectSettings {
   readonly access = this.server.query(
     () => ['project', this.project().name, 'access'],
     () => this.server.api.get('/api/v1/projects/{p}/access', { params: { path: this.path() } }),
-    () => !!this.project().capabilities?.update,
+    () => !!this.project().capabilities.update,
   );
   readonly prod = viewChild<Access>('prod');
   readonly preview = viewChild<Access>('preview');

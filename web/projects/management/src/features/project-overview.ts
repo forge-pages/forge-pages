@@ -73,7 +73,7 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
           <dt>Access</dt>
           <dd class="flex flex-wrap items-center gap-2">
             <fp-access-mode [access]="project().production_access" />
-            @if (project().capabilities?.update) {
+            @if (project().capabilities.update) {
               <a [routerLink]="url('settings')">Change</a>
             }
           </dd>
@@ -165,7 +165,7 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
                 <th hlmTh scope="col" class="ps-4">Deployment</th>
                 <th hlmTh scope="col">Environment</th>
                 <th hlmTh scope="col">Status</th>
-                <th hlmTh scope="col" class="pe-4 max-sm:hidden">Created</th>
+                <th hlmTh scope="col" class="pe-4">Created</th>
               </tr>
             </thead>
             <tbody hlmTBody>
@@ -176,9 +176,9 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
                       >#{{ d.id }} {{ short(d.commit_sha) }}</a
                     >
                   </td>
-                  <td hlmTd>{{ d.environment }}</td>
-                  <td hlmTd><fp-status [value]="d.status" /></td>
-                  <td hlmTd class="pe-4 tabular-nums max-sm:hidden">{{ d.created_at | date }}</td>
+                  <td hlmTd data-label="Environment">{{ d.environment }}</td>
+                  <td hlmTd data-label="Status"><fp-status [value]="d.status" /></td>
+                  <td hlmTd data-label="Created" class="pe-4 tabular-nums">{{ d.created_at | date }}</td>
                 </tr>
               }
             </tbody>
@@ -213,8 +213,8 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
                   <td hlmTd class="ps-4">
                     <a [href]="v.url" target="_blank" rel="noopener noreferrer">PR {{ v.number }}</a>
                   </td>
-                  <td hlmTd><fp-status [value]="v.access?.effective" /></td>
-                  <td hlmTd class="pe-4 tabular-nums">{{ v.expires_at | date }}</td>
+                  <td hlmTd data-label="Access"><fp-status [value]="v.access?.effective" /></td>
+                  <td hlmTd data-label="Expires" class="pe-4 tabular-nums">{{ v.expires_at | date }}</td>
                 </tr>
               }
             </tbody>

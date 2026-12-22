@@ -163,7 +163,7 @@ class TokenForm {
               <tr hlmTr>
                 <th hlmTh fpSort="description" [list]="list" class="ps-3">Token</th>
                 <th hlmTh scope="col">Scopes</th>
-                <th hlmTh fpSort="created_at" [list]="list" class="max-md:hidden">Created</th>
+                <th hlmTh fpSort="created_at" [list]="list">Created</th>
                 <th hlmTh scope="col">Expires</th>
                 <th hlmTh scope="col">Last used</th>
                 <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
@@ -178,7 +178,7 @@ class TokenForm {
                       <span class="text-muted-foreground">#{{ t.id }}</span>
                     </div>
                   </td>
-                  <td hlmTd>
+                  <td hlmTd data-label="Scopes">
                     <div class="flex flex-wrap gap-1">
                       @for (scope of t.scopes; track scope) {
                         <fp-status [value]="scope" />
@@ -188,17 +188,17 @@ class TokenForm {
                       }
                     </div>
                   </td>
-                  <td hlmTd class="tabular-nums max-md:hidden">{{ t.created_at | date }}</td>
-                  <td hlmTd class="tabular-nums">
+                  <td hlmTd data-label="Created" class="tabular-nums">{{ t.created_at | date }}</td>
+                  <td hlmTd data-label="Expires" class="tabular-nums">
                     {{ t.expires_at ? (t.expires_at | date) : 'Never' }}
                   </td>
-                  <td hlmTd class="tabular-nums">
+                  <td hlmTd data-label="Last used" class="tabular-nums">
                     {{ t.last_used_at ? (t.last_used_at | date) : 'Never' }}
                   </td>
                   <td hlmTd class="pe-3">
                     <div class="flex justify-end gap-2">
                       <button hlmBtn variant="outline" size="sm" (click)="editing.set(t)">Replace</button>
-                      @if (t.capabilities?.delete) {
+                      @if (t.capabilities.delete) {
                         <button hlmBtn variant="destructive" size="sm" (click)="revoke(t)">Revoke</button>
                       }
                     </div>

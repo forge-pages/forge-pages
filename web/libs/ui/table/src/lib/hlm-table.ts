@@ -18,7 +18,8 @@ export class HlmTableContainer {
 @Directive({
   selector: 'table[hlmTable]',
   exportAs: 'hlmTable',
-  host: { 'data-slot': 'table' },
+  // The roles keep the table a table for assistive technology when narrow screens stack its rows.
+  host: { 'data-slot': 'table', role: 'table' },
 })
 export class HlmTable {
   constructor() {
@@ -33,7 +34,7 @@ export class HlmTable {
 @Directive({
   selector: 'thead[hlmTHead],thead[hlmTableHeader]',
   exportAs: 'hlmTHead',
-  host: { 'data-slot': 'table-header' },
+  host: { 'data-slot': 'table-header', role: 'rowgroup' },
 })
 export class HlmTHead {
   constructor() {
@@ -48,7 +49,7 @@ export class HlmTHead {
 @Directive({
   selector: 'tbody[hlmTBody],tbody[hlmTableBody]',
   exportAs: 'hlmTBody',
-  host: { 'data-slot': 'table-body' },
+  host: { 'data-slot': 'table-body', role: 'rowgroup' },
 })
 export class HlmTBody {
   constructor() {
@@ -78,7 +79,7 @@ export class HlmTFoot {
 @Directive({
   selector: 'tr[hlmTr],tr[hlmTableRow]',
   exportAs: 'hlmTr',
-  host: { 'data-slot': 'table-row' },
+  host: { 'data-slot': 'table-row', role: 'row' },
 })
 export class HlmTr {
   constructor() {
@@ -95,7 +96,7 @@ export class HlmTr {
 @Directive({
   selector: 'th[hlmTh],th[hlmTableHead]',
   exportAs: 'hlmTh',
-  host: { 'data-slot': 'table-head' },
+  host: { 'data-slot': 'table-head', role: 'columnheader' },
 })
 export class HlmTh {
   constructor() {
@@ -113,7 +114,7 @@ export class HlmTh {
 @Directive({
   selector: 'td[hlmTd],td[hlmTableCell]',
   exportAs: 'hlmTd',
-  host: { 'data-slot': 'table-cell' },
+  host: { 'data-slot': 'table-cell', role: 'cell' },
 })
 export class HlmTd {
   constructor() {

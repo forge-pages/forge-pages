@@ -93,9 +93,9 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
                 <tr hlmTr>
                   <th hlmTh fpSort="hostname" [list]="list" class="ps-3">Hostname</th>
                   <th hlmTh fpSort="state" [list]="list">State</th>
-                  <th hlmTh fpSort="project" [list]="list" class="max-md:hidden">Project</th>
+                  <th hlmTh fpSort="project" [list]="list">Project</th>
                   <th hlmTh scope="col">Expires</th>
-                  <th hlmTh scope="col" class="max-md:hidden">Next attempt</th>
+                  <th hlmTh scope="col">Next attempt</th>
                   <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -120,16 +120,18 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
                         }
                       </div>
                     </td>
-                    <td hlmTd><fp-status [value]="t.state" /></td>
-                    <td hlmTd class="max-md:hidden">
+                    <td hlmTd data-label="State"><fp-status [value]="t.state" /></td>
+                    <td hlmTd data-label="Project">
                       @if (t.project) {
                         <a [routerLink]="['/projects', t.project, 'domains']">{{ t.project }}</a>
                       } @else {
                         <span class="text-muted-foreground">None</span>
                       }
                     </td>
-                    <td hlmTd class="tabular-nums">{{ (t.expires_at | date) || 'Unknown' }}</td>
-                    <td hlmTd class="tabular-nums max-md:hidden">{{ (t.next_attempt | date) || 'Unscheduled' }}</td>
+                    <td hlmTd data-label="Expires" class="tabular-nums">{{ (t.expires_at | date) || 'Unknown' }}</td>
+                    <td hlmTd data-label="Next attempt" class="tabular-nums">
+                      {{ (t.next_attempt | date) || 'Unscheduled' }}
+                    </td>
                     <td hlmTd class="pe-3 text-end">
                       <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">
                         <ng-icon name="lucideRefreshCw" aria-hidden="true" />Retry TLS

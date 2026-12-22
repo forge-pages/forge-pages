@@ -90,9 +90,9 @@ class InviteForm {
                 <th hlmTh fpSort="id" [list]="list" class="ps-3">Invite</th>
                 <th hlmTh scope="col">Role</th>
                 <th hlmTh scope="col">Status</th>
-                <th hlmTh scope="col" class="max-md:hidden">Created by</th>
+                <th hlmTh scope="col">Created by</th>
                 <th hlmTh fpSort="expires_at" [list]="list">Expires</th>
-                <th hlmTh scope="col" class="max-md:hidden">Redeemed</th>
+                <th hlmTh scope="col">Redeemed</th>
                 <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -100,13 +100,13 @@ class InviteForm {
               @for (i of invites.data()?.items; track i.id) {
                 <tr hlmTr>
                   <td hlmTd class="ps-3 font-medium">#{{ i.id }}</td>
-                  <td hlmTd><fp-status [value]="i.role" /></td>
-                  <td hlmTd><fp-status [value]="i.status" /></td>
-                  <td hlmTd class="max-md:hidden">
+                  <td hlmTd data-label="Role"><fp-status [value]="i.role" /></td>
+                  <td hlmTd data-label="Status"><fp-status [value]="i.status" /></td>
+                  <td hlmTd data-label="Created by">
                     {{ i.created_by_name }} <span class="text-muted-foreground">#{{ i.created_by }}</span>
                   </td>
-                  <td hlmTd class="tabular-nums">{{ i.expires_at | date }}</td>
-                  <td hlmTd class="tabular-nums max-md:hidden">
+                  <td hlmTd data-label="Expires" class="tabular-nums">{{ i.expires_at | date }}</td>
+                  <td hlmTd data-label="Redeemed" class="tabular-nums">
                     @if (i.redeemed_at) {
                       <div class="grid">
                         {{ i.redeemed_by_name }}

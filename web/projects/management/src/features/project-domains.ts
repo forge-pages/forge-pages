@@ -82,7 +82,7 @@ import { certificatePending } from './project-shared';
           @if (!d.verified) {
             <p hlmCardDescription>Create these records at your DNS provider.</p>
           }
-          @if (project().capabilities?.update) {
+          @if (project().capabilities.update) {
             <div hlmCardAction>
               <button hlmBtn variant="outline" size="sm" (click)="recheck(d.domain)">
                 <ng-icon name="lucideRefreshCw" aria-hidden="true" />Recheck DNS
@@ -108,11 +108,11 @@ import { certificatePending } from './project-shared';
             <tbody hlmTBody>
               @for (record of records(d); track record.type) {
                 <tr hlmTr>
-                  <td hlmTd class="ps-4">
+                  <td hlmTd data-label="Name" class="ps-4">
                     <code translate="no">{{ record.name }}</code>
                   </td>
-                  <td hlmTd>{{ record.type }}</td>
-                  <td hlmTd>
+                  <td hlmTd data-label="Type">{{ record.type }}</td>
+                  <td hlmTd data-label="Value">
                     <code translate="no">{{ record.value }}</code>
                   </td>
                   <td hlmTd class="pe-4 text-end">

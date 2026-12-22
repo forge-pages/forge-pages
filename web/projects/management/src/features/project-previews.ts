@@ -16,7 +16,7 @@ import { PreviewAccess } from './preview-access';
   imports: [Alert, DatePipe, Empty, HlmButton, HlmTableImports, ListImports, PreviewAccess, Status],
   template: `
     <fp-list [list]="list" [page]="previews.data()" [error]="previews.error()" placeholder="Search previews…">
-      @if (project().capabilities?.rollback) {
+      @if (project().capabilities.manage_previews) {
         <button actions hlmBtn variant="outline" class="sm:ms-auto" (click)="protecting.set('any')">
           Set access for a PR
         </button>
@@ -31,7 +31,7 @@ import { PreviewAccess } from './preview-access';
               <tr hlmTr>
                 <th hlmTh fpSort="number" [list]="list" class="ps-3">Preview</th>
                 <th hlmTh scope="col">Access</th>
-                <th hlmTh fpSort="expires_at" [list]="list" class="max-md:hidden">Expires</th>
+                <th hlmTh fpSort="expires_at" [list]="list">Expires</th>
                 <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -46,24 +46,23 @@ import { PreviewAccess } from './preview-access';
                         <span>PR {{ v.number }}</span>
                         <span class="text-muted-foreground">Not deployed yet</span>
                       }
-                      <span class="text-muted-foreground md:hidden">until {{ v.expires_at | date: 'mediumDate' }}</span>
                     </div>
                   </td>
-                  <td hlmTd>
+                  <td hlmTd data-label="Access">
                     <div class="grid justify-items-start gap-0.5">
                       <fp-status [value]="v.access?.effective" />
                       <span class="text-muted-foreground">{{ v.access?.source ? sources[v.access.source] : '' }}</span>
                     </div>
                   </td>
-                  <td hlmTd class="tabular-nums max-md:hidden">{{ v.expires_at | date }}</td>
+                  <td hlmTd data-label="Expires" class="tabular-nums">{{ v.expires_at | date }}</td>
                   <td hlmTd class="pe-3">
                     <div class="flex flex-wrap justify-end gap-2">
-                      @if (v.capabilities?.manage_access) {
+                      @if (v.capabilities.manage_access) {
                         <button hlmBtn variant="outline" size="sm" (click)="protecting.set(v.number)">
                           Edit access
                         </button>
                       }
-                      @if (v.capabilities?.delete) {
+                      @if (v.capabilities.delete) {
                         <button hlmBtn variant="destructive" size="sm" (click)="deletePreview(v.number)">Delete</button>
                       }
                     </div>

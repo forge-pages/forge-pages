@@ -16,7 +16,12 @@ export function passwordLengthError(password: string) {
     : '';
 }
 // Server codes for a rejected password, attached to the password field of the editor that sent one.
-const passwordCodes = ['password_too_short', 'password_too_long', 'invalid_password', 'password_required'];
+const passwordCodes: Wire['ErrorCode'][] = [
+  'password_too_short',
+  'password_too_long',
+  'invalid_password',
+  'password_required',
+];
 export function passwordFields(...editors: (Access | undefined)[]) {
   const manual = editors.filter((e) => e?.setsPassword() && !e.model().generate) as Access[];
   return Object.fromEntries(passwordCodes.map((code) => [code, manual.map((e) => e.fields.password)]));
