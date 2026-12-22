@@ -16,6 +16,7 @@ type keyMap struct {
 
 	enter, browse, refresh, filter key.Binding
 	nextTab, prevTab, tabN, back   key.Binding
+	prevPage, nextPage             key.Binding
 	help, quit, forceQuit          key.Binding
 }
 
@@ -37,6 +38,8 @@ var keys = keyMap{
 	nextTab:   key.NewBinding(key.WithKeys("tab", "right", "l"), key.WithHelp("tab →/l", "next tab")),
 	prevTab:   key.NewBinding(key.WithKeys("shift+tab", "left", "h"), key.WithHelp("⇧tab ←/h", "previous tab")),
 	tabN:      key.NewBinding(key.WithKeys("1", "2", "3", "4", "5", "6", "7", "8", "9"), key.WithHelp("1-9", "go to tab")),
+	prevPage:  key.NewBinding(key.WithKeys("["), key.WithHelp("[", "previous page")),
+	nextPage:  key.NewBinding(key.WithKeys("]"), key.WithHelp("]", "next page")),
 	back:      key.NewBinding(key.WithKeys("esc", "backspace"), key.WithHelp("esc", "back")),
 	help:      key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 	quit:      key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
@@ -49,7 +52,7 @@ func (k keyMap) global() []key.Binding {
 		k.table.LineUp, k.table.LineDown, k.table.PageUp, k.table.PageDown,
 		k.nextTab, k.prevTab, k.tabN, k.enter,
 		k.back, k.filter, k.browse, k.refresh,
-		key.NewBinding(key.WithKeys("[", "]"), key.WithHelp("[ ]", "previous / next page")), k.quit, k.forceQuit,
+		k.prevPage, k.nextPage, k.quit, k.forceQuit,
 	}
 }
 
@@ -78,7 +81,7 @@ func helpText(actions []action) string {
 		lines = append(lines, "", sTitle.Render("On this screen"), "")
 		lines = append(lines, helpColumns(bs, 3, 27)...)
 	}
-	return strings.Join(append(lines, "", sDim.Render("esc to close")), "\n")
+	return strings.Join(lines, "\n")
 }
 
 // freeKeys are a global binding's keys that none of the actions use.

@@ -17,6 +17,7 @@ const maxPageSize = 100
 type ListOptions struct {
 	Page, Size, Total                             int
 	Search, Sort, Order, Forge, Namespace, Access string
+	Hostname                                      string // one certificate, by its exact name
 	Eligible                                      bool
 	Failures                                      []string
 }
@@ -37,7 +38,7 @@ func collect[T any](ctx context.Context, c *Client, request *http.Request, build
 	}
 	u := request.URL
 	q := u.Query()
-	for k, v := range map[string]string{"q": opts.Search, "sort": opts.Sort, "order": opts.Order, "forge": opts.Forge, "namespace": opts.Namespace, "access": opts.Access} {
+	for k, v := range map[string]string{"q": opts.Search, "sort": opts.Sort, "order": opts.Order, "forge": opts.Forge, "namespace": opts.Namespace, "access": opts.Access, "hostname": opts.Hostname} {
 		if v != "" {
 			q.Set(k, v)
 		}

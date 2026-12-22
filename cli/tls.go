@@ -29,7 +29,7 @@ func tlsCmd(g *Globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			g.emit(inv.Certificates, func(w io.Writer) { printTLS(w, inv) })
+			g.emit(inv, func(w io.Writer) { printTLS(w, inv) })
 			return nil
 		},
 	}

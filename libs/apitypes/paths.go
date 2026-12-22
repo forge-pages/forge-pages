@@ -12,7 +12,6 @@ const (
 	ForgesPath      = "/api/v1/forges"      // GET: []Forge
 	LoginStartPath  = "/api/v1/auth/device" // POST LoginStartRequest: LoginStart
 	LoginPollPath   = "/api/v1/auth/poll"   // POST LoginPollRequest: LoginPoll
-	LogoutPath      = "/api/v1/auth/logout" // POST: 204
 	MePath          = "/api/v1/me"          // GET: Me
 	DeploymentsPath = "/api/v1/deployments" // POST multipart (meta: DeployRequest, archive): DeployResult
 	// ProjectsPath is the project collection endpoint. GET: Page[Project]; POST ProjectCreateRequest:

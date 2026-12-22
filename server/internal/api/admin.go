@@ -175,7 +175,7 @@ func (a *API) enableNamespace(r *request) (any, error) {
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	res, err := a.Namespaces.EnableAs(r.ctx(), *p.Account, body.Namespace, body.Identity)
+	res, err := a.Namespaces.Enable(r.ctx(), *p.Account, body.Namespace, body.Identity)
 	if err != nil {
 		return nil, err
 	}

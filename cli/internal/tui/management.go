@@ -1,8 +1,12 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"net/http"
+	"path"
+	"slices"
 	"strings"
 
 	"github.com/forge-pages/forge-pages/cli/internal/api"
@@ -14,7 +18,7 @@ import (
 
 func (m *model) sessionsScreen() *screen {
 	return &screen{
-		title: "Sessions", columns: []col{{title: "CLIENT", width: 22, flex: true}, {title: "CREATED", width: 16}, {title: "LAST USED", width: 16}, {title: "EXPIRES", width: 16}},
+		title: "Sessions", columns: []col{{title: "CLIENT", width: 22, flex: true}, {title: "CREATED", width: 16, drop: 2}, {title: "LAST USED", width: 16}, {title: "EXPIRES", width: 16, drop: 1}},
 		load: func(ctx context.Context) ([]row, error) {
 			ss, err := m.api().Sessions(ctx)
 			var rows []row
@@ -60,7 +64,7 @@ func (m *model) impactScreen(u apitypes.User) *screen {
 
 func (m *model) repositoriesScreen() *screen {
 	return &screen{
-		title: "Repositories", columns: []col{{title: "REPOSITORY", width: 24, flex: true}, {title: "NAMESPACE", width: 20, flex: true}, {title: "REGISTRATION", width: 22}},
+		title: "Repositories", columns: []col{{title: "REPOSITORY", width: 24, flex: true}, {title: "NAMESPACE", width: 20, flex: true, drop: 1}, {title: "REGISTRATION", width: 22}},
 		empty: "No repositories found on your linked identities. Use n to register a repository manually.",
 		load: func(ctx context.Context) ([]row, error) {
 			items, err := m.api().Repositories(ctx)
@@ -72,7 +76,10 @@ func (m *model) repositoriesScreen() *screen {
 		},
 		actions: []action{m.registerAction(), {
 			key: "f", help: "filter by forge",
-			input: func(row) (string, string) { return "Forge or full namespace (empty for all)", "" },
+			input: func(row) (string, string) {
+				now := m.current().filters
+				return "Forge or full namespace (empty for all)", cmp.Or(now.Namespace, now.Forge)
+			},
 			run: func(_ context.Context, _ row, value string) (result, error) {
 				opts := &api.ListOptions{}
 				if strings.Contains(value, "/") {
@@ -110,100 +117,188 @@ func (m *model) repositoriesScreen() *screen {
 	}
 }
 
+const repositoryPrompt = "Repository (host/owner/repo)"
+
 func (m *model) registerAction() action {
 	return action{
 		key: "n", help: "register project", input: func(r row) (string, string) {
 			repo, _ := payload[wire.Repository](r)
-			return "Repository (host/owner/repo)", repo.Repo
+			return repositoryPrompt, repo.Repo
 		},
 		run: func(ctx context.Context, _ row, repo string) (result, error) {
-			info, _ := m.api().ServerInfo(ctx)
-			forges, _ := m.api().Forges(ctx)
-			host, _, _ := strings.Cut(repo, "/")
-			var kind string
-			for _, f := range forges {
-				if f.Host == host {
-					kind = f.Type
-					break
-				}
-			}
-			req := apitypes.ProjectCreateRequest{Repo: repo}
-			return promptStep("Project name (empty for server default)", "", func(name string) (result, error) {
-				req.Name = name
-				return promptStep("Production branch", "main", func(branch string) (result, error) {
-					req.ProductionBranch = branch
-					return chooseAccess("production", apitypes.AccessInherit, func(_ context.Context, prod apitypes.AccessUpdate) (result, error) {
-						req.ProductionAccess = &prod
-						return chooseAccess("previews", apitypes.AccessInherit, func(_ context.Context, pre apitypes.AccessUpdate) (result, error) {
-							req.PreviewAccess = &pre
-							return m.confirmRegistration(req, info.BaseDomain, kind)
-						})
-					})
-				})
-			})
+			r := &registration{m: m, branch: "main", production: apitypes.AccessInherit, previews: apitypes.AccessInherit}
+			return r.setRepo(ctx, repo)
 		},
 	}
 }
 
-func promptStep(label, initial string, next func(string) (result, error)) (result, error) {
-	return result{prompt: &action{input: func(row) (string, string) { return label, initial }, run: func(_ context.Context, _ row, input string) (result, error) { return next(input) }}}, nil
+// registration holds what was entered for a new project, so that a refusal asks again with it.
+type registration struct {
+	m                               *model
+	repo, name, branch              string
+	production, previews            string // access modes, to start from
+	productionAccess, previewAccess apitypes.AccessUpdate
 }
 
-func (m *model) confirmRegistration(req apitypes.ProjectCreateRequest, domain, kind string) (result, error) {
+func (r *registration) askRepo(problem string) (result, error) {
+	return promptStep(withProblem(problem, repositoryPrompt), r.repo, r.setRepo)
+}
+
+func (r *registration) setRepo(_ context.Context, repo string) (result, error) {
+	r.repo = strings.TrimSuffix(strings.Trim(strings.TrimPrefix(repo, "https://"), "/"), ".git")
+	if parts := strings.Split(r.repo, "/"); len(parts) < 3 || slices.Contains(parts, "") {
+		return r.askRepo("Enter it as <forge host>/<owner>/<repo>, e.g. github.com/acme/docs.")
+	}
+	return r.askName("", func() (result, error) { return r.askBranch("", r.askProduction) })
+}
+
+func (r *registration) askName(problem string, next func() (result, error)) (result, error) {
+	return promptStep(withProblem(problem, "Project name (empty for server default)"), r.name, func(_ context.Context, name string) (result, error) {
+		r.name = name
+		return next()
+	})
+}
+
+func (r *registration) askBranch(problem string, next func() (result, error)) (result, error) {
+	return promptStep(withProblem(problem, "Production branch"), r.branch, func(_ context.Context, branch string) (result, error) {
+		r.branch = cmp.Or(branch, "main")
+		return next()
+	})
+}
+
+func (r *registration) askProduction() (result, error) {
+	return chooseAccess("production", r.production, r.m.info.DefaultAccess.Production, func(_ context.Context, u apitypes.AccessUpdate) (result, error) {
+		r.production, r.productionAccess = u.Mode, u
+		return r.askPreviews()
+	})
+}
+
+func (r *registration) askPreviews() (result, error) {
+	return chooseAccess("previews", r.previews, r.m.info.DefaultAccess.Previews, func(_ context.Context, u apitypes.AccessUpdate) (result, error) {
+		r.previews, r.previewAccess = u.Mode, u
+		return r.confirm("")
+	})
+}
+
+func (r *registration) confirm(problem string) (result, error) {
 	return result{prompt: &action{
 		confirm: func(row, string) string {
-			name := req.Name
-			if name == "" {
-				parts := strings.Split(req.Repo, "/")
-				name = parts[len(parts)-1]
+			site := cmp.Or(r.name, path.Base(r.repo))
+			if domain := r.m.info.BaseDomain; domain != "" {
+				site += "." + domain
 			}
-			if domain != "" {
-				name += "." + domain
-			}
-			return fmt.Sprintf("Register %s on %s?\nProposed site %s\nProduction %s, previews %s.", req.Repo, req.ProductionBranch, name, req.ProductionAccess.Mode, req.PreviewAccess.Mode)
-		},
-		run: func(ctx context.Context, _ row, _ string) (result, error) {
-			v, err := m.api().CreateProject(ctx, req)
-			if e, ok := apierr.As(err); ok && e.Code == "name_taken" {
-				parts := strings.Split(req.Repo, "/")
-				suggestion := ""
-				if len(parts) >= 3 {
-					suggestion = parts[len(parts)-1] + "-" + parts[len(parts)-2]
+			mode := func(mode, inherited string) string {
+				if mode == apitypes.AccessInherit {
+					return inherited + " (server default)"
 				}
-				return promptStep("Name taken. Choose another project name", suggestion, func(value string) (result, error) { req.Name = value; return m.confirmRegistration(req, domain, kind) })
+				return mode
 			}
-			if err != nil {
-				return result{}, err
-			}
-			res := result{status: "Registered " + v.Name + ". Deploy from CI to activate " + v.URL, revealTitle: "Save these passwords now"}
-			if v.ProductionPassword != "" {
-				res.reveal = "Production: " + v.ProductionPassword
-			}
-			if v.PreviewPassword != "" {
-				res.reveal += "\nPreviews: " + v.PreviewPassword
-			}
-			if res.reveal == "" {
-				res.revealTitle, res.guide = "Set up CI", true
-			} else {
-				res.reveal += "\n\n"
-			}
-			res.reveal += registrationGuide(kind, m.api().Server())
-			return res, nil
+			return withProblem(problem, fmt.Sprintf("Register %s on %s?\nProposed site %s\nProduction %s, previews %s.", r.repo, r.branch, site,
+				mode(r.production, r.m.info.DefaultAccess.Production), mode(r.previews, r.m.info.DefaultAccess.Previews)))
 		},
+		run: func(ctx context.Context, _ row, _ string) (result, error) { return r.create(ctx) },
 	}}, nil
 }
 
-func registrationGuide(kind, server string) string {
-	var snippet string
+// create registers the project. A refusal goes back to the field it is about.
+func (r *registration) create(ctx context.Context) (result, error) {
+	v, err := r.m.api().CreateProject(ctx, apitypes.ProjectCreateRequest{
+		Repo: r.repo, Name: r.name, ProductionBranch: r.branch, ProductionAccess: &r.productionAccess, PreviewAccess: &r.previewAccess,
+	})
+	again := func() (result, error) { return r.confirm("") }
+	if e, ok := apierr.As(err); ok && e.Status < http.StatusInternalServerError {
+		switch e.Code {
+		case "name_taken":
+			if parts := strings.Split(r.repo, "/"); r.name == "" {
+				r.name = parts[len(parts)-1] + "-" + parts[len(parts)-2]
+			}
+			return r.askName(errText(err), again)
+		case "invalid_name":
+			return r.askName(errText(err), again)
+		case "invalid_branch":
+			return r.askBranch(errText(err), again)
+		}
+		return r.askRepo(errText(err))
+	}
+	if err != nil {
+		return r.confirm(errText(err))
+	}
+	forges, _ := r.m.api().Forges(ctx) // optional: without it the guide is the generic one
+	var kind string
+	for _, f := range forges {
+		if strings.HasPrefix(r.repo, f.Host+"/") {
+			kind = f.Type
+		}
+	}
+	res := result{status: "Registered " + v.Name + ". Deploy from CI to activate " + v.URL, revealTitle: "Save these passwords now"}
+	var passwords []string
+	if v.ProductionPassword != "" {
+		passwords = append(passwords, "Production: "+v.ProductionPassword)
+	}
+	if v.PreviewPassword != "" {
+		passwords = append(passwords, "Previews: "+v.PreviewPassword)
+	}
+	if len(passwords) == 0 {
+		res.revealTitle, res.guide = "Set up CI", true
+	} else {
+		passwords = append(passwords, "", "")
+	}
+	res.reveal = strings.Join(passwords, "\n") + registrationGuide(kind, r.m.api().Server())
+	return res, nil
+}
+
+// promptStep asks for one value and continues with it.
+func promptStep(label, initial string, next func(context.Context, string) (result, error)) (result, error) {
+	return result{prompt: &action{
+		input: func(row) (string, string) { return label, initial },
+		run:   func(ctx context.Context, _ row, input string) (result, error) { return next(ctx, input) },
+	}}, nil
+}
+
+// withProblem puts why a question is asked again above it.
+func withProblem(problem, question string) string {
+	if problem == "" {
+		return question
+	}
+	return sErr.Render(problem) + "\n\n" + question
+}
+
+// deploySnippet is the deploy step to start from; docs/guides/ci.md has complete workflows. The dashboard
+// shows the same ones (web/projects/management/src/features/ci-snippets.ts).
+func deploySnippet(kind, server string) string {
 	switch kind {
 	case "github":
-		snippet = "GitHub Actions (grant id-token: write)\n- uses: forge-pages/action@v0\n  with:\n    server: " + server + "\n    dir: dist"
-	case "forgejo", "gitea":
-		snippet = "Mirror the deploy action and store a project token in CI.\n- uses: https://forge.example/org/forge-pages-action@v0\n  with:\n    server: " + server + "\n    dir: dist\n    token: ${{ secrets.FORGE_PAGES_TOKEN }}"
+		return `permissions:
+  id-token: write
+  contents: read
+steps:
+  # Check out and build first
+  - uses: forge-pages/action@v0
+    with:
+      server: ` + server + `
+      dir: dist`
 	case "gitlab":
-		snippet = "GitLab CI (adjust the component path)\ninclude:\n  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.5.0\n    inputs:\n      server: " + server + "\n      dir: dist\n      build_job: build"
+		return `include:
+  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.5.0
+    inputs:
+      server: ` + server + `
+      dir: dist
+      build_job: build`
+	case "forgejo", "gitea":
+		return `# Mirror the deploy action to your forge and store a project token as a secret
+- uses: https://forge.example/org/forge-pages-action@v0
+  with:
+    server: ` + server + `
+    dir: dist
+    token: ${{ secrets.FORGE_PAGES_TOKEN }}`
 	default:
-		snippet = "Store FORGE_PAGES_TOKEN in CI secrets.\nexport FORGE_PAGES_SERVER=" + server + "\nforge-pages deploy ./dist --production"
+		return `# Store a project token as the secret FORGE_PAGES_TOKEN
+export FORGE_PAGES_SERVER=` + server + `
+forge-pages deploy ./dist --production`
 	}
-	return snippet + "\n\nFor a single-page app, add `spa: true` to forge-pages.yml.\nComplete workflows are in docs/guides/ci.md."
+}
+
+func registrationGuide(kind, server string) string {
+	return "Deploy from CI:\n\n" + deploySnippet(kind, server) +
+		"\n\nFor a single-page app, add `spa: true` to forge-pages.yml.\nComplete workflows are in docs/guides/ci.md."
 }

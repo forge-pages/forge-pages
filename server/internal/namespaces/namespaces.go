@@ -94,12 +94,8 @@ type EnableResult struct {
 
 // Enable enables an org/group (or the caller's own user namespace) after a live forge check, or
 // joins it when it's enabled already. Every one of the caller's identities on the forge that is an
-// owner/admin of it becomes a member (ADR-0009).
-func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (EnableResult, error) {
-	return s.EnableAs(ctx, acc, ref, "")
-}
-
-func (s *Service) EnableAs(ctx context.Context, acc db.Account, ref, identity string) (EnableResult, error) {
+// owner/admin of it becomes a member (ADR-0009), or only identity (<host>/<username>) when given.
+func (s *Service) Enable(ctx context.Context, acc db.Account, ref, identity string) (EnableResult, error) {
 	host, path, err := ParseRef(ref)
 	if err != nil {
 		return EnableResult{}, err

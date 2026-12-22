@@ -41,7 +41,11 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	m := newModel(ctx, opts, me)
+	info, err := opts.Client.ServerInfo(ctx)
+	if err != nil {
+		return err
+	}
+	m := newModel(ctx, opts, me, info)
 	_, err = tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx)).Run()
 	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
 		return nil //nolint:nilerr // interrupted by a signal: a normal way to leave
@@ -275,6 +279,7 @@ type model struct {
 	ctx    context.Context
 	opts   Options
 	me     apitypes.Me
+	info   apitypes.ServerInfo
 	stack  []*group
 	width  int
 	height int
@@ -284,7 +289,8 @@ type model struct {
 	busy      int
 	spinner   spinner.Model
 
-	dialog dialog // shown over the current screen, and gets the keys; nil: none
+	dialog dialog // shown over the current screen, and gets the keys; nil: none. See open.
+	scroll int    // the first line shown of a dialog that doesn't fit
 
 	filtering   bool
 	filterInput textinput.Model
@@ -311,8 +317,8 @@ type doneMsg struct {
 	waited bool // the result of a wait step
 }
 
-func newModel(ctx context.Context, opts Options, me apitypes.Me) *model {
-	m := &model{ctx: ctx, opts: opts, me: me, width: 100, height: 30}
+func newModel(ctx context.Context, opts Options, me apitypes.Me, info apitypes.ServerInfo) *model {
+	m := &model{ctx: ctx, opts: opts, me: me, info: info, width: 100, height: 30}
 	m.spinner = spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(lipgloss.NewStyle().Foreground(colAccent)))
 	m.filterInput = textinput.New()
 	m.filterInput.Prompt = "/"
@@ -378,7 +384,7 @@ func (m *model) bodyHeight() int {
 	if m.filterLine(m.current()) != "" {
 		h--
 	}
-	return h
+	return max(h, 1)
 }
 
 func (m *model) resize() {
@@ -418,6 +424,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.generation != st.generation {
 			return m, nil
 		}
+		turned := msg.page != st.page
 		if msg.err == nil {
 			st.failures = msg.failures
 			st.serverFilter = msg.search
@@ -434,6 +441,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			st.rows = msg.rows
 			st.applyFilter()
 			st.reselect(sel.key)
+			if turned {
+				st.table.GotoTop()
+			}
 			st.layout(st.width, st.height) // column widths follow the content
 		}
 		return m, nil
@@ -462,8 +472,10 @@ func (m *model) done(msg doneMsg) tea.Cmd {
 		}
 	}
 	if msg.err != nil {
+		// It may have been refused because the screen is out of date, or have failed halfway.
 		m.setStatus(errText(msg.err), true)
-		return nil
+		m.invalidate()
+		return m.show()
 	}
 	if w := msg.res.wait; w != nil {
 		return m.startWait(msg.st, w)
@@ -478,18 +490,64 @@ func (m *model) done(msg doneMsg) tea.Cmd {
 	}
 	m.setStatus(msg.res.status, false)
 	if msg.res.reveal != "" {
-		m.dialog = &revealDialog{title: msg.res.revealTitle, body: msg.res.reveal, guide: msg.res.guide}
+		m.open(&revealDialog{title: msg.res.revealTitle, body: msg.res.reveal, guide: msg.res.guide})
 	}
+	m.invalidate()
+	if msg.res.pop {
+		m.leave(msg.st)
+	}
+	return m.show()
+}
+
+// invalidate has every screen load again when it is shown: an action changes more than its own, e.g.
+// a registration also changes the project list.
+func (m *model) invalidate() {
 	for _, g := range m.stack {
 		for _, s := range g.screens {
-			s.stale = s.loaded || s.loading // e.g. a registration also changes the project list
+			s.stale = s.loaded || s.loading
 		}
 	}
-	if msg.res.pop && len(m.stack) > 1 {
-		m.stack = m.stack[:len(m.stack)-1]
-		return m.load(m.current())
+}
+
+// leave closes the view that holds a screen, and those opened from it, unless it was already left.
+func (m *model) leave(st *screenState) {
+	if i := slices.IndexFunc(m.stack, func(g *group) bool { return slices.Contains(g.screens, st) }); i > 0 {
+		m.stack = m.stack[:i]
 	}
-	return m.load(msg.st)
+}
+
+// open shows a dialog.
+func (m *model) open(d dialog) {
+	m.dialog, m.scroll = d, 0
+}
+
+// scrollDialog moves through a dialog that doesn't fit. View keeps the position in range.
+func (m *model) scrollDialog(k tea.KeyMsg) bool {
+	if _, choosing := m.dialog.(*choiceDialog); choosing {
+		return false // its cursor does
+	}
+	switch k.Type {
+	case tea.KeyUp:
+		m.scroll--
+	case tea.KeyDown:
+		m.scroll++
+	case tea.KeyPgUp:
+		m.scroll -= m.bodyHeight() / 2
+	case tea.KeyPgDown:
+		m.scroll += m.bodyHeight() / 2
+	default:
+		return false
+	}
+	return true
+}
+
+// idle reports whether nothing is running. Only one action runs at a time: its result may open the
+// next dialog or show a secret, which must not land on top of something else.
+func (m *model) idle() bool {
+	if m.busy > 0 {
+		m.setStatus("Still working. Wait for it to finish.", false)
+	}
+	return m.busy == 0
 }
 
 func (m *model) key(k tea.KeyMsg) tea.Cmd {
@@ -506,6 +564,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return tea.Batch(cmds...)
 	}
 	if m.dialog != nil {
+		if m.scrollDialog(k) {
+			return nil
+		}
 		return m.dialog.update(m, k)
 	}
 	if m.filtering {
@@ -514,12 +575,22 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 
 	st, g := m.current(), m.group()
 	switch {
-	case k.String() == "[" && st.page > 1 && !st.loading:
-		return m.loadPage(st, st.page-1)
-	case k.String() == "]" && st.page*pageSize < st.total && !st.loading:
-		return m.loadPage(st, st.page+1)
+	case key.Matches(k, keys.prevPage):
+		if st.page > 1 && !st.loading {
+			return m.loadPage(st, st.page-1)
+		}
+		return nil
+	case key.Matches(k, keys.nextPage):
+		if st.page*pageSize < st.total && !st.loading {
+			return m.loadPage(st, st.page+1)
+		}
+		return nil
 	case key.Matches(k, keys.quit):
 		if len(m.stack) == 1 {
+			if m.busy > 0 {
+				m.setStatus("Still working. ctrl+c quits anyway.", false)
+				return nil
+			}
 			return tea.Quit
 		}
 		m.stack = m.stack[:len(m.stack)-1]
@@ -550,12 +621,17 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		m.setStatus("", false)
 		return m.load(st)
 	case key.Matches(k, keys.filter):
+		if !m.idle() {
+			return nil
+		}
 		m.filtering = true
 		m.filterInput.SetValue(st.filter)
 		m.resize()
 		return m.filterInput.Focus()
 	case key.Matches(k, keys.help):
-		m.dialog = helpDialog{}
+		if m.idle() {
+			m.open(helpDialog{})
+		}
 		return nil
 	case key.Matches(k, keys.enter):
 		if r, ok := st.selected(); ok && st.def.enter != nil {
@@ -573,6 +649,9 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	}
 	for _, a := range st.def.actions {
 		if key.Matches(k, a.binding()) {
+			if !m.idle() {
+				return nil
+			}
 			return m.trigger(st, a)
 		}
 	}
@@ -633,7 +712,7 @@ func (m *model) trigger(st *screenState, a action) tea.Cmd {
 			p.input = strings.Join(c.initial, ",")
 			return m.proceed(p)
 		}
-		m.dialog = newChoiceDialog(p, c)
+		m.open(newChoiceDialog(p, c))
 		return nil
 	}
 	if a.input != nil {
@@ -647,7 +726,7 @@ func (m *model) trigger(st *screenState, a action) tea.Cmd {
 			d.input.EchoMode = textinput.EchoPassword
 			d.input.EchoCharacter = '•'
 		}
-		m.dialog = d
+		m.open(d)
 		return d.input.Focus()
 	}
 	return m.proceed(p)
@@ -656,7 +735,7 @@ func (m *model) trigger(st *screenState, a action) tea.Cmd {
 func (m *model) proceed(p *pending) tea.Cmd {
 	if p.act.confirm != nil {
 		if text := p.act.confirm(p.row, p.input); text != "" {
-			m.dialog = &confirmDialog{p: p, text: text}
+			m.open(&confirmDialog{p: p, text: text})
 			return nil
 		}
 	}
@@ -676,7 +755,7 @@ func (m *model) run(p *pending) tea.Cmd {
 // startWait shows a wait step's dialog and runs it until it returns or is cancelled.
 func (m *model) startWait(st *screenState, w *wait) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
-	m.dialog = &waitDialog{title: w.title, text: w.text, cancel: cancel}
+	m.open(&waitDialog{title: w.title, text: w.text, cancel: cancel})
 	m.busy++
 	m.setStatus("Waiting…", false)
 	return func() tea.Msg {
@@ -836,7 +915,7 @@ func (m *model) tabsView() string {
 
 func (m *model) bodyView(st *screenState) string {
 	if st.err == nil && len(st.shown) > 0 {
-		return st.table.View()
+		return lipgloss.NewStyle().MaxWidth(m.width).Render(st.table.View())
 	}
 	return lipgloss.NewStyle().Width(m.width).Render(m.messageView(st))
 }
@@ -856,14 +935,38 @@ func (m *model) messageView(st *screenState) string {
 	return sDim.Render(cmp.Or(st.def.empty, "Nothing here yet."))
 }
 
-// box centers a dialog's content in the body.
-func (m *model) box(content string) string {
-	box := sDialog.Width(min(70, max(m.width-4, 20)))
-	if tall := box.Render(content); lipgloss.Height(tall) <= m.bodyHeight() {
-		return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, tall)
+// dialogWidth is the width of a dialog's text.
+func (m *model) dialogWidth() int { return max(min(70, m.width-4)-4, 4) }
+
+// wrapLines breaks text into the lines a dialog shows it on.
+func wrapLines(text string, width int) []string {
+	return strings.Split(lipgloss.NewStyle().Width(width).Render(text), "\n")
+}
+
+// box centers a dialog in the body. When it doesn't fit, its body scrolls and the foot stays.
+func (m *model) box(f frame) string {
+	width := m.dialogWidth()
+	body, foot := wrapLines(f.body, width), wrapLines(f.foot, width)
+	padding := 1
+	room := func() int { return m.bodyHeight() - 2 - 2*padding - 1 - len(foot) } // border, padding and a blank line
+	if len(body) > room() {
+		padding = 0
 	}
-	box = box.Padding(0, 2) // makes room on small terminals
-	return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, box.Render(content))
+	if visible := max(room()-1, 1); len(body) > room() {
+		if f.line > 0 { // keep the cursor in sight
+			m.scroll = min(max(m.scroll, f.line-visible+1), f.line)
+		} else if f.line == 0 {
+			m.scroll = 0
+		}
+		m.scroll = min(max(m.scroll, 0), len(body)-visible)
+		more := sDim.Render(format.Truncate(fmt.Sprintf("↑/↓ %d–%d of %d lines", m.scroll+1, m.scroll+visible, len(body)), width))
+		body = append(slices.Clone(body[m.scroll:m.scroll+visible]), more)
+	} else {
+		m.scroll = 0
+	}
+	content := strings.Join(slices.Concat(body, []string{""}, foot), "\n")
+	box := sDialog.Padding(padding, 2).Width(width + 4).Render(content)
+	return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, box)
 }
 
 // keysView is the footer: the keys that do something on the current screen. Those that don't fit are

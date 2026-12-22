@@ -81,6 +81,45 @@ func previewArg() argPick {
 	}
 }
 
+// deploymentArg picks a retained deployment of the project in prev[0].
+func deploymentArg() argPick {
+	return argPick{
+		Name: "deployment",
+		Hint: "List deployments with: git pages deployment list <project>",
+		Choices: func(cmd *cobra.Command, c *api.Client, prev []string) ([]Choice, error) {
+			ds, err := c.Deployments(cmd.Context(), prev[0])
+			var out []Choice
+			for _, d := range ds {
+				out = append(out, Choice{
+					Value: strconv.FormatInt(d.ID, 10),
+					Label: fmt.Sprintf("%s  %s  %s  %s", d.Environment, d.Status, cmp.Or(format.ShortSHA(d.CommitSHA), "-"), format.Date(d.CreatedAt)),
+				})
+			}
+			return out, err
+		},
+	}
+}
+
+// sessionArg picks one of your sessions.
+func sessionArg() argPick {
+	return argPick{
+		Name: "session",
+		Hint: "List sessions with: git pages session list",
+		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
+			ss, err := c.Sessions(cmd.Context())
+			var out []Choice
+			for _, s := range ss {
+				label := s.Client + ", last used " + format.Date(s.LastUsedAt)
+				if s.Current {
+					label += " (this session)"
+				}
+				out = append(out, Choice{Value: s.Id, Label: label})
+			}
+			return out, err
+		},
+	}
+}
+
 // tokenArg picks a project token id of the project in prev[0].
 func tokenArg() argPick {
 	return argPick{

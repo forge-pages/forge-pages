@@ -253,8 +253,8 @@ func TestCLITLS(t *testing.T) {
 		t.Fatalf("tls status: %v\n%s", err, out)
 	}
 	out, _, err = e.runCLI(admin, "tls", "status", "--json")
-	var inv []apitypes.TLSStatus
-	if err != nil || json.Unmarshal([]byte(out), &inv) != nil || len(inv) != 3 || !inv[0].NextAttempt.Equal(next) {
+	var inv apitypes.TLSInventory
+	if err != nil || json.Unmarshal([]byte(out), &inv) != nil || len(inv.Certificates) != 3 || !inv.Certificates[0].NextAttempt.Equal(next) {
 		t.Fatalf("tls status --json: %v\n%s", err, out)
 	}
 

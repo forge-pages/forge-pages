@@ -13,7 +13,6 @@ import (
 	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/cli/internal/login"
-	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
@@ -24,7 +23,10 @@ func (m *model) isAdmin() bool { return m.me.Account.Role == apitypes.RoleAdmin 
 func (m *model) rootGroup() *group {
 	screens := []*screen{m.projectsScreen(), m.namespacesScreen()}
 	if m.isAdmin() {
-		screens = append(screens, m.invitesScreen(), m.usersScreen(), m.tlsScreen())
+		screens = append(screens, m.invitesScreen(), m.usersScreen())
+		if m.info.ManagedTLS {
+			screens = append(screens, m.tlsScreen())
+		}
 	}
 	screens = append(screens, m.accountScreen(), m.sessionsScreen(), m.repositoriesScreen())
 	return newGroup("forge-pages", screens...)
@@ -270,6 +272,15 @@ func (m *model) previewsScreen(name string) *screen {
 		}
 		return changeAccess(t)
 	}
+	const byNumber = "Pull/merge request number (it doesn't need to be deployed yet):"
+	var changeNumber func(ctx context.Context, input string) (result, error)
+	changeNumber = func(ctx context.Context, input string) (result, error) {
+		n, err := parsePreview(input)
+		if err != nil {
+			return promptStep(withProblem(errText(err), byNumber), input, changeNumber)
+		}
+		return changePreview(ctx, n)
+	}
 	return &screen{
 		title: "Previews",
 		columns: []col{
@@ -300,16 +311,8 @@ func (m *model) previewsScreen(name string) *screen {
 			},
 			{
 				key: "A", help: "access by PR number",
-				input: func(row) (string, string) {
-					return "Pull/merge request number (it doesn't need to be deployed yet):", ""
-				},
-				run: func(ctx context.Context, _ row, input string) (result, error) {
-					n, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(input), "pr-"), 10, 64)
-					if err != nil || n <= 0 {
-						return result{}, apierr.New("invalid_preview", "%q is not a pull/merge request number", input)
-					}
-					return changePreview(ctx, n)
-				},
+				input: func(row) (string, string) { return byNumber, "" },
+				run:   func(ctx context.Context, _ row, input string) (result, error) { return changeNumber(ctx, input) },
 			},
 			{
 				key: "d", help: "delete preview", needRow: true,
@@ -336,7 +339,6 @@ func effective(a *apitypes.EnvironmentAccess) string {
 
 func (m *model) tokensScreen(name string) *screen {
 	create := func(ctx context.Context, req apitypes.TokenCreateRequest) (result, error) {
-		req.Expires = api.DefaultTokenExpiry
 		t, err := m.api().CreateToken(ctx, name, req)
 		if err != nil {
 			return result{}, err
@@ -445,7 +447,7 @@ func (m *model) domainScreen(name string) *screen {
 // domain in the row's data.
 func (m *model) domainActions(name string) []action {
 	as := []action{{
-		key: "c", help: "check DNS now",
+		key: "c", help: "check DNS now", needRow: true,
 		run: func(ctx context.Context, r row, _ string) (result, error) {
 			d, _ := payload[apitypes.Domain](r)
 			st, err := m.api().RecheckDomain(ctx, name, d.Domain)
@@ -583,8 +585,8 @@ func (m *model) tlsScreen() *screen {
 		columns: []col{
 			{title: "HOSTNAME", width: 24, flex: true},
 			{title: "STATE", width: 13},
-			{title: "EXPIRES", width: 16},
-			{title: "NEXT ATTEMPT", width: 16, drop: 1},
+			{title: "EXPIRES", width: 16, drop: 1},
+			{title: "NEXT ATTEMPT", width: 16, drop: 2},
 			{title: "PROBLEM", width: 10, flex: true},
 		},
 		empty: "This server manages no certificates.",
@@ -617,18 +619,16 @@ func (m *model) certificateScreen(hostname string) *screen {
 		columns: detailColumns(),
 		empty:   "The server no longer needs a certificate for " + hostname + ".",
 		load: func(ctx context.Context) ([]row, error) {
-			inv, err := m.api().TLS(api.WithListOptions(ctx, &api.ListOptions{Search: hostname}))
-			for _, s := range inv.Certificates {
-				if s.Hostname == hostname {
-					kv := [][2]string{{"Hostname", s.Hostname}}
-					if s.Project != "" {
-						kv = append(kv, [2]string{"Project", s.Project})
-					}
-					kv = append(kv, tlsFields(s)...)
-					return fieldRows(wrapFields(kv), certificateURL(s), s), nil
-				}
+			inv, err := m.api().TLS(api.WithListOptions(ctx, &api.ListOptions{Hostname: hostname}))
+			if err != nil || len(inv.Certificates) == 0 {
+				return nil, err
 			}
-			return nil, err
+			s := inv.Certificates[0]
+			kv := [][2]string{{"Hostname", s.Hostname}}
+			if s.Project != "" {
+				kv = append(kv, [2]string{"Project", s.Project})
+			}
+			return fieldRows(wrapFields(append(kv, tlsFields(s)...)), certificateURL(s), s), nil
 		},
 		actions: []action{m.retryCertificate()},
 	}
@@ -653,10 +653,10 @@ func (m *model) namespacesScreen() *screen {
 		title: "Namespaces",
 		columns: []col{
 			{title: "NAMESPACE", width: 22, flex: true},
-			{title: "KIND", width: 5},
+			{title: "KIND", width: 5, drop: 2},
 			{title: "MEMBERS", width: 12},
-			{title: "ENABLED BY", width: 12, flex: true},
-			{title: "ENABLED", width: 16},
+			{title: "ENABLED BY", width: 12, flex: true, drop: 1},
+			{title: "ENABLED", width: 16, drop: 3},
 		},
 		empty:  "No enabled namespaces. Personal namespaces are enabled at login; press n to enable an org.",
 		forges: true,
@@ -782,9 +782,9 @@ func (m *model) membersScreen(ns string) *screen {
 		title: "Members",
 		columns: []col{
 			{title: "IDENTITY", width: 20, flex: true},
-			{title: "ACCOUNT", width: 14, flex: true},
+			{title: "ACCOUNT", width: 14, flex: true, drop: 1},
 			{title: "STATUS", width: 18},
-			{title: "JOINED", width: 16},
+			{title: "JOINED", width: 16, drop: 2},
 		},
 		empty: "No members: nobody here vouches for " + ns + " until an owner joins it (n on the Namespaces tab).",
 		load: func(ctx context.Context) ([]row, error) {
@@ -880,6 +880,8 @@ func (m *model) invitesScreen() *screen {
 
 func (m *model) usersScreen() *screen {
 	user := func(r row) apitypes.User { u, _ := payload[apitypes.User](r); return u }
+	// Names can repeat, so questions about an account carry its id.
+	account := func(r row) string { return fmt.Sprintf("%s (account %d)", user(r).Name, user(r).ID) }
 	setRole := func(role string) func(context.Context, row, string) (result, error) {
 		return func(ctx context.Context, r row, _ string) (result, error) {
 			u := user(r)
@@ -896,7 +898,7 @@ func (m *model) usersScreen() *screen {
 			{title: "NAME", width: 16},
 			{title: "ROLE", width: 7},
 			{title: "IDENTITIES", width: 20, flex: true},
-			{title: "PERSONAL NAMESPACES", width: 20, flex: true},
+			{title: "PERSONAL NAMESPACES", width: 20, flex: true, drop: 1},
 		},
 		load: func(ctx context.Context) ([]row, error) {
 			us, err := m.api().Users(ctx)
@@ -910,21 +912,23 @@ func (m *model) usersScreen() *screen {
 		},
 		actions: []action{
 			{
-				key: "x", help: "revoke sessions", needRow: true, confirm: func(r row, _ string) string { return "Revoke all sessions for " + user(r).Name + "?" }, run: func(ctx context.Context, r row, _ string) (result, error) {
+				key: "x", help: "revoke sessions", needRow: true, confirm: func(r row, _ string) string {
+					return "Revoke all sessions of " + account(r) + "?\nThey have to log in again everywhere."
+				}, run: func(ctx context.Context, r row, _ string) (result, error) {
 					return result{status: "Sessions revoked."}, m.api().RevokeAll(ctx, user(r).ID)
 				},
 			},
 			{
 				key: "p", help: "promote to admin", needRow: true, run: setRole(apitypes.RoleAdmin),
-				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a server admin?", user(r).Name) },
+				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a server admin?", account(r)) },
 			},
 			{
 				key: "m", help: "demote to member", needRow: true, run: setRole(apitypes.RoleMember),
-				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a regular member?", user(r).Name) },
+				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a regular member?", account(r)) },
 			},
 			{
 				key: "e", help: "rename", needRow: true,
-				input: func(r row) (string, string) { return "New name for " + user(r).Name, user(r).Name },
+				input: func(r row) (string, string) { return "New name for " + account(r), user(r).Name },
 				run: func(ctx context.Context, r row, name string) (result, error) {
 					u := user(r)
 					acc, err := m.api().PatchUser(ctx, u.ID, apitypes.UserPatch{Name: &name})
@@ -942,7 +946,7 @@ func (m *model) usersScreen() *screen {
 					if err != nil {
 						return result{}, err
 					}
-					question := fmt.Sprintf("Remove %s (account %d)?\nAll their sessions end. %s", u.Name, u.ID, format.Impact(impact))
+					question := fmt.Sprintf("Remove %s?\nAll their sessions end. %s", account(r), format.Impact(impact))
 					return result{prompt: &action{
 						input: func(row) (string, string) { return typedPrompt(question, u.Name), "" },
 						run: func(ctx context.Context, _ row, typed string) (result, error) {
@@ -967,7 +971,7 @@ func (m *model) accountScreen() *screen {
 	identity := func(r row) apitypes.Identity { i, _ := payload[apitypes.Identity](r); return i }
 	return &screen{
 		title:   "Account",
-		columns: []col{{title: "FORGE", width: 16, flex: true}, {title: "USERNAME", width: 16, flex: true}, {title: "USER ID", width: 10}, {title: "TOKEN", width: 24, flex: true}},
+		columns: []col{{title: "FORGE", width: 16, flex: true}, {title: "USERNAME", width: 16, flex: true}, {title: "USER ID", width: 10, drop: 1}, {title: "TOKEN", width: 24, flex: true}},
 		empty:   "No linked forge identities. Press n to link one.",
 		forges:  true,
 		load: func(ctx context.Context) ([]row, error) {
@@ -1003,7 +1007,7 @@ func (m *model) accountScreen() *screen {
 			{
 				key: "d", help: "unlink", needRow: true,
 				confirm: func(r row, _ string) string {
-					return fmt.Sprintf("Unlink %s from your account?\nYou can no longer log in with it, and it no longer counts for your permissions.", r.key)
+					return fmt.Sprintf("Unlink %s from your account?\nYou can no longer log in with it, and it no longer counts for your permissions. It leaves its namespaces: its personal one is disabled, and others may be left without members.", r.key)
 				},
 				run: func(ctx context.Context, r row, _ string) (result, error) {
 					if _, err := m.api().UnlinkIdentity(ctx, identity(r).ID); err != nil {

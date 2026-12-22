@@ -28,7 +28,8 @@ steps:
     dir: dist
     token: \${{ secrets.FORGE_PAGES_TOKEN }}`;
     default:
-      return `# Store a project token as FORGE_PAGES_TOKEN
-git pages deploy ./dist --server ${server}`;
+      return `# Store a project token as the secret FORGE_PAGES_TOKEN
+export FORGE_PAGES_SERVER=${server}
+forge-pages deploy ./dist --production`;
   }
 }

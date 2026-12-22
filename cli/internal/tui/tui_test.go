@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -40,9 +43,6 @@ func (f *fakeClient) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	resp, ok := f.responses[k]
-	if !ok && req.URL.Path == "/api/v1/tls" && req.URL.Query().Has("q") {
-		resp, ok = f.responses["GET /api/v1/tls"]
-	}
 	f.mu.Unlock()
 	if !ok {
 		resp = apierr.NotFound("not_found", "no fake response for %s", k)
@@ -143,7 +143,10 @@ func newHarness(t *testing.T, role string) *harness {
 	opts := Options{Client: api.New("https://pages.test", api.WithToken("session"), api.WithTransport(c)), Poll: func(int) time.Duration { return 0 }}
 	var me apitypes.Me
 	me.Account.Name, me.Account.Role = "alice", role
-	h := &harness{t: t, m: newModel(context.Background(), opts, me), c: c}
+	var info apitypes.ServerInfo
+	info.BaseDomain, info.ManagedTLS = "pages.test", true
+	info.DefaultAccess.Production, info.DefaultAccess.Previews = "public", "private"
+	h := &harness{t: t, m: newModel(context.Background(), opts, me, info), c: c}
 	h.m.width, h.m.height = 120, 30
 	h.exec(h.m.load(h.m.current()))
 	return h
@@ -186,6 +189,8 @@ func (h *harness) press(keys ...string) tea.Msg {
 			msg = tea.KeyMsg{Type: tea.KeyEsc}
 		case "down":
 			msg = tea.KeyMsg{Type: tea.KeyDown}
+		case "up":
+			msg = tea.KeyMsg{Type: tea.KeyUp}
 		case "tab":
 			msg = tea.KeyMsg{Type: tea.KeyTab}
 		default:
@@ -297,7 +302,15 @@ func TestAdminTabs(t *testing.T) {
 	}
 	h.press("n")
 	h.wantView("--invite inv-secret", "join in a browser", "https://pages.test/login#invite=inv-secret")
+	// Closing a secret takes two keys, so one meant for something else can't lose it.
 	h.press("esc")
+	h.wantView("--invite inv-secret", "Saved it?")
+	h.press("x")
+	h.wantView("--invite inv-secret", "enter to close")
+	h.press("esc", "y")
+	if h.m.dialog != nil {
+		t.Fatalf("dialog %T after saving", h.m.dialog)
+	}
 
 	// Rename a user: the input starts with the current name.
 	h.press("4")
@@ -508,17 +521,19 @@ func TestProjectActions(t *testing.T) {
 	h.press("enter")
 	h.input("").SetValue("pr-4")
 	h.press("enter")
+	h.input("365d").SetValue("90d")
+	h.press("enter")
 	h.input("").SetValue("ci")
 	h.press("enter")
 	h.wantView("fp_secret_value", "shown only once")
 	b := h.c.body("POST /api/v1/projects/docs-acme/tokens")
-	if b["description"] != "ci" || b["expires"] != "365d" || b["preview"] != float64(4) || b["allow_production"] != nil {
+	if b["description"] != "ci" || b["expires"] != "90d" || b["preview"] != float64(4) || b["allow_production"] != nil {
 		t.Fatalf("token body %+v", b)
 	}
 	if scopes, _ := b["scopes"].([]any); len(scopes) != 2 || scopes[0] != "preview:read" || scopes[1] != "preview:deploy" {
 		t.Fatalf("token scopes %+v", b["scopes"])
 	}
-	h.press("enter")
+	h.press("enter", "y")
 
 	// Errors land in the status line; the domain tab has no fake response.
 	h.press("5")
@@ -615,6 +630,7 @@ func TestTLSTab(t *testing.T) {
 	}
 
 	// Details show the whole error.
+	h.c.responses["GET /api/v1/tls?hostname=%2A.docs-acme.pages.test&page_size=100"] = tlsInventory()
 	h.press("enter")
 	h.wantView("Certificate", "Hostname", "Project", "docs-acme", "Next attempt", "TLS error", "The DNS provider rejected", "enable it and retry")
 	h.press("esc")
@@ -688,7 +704,7 @@ func TestDomainsTabTLS(t *testing.T) {
 	// An unverified domain has no certificate to retry.
 	calls := len(h.c.calls)
 	h.press("j", "j", "r")
-	if len(h.c.calls) != calls {
+	if slices.Contains(h.c.calls[calls:], "POST /api/v1/tls/retry") {
 		t.Fatalf("calls %v", h.c.calls[calls:])
 	}
 	h.wantView("docs.dev gets a certificate once its DNS is verified")
@@ -767,6 +783,8 @@ func TestTokenScopes(t *testing.T) {
 	h.press("n")
 	h.toggle("production:deploy")
 	h.press("enter")
+	h.input("365d")
+	h.press("enter")
 	h.input("").SetValue("release")
 	h.press("enter")
 	h.wantView("Create a token that can deploy production?")
@@ -775,7 +793,7 @@ func TestTokenScopes(t *testing.T) {
 	if b := h.c.body("POST /api/v1/projects/docs-acme/tokens"); b["preview"] != nil || len(b["scopes"].([]any)) != 2 {
 		t.Fatalf("token body %+v", b)
 	}
-	h.press("enter")
+	h.press("enter", "y")
 
 	// Without a scope there's nothing to continue with.
 	delete(h.c.bodies, "POST /api/v1/projects/docs-acme/tokens")
@@ -794,7 +812,21 @@ func TestTokenScopes(t *testing.T) {
 		if h.c.body("POST /api/v1/projects/docs-acme/tokens") != nil {
 			t.Fatalf("PR %s reached the server", pr)
 		}
+		h.input(pr) // asks again with what was typed
+		h.press("esc")
 	}
+
+	// An expiry the server refuses is asked for again; the rest is kept.
+	h.c.responses["POST /api/v1/projects/docs-acme/tokens"] = apierr.BadRequest("invalid_expiry", "expires must be a duration like 90d")
+	h.press("n", "enter", "enter")
+	h.input("365d").SetValue("soon")
+	h.press("enter")
+	h.input("").SetValue("ci")
+	h.press("enter")
+	h.wantView("expires must be a duration like 90d")
+	h.input("soon").SetValue("30d")
+	h.press("enter")
+	h.input("ci")
 }
 
 func TestAccess(t *testing.T) {
@@ -866,7 +898,14 @@ func TestAccess(t *testing.T) {
 	if b := h.c.body("PUT /api/v1/projects/docs-acme/access/production"); b["mode"] != "password" || b["generate_password"] != true {
 		t.Fatalf("production body %+v", b)
 	}
-	h.press("enter")
+	h.press("enter", "y")
+
+	// Inherit names what it resolves to, and warns when that is public.
+	h.press("a")
+	h.wantView("Follows the default, now public")
+	h.choose("private", "inherit")
+	h.wantView("private → inherit public", "this publishes the built site")
+	h.press("n")
 
 	// Previews show their access; a sets the selected one's password, asked twice.
 	h.press("3")
@@ -884,22 +923,29 @@ func TestAccess(t *testing.T) {
 		t.Fatalf("the password is shown:\n%s", v)
 	}
 
-	// A mismatch changes nothing.
+	// A password that is too short or doesn't match is asked for again, and nothing changes.
 	delete(h.c.bodies, "PUT /api/v1/projects/docs-acme/previews/4/access")
 	h.press("a")
 	h.choose("inherit", "password")
+	h.input("").SetValue("short")
+	h.press("enter")
+	h.wantView("at least 8 characters", "Password for pr-4 of docs-acme")
 	h.input("").SetValue("correct horse")
 	h.press("enter")
 	h.input("").SetValue("correct house")
 	h.press("enter")
-	h.wantView("the passwords don't match")
+	h.wantView("The passwords don't match.", "Password for pr-4 of docs-acme")
+	h.press("esc")
 	if h.c.body("PUT /api/v1/projects/docs-acme/previews/4/access") != nil {
 		t.Fatal("a mismatched password was sent")
 	}
 
 	// A: any PR number, also before its first deploy.
 	h.press("A")
-	h.input("").SetValue("9")
+	h.input("").SetValue("x9")
+	h.press("enter")
+	h.wantView("is not a pull/merge request number")
+	h.input("x9").SetValue("9")
 	h.press("enter")
 	h.choose("inherit", "public")
 	h.press("y")
@@ -949,11 +995,14 @@ func TestSessionControlsAndRegistration(t *testing.T) {
 	if !h.c.called("DELETE /api/v1/me/sessions?except_current=true") {
 		t.Fatal("did not revoke other sessions")
 	}
-	h.c.responses["GET /api/v1/server"] = map[string]any{"base_domain": "pages.test"}
 	h.c.responses["GET /api/v1/repositories"] = []map[string]any{{"repo": "fakeforge/acme/site", "eligible": true}}
 	h.c.responses["POST /api/v1/projects"] = apierr.Conflict("name_taken", "name unavailable")
 	h.press("8", "n")
 	h.input("fakeforge/acme/site")
+	h.input("fakeforge/acme/site").SetValue("site")
+	h.press("enter")
+	h.wantView("Enter it as <forge host>/<owner>/<repo>")
+	h.input("site").SetValue("https://fakeforge/acme/site.git")
 	h.press("enter", "enter", "enter")
 	h.choose("inherit", "password")
 	h.press("enter")
@@ -961,7 +1010,26 @@ func TestSessionControlsAndRegistration(t *testing.T) {
 	h.press("enter")
 	h.wantView("site.pages.test")
 	h.press("y")
+	h.wantView("name unavailable")
 	h.input("site-acme")
+	// Any other refusal starts over with everything that was entered.
+	h.c.responses["POST /api/v1/projects"] = apierr.Forbidden("namespace_not_enabled", "fakeforge/acme isn't enabled")
+	h.press("enter", "y")
+	h.wantView("fakeforge/acme isn't enabled")
+	h.input("fakeforge/acme/site")
+	h.press("enter")
+	h.input("site-acme")
+	h.press("enter")
+	h.input("main").SetValue("bad..branch")
+	h.press("enter")
+	h.choose("password", "password")
+	h.press("enter")
+	h.choose("password", "password")
+	h.press("enter")
+	h.c.responses["POST /api/v1/projects"] = apierr.BadRequest("invalid_branch", "not a valid branch name")
+	h.press("y")
+	h.wantView("not a valid branch name")
+	h.input("bad..branch").SetValue("main")
 	h.c.responses["POST /api/v1/projects"] = map[string]any{"name": "site-acme", "production_password": "one", "preview_password": "two"}
 	h.press("enter")
 	h.wantView("site-acme.pages.test")
@@ -1012,6 +1080,23 @@ func TestNarrowTerminal(t *testing.T) {
 	h.wantView("4 Users", "enter open", "…", "? help", "q quit")
 	h.press("1", "enter")
 	h.wantView("forge-pages › docs-acme", "5 Domains", "esc back")
+
+	// Narrower ones drop columns instead of breaking lines.
+	h.press("esc")
+	h.m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	for i, s := range h.m.group().screens {
+		h.exec(h.m.activate(h.m.group(), i))
+		width := 0
+		for _, c := range s.table.Columns() {
+			if c.Width > 0 {
+				width += c.Width + 2
+			}
+		}
+		if width > 60 {
+			t.Errorf("%s is %d wide on 60 columns", s.def.title, width)
+		}
+		h.wantView("? help")
+	}
 }
 
 // A search without matches says so instead of claiming that nothing exists.
@@ -1055,5 +1140,123 @@ func TestDialogsFit(t *testing.T) {
 	for _, kind := range []string{"github", "gitlab", "forgejo", ""} {
 		h.m.dialog = &revealDialog{title: "Save these passwords now", body: "Production: one\nPreviews: two\n\n" + registrationGuide(kind, "https://pages.test")}
 		h.wantView("Production: one", "enter to close")
+	}
+}
+
+// Only one action runs at a time, and its result finds the screen as it was: nothing opens on top of a
+// secret, and q doesn't quit before it is shown.
+func TestOneActionAtATime(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.press("3")
+	h.c.responses["POST /api/v1/invites"] = map[string]any{"id": 9, "code": "inv-secret", "role": "member", "expires_at": "2026-01-08T00:00:00Z"}
+	_, running := h.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+	for _, k := range []string{"n", "?", "/"} {
+		h.press(k)
+		h.wantView("Still working")
+		if h.m.dialog != nil || h.m.filtering {
+			t.Fatalf("%s did something while an action runs", k)
+		}
+	}
+	if msg := h.press("q"); msg != nil {
+		t.Fatalf("q while an action runs: %T", msg)
+	}
+	h.exec(running)
+	h.wantView("inv-secret")
+	if n := len(slices.DeleteFunc(slices.Clone(h.c.calls), func(c string) bool { return c != "POST /api/v1/invites" })); n != 1 {
+		t.Fatalf("created %d invites", n)
+	}
+}
+
+// After an action fails the list loads again: it may be out of date, or the action failed halfway.
+func TestFailedActionRefreshes(t *testing.T) {
+	h := newHarness(t, "member")
+	h.press("enter", "3")
+	h.wantView("pr-4")
+	h.c.responses["DELETE /api/v1/projects/docs-acme/previews/4"] = apierr.NotFound("preview_not_found", "no such preview")
+	h.c.responses["GET /api/v1/projects/docs-acme/previews"] = []map[string]any{}
+	h.press("d", "y")
+	h.wantView("no such preview", "No previews.")
+}
+
+// Another page starts at its first row.
+func TestPageTurnStartsAtTheTop(t *testing.T) {
+	h := newHarness(t, "member")
+	page := func(n int) apitypes.Page[apitypes.Project] {
+		p := apitypes.Page[apitypes.Project]{Page: n, PageSize: 25, Total: 50}
+		for i := range 25 {
+			p.Items = append(p.Items, apitypes.Project{Name: fmt.Sprintf("p%d-%02d", n, i)})
+		}
+		return p
+	}
+	h.c.responses["GET /api/v1/projects"], h.c.responses["GET /api/v1/projects?page=2"] = page(1), page(2)
+	h.press("r", "down", "down", "]")
+	if r, _ := h.m.current().selected(); r.key != "p2-00" {
+		t.Fatalf("page 2 starts on %s", r.key)
+	}
+}
+
+func TestTLSTabNeedsManagedCertificates(t *testing.T) {
+	m := newModel(context.Background(), Options{}, apitypes.Me{Account: apitypes.Account{Role: apitypes.RoleAdmin}}, apitypes.ServerInfo{})
+	for _, s := range m.group().screens {
+		if s.def.title == "TLS" {
+			t.Fatal("shows a TLS tab without managed certificates")
+		}
+	}
+}
+
+// A dialog that doesn't fit scrolls; its input stays in sight.
+func TestTallDialogs(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.m.Update(tea.WindowSizeMsg{Width: 60, Height: 16})
+	impact := make([]map[string]any, 60)
+	for i := range impact {
+		impact[i] = map[string]any{"kind": "project", "name": fmt.Sprintf("project-%02d", i), "action": "delete"}
+	}
+	h.c.responses["GET /api/v1/namespace-impact?namespace=fakeforge%2Facme&page_size=100"] = apitypes.Page[map[string]any]{Page: 1, PageSize: 100, Total: 60, Items: impact}
+	h.press("2", "D")
+	h.wantView("Disable fakeforge/acme", "↑/↓ 1–", "enter to continue")
+	for range 40 {
+		h.press("down")
+		h.m.View()
+	}
+	h.wantView("Type fakeforge/acme", "enter to continue")
+	for range 3 {
+		h.press("up")
+	}
+	h.wantView("project-59", "enter to continue")
+	h.input("").SetValue("fakeforge/acme")
+	h.press("enter")
+	h.wantView("Disabled fakeforge/acme and deleted")
+
+	// The choice under the cursor stays in sight.
+	h.m.Update(tea.WindowSizeMsg{Width: 60, Height: 12})
+	h.m.open(newChoiceDialog(&pending{}, choices{prompt: "Pick", options: []option{{value: "one"}, {value: "two"}, {value: "three"}, {value: "four"}, {value: "five"}}}))
+	h.press("down", "down", "down", "down")
+	h.wantView("› five")
+	h.press("down")
+	h.wantView("› one")
+	h.press("esc")
+
+	// No size panics.
+	for _, size := range []tea.WindowSizeMsg{{Width: 1, Height: 1}, {Width: 10, Height: 4}, {Width: 30, Height: 8}, {Width: 200, Height: 6}} {
+		h.m.Update(size)
+		h.m.View()
+		h.press("?")
+		h.m.View()
+		h.press("esc")
+	}
+}
+
+// The dashboard and the terminal UI suggest the same deploy steps.
+func TestSnippetsMatchDashboard(t *testing.T) {
+	b, err := os.ReadFile("../../../web/projects/management/src/features/ci-snippets.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := strings.NewReplacer("${server}", "https://pages.test", `\${{`, "${{").Replace(string(b))
+	for _, kind := range []string{"github", "gitlab", "forgejo", ""} {
+		if s := deploySnippet(kind, "https://pages.test"); !strings.Contains(web, "`"+s+"`") {
+			t.Errorf("%q differs from the dashboard:\n%s", kind, s)
+		}
 	}
 }

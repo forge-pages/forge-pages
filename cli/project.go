@@ -131,8 +131,12 @@ func deploymentCmd(g *Globals) *cobra.Command {
 		},
 	}, projectArg(nil), (*api.Client).Deployments)))
 	cmd.AddCommand(&cobra.Command{
-		Use: "show <project> <deployment-id>", Short: "Show one deployment", Args: cobra.ExactArgs(2),
+		Use: "show <project> <deployment-id>", Short: "Show one deployment", Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			args, err := g.resolveArgs(cmd, args, projectArg(nil), deploymentArg())
+			if err != nil {
+				return err
+			}
 			id, err := intArg(args[1], "deployment id")
 			if err != nil {
 				return err

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -78,5 +79,57 @@ func TestDeploymentShowAndAccountRemoval(t *testing.T) {
 	_, stderr, err := f.run(runOpts{stdin: "y\n"}, "user", "remove", "2")
 	if err != nil || !strings.Contains(stderr, "Remove bob? Revokes 1 project token(s) they created. Disables personal namespace(s) fakeforge/bob.") {
 		t.Fatalf("remove: %v\n%s", err, stderr)
+	}
+}
+
+// Commands without a response body still say what they did, and with --json print an object.
+func TestRevokingSessions(t *testing.T) {
+	f := newFakeAPI(t, map[string]any{
+		"DELETE /api/v1/me/sessions/abc":  nil,
+		"DELETE /api/v1/me/sessions":      nil,
+		"DELETE /api/v1/users/2/sessions": nil,
+	})
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"session", "revoke", "abc"}, "Revoked session abc."},
+		{[]string{"session", "revoke-others", "--yes"}, "Revoked every session except this one."},
+		{[]string{"user", "revoke-sessions", "2", "--yes"}, "Revoked every session of account 2."},
+	} {
+		out, _, err := f.run(runOpts{}, tc.args...)
+		if err != nil || strings.TrimSpace(out) != tc.want {
+			t.Errorf("%v: %v\n%s", tc.args, err, out)
+		}
+		out, _, err = f.run(runOpts{}, append(tc.args, "--json")...)
+		if err != nil || strings.TrimSpace(out) != "{}" {
+			t.Errorf("%v --json: %v\n%s", tc.args, err, out)
+		}
+	}
+}
+
+func TestMissingArguments(t *testing.T) {
+	f := newFakeAPI(t, nil)
+	for _, args := range [][]string{
+		{"session", "revoke"},
+		{"user", "revoke-sessions"},
+		{"deployment", "show"},
+		{"deployment", "show", "docs"},
+	} {
+		if _, _, err := f.run(runOpts{}, args...); errCode(err) != "missing_argument" {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
+
+// --json keeps the shape it had before lists were paged.
+func TestTLSStatusJSON(t *testing.T) {
+	f := newFakeAPI(t, map[string]any{"GET /api/v1/tls": onePage(map[string]any{"hostname": "docs.pages.test", "state": "ready"})})
+	out, _, err := f.run(runOpts{}, "tls", "status", "--json")
+	var inv struct {
+		Certificates []struct{ Hostname string }
+	}
+	if err != nil || json.Unmarshal([]byte(out), &inv) != nil || len(inv.Certificates) != 1 || inv.Certificates[0].Hostname != "docs.pages.test" {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }

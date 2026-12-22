@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/cli/internal/tokenscope"
 	"github.com/forge-pages/forge-pages/libs/apierr"
@@ -24,7 +25,7 @@ type accessStep func(ctx context.Context, u apitypes.AccessUpdate) (result, erro
 type accessTarget struct {
 	name        string // "Production of docs"
 	current     apitypes.EnvironmentAccess
-	inherited   string // effective mode after choosing inherit; empty when it isn't known
+	inherited   string // effective mode after choosing inherit
 	overrides   int    // previews that keep their own access
 	repoPrivate bool
 	set         setAccess
@@ -34,7 +35,7 @@ type accessTarget struct {
 func (m *model) productionTarget(ctx context.Context, project string) (accessTarget, error) {
 	a, err := m.api().Access(ctx, project)
 	return accessTarget{
-		name: "Production of " + project, current: a.Production, repoPrivate: a.RepoPrivate != nil && *a.RepoPrivate,
+		name: "Production of " + project, current: a.Production, inherited: m.info.DefaultAccess.Production, repoPrivate: a.RepoPrivate != nil && *a.RepoPrivate,
 		set: func(ctx context.Context, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
 			return m.api().SetProductionAccess(ctx, project, u)
 		},
@@ -45,7 +46,7 @@ func (m *model) productionTarget(ctx context.Context, project string) (accessTar
 func (m *model) previewsTarget(ctx context.Context, project string) (accessTarget, error) {
 	a, err := m.api().Access(ctx, project)
 	return accessTarget{
-		name: "Previews of " + project, current: a.Previews, overrides: a.OverrideCount, repoPrivate: a.RepoPrivate != nil && *a.RepoPrivate,
+		name: "Previews of " + project, current: a.Previews, inherited: m.info.DefaultAccess.Previews, overrides: a.OverrideCount, repoPrivate: a.RepoPrivate != nil && *a.RepoPrivate,
 		set: func(ctx context.Context, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
 			return m.api().SetPreviewDefaultAccess(ctx, project, u)
 		},
@@ -74,7 +75,7 @@ func (m *model) previewTarget(ctx context.Context, project string, n int64) (acc
 // changeAccess is the dialog chain for one environment: mode, password, then a confirmation that
 // says what changes (spec 12.4).
 func changeAccess(t accessTarget) (result, error) {
-	return chooseAccess(t.name, cmp.Or(t.current.Configured, apitypes.AccessInherit), func(_ context.Context, u apitypes.AccessUpdate) (result, error) {
+	return chooseAccess(t.name, cmp.Or(t.current.Configured, apitypes.AccessInherit), t.inherited, func(_ context.Context, u apitypes.AccessUpdate) (result, error) {
 		if u.Mode == cmp.Or(t.current.Configured, apitypes.AccessInherit) && u.Mode != apitypes.AccessPassword {
 			return result{status: "Unchanged."}, nil
 		}
@@ -96,14 +97,10 @@ func (t accessTarget) consequences(mode string) string {
 		lines[2] = "  new password"
 		lines = append(lines, "The current password stops working.")
 	} else {
-		lines = append(lines, accessHint(mode)+".")
+		lines = append(lines, accessHint(mode, t.inherited)+".")
 	}
-	if t.repoPrivate && (mode == apitypes.AccessPublic || mode == apitypes.AccessInherit && t.inherited != apitypes.AccessPrivate) {
-		if mode == apitypes.AccessPublic || t.inherited == apitypes.AccessPublic {
-			lines = append(lines, "⚠ Its repository is private: this publishes the built site.")
-		} else {
-			lines = append(lines, "⚠ Its repository is private: check that the inherited access is, too.")
-		}
+	if t.repoPrivate && (mode == apitypes.AccessPublic || mode == apitypes.AccessInherit && t.inherited == apitypes.AccessPublic) {
+		lines = append(lines, "⚠ Its repository is private: this publishes the built site.")
 	}
 	if t.overrides > 0 {
 		lines = append(lines, fmt.Sprintf("Previews with their own access keep it (%d).", t.overrides))
@@ -127,8 +124,8 @@ func (t accessTarget) apply(ctx context.Context, u apitypes.AccessUpdate) (resul
 	return res, nil
 }
 
-// accessHint says who can view a site with an access mode.
-func accessHint(mode string) string {
+// accessHint says who can view a site with an access mode; inherited is what inherit resolves to.
+func accessHint(mode, inherited string) string {
 	switch mode {
 	case apitypes.AccessPublic:
 		return "Anyone can view it"
@@ -137,18 +134,18 @@ func accessHint(mode string) string {
 	case apitypes.AccessPassword:
 		return "Anyone who knows the password"
 	default:
-		return "Follows the default"
+		return "Follows the default, now " + cmp.Or(inherited, "unknown")
 	}
 }
 
 // chooseAccess asks for a mode, then for password mode the password (empty: the server generates
-// one) and its repetition. target names the environment.
-func chooseAccess(target, configured string, next accessStep) (result, error) {
+// one) and its repetition. target names the environment, inherited what inherit resolves to.
+func chooseAccess(target, configured, inherited string, next accessStep) (result, error) {
 	return result{prompt: &action{
 		choose: func(row) choices {
 			c := choices{prompt: "Access for " + target, initial: []string{configured}}
 			for _, mode := range apitypes.ConfiguredAccessModes {
-				o := option{value: mode, hint: accessHint(mode)}
+				o := option{value: mode, hint: accessHint(mode, inherited)}
 				if mode == apitypes.AccessPassword && configured == mode {
 					o.hint = "Set a new password"
 				}
@@ -158,32 +155,33 @@ func chooseAccess(target, configured string, next accessStep) (result, error) {
 		},
 		run: func(ctx context.Context, _ row, mode string) (result, error) {
 			if mode == apitypes.AccessPassword {
-				return choosePassword(target, next)
+				return choosePassword(target, "", next)
 			}
 			return next(ctx, apitypes.AccessUpdate{Mode: mode})
 		},
 	}}, nil
 }
 
-func choosePassword(target string, next accessStep) (result, error) {
+// choosePassword asks for a password twice. problem is why it asks again.
+func choosePassword(target, problem string, next accessStep) (result, error) {
 	return result{prompt: &action{
 		secret: true,
 		input: func(row) (string, string) {
-			return fmt.Sprintf("Password for %s (at least %d characters).\nLeave it empty to generate a three-word password.", target, apitypes.MinPasswordLength), ""
+			return withProblem(problem, fmt.Sprintf("Password for %s (at least %d characters).\nLeave it empty to generate a three-word password.", target, apitypes.MinPasswordLength)), ""
 		},
 		run: func(ctx context.Context, _ row, password string) (result, error) {
 			if password == "" {
 				return next(ctx, apitypes.AccessUpdate{Mode: apitypes.AccessPassword, GeneratePassword: true})
 			}
 			if e := apitypes.CheckPasswordLength(password); e != nil {
-				return result{}, e
+				return choosePassword(target, errText(e), next)
 			}
 			return result{prompt: &action{
 				secret: true,
 				input:  func(row) (string, string) { return "Repeat the password for " + target + ":", "" },
 				run: func(ctx context.Context, _ row, again string) (result, error) {
 					if again != password {
-						return result{}, apierr.New("password_mismatch", "the passwords don't match; nothing changed")
+						return choosePassword(target, "The passwords don't match.", next)
 					}
 					return next(ctx, apitypes.AccessUpdate{Mode: apitypes.AccessPassword, Password: password})
 				},
@@ -200,7 +198,7 @@ var scopeHints = map[string]string{
 	apitypes.ScopeProductionDeploy: "Deploy production",
 }
 
-// tokenFlow asks for a new token's scopes, its PR binding and description, then creates it.
+// tokenFlow asks for a new token's scopes, its PR binding, expiry and description, then creates it.
 func tokenFlow(create func(ctx context.Context, req apitypes.TokenCreateRequest) (result, error)) action {
 	return action{
 		key: "n", help: "new token",
@@ -216,42 +214,69 @@ func tokenFlow(create func(ctx context.Context, req apitypes.TokenCreateRequest)
 			if err != nil {
 				return result{}, err
 			}
-			production := apitypes.HasProductionScope(scopes)
-			return result{prompt: &action{
-				input: func(row) (string, string) {
-					if production {
-						return "", "" // production scopes can't be bound to one preview
-					}
-					return "Only for pull/merge request number (empty: all previews):", ""
-				},
-				run: func(_ context.Context, _ row, pr string) (result, error) {
-					var preview int64
-					if pr = strings.TrimPrefix(strings.TrimSpace(pr), "pr-"); pr != "" {
-						n, err := strconv.ParseInt(pr, 10, 64)
-						if err != nil {
-							return result{}, apierr.New("invalid_preview", "%q is not a pull/merge request number", pr)
-						}
-						if err := tokenscope.CheckPreview(n, scopes); err != nil {
-							return result{}, err
-						}
-						preview = n
-					}
-					req := apitypes.TokenCreateRequest{Scopes: scopes, Preview: preview}
-					return result{prompt: &action{
-						input: func(row) (string, string) { return "Description (shown in the token list):", "" },
-						confirm: func(row, string) string {
-							if slices.Contains(scopes, apitypes.ScopeProductionDeploy) {
-								return "Create a token that can deploy production?\nAnyone holding it can replace the site."
-							}
-							return ""
-						},
-						run: func(ctx context.Context, _ row, desc string) (result, error) {
-							req.Description = desc
-							return create(ctx, req)
-						},
-					}}, nil
-				},
-			}}, nil
+			f := &tokenForm{req: apitypes.TokenCreateRequest{Scopes: scopes, Expires: api.DefaultTokenExpiry}, create: create}
+			if apitypes.HasProductionScope(scopes) {
+				return f.askExpiry("") // production scopes can't be bound to one preview
+			}
+			return f.askPreview("", "")
 		},
 	}
+}
+
+// tokenForm holds a new token's settings while its dialogs ask for them.
+type tokenForm struct {
+	req    apitypes.TokenCreateRequest
+	create func(ctx context.Context, req apitypes.TokenCreateRequest) (result, error)
+}
+
+func (f *tokenForm) askPreview(problem, typed string) (result, error) {
+	return promptStep(withProblem(problem, "Only for pull/merge request number (empty: all previews):"), typed, func(_ context.Context, pr string) (result, error) {
+		if pr != "" {
+			n, err := parsePreview(pr)
+			if err != nil {
+				return f.askPreview(errText(err), pr)
+			}
+			f.req.Preview = n
+		}
+		return f.askExpiry("")
+	})
+}
+
+func (f *tokenForm) askExpiry(problem string) (result, error) {
+	return promptStep(withProblem(problem, "Expires after (e.g. 90d, or never):"), f.req.Expires, func(_ context.Context, expires string) (result, error) {
+		f.req.Expires = cmp.Or(expires, api.DefaultTokenExpiry)
+		return f.askDescription()
+	})
+}
+
+func (f *tokenForm) askDescription() (result, error) {
+	return result{prompt: &action{
+		input: func(row) (string, string) { return "Description (shown in the token list):", f.req.Description },
+		confirm: func(row, string) string {
+			if slices.Contains(f.req.Scopes, apitypes.ScopeProductionDeploy) {
+				return "Create a token that can deploy production?\nAnyone holding it can replace the site."
+			}
+			return ""
+		},
+		run: func(ctx context.Context, _ row, desc string) (result, error) {
+			f.req.Description = desc
+			res, err := f.create(ctx, f.req)
+			if e, ok := apierr.As(err); ok && e.Code == "invalid_expiry" {
+				return f.askExpiry(errText(err))
+			}
+			return res, err
+		},
+	}}, nil
+}
+
+// parsePreview reads a pull/merge request number as people write it: 42 or pr-42.
+func parsePreview(s string) (int64, error) {
+	n, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(s), "pr-"), 10, 64)
+	if err != nil {
+		return 0, apierr.New("invalid_preview", "%q is not a pull/merge request number", s)
+	}
+	if !apitypes.ValidPreviewNumber(n) {
+		return 0, apierr.New("invalid_preview", "the number must be positive and at most %d", apitypes.MaxPreviewNumber)
+	}
+	return n, nil
 }
