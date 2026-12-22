@@ -7,76 +7,114 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
 import { State } from '../core/state';
 import { List, listing } from '../core/list';
+import { Empty } from '../core/ui';
 @Component({
   selector: 'fp-tokens',
-  imports: [HlmButton, HlmInput, FormField, List, DatePipe, Fields],
+  imports: [HlmButton, HlmInput, FormField, List, DatePipe, Fields, Empty],
   template: `
-    <h2>Project tokens</h2>
     <fp-list [list]="list" [page]="tokens.data()" [error]="tokens.error()">
-      @for (t of tokens.data()?.items; track t.id) {
-        <div class="row">
-          <strong
-            >{{ t.description || 'Token' }} #{{ t.id
-            }}<small
-              >Created {{ t.created_at | date: 'medium' }} ·
-              {{ t.expires_at ? 'Expires ' + (t.expires_at | date: 'medium') : 'Never expires' }}</small
-            ><small>{{
-              t.last_used_at ? 'Last used ' + (t.last_used_at | date: 'medium') : 'Never used'
-            }}</small></strong
-          >
-          <div>
-            {{ t.scopes.join(', ') }}
-            @if (t.preview) {
-              · PR {{ t.preview }}
+      @if (tokens.data()?.items?.length) {
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Token</th>
+              <th scope="col">Scopes</th>
+              <th scope="col">Created</th>
+              <th scope="col">Expires</th>
+              <th scope="col">Last used</th>
+              <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (t of tokens.data()?.items; track t.id) {
+              <tr>
+                <td data-label="Token">
+                  <strong>{{ t.description || 'Token' }}</strong><small>#{{ t.id }}</small>
+                </td>
+                <td data-label="Scopes">
+                  <span class="badges">
+                    @for (scope of t.scopes; track scope) {
+                      <span class="badge">{{ scope }}</span>
+                    }
+                    @if (t.preview) {
+                      <span class="badge">PR {{ t.preview }}</span>
+                    }
+                  </span>
+                </td>
+                <td data-label="Created" class="date">{{ t.created_at | date: 'medium' }}</td>
+                <td data-label="Expires" class="date">
+                  {{ t.expires_at ? (t.expires_at | date: 'medium') : 'Never' }}
+                </td>
+                <td data-label="Last used" class="date">
+                  {{ t.last_used_at ? (t.last_used_at | date: 'medium') : 'Never' }}
+                </td>
+                <td class="actions">
+                  <div class="line">
+                    <button hlmBtn variant="outline" size="sm" (click)="replace(t)">Replace</button>
+                    @if (t.capabilities?.delete) {
+                      <button hlmBtn variant="destructive" size="sm" (click)="revoke(t)">Revoke</button>
+                    }
+                  </div>
+                </td>
+              </tr>
             }
-          </div>
-          <div class="line">
-            <button hlmBtn variant="outline" (click)="replace(t)">Replace</button>
-            @if (t.capabilities?.delete) {
-              <button hlmBtn variant="destructive" (click)="revoke(t)">Revoke</button>
-            }
-          </div>
-        </div>
-      } @empty {
-        <p>No project tokens.</p>
+          </tbody>
+        </table>
+      } @else {
+        <fp-empty icon="lucideKeyRound" title="No project tokens"
+          >Create a token for pipelines that deploy without OIDC, or to read protected sites from automation.</fp-empty
+        >
       }
     </fp-list>
-    <section>
-      <h2>{{ old() ? 'Replace token #' + old() : 'Create token' }}</h2>
-      <p>Preview deploy includes deletion. When replacing, migrate your pipeline before revoking the old token.</p>
-      <label>Description<input hlmInput [formField]="fields.description" /></label>
-      <label
-        >Expiry duration<input
-          hlmInput
-          placeholder="90d or never"
-          [formField]="fields.expires"
-          [fpInvalid]="fields.expires"
-          [fpInvalidId]="ids.expires" /><fp-error [field]="fields.expires" [id]="ids.expires"
-      /></label>
-      <label
-        >Restrict to PR (optional)<input
-          hlmInput
-          inputmode="numeric"
-          [formField]="fields.preview"
-          [fpInvalid]="fields.preview"
-          [fpInvalidId]="ids.preview" /><fp-error [field]="fields.preview" [id]="ids.preview"
-      /></label>
-      @for (group of ['production', 'preview']; track group) {
-        <div class="line">
-          <strong>{{ group }}</strong>
-          @for (grant of ['read', 'deploy']; track grant) {
-            <label class="line"
-              ><input
-                type="checkbox"
-                [checked]="scopes().includes(group + ':' + grant)"
-                [disabled]="group === 'production' && !!model().preview"
-                (change)="toggle(group + ':' + grant)"
-              />{{ grant }}</label
-            >
-          }
-        </div>
-      }
-      <button hlmBtn [disabled]="!allowed().length || fields().invalid()" (click)="create()">Create token</button>
+    <section class="form">
+      <div class="card-head">
+        <h2>{{ old() ? 'Replace token #' + old() : 'Create token' }}</h2>
+      </div>
+      <p class="muted">
+        Preview deploy includes deletion. When replacing, migrate your pipeline before revoking the old token.
+      </p>
+      <label>Description<input hlmInput autocomplete="off" [formField]="fields.description" /></label>
+      <div class="form-row">
+        <label
+          >Expiry duration<input
+            hlmInput
+            placeholder="90d or never…"
+            autocomplete="off"
+            [formField]="fields.expires"
+            [fpInvalid]="fields.expires"
+            [fpInvalidId]="ids.expires" /><fp-error [field]="fields.expires" [id]="ids.expires"
+        /></label>
+        <label
+          >Restrict to PR (optional)<input
+            hlmInput
+            inputmode="numeric"
+            autocomplete="off"
+            [formField]="fields.preview"
+            [fpInvalid]="fields.preview"
+            [fpInvalidId]="ids.preview" /><fp-error [field]="fields.preview" [id]="ids.preview"
+        /></label>
+      </div>
+      <fieldset class="scopes">
+        <legend>Scopes</legend>
+        @for (group of ['production', 'preview']; track group) {
+          <div class="line">
+            <span class="scope-group">{{ group }}</span>
+            @for (grant of ['read', 'deploy']; track grant) {
+              <label class="line"
+                ><input
+                  type="checkbox"
+                  [checked]="scopes().includes(group + ':' + grant)"
+                  [disabled]="group === 'production' && !!model().preview"
+                  (change)="toggle(group + ':' + grant)"
+                />{{ grant }}</label
+              >
+            }
+          </div>
+        }
+      </fieldset>
+      <div class="form-actions">
+        <button hlmBtn [disabled]="!allowed().length || fields().invalid()" (click)="create()">Create token</button>
+      </div>
     </section>
   `,
 })

@@ -1,5 +1,7 @@
 import { Owner } from './owner';
 import { Component, computed, inject, input, signal, viewChild } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { FormField, form, pattern, required, validate } from '@angular/forms/signals';
 import { applyServerErrors, Fields, fieldId } from '../core/forms';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -7,6 +9,7 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
 import { State } from '../core/state';
 import { List, listing } from '../core/list';
+import { Empty } from '../core/ui';
 
 export function passwordLengthError(password: string) {
   return Array.from(password).length < 8 || new TextEncoder().encode(password).length > 256
@@ -33,13 +36,13 @@ export function credentials(s: State, v: Wire['ProjectWriteResult']) {
 
 @Component({
   selector: 'fp-access',
-  imports: [FormField, HlmInput, Fields],
+  imports: [FormField, HlmInput, Fields, DatePipe],
   template: `
     <h3>{{ label() }}</h3>
     @if (current(); as c) {
-      <p>Configured {{ c.configured }} · Effective {{ c.effective }} via {{ c.source }}</p>
+      <p class="muted">Configured {{ c.configured }} · Effective {{ c.effective }} via {{ c.source }}</p>
       @if (c.pending) {
-        <p>Pending until {{ c.pending_expires_at }}</p>
+        <p class="muted">Pending until {{ c.pending_expires_at | date: 'medium' }}</p>
       }
       @for (note of c.warnings; track note) {
         <p class="warning">{{ note }}</p>
@@ -122,7 +125,10 @@ export class Access {
   }
 }
 
-@Component({ imports: [Owner, List, HlmButton, HlmInput, FormField, Access, Fields], templateUrl: 'register.html' })
+@Component({
+  imports: [Owner, List, HlmButton, HlmInput, FormField, Access, Fields, Empty, RouterLink],
+  templateUrl: 'register.html',
+})
 export class Register {
   readonly s = inject(State);
   readonly list = listing('repo', 'forge');
@@ -150,6 +156,11 @@ export class Register {
   readonly prod = viewChild.required<Access>('prod');
   readonly preview = viewChild.required<Access>('preview');
   readonly warning = warning;
+  readonly reasons: Record<string, string> = {
+    admin_required: 'Needs repository admin rights',
+    already_registered: 'Already registered',
+    namespace_disabled: 'Namespace not enabled',
+  };
   select(row: Wire['Repository']) {
     this.model.update((m) => ({
       ...m,

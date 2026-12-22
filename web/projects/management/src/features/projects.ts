@@ -11,13 +11,14 @@ import { Access, credentials, passwordFields, Register, warning } from './access
 import { applyServerErrors, Fields, fieldId } from '../core/forms';
 import { FormField, form, pattern, required } from '@angular/forms/signals';
 import { Tokens } from './tokens';
+import { Empty, short, size, tone } from '../core/ui';
 
 @Component({
-  imports: [RouterLink, HlmButton, DatePipe, List],
+  imports: [RouterLink, HlmButton, DatePipe, List, Empty],
   template: `
-    <div class="line">
+    <div class="page-head">
       <h1>Projects</h1>
-      <a hlmBtn class="push" routerLink="/projects/register/new">Register project</a>
+      <div class="head-actions"><a hlmBtn routerLink="/projects/register/new">Register project</a></div>
     </div>
     <fp-list [list]="list" [page]="projects.data()" [error]="projects.error()">
       <input
@@ -45,38 +46,68 @@ import { Tokens } from './tokens';
         <option>private</option>
         <option>password</option>
       </select>
-      @for (p of projects.data()?.items; track p.name) {
-        <div class="row">
-          <div>
-            <a [routerLink]="['/projects', p.name]">{{ p.name }}</a><small>{{ p.forge }}/{{ p.repo }}</small>
-            @if (!p.namespace_enabled) {
-              <a [routerLink]="'/namespaces/' + p.namespace">⚠ Namespace disabled</a>
+      @if (projects.data()?.items?.length) {
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Project</th>
+              <th scope="col">Production</th>
+              <th scope="col">Access</th>
+              <th scope="col" class="num">Previews</th>
+              <th scope="col">Updated</th>
+              <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of projects.data()?.items; track p.name) {
+              <tr>
+                <td data-label="Project">
+                  <a [routerLink]="['/projects', p.name]">{{ p.name }}</a><small translate="no"
+                    >{{ p.forge }}/{{ p.repo }}</small
+                  >
+                  @if (!p.namespace_enabled) {
+                    <small><a [routerLink]="'/namespaces/' + p.namespace">⚠ Namespace disabled</a></small>
+                  }
+                  @for (note of p.production_access?.warnings; track note) {
+                    <small class="error-text">⚠ {{ note }}</small>
+                  }
+                </td>
+                <td data-label="Production">
+                  @if (p.active_deployment) {
+                    #{{ p.active_deployment }}
+                  } @else {
+                    <span class="muted">No deployment</span>
+                  }
+                </td>
+                <td data-label="Access">
+                  <span class="badge">{{ p.production_access?.effective }}</span>
+                </td>
+                <td data-label="Previews" class="num">{{ p.previews }}</td>
+                <td data-label="Updated" class="date">{{ p.updated_at | date: 'medium' }}</td>
+                <td class="actions">
+                  @if (p.active_deployment) {
+                    <a hlmBtn variant="outline" size="sm" [href]="p.url" target="_blank" rel="noopener noreferrer"
+                      >Open site ↗</a
+                    >
+                  }
+                </td>
+              </tr>
             }
-            @for (note of p.production_access?.warnings; track note) {
-              <small>⚠ {{ note }}</small>
+          </tbody>
+        </table>
+      } @else {
+        <fp-empty icon="lucideFolderGit2" title="No projects yet"
+          >Register a repository you administer to publish its site and pull request previews.
+          <a actions hlmBtn routerLink="/projects/register/new">Register project</a>
+          <ng-container links>
+            <a routerLink="/account/identities">Link an identity</a>
+            <a routerLink="/namespaces">Enable a namespace</a>
+            @if (s.admin()) {
+              <a routerLink="/admin/invites">Invite teammates</a>
+              <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md">Operator guide</a>
             }
-          </div>
-          <div>
-            {{ p.active_deployment ? 'Production #' + p.active_deployment : 'No deployment' }} ·
-            {{ p.production_access?.effective }}
-            <small>{{ p.previews }} previews · {{ p.updated_at | date: 'medium' }}</small>
-          </div>
-          @if (p.active_deployment) {
-            <a [href]="p.url" target="_blank" rel="noopener noreferrer">Open site ↗</a>
-          }
-        </div>
-      } @empty {
-        <section>
-          <h2>No matching projects</h2>
-          <p>
-            Register a repository you administer, <a routerLink="/account/identities">link an identity</a> or
-            <a routerLink="/namespaces">enable a namespace</a>.
-          </p>
-          @if (s.admin()) {
-            <a routerLink="/admin/invites">Invite teammates</a> ·
-            <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md">Operator guide</a>
-          }
-        </section>
+          </ng-container>
+        </fp-empty>
       }
     </fp-list>
   `,
@@ -95,7 +126,7 @@ class Projects {
 }
 
 @Component({
-  imports: [RouterLink, HlmButton, HlmInput, DatePipe, List, Access, Tokens, FormField, Fields],
+  imports: [RouterLink, HlmButton, HlmInput, DatePipe, List, Access, Tokens, FormField, Fields, Empty],
   templateUrl: 'project.html',
 })
 class Project {
@@ -154,6 +185,10 @@ class Project {
     () => this.s.api.get('/api/v1/projects/{p}/previews', { params: { path: this.path(), query: this.pl.query() } }),
     () => this.section === 'previews' || this.section === 'overview',
   );
+  readonly live = computed(() => this.previews.data()?.items.filter((v) => v.url) ?? []);
+  readonly tone = tone;
+  readonly short = short;
+  readonly size = size;
   readonly prod = viewChild<Access>('prod');
   readonly preview = viewChild<Access>('preview');
   readonly pr = viewChild<Access>('pr');
