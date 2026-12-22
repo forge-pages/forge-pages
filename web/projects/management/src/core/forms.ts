@@ -1,6 +1,9 @@
 import { Component, computed, Directive, input } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { submit, type FieldTree } from '@angular/forms/signals';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideTriangleAlert } from '@ng-icons/lucide';
+import { HlmFieldError } from '@spartan-ng/helm/field';
 
 // A text or number form field.
 export type Field = FieldTree<string> | FieldTree<number>;
@@ -50,17 +53,23 @@ export class Invalid {
   readonly shown = computed(() => visibleErrors(this.fpInvalid()));
 }
 
-// Errors sit inside the field's label for layout; aria-hidden keeps them out of the label's accessible name,
-// and the control still announces them as its description through aria-describedby.
+// The field's error text below its control, announced when it appears; the control also points at it
+// through aria-describedby (Invalid).
 @Component({
   selector: 'fp-error',
+  imports: [HlmFieldError, NgIcon],
+  providers: [provideIcons({ lucideTriangleAlert })],
+  host: { class: 'contents' },
   template: `
     @if (shown()) {
-      <span class="field-error" aria-hidden="true" [id]="id()">
-        @for (e of field()().errors(); track $index) {
-          {{ e.message }}
-        }
-      </span>
+      <hlm-field-error forceShow class="flex items-start gap-1.5" [id]="id()">
+        <ng-icon name="lucideTriangleAlert" size="14" class="mt-px shrink-0" aria-hidden="true" />
+        <span>
+          @for (e of field()().errors(); track $index) {
+            {{ e.message }}
+          }
+        </span>
+      </hlm-field-error>
     }
   `,
 })

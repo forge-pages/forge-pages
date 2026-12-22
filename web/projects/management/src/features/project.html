@@ -1,269 +1,310 @@
 @if (project.error()) {
-  <p role="alert">{{ message(project.error()) }}</p>
+  <fp-alert tone="error" role="alert">{{ message(project.error()) }}</fp-alert>
 } @else if (project.data(); as p) {
   <!-- Recreate edit state per project; the route reuses this component across :project. -->
   @for (key of [name()]; track key) {
-    <div class="page-head">
-      <h1>{{ p.name }}</h1>
-      <a class="subtitle" translate="no" [href]="'https://' + p.forge + '/' + p.repo">{{ p.forge }}/{{ p.repo }}</a>
+    <fp-page-header [title]="p.name">
+      <a description translate="no" [href]="'https://' + p.forge + '/' + p.repo">{{ p.forge }}/{{ p.repo }}</a>
       @if (p.active_deployment) {
-        <div class="head-actions">
-          <a hlmBtn variant="outline" [href]="p.url" rel="noopener noreferrer" target="_blank">Open site ↗</a>
-        </div>
+        <a actions hlmBtn variant="outline" [href]="p.url" rel="noopener noreferrer" target="_blank"
+          >Open site<ng-icon name="lucideExternalLink" aria-hidden="true"
+        /></a>
       }
+    </fp-page-header>
+    <div class="group/tabs -mt-2 overflow-x-auto border-b" data-orientation="horizontal">
+      <nav aria-label="Project sections" data-variant="line" [class]="tabList">
+        @for (tab of tabs(); track tab) {
+          <a
+            [class]="tabTrigger"
+            [routerLink]="url(tab)"
+            [attr.data-active]="section === tab ? '' : null"
+            [attr.aria-current]="section === tab ? 'page' : null"
+            >{{ title(tab) }}</a
+          >
+        }
+      </nav>
     </div>
-    <nav class="tabs" aria-label="Project sections">
-      @for (tab of tabs(); track tab) {
-        <a
-          [routerLink]="url(tab)"
-          [class.current]="section === tab"
-          [attr.aria-current]="section === tab ? 'page' : null"
-          >{{ title(tab) }}</a
-        >
-      }
-    </nav>
     @if (!p.namespace_enabled) {
-      <p class="warning">Deployments blocked. <a [routerLink]="'/namespaces/' + p.namespace">Check namespace</a></p>
+      <fp-alert>Deployments blocked. <a [routerLink]="'/namespaces/' + p.namespace">Check namespace</a></fp-alert>
     }
     @for (d of p.domains; track d.domain) {
       @if (!d.verified || d.tls?.last_error) {
-        <p class="warning">
-          <a [routerLink]="url('domains')">Check DNS and TLS for {{ d.domain }}</a>
-        </p>
+        <fp-alert
+          ><a [routerLink]="url('domains')">Check DNS and TLS for {{ d.domain }}</a></fp-alert
+        >
       }
     }
     @switch (section) {
       @case ('overview') {
-        <section>
-          <div class="card-head">
-            <h2>Production</h2>
+        <section hlmCard>
+          <div hlmCardHeader>
+            <h2 hlmCardTitle>Production</h2>
+            <p hlmCardDescription>The live site, its branch and who can read it.</p>
             @if (p.capabilities?.update) {
-              <div class="head-actions">
-                <a hlmBtn variant="outline" size="sm" [routerLink]="url('settings')">Edit settings</a>
+              <div hlmCardAction>
+                <a hlmBtn variant="outline" size="sm" [routerLink]="url('settings')"
+                  ><ng-icon name="lucideSettings" aria-hidden="true" />Edit settings</a
+                >
               </div>
             }
           </div>
-          <dl class="facts">
-            <dt>URL</dt>
-            <dd>
-              @if (p.active_deployment) {
-                <a [href]="p.url" target="_blank" rel="noopener noreferrer"
-                  ><code translate="no">{{ p.url }}</code></a
+          <div hlmCardContent>
+            <dl fpFacts>
+              <dt>URL</dt>
+              <dd>
+                @if (p.active_deployment) {
+                  <a [href]="p.url" target="_blank" rel="noopener noreferrer"
+                    ><code translate="no">{{ p.url }}</code></a
+                  >
+                } @else {
+                  <code class="text-muted-foreground" translate="no">{{ p.url }}</code>
+                }
+              </dd>
+              <dt>Branch</dt>
+              <dd>
+                <code translate="no">{{ p.production_branch }}</code>
+              </dd>
+              <dt>Access</dt>
+              <dd class="flex flex-wrap items-center gap-2">
+                <fp-status [value]="p.production_access?.effective" /><span class="text-muted-foreground"
+                  >via {{ p.production_access?.source }}</span
                 >
-              } @else {
-                <code class="muted" translate="no">{{ p.url }}</code>
-              }
-            </dd>
-            <dt>Branch</dt>
-            <dd>
-              <code translate="no">{{ p.production_branch }}</code>
-            </dd>
-            <dt>Access</dt>
-            <dd>
-              <span class="badge">{{ p.production_access?.effective }}</span><small
-                >via {{ p.production_access?.source }}</small
-              >
-            </dd>
-            <dt>Active deployment</dt>
-            <dd>
-              @if (active.data(); as a) {
-                <a [routerLink]="[url('deployments'), a.id]" [title]="a.commit_sha"
-                  >#{{ a.id }} {{ short(a.commit_sha) }}</a
-                ><small>{{ a.created_at | date: 'medium' }}</small>
-              } @else {
-                <span class="muted">None</span>
-              }
-            </dd>
-          </dl>
+              </dd>
+              <dt>Active deployment</dt>
+              <dd>
+                @if (active.data(); as a) {
+                  <a [routerLink]="[url('deployments'), a.id]" [title]="a.commit_sha"
+                    >#{{ a.id }} {{ short(a.commit_sha) }}</a
+                  >
+                  <span class="text-muted-foreground ms-2">{{ a.created_at | date: 'medium' }}</span>
+                } @else {
+                  <span class="text-muted-foreground">None</span>
+                }
+              </dd>
+            </dl>
+          </div>
         </section>
         @if (!p.active_deployment) {
-          <section>
-            <div class="card-head">
-              <h2>No deployment yet</h2>
-              <div class="head-actions">
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>No deployment yet</h2>
+              <p hlmCardDescription>Publish the first build from CI.</p>
+              <div hlmCardAction>
                 <a
                   hlmBtn
                   variant="outline"
                   size="sm"
                   href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/ci.md"
-                  >CI setup guide</a
-                >
+                  >CI setup guide<ng-icon name="lucideExternalLink" aria-hidden="true"
+                /></a>
               </div>
             </div>
-            <ol class="steps">
-              <li>Build your static files in CI.</li>
-              <li>
-                Identify the project in <code>forge-pages.yml</code> with <code>name: {{ p.name }}</code
-                >.
-              </li>
-              <li>
-                Publish the output directory:
-                <pre>{{ snippet() }}</pre>
-              </li>
-            </ol>
+            <div hlmCardContent>
+              <ol class="grid list-decimal gap-3 ps-5">
+                <li>Build your static files in CI.</li>
+                <li>
+                  Identify the project in <code>forge-pages.yml</code> with <code>name: {{ p.name }}</code
+                  >.
+                </li>
+                <li>
+                  Publish the output directory:
+                  <pre class="bg-muted mt-2 overflow-x-auto p-3 whitespace-pre-wrap">{{ snippet() }}</pre>
+                </li>
+              </ol>
+            </div>
           </section>
         }
-        <section>
-          <div class="card-head">
-            <h2>Recent deployments</h2>
-            <div class="head-actions">
-              <a hlmBtn variant="outline" size="sm" [routerLink]="url('deployments')">View all</a>
+        <section hlmCard>
+          <div hlmCardHeader>
+            <h2 hlmCardTitle>Recent deployments</h2>
+            <p hlmCardDescription>The latest uploads to production and previews.</p>
+            <div hlmCardAction>
+              <a hlmBtn variant="outline" size="sm" [routerLink]="url('deployments')"
+                >View all<ng-icon name="lucideArrowRight" aria-hidden="true"
+              /></a>
             </div>
           </div>
           @if (deployments.data()?.items?.length) {
-            <table class="table">
-              <thead>
-                <tr>
-                  <th scope="col">Deployment</th>
-                  <th scope="col">Environment</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Created</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (d of deployments.data()?.items?.slice(0, 5); track d.id) {
-                  <tr>
-                    <td data-label="Deployment">
-                      <a [routerLink]="[url('deployments'), d.id]" [title]="d.commit_sha"
-                        >#{{ d.id }} {{ short(d.commit_sha) }}</a
-                      >
-                    </td>
-                    <td data-label="Environment">{{ d.environment }}</td>
-                    <td data-label="Status">
-                      <span [class]="tone(d.status)">{{ d.status }}</span>
-                    </td>
-                    <td data-label="Created" class="date">{{ d.created_at | date: 'medium' }}</td>
+            <div hlmTableContainer class="border-t">
+              <table hlmTable>
+                <thead hlmTHead>
+                  <tr hlmTr>
+                    <th hlmTh scope="col" class="ps-4">Deployment</th>
+                    <th hlmTh scope="col">Environment</th>
+                    <th hlmTh scope="col">Status</th>
+                    <th hlmTh scope="col" class="pe-4">Created</th>
                   </tr>
-                }
-              </tbody>
-            </table>
+                </thead>
+                <tbody hlmTBody>
+                  @for (d of deployments.data()?.items?.slice(0, 5); track d.id) {
+                    <tr hlmTr>
+                      <td hlmTd class="ps-4">
+                        <a [routerLink]="[url('deployments'), d.id]" [title]="d.commit_sha"
+                          >#{{ d.id }} {{ short(d.commit_sha) }}</a
+                        >
+                      </td>
+                      <td hlmTd>{{ d.environment }}</td>
+                      <td hlmTd><fp-status [value]="d.status" /></td>
+                      <td hlmTd class="pe-4 tabular-nums">{{ d.created_at | date: 'medium' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           } @else if (deployments.isSuccess()) {
-            <fp-empty icon="lucideRocket" title="No deployments yet"
-              >Deployments from CI or the <code>git pages</code> CLI appear here.</fp-empty
-            >
+            <div hlmCardContent>
+              <fp-empty icon="lucideRocket" title="No deployments yet"
+                >Deployments from CI or the <code>git pages</code> CLI appear here.</fp-empty
+              >
+            </div>
           }
         </section>
-        <section>
-          <div class="card-head">
-            <h2>Active previews</h2>
-            @if (p.previews) {
-              <span class="badge">{{ p.previews }}</span>
-            }
-            <div class="head-actions">
-              <a hlmBtn variant="outline" size="sm" [routerLink]="url('previews')">View all</a>
+        <section hlmCard>
+          <div hlmCardHeader>
+            <h2 hlmCardTitle class="flex items-center gap-2">
+              Active previews
+              @if (p.previews) {
+                <fp-status [value]="'' + p.previews" />
+              }
+            </h2>
+            <p hlmCardDescription>Pull and merge request sites that are live now.</p>
+            <div hlmCardAction>
+              <a hlmBtn variant="outline" size="sm" [routerLink]="url('previews')"
+                >View all<ng-icon name="lucideArrowRight" aria-hidden="true"
+              /></a>
             </div>
           </div>
           @if (live().length) {
-            <table class="table">
-              <thead>
-                <tr>
-                  <th scope="col">Preview</th>
-                  <th scope="col">Access</th>
-                  <th scope="col">Expires</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (v of live(); track v.number) {
-                  <tr>
-                    <td data-label="Preview">
-                      <a [href]="v.url" target="_blank" rel="noopener noreferrer">PR {{ v.number }}</a>
-                    </td>
-                    <td data-label="Access">
-                      <span class="badge">{{ v.access?.effective }}</span>
-                    </td>
-                    <td data-label="Expires" class="date">{{ v.expires_at | date: 'medium' }}</td>
+            <div hlmTableContainer class="border-t">
+              <table hlmTable>
+                <thead hlmTHead>
+                  <tr hlmTr>
+                    <th hlmTh scope="col" class="ps-4">Preview</th>
+                    <th hlmTh scope="col">Access</th>
+                    <th hlmTh scope="col" class="pe-4">Expires</th>
                   </tr>
-                }
-              </tbody>
-            </table>
+                </thead>
+                <tbody hlmTBody>
+                  @for (v of live(); track v.number) {
+                    <tr hlmTr>
+                      <td hlmTd class="ps-4">
+                        <a [href]="v.url" target="_blank" rel="noopener noreferrer">PR {{ v.number }}</a>
+                      </td>
+                      <td hlmTd><fp-status [value]="v.access?.effective" /></td>
+                      <td hlmTd class="pe-4 tabular-nums">{{ v.expires_at | date: 'medium' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           } @else if (previews.isSuccess()) {
-            <fp-empty icon="lucideGitPullRequest" title="No active previews"
-              >Pull and merge requests deployed as previews appear here.</fp-empty
-            >
+            <div hlmCardContent>
+              <fp-empty icon="lucideGitPullRequest" title="No active previews"
+                >Pull and merge requests deployed as previews appear here.</fp-empty
+              >
+            </div>
           }
         </section>
       }
       @case ('deployments') {
         @if (id()) {
           @if (detail.data(); as d) {
-            <section>
-              <div class="card-head">
-                <h2>Deployment #{{ d.id }}</h2>
-                <span [class]="tone(d.status)">{{ d.status }}</span>
+            <section hlmCard>
+              <div hlmCardHeader>
+                <h2 hlmCardTitle class="flex items-center gap-2">
+                  Deployment #{{ d.id }} <fp-status [value]="d.status" />
+                </h2>
+                <p hlmCardDescription translate="no">{{ d.ref }}</p>
                 @if (d.capabilities?.rollback) {
-                  <div class="head-actions">
-                    <button hlmBtn size="sm" (click)="rollback(d)">Roll back</button>
+                  <div hlmCardAction>
+                    <button hlmBtn size="sm" (click)="rollback(d)">
+                      <ng-icon name="lucideUndo2" aria-hidden="true" />Roll back
+                    </button>
                   </div>
                 }
               </div>
-              <dl class="facts">
-                <dt>Environment</dt>
-                <dd>{{ d.environment }}</dd>
-                <dt>Ref</dt>
-                <dd>
-                  <code translate="no">{{ d.ref }}</code>
-                </dd>
-                <dt>Commit</dt>
-                <dd>
-                  <code translate="no">{{ d.commit_sha }}</code>
-                </dd>
-                <dt>Created by</dt>
-                <dd translate="no">{{ d.created_by }}</dd>
-                <dt>Created</dt>
-                <dd>{{ d.created_at | date: 'medium' }}</dd>
-                <dt>Contents</dt>
-                <dd>{{ d.files }} {{ d.files === 1 ? 'file' : 'files' }} · {{ size(d.bytes) }}</dd>
-              </dl>
+              <div hlmCardContent>
+                <dl fpFacts>
+                  <dt>Environment</dt>
+                  <dd>{{ d.environment }}</dd>
+                  <dt>Ref</dt>
+                  <dd>
+                    <code translate="no">{{ d.ref }}</code>
+                  </dd>
+                  <dt>Commit</dt>
+                  <dd>
+                    <code translate="no">{{ d.commit_sha }}</code>
+                  </dd>
+                  <dt>Created by</dt>
+                  <dd translate="no">{{ d.created_by }}</dd>
+                  <dt>Created</dt>
+                  <dd>{{ d.created_at | date: 'medium' }}</dd>
+                  <dt>Contents</dt>
+                  <dd>{{ d.files }} {{ d.files === 1 ? 'file' : 'files' }} · {{ size(d.bytes) }}</dd>
+                </dl>
+              </div>
             </section>
+          } @else if (!detail.error()) {
+            <fp-loading label="Loading deployment…" />
           }
           @if (detail.error()) {
-            <p role="alert">{{ message(detail.error()) }}</p>
+            <fp-alert tone="error" role="alert">{{ message(detail.error()) }}</fp-alert>
           }
         } @else {
           <fp-list [list]="dl" [page]="deployments.data()" [error]="deployments.error()">
             @if (deployments.data()?.items?.length) {
-              <table class="table">
-                <thead>
-                  <tr>
-                    <th scope="col">Deployment</th>
-                    <th scope="col">Environment</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Ref</th>
-                    <th scope="col">Created</th>
-                    <th scope="col" class="num">Size</th>
-                    <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (d of deployments.data()?.items; track d.id) {
-                    <tr>
-                      <td data-label="Deployment">
-                        <a [routerLink]="[url('deployments'), d.id]" [title]="d.commit_sha"
-                          >#{{ d.id }} {{ short(d.commit_sha) }}</a
-                        >
-                      </td>
-                      <td data-label="Environment">{{ d.environment }}</td>
-                      <td data-label="Status">
-                        <span [class]="tone(d.status)">{{ d.status }}</span>
-                      </td>
-                      <td data-label="Ref">
-                        <code translate="no">{{ d.ref }}</code>
-                      </td>
-                      <td data-label="Created" class="date">
-                        {{ d.created_at | date: 'medium' }}<small translate="no">{{ d.created_by }}</small>
-                      </td>
-                      <td data-label="Size" class="num">
-                        {{ size(d.bytes) }}<small>{{ d.files }} {{ d.files === 1 ? 'file' : 'files' }}</small>
-                      </td>
-                      <td class="actions">
-                        @if (d.capabilities?.rollback) {
-                          <button hlmBtn variant="outline" size="sm" (click)="rollback(d)">Roll back</button>
-                        }
-                      </td>
+              <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
+                <table hlmTable>
+                  <thead hlmTHead>
+                    <tr hlmTr>
+                      <th hlmTh scope="col" class="ps-3">Deployment</th>
+                      <th hlmTh scope="col">Environment</th>
+                      <th hlmTh scope="col">Status</th>
+                      <th hlmTh scope="col">Ref</th>
+                      <th hlmTh scope="col">Created</th>
+                      <th hlmTh scope="col" class="text-end">Size</th>
+                      <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
                     </tr>
-                  }
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody hlmTBody>
+                    @for (d of deployments.data()?.items; track d.id) {
+                      <tr hlmTr>
+                        <td hlmTd class="ps-3">
+                          <a [routerLink]="[url('deployments'), d.id]" [title]="d.commit_sha"
+                            >#{{ d.id }} {{ short(d.commit_sha) }}</a
+                          >
+                        </td>
+                        <td hlmTd>{{ d.environment }}</td>
+                        <td hlmTd><fp-status [value]="d.status" /></td>
+                        <td hlmTd>
+                          <code translate="no">{{ d.ref }}</code>
+                        </td>
+                        <td hlmTd class="tabular-nums">
+                          <div class="grid">
+                            {{ d.created_at | date: 'medium' }}
+                            <span class="text-muted-foreground" translate="no">{{ d.created_by }}</span>
+                          </div>
+                        </td>
+                        <td hlmTd class="text-end tabular-nums">
+                          <div class="grid">
+                            {{ size(d.bytes) }}
+                            <span class="text-muted-foreground"
+                              >{{ d.files }} {{ d.files === 1 ? 'file' : 'files' }}</span
+                            >
+                          </div>
+                        </td>
+                        <td hlmTd class="pe-3 text-end">
+                          @if (d.capabilities?.rollback) {
+                            <button hlmBtn variant="outline" size="sm" (click)="rollback(d)">
+                              <ng-icon name="lucideUndo2" aria-hidden="true" />Roll back
+                            </button>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
             } @else {
               <fp-empty icon="lucideRocket" title="No deployments yet"
                 >Deployments from CI or the <code>git pages</code> CLI appear here.</fp-empty
@@ -274,28 +315,33 @@
       }
       @case ('settings') {
         @if (p.capabilities?.update) {
-          <section class="form">
-            <div class="card-head">
-              <h2>Project settings</h2>
-              <small translate="no">{{ p.forge }}/{{ p.repo }}</small>
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>Project settings</h2>
+              <p hlmCardDescription translate="no">{{ p.forge }}/{{ p.repo }}</p>
             </div>
-            <div class="split">
-              <label
-                >Production branch<input
-                  hlmInput
-                  autocomplete="off"
-                  spellcheck="false"
-                  [formField]="settingsFields.branch"
-                  [fpInvalid]="settingsFields.branch"
-                  [fpInvalidId]="ids.branch" /><fp-error [field]="settingsFields.branch" [id]="ids.branch"
-              /></label>
+            <div hlmCardContent>
+              <div hlmFieldGroup class="grid max-w-3xl gap-5 sm:grid-cols-2">
+                <div hlmField>
+                  <label hlmFieldLabel [for]="ids.branch + '-input'">Production branch</label>
+                  <input
+                    hlmInput
+                    autocomplete="off"
+                    spellcheck="false"
+                    [id]="ids.branch + '-input'"
+                    [formField]="settingsFields.branch"
+                    [fpInvalid]="settingsFields.branch"
+                    [fpInvalidId]="ids.branch"
+                  />
+                  <fp-error [field]="settingsFields.branch" [id]="ids.branch" />
+                </div>
+                <div class="hidden sm:block"></div>
+                <fp-access #prod label="Production" [current]="p.production_access" />
+                <fp-access #preview label="Preview default" [current]="p.preview_access" />
+                <fp-alert class="sm:col-span-2">{{ warning }}</fp-alert>
+              </div>
             </div>
-            <div class="split">
-              <fp-access #prod label="Production" [current]="p.production_access" />
-              <fp-access #preview label="Preview default" [current]="p.preview_access" />
-            </div>
-            <p class="warning">{{ warning }}</p>
-            <div class="form-actions">
+            <div hlmCardFooter class="justify-end">
               <button
                 hlmBtn
                 [disabled]="settingsFields().invalid() || !!prod.error() || !!preview.error()"
@@ -306,23 +352,33 @@
             </div>
           </section>
         } @else {
-          <section>
-            <div class="card-head"><h2>Project settings</h2></div>
-            <dl class="facts">
-              <dt>Production branch</dt>
-              <dd>
-                <code translate="no">{{ p.production_branch }}</code>
-              </dd>
-            </dl>
-            <p class="muted">Ask a project administrator to change settings.</p>
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>Project settings</h2>
+              <p hlmCardDescription>Ask a project administrator to change settings.</p>
+            </div>
+            <div hlmCardContent>
+              <dl fpFacts>
+                <dt>Production branch</dt>
+                <dd>
+                  <code translate="no">{{ p.production_branch }}</code>
+                </dd>
+              </dl>
+            </div>
           </section>
         }
         @if (p.capabilities?.delete) {
-          <section class="danger">
-            <div class="card-head"><h2>Danger zone</h2></div>
-            <div class="line">
-              <p>Delete the project with all deployments, previews, credentials and domain bindings.</p>
-              <button hlmBtn variant="destructive" class="push" (click)="remove()">Delete project</button>
+          <section hlmCard class="ring-destructive/40">
+            <div hlmCardHeader>
+              <h2 hlmCardTitle class="text-destructive">Danger zone</h2>
+              <p hlmCardDescription>
+                Delete the project with all deployments, previews, credentials and domain bindings.
+              </p>
+              <div hlmCardAction>
+                <button hlmBtn variant="destructive" (click)="remove()">
+                  <ng-icon name="lucideTrash2" aria-hidden="true" />Delete project
+                </button>
+              </div>
             </div>
           </section>
         }
@@ -331,57 +387,65 @@
         @if (p.capabilities?.manage_tokens) {
           <fp-tokens [project]="p.name" />
         } @else {
-          <p role="alert">You do not have permission to manage project tokens.</p>
+          <fp-alert tone="error" role="alert">You do not have permission to manage project tokens.</fp-alert>
         }
       }
       @case ('previews') {
-        <p class="muted">
+        <p class="text-muted-foreground text-xs">
           Deletion or expiry removes the preview and its override. Pending overrides apply on first deployment.
         </p>
         <fp-list [list]="pl" [page]="previews.data()" [error]="previews.error()">
           @if (previews.data()?.items?.length) {
-            <table class="table">
-              <thead>
-                <tr>
-                  <th scope="col">Preview</th>
-                  <th scope="col">Access</th>
-                  <th scope="col">Expires</th>
-                  <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (v of previews.data()?.items; track v.number) {
-                  <tr>
-                    <td data-label="Preview">
-                      @if (v.url) {
-                        <a [href]="v.url" target="_blank" rel="noopener noreferrer">PR {{ v.number }}</a>
-                      } @else {
-                        Pending PR {{ v.number }}<small>Not deployed yet</small>
-                      }
-                    </td>
-                    <td data-label="Access">
-                      <span class="badge">{{ v.access?.effective }}</span>
-                      <small>via {{ v.access?.source }} · configured {{ v.access?.configured }}</small>
-                    </td>
-                    <td data-label="Expires" class="date">{{ v.expires_at | date: 'medium' }}</td>
-                    <td class="actions">
-                      <div class="line">
-                        @if (v.capabilities?.manage_access) {
-                          <button hlmBtn variant="outline" size="sm" (click)="prModel.set({ number: '' + v.number })">
-                            Edit access
-                          </button>
-                        }
-                        @if (v.capabilities?.delete && v.deployment_id) {
-                          <button hlmBtn variant="destructive" size="sm" (click)="deletePreview(v.number)">
-                            Delete
-                          </button>
-                        }
-                      </div>
-                    </td>
+            <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
+              <table hlmTable>
+                <thead hlmTHead>
+                  <tr hlmTr>
+                    <th hlmTh scope="col" class="ps-3">Preview</th>
+                    <th hlmTh scope="col">Access</th>
+                    <th hlmTh scope="col">Expires</th>
+                    <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
                   </tr>
-                }
-              </tbody>
-            </table>
+                </thead>
+                <tbody hlmTBody>
+                  @for (v of previews.data()?.items; track v.number) {
+                    <tr hlmTr>
+                      <td hlmTd class="ps-3">
+                        @if (v.url) {
+                          <a [href]="v.url" target="_blank" rel="noopener noreferrer">PR {{ v.number }}</a>
+                        } @else {
+                          <div class="grid">
+                            Pending PR {{ v.number }}<span class="text-muted-foreground">Not deployed yet</span>
+                          </div>
+                        }
+                      </td>
+                      <td hlmTd>
+                        <div class="grid justify-items-start gap-0.5">
+                          <fp-status [value]="v.access?.effective" />
+                          <span class="text-muted-foreground"
+                            >via {{ v.access?.source }} · configured {{ v.access?.configured }}</span
+                          >
+                        </div>
+                      </td>
+                      <td hlmTd class="tabular-nums">{{ v.expires_at | date: 'medium' }}</td>
+                      <td hlmTd class="pe-3">
+                        <div class="flex justify-end gap-2">
+                          @if (v.capabilities?.manage_access) {
+                            <button hlmBtn variant="outline" size="sm" (click)="prModel.set({ number: '' + v.number })">
+                              <ng-icon name="lucidePencil" aria-hidden="true" />Edit access
+                            </button>
+                          }
+                          @if (v.capabilities?.delete && v.deployment_id) {
+                            <button hlmBtn variant="destructive" size="sm" (click)="deletePreview(v.number)">
+                              <ng-icon name="lucideTrash2" aria-hidden="true" />Delete
+                            </button>
+                          }
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           } @else {
             <fp-empty icon="lucideGitPullRequest" title="No previews yet"
               >Pull and merge requests deployed as previews appear here. You can set their access before the first
@@ -390,21 +454,30 @@
           }
         </fp-list>
         @if (p.capabilities?.rollback) {
-          <section class="form">
-            <div class="card-head"><h2>Preview access override</h2></div>
-            <div class="split">
-              <label
-                >PR or MR number<input
-                  hlmInput
-                  inputmode="numeric"
-                  autocomplete="off"
-                  [formField]="prFields.number"
-                  [fpInvalid]="prFields.number"
-                  [fpInvalidId]="ids.number" /><fp-error [field]="prFields.number" [id]="ids.number"
-              /></label>
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>Preview access override</h2>
+              <p hlmCardDescription>Protect one pull or merge request differently from the preview default.</p>
             </div>
-            <div class="split"><fp-access #pr label="Preview override" [current]="override.data()" /></div>
-            <div class="form-actions">
+            <div hlmCardContent>
+              <div hlmFieldGroup class="grid max-w-3xl gap-5 sm:grid-cols-2">
+                <div hlmField>
+                  <label hlmFieldLabel [for]="ids.number + '-input'">PR or MR number</label>
+                  <input
+                    hlmInput
+                    inputmode="numeric"
+                    autocomplete="off"
+                    [id]="ids.number + '-input'"
+                    [formField]="prFields.number"
+                    [fpInvalid]="prFields.number"
+                    [fpInvalidId]="ids.number"
+                  />
+                  <fp-error [field]="prFields.number" [id]="ids.number" />
+                </div>
+                <fp-access #pr label="Preview override" [current]="override.data()" />
+              </div>
+            </div>
+            <div hlmCardFooter class="justify-end">
               <button
                 hlmBtn
                 [disabled]="!(number() > 0) || prFields().invalid() || !!pr.error() || !pr.model().mode"
@@ -417,104 +490,135 @@
         }
       }
       @case ('domains') {
-        <p class="muted">Edit domains in <code>forge-pages.yml</code> and redeploy to change them.</p>
+        <p class="text-muted-foreground text-xs">
+          Edit domains in <code>forge-pages.yml</code> and redeploy to change them.
+        </p>
         @if (dns.error()) {
-          <p role="alert">{{ message(dns.error()) }}</p>
+          <fp-alert tone="error" role="alert">{{ message(dns.error()) }}</fp-alert>
         }
         @if (dns.data()?.server_addresses?.length) {
-          <section>
-            <div class="card-head"><h2>Server addresses</h2></div>
-            @for (address of dns.data()?.server_addresses; track address) {
-              <div class="line command">
-                <code translate="no">{{ address }}</code><button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  (click)="s.copy(address)"
-                >
-                  Copy
-                </button>
-              </div>
-            }
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>Server addresses</h2>
+              <p hlmCardDescription>Point apex records here when a CNAME is not possible.</p>
+            </div>
+            <div hlmCardContent class="grid max-w-xl gap-2">
+              @for (address of dns.data()?.server_addresses; track address) {
+                <div hlmInputGroup>
+                  <input
+                    hlmInputGroupInput
+                    readonly
+                    class="font-mono"
+                    translate="no"
+                    aria-label="Server address"
+                    [value]="address"
+                  />
+                  <div hlmInputGroupAddon align="inline-end">
+                    <button hlmInputGroupButton size="xs" (click)="s.copy(address)">
+                      <ng-icon [name]="s.copied() === address ? 'lucideCheck' : 'lucideCopy'" aria-hidden="true" />Copy
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
           </section>
         }
         @for (d of dns.data()?.domains ?? p.domains; track d.domain) {
-          <section>
-            <div class="card-head">
-              <h2 translate="no">{{ d.domain }}</h2>
-              @if (d.primary) {
-                <span class="badge">Primary</span>
-              }
-              <span [class]="tone(d.verified ? 'verified' : 'awaiting verification')">{{
-                d.verified ? 'Verified' : 'Awaiting verification'
-              }}</span>
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle class="flex flex-wrap items-center gap-2">
+                <span translate="no">{{ d.domain }}</span>
+                @if (d.primary) {
+                  <fp-status value="Primary" />
+                }
+                <fp-status
+                  [value]="d.verified ? 'verified' : 'awaiting verification'"
+                  [label]="d.verified ? 'Verified' : 'Awaiting verification'"
+                />
+              </h2>
+              <p hlmCardDescription>Create these records at your DNS provider.</p>
               @if (p.capabilities?.update) {
-                <div class="head-actions">
-                  <button hlmBtn variant="outline" size="sm" (click)="recheck(d.domain)">Recheck DNS</button>
+                <div hlmCardAction>
+                  <button hlmBtn variant="outline" size="sm" (click)="recheck(d.domain)">
+                    <ng-icon name="lucideRefreshCw" aria-hidden="true" />Recheck DNS
+                  </button>
                 </div>
               }
             </div>
             @if (d.last_error) {
-              <p class="error-text">⚠ {{ d.last_error }}</p>
+              <div hlmCardContent>
+                <fp-alert tone="error">{{ d.last_error }}</fp-alert>
+              </div>
             }
-            <table class="table">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Value</th>
-                  <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (
-                  record of [
-                    [d.domain, 'CNAME', d.cname_target],
-                    [d.txt_record, 'TXT', d.txt_value],
-                  ];
-                  track record[1]
-                ) {
-                  <tr>
-                    <td data-label="Name">
-                      <code translate="no">{{ record[0] }}</code>
-                    </td>
-                    <td data-label="Type">{{ record[1] }}</td>
-                    <td data-label="Value">
-                      <code translate="no">{{ record[2] }}</code>
-                    </td>
-                    <td class="actions">
-                      <button
-                        hlmBtn
-                        variant="outline"
-                        size="sm"
-                        (click)="s.copy(record[0] + ' ' + record[1] + ' ' + record[2])"
-                      >
-                        Copy
-                      </button>
-                    </td>
+            <div hlmTableContainer class="border-y">
+              <table hlmTable>
+                <thead hlmTHead>
+                  <tr hlmTr>
+                    <th hlmTh scope="col" class="ps-4">Name</th>
+                    <th hlmTh scope="col">Type</th>
+                    <th hlmTh scope="col">Value</th>
+                    <th hlmTh scope="col" class="pe-4 text-end"><span class="sr-only">Actions</span></th>
                   </tr>
-                }
-              </tbody>
-            </table>
+                </thead>
+                <tbody hlmTBody>
+                  @for (
+                    record of [
+                      [d.domain, 'CNAME', d.cname_target],
+                      [d.txt_record, 'TXT', d.txt_value],
+                    ];
+                    track record[1]
+                  ) {
+                    <tr hlmTr>
+                      <td hlmTd class="ps-4">
+                        <code translate="no">{{ record[0] }}</code>
+                      </td>
+                      <td hlmTd>{{ record[1] }}</td>
+                      <td hlmTd>
+                        <code translate="no">{{ record[2] }}</code>
+                      </td>
+                      <td hlmTd class="pe-4 text-end">
+                        <button
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          (click)="s.copy(record[0] + ' ' + record[1] + ' ' + record[2])"
+                        >
+                          <ng-icon
+                            [name]="
+                              s.copied() === record[0] + ' ' + record[1] + ' ' + record[2]
+                                ? 'lucideCheck'
+                                : 'lucideCopy'
+                            "
+                            aria-hidden="true"
+                          />Copy
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
             @if (d.tls; as t) {
-              <dl class="facts tls">
-                <dt>TLS</dt>
-                <dd>
-                  <span [class]="tone(t.state)">{{ t.state }}</span>
-                </dd>
-                <dt>Expires</dt>
-                <dd>{{ (t.expires_at | date: 'medium') || 'Unknown' }}</dd>
-                <dt>Next attempt</dt>
-                <dd>{{ (t.next_attempt | date: 'medium') || 'Unscheduled' }}</dd>
-              </dl>
-              @if (t.last_error || t.renewal_error) {
-                <p class="warning">⚠ {{ t.last_error }} {{ t.renewal_error }}</p>
-              }
-              @if (s.admin()) {
-                <div class="form-actions">
-                  <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">Retry TLS</button>
-                </div>
-              }
+              <div hlmCardContent class="grid gap-4">
+                <dl fpFacts>
+                  <dt>TLS</dt>
+                  <dd><fp-status [value]="t.state" /></dd>
+                  <dt>Expires</dt>
+                  <dd>{{ (t.expires_at | date: 'medium') || 'Unknown' }}</dd>
+                  <dt>Next attempt</dt>
+                  <dd>{{ (t.next_attempt | date: 'medium') || 'Unscheduled' }}</dd>
+                </dl>
+                @if (t.last_error || t.renewal_error) {
+                  <fp-alert>{{ t.last_error }} {{ t.renewal_error }}</fp-alert>
+                }
+                @if (s.admin()) {
+                  <div>
+                    <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">
+                      <ng-icon name="lucideRefreshCw" aria-hidden="true" />Retry TLS
+                    </button>
+                  </div>
+                }
+              </div>
             }
           </section>
         } @empty {
@@ -529,5 +633,5 @@
     }
   }
 } @else {
-  <p role="status">Loading project…</p>
+  <fp-loading label="Loading project…" />
 }

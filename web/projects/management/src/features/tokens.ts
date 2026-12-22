@@ -7,113 +7,168 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
 import { State } from '../core/state';
 import { List, listing } from '../core/list';
-import { Empty } from '../core/ui';
+import { Empty, Status } from '../core/ui';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
+import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideBan, lucidePlus, lucideRepeat } from '@ng-icons/lucide';
+// Data table of tokens plus the create/replace form card (SimUI data table + settings form section).
 @Component({
   selector: 'fp-tokens',
-  imports: [HlmButton, HlmInput, FormField, List, DatePipe, Fields, Empty],
+  imports: [
+    HlmButton,
+    HlmInput,
+    HlmTableImports,
+    HlmCardImports,
+    HlmFieldImports,
+    HlmCheckbox,
+    FormField,
+    List,
+    DatePipe,
+    Fields,
+    Empty,
+    Status,
+    NgIcon,
+  ],
+  providers: [provideIcons({ lucidePlus, lucideRepeat, lucideBan })],
+  host: { class: 'grid gap-5' },
   template: `
     <fp-list [list]="list" [page]="tokens.data()" [error]="tokens.error()">
       @if (tokens.data()?.items?.length) {
-        <table class="table">
-          <thead>
-            <tr>
-              <th scope="col">Token</th>
-              <th scope="col">Scopes</th>
-              <th scope="col">Created</th>
-              <th scope="col">Expires</th>
-              <th scope="col">Last used</th>
-              <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (t of tokens.data()?.items; track t.id) {
-              <tr>
-                <td data-label="Token">
-                  <strong>{{ t.description || 'Token' }}</strong><small>#{{ t.id }}</small>
-                </td>
-                <td data-label="Scopes">
-                  <span class="badges">
-                    @for (scope of t.scopes; track scope) {
-                      <span class="badge">{{ scope }}</span>
-                    }
-                    @if (t.preview) {
-                      <span class="badge">PR {{ t.preview }}</span>
-                    }
-                  </span>
-                </td>
-                <td data-label="Created" class="date">{{ t.created_at | date: 'medium' }}</td>
-                <td data-label="Expires" class="date">
-                  {{ t.expires_at ? (t.expires_at | date: 'medium') : 'Never' }}
-                </td>
-                <td data-label="Last used" class="date">
-                  {{ t.last_used_at ? (t.last_used_at | date: 'medium') : 'Never' }}
-                </td>
-                <td class="actions">
-                  <div class="line">
-                    <button hlmBtn variant="outline" size="sm" (click)="replace(t)">Replace</button>
-                    @if (t.capabilities?.delete) {
-                      <button hlmBtn variant="destructive" size="sm" (click)="revoke(t)">Revoke</button>
-                    }
-                  </div>
-                </td>
+        <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
+          <table hlmTable>
+            <thead hlmTHead>
+              <tr hlmTr>
+                <th hlmTh scope="col" class="ps-3">Token</th>
+                <th hlmTh scope="col">Scopes</th>
+                <th hlmTh scope="col">Created</th>
+                <th hlmTh scope="col">Expires</th>
+                <th hlmTh scope="col">Last used</th>
+                <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody hlmTBody>
+              @for (t of tokens.data()?.items; track t.id) {
+                <tr hlmTr>
+                  <td hlmTd class="ps-3">
+                    <div class="grid">
+                      <span class="font-medium">{{ t.description || 'Token' }}</span>
+                      <span class="text-muted-foreground">#{{ t.id }}</span>
+                    </div>
+                  </td>
+                  <td hlmTd>
+                    <div class="flex flex-wrap gap-1">
+                      @for (scope of t.scopes; track scope) {
+                        <fp-status [value]="scope" />
+                      }
+                      @if (t.preview) {
+                        <fp-status [value]="'PR ' + t.preview" />
+                      }
+                    </div>
+                  </td>
+                  <td hlmTd class="tabular-nums">{{ t.created_at | date: 'medium' }}</td>
+                  <td hlmTd class="tabular-nums">
+                    {{ t.expires_at ? (t.expires_at | date: 'medium') : 'Never' }}
+                  </td>
+                  <td hlmTd class="tabular-nums">
+                    {{ t.last_used_at ? (t.last_used_at | date: 'medium') : 'Never' }}
+                  </td>
+                  <td hlmTd class="pe-3">
+                    <div class="flex justify-end gap-2">
+                      <button hlmBtn variant="outline" size="sm" (click)="replace(t)">
+                        <ng-icon name="lucideRepeat" aria-hidden="true" />Replace
+                      </button>
+                      @if (t.capabilities?.delete) {
+                        <button hlmBtn variant="destructive" size="sm" (click)="revoke(t)">
+                          <ng-icon name="lucideBan" aria-hidden="true" />Revoke
+                        </button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       } @else {
         <fp-empty icon="lucideKeyRound" title="No project tokens"
           >Create a token for pipelines that deploy without OIDC, or to read protected sites from automation.</fp-empty
         >
       }
     </fp-list>
-    <section class="form">
-      <div class="card-head">
-        <h2>{{ old() ? 'Replace token #' + old() : 'Create token' }}</h2>
+    <section hlmCard>
+      <div hlmCardHeader>
+        <h2 hlmCardTitle>{{ old() ? 'Replace token #' + old() : 'Create token' }}</h2>
+        <p hlmCardDescription>
+          Preview deploy includes deletion. When replacing, migrate your pipeline before revoking the old token.
+        </p>
       </div>
-      <p class="muted">
-        Preview deploy includes deletion. When replacing, migrate your pipeline before revoking the old token.
-      </p>
-      <div class="split">
-        <label class="full">Description<input hlmInput autocomplete="off" [formField]="fields.description" /></label>
-        <label
-          >Expiry duration<input
-            hlmInput
-            placeholder="90d or never…"
-            autocomplete="off"
-            [formField]="fields.expires"
-            [fpInvalid]="fields.expires"
-            [fpInvalidId]="ids.expires" /><fp-error [field]="fields.expires" [id]="ids.expires"
-        /></label>
-        <label
-          >Restrict to PR (optional)<input
-            hlmInput
-            inputmode="numeric"
-            autocomplete="off"
-            [formField]="fields.preview"
-            [fpInvalid]="fields.preview"
-            [fpInvalidId]="ids.preview" /><fp-error [field]="fields.preview" [id]="ids.preview"
-        /></label>
-      </div>
-      <fieldset class="scopes">
-        <legend>Scopes</legend>
-        @for (group of ['production', 'preview']; track group) {
-          <div class="line">
-            <span class="scope-group">{{ group }}</span>
-            @for (grant of ['read', 'deploy']; track grant) {
-              <label class="line"
-                ><input
-                  type="checkbox"
-                  [checked]="scopes().includes(group + ':' + grant)"
-                  [disabled]="group === 'production' && !!model().preview"
-                  (change)="toggle(group + ':' + grant)"
-                />{{ grant }}</label
-              >
-            }
+      <div hlmCardContent>
+        <div hlmFieldGroup class="grid max-w-3xl gap-5 sm:grid-cols-2">
+          <div hlmField class="sm:col-span-2">
+            <label hlmFieldLabel for="token-description">Description</label>
+            <input hlmInput id="token-description" autocomplete="off" [formField]="fields.description" />
           </div>
-        }
-      </fieldset>
-      <div class="form-actions">
-        <button hlmBtn [disabled]="!allowed().length || fields().invalid()" (click)="create()">Create token</button>
+          <div hlmField>
+            <label hlmFieldLabel [for]="ids.expires + '-input'">Expiry duration</label>
+            <input
+              hlmInput
+              placeholder="90d or never…"
+              autocomplete="off"
+              [id]="ids.expires + '-input'"
+              [formField]="fields.expires"
+              [fpInvalid]="fields.expires"
+              [fpInvalidId]="ids.expires"
+            />
+            <fp-error [field]="fields.expires" [id]="ids.expires" />
+          </div>
+          <div hlmField>
+            <label hlmFieldLabel [for]="ids.preview + '-input'">Restrict to PR (optional)</label>
+            <input
+              hlmInput
+              inputmode="numeric"
+              autocomplete="off"
+              [id]="ids.preview + '-input'"
+              [formField]="fields.preview"
+              [fpInvalid]="fields.preview"
+              [fpInvalidId]="ids.preview"
+            />
+            <fp-error [field]="fields.preview" [id]="ids.preview" />
+          </div>
+          <fieldset hlmFieldSet class="sm:col-span-2">
+            <legend hlmFieldLegend variant="label" data-variant="label">Scopes</legend>
+            @for (group of ['production', 'preview']; track group) {
+              <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <span class="text-muted-foreground w-24 text-xs capitalize" aria-hidden="true">{{ group }}</span>
+                @for (grant of ['read', 'deploy']; track grant) {
+                  <div hlmField orientation="horizontal" class="w-auto">
+                    <hlm-checkbox
+                      [inputId]="'scope-' + group + '-' + grant"
+                      [checked]="scopes().includes(group + ':' + grant)"
+                      [disabled]="group === 'production' && !!model().preview"
+                      (checkedChange)="toggle(group + ':' + grant)"
+                    />
+                    <label hlmFieldLabel class="font-normal" [for]="'scope-' + group + '-' + grant"
+                      ><span class="sr-only">{{ group }} </span>{{ grant }}</label
+                    >
+                  </div>
+                }
+              </div>
+            }
+          </fieldset>
+        </div>
+      </div>
+      <div hlmCardFooter class="justify-end">
+        <button hlmBtn [disabled]="!allowed().length || fields().invalid()" (click)="create()">
+          @if (old()) {
+            <ng-icon name="lucideRepeat" aria-hidden="true" />
+          } @else {
+            <ng-icon name="lucidePlus" aria-hidden="true" />
+          }
+          Create token
+        </button>
       </div>
     </section>
   `,

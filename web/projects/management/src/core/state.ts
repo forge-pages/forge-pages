@@ -59,6 +59,10 @@ export class State {
   readonly account = computed(() => this.session()?.account);
   readonly admin = computed(() => this.account()?.role === 'admin');
   readonly notice = signal('');
+  // Confirmations read as success; every other notice is a problem to act on.
+  readonly noticeOk = computed(() => /^(Saved|Copied|Disabled )/.test(this.notice()));
+  // The value copied last, for a moment, so its button can show a check.
+  readonly copied = signal('');
   readonly pending = signal(false);
   readonly invite = signal(readInvite());
   readonly secrets = signal<[string, string][]>([]);
@@ -136,6 +140,8 @@ export class State {
     try {
       await navigator.clipboard.writeText(value);
       this.notice.set('Copied.');
+      this.copied.set(value);
+      setTimeout(() => this.copied.update((v) => (v === value ? '' : v)), 1500);
     } catch {
       this.notice.set('Clipboard unavailable. Select the value to copy it.');
     }

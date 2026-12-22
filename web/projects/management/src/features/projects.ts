@@ -11,18 +11,68 @@ import { Access, credentials, passwordFields, Register, warning } from './access
 import { applyServerErrors, Fields, fieldId } from '../core/forms';
 import { FormField, form, pattern, required } from '@angular/forms/signals';
 import { Tokens } from './tokens';
-import { Empty, short, size, tone } from '../core/ui';
+import {
+  Alert,
+  Empty,
+  Facts,
+  Loading,
+  PageHeader,
+  Select,
+  Status,
+  short,
+  size,
+  tabList,
+  tabTrigger,
+  type Option,
+} from '../core/ui';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
+import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import {
+  lucideArrowRight,
+  lucideCheck,
+  lucideCopy,
+  lucideExternalLink,
+  lucidePencil,
+  lucidePlus,
+  lucideRefreshCw,
+  lucideSettings,
+  lucideTrash2,
+  lucideTriangleAlert,
+  lucideUndo2,
+} from '@ng-icons/lucide';
 
+// SimUI page header + data table: register action, toolbar filters, project table, pagination.
 @Component({
-  imports: [RouterLink, HlmButton, DatePipe, List, Empty],
+  host: { class: 'grid min-w-0 gap-5' },
+  imports: [
+    RouterLink,
+    HlmButton,
+    HlmInput,
+    HlmTableImports,
+    DatePipe,
+    List,
+    Empty,
+    PageHeader,
+    Select,
+    Status,
+    NgIcon,
+  ],
+  providers: [provideIcons({ lucidePlus, lucideExternalLink, lucideTriangleAlert })],
   template: `
-    <div class="page-head">
-      <h1>Projects</h1>
-      <div class="head-actions"><a hlmBtn routerLink="/projects/register/new">Register project</a></div>
-    </div>
+    <fp-page-header title="Projects">
+      <p description>Sites published from your repositories, with their production access and previews.</p>
+      <a actions hlmBtn routerLink="/projects/register/new"
+        ><ng-icon name="lucidePlus" aria-hidden="true" />Register project</a
+      >
+    </fp-page-header>
     <fp-list [list]="list" [page]="projects.data()" [error]="projects.error()">
       <input
         filters
+        hlmInput
+        class="flex-[1_1_8rem]"
         placeholder="Forge"
         aria-label="Forge"
         [value]="filters().forge ?? ''"
@@ -30,75 +80,86 @@ import { Empty, short, size, tone } from '../core/ui';
       />
       <input
         filters
+        hlmInput
+        class="flex-[1_1_8rem]"
         placeholder="Namespace"
         aria-label="Namespace"
         [value]="filters().namespace ?? ''"
         (change)="list.change('namespace', $any($event.target).value)"
       />
-      <select
+      <fp-select
         filters
-        aria-label="Access"
+        hideLabel
+        class="flex-[1_1_8rem]"
+        label="Access"
+        [options]="accessOptions"
         [value]="filters().access ?? ''"
-        (change)="list.change('access', $any($event.target).value)"
-      >
-        <option value="">All access</option>
-        <option>public</option>
-        <option>private</option>
-        <option>password</option>
-      </select>
+        (valueChange)="list.change('access', $event)"
+      />
       @if (projects.data()?.items?.length) {
-        <table class="table">
-          <thead>
-            <tr>
-              <th scope="col">Project</th>
-              <th scope="col">Production</th>
-              <th scope="col">Access</th>
-              <th scope="col" class="num">Previews</th>
-              <th scope="col">Updated</th>
-              <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (p of projects.data()?.items; track p.name) {
-              <tr>
-                <td data-label="Project">
-                  <a [routerLink]="['/projects', p.name]">{{ p.name }}</a><small translate="no"
-                    >{{ p.forge }}/{{ p.repo }}</small
-                  >
-                  @if (!p.namespace_enabled) {
-                    <small><a [routerLink]="'/namespaces/' + p.namespace">⚠ Namespace disabled</a></small>
-                  }
-                  @for (note of p.production_access?.warnings; track note) {
-                    <small class="error-text">⚠ {{ note }}</small>
-                  }
-                </td>
-                <td data-label="Production">
-                  @if (p.active_deployment) {
-                    #{{ p.active_deployment }}
-                  } @else {
-                    <span class="muted">No deployment</span>
-                  }
-                </td>
-                <td data-label="Access">
-                  <span class="badge">{{ p.production_access?.effective }}</span>
-                </td>
-                <td data-label="Previews" class="num">{{ p.previews }}</td>
-                <td data-label="Updated" class="date">{{ p.updated_at | date: 'medium' }}</td>
-                <td class="actions">
-                  @if (p.active_deployment) {
-                    <a hlmBtn variant="outline" size="sm" [href]="p.url" target="_blank" rel="noopener noreferrer"
-                      >Open site ↗</a
-                    >
-                  }
-                </td>
+        <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
+          <table hlmTable>
+            <thead hlmTHead>
+              <tr hlmTr>
+                <th hlmTh scope="col" class="ps-3">Project</th>
+                <th hlmTh scope="col">Production</th>
+                <th hlmTh scope="col">Access</th>
+                <th hlmTh scope="col" class="text-end">Previews</th>
+                <th hlmTh scope="col">Updated</th>
+                <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody hlmTBody>
+              @for (p of projects.data()?.items; track p.name) {
+                <tr hlmTr>
+                  <td hlmTd class="ps-3 whitespace-normal">
+                    <div class="grid gap-0.5">
+                      <a class="font-medium" [routerLink]="['/projects', p.name]">{{ p.name }}</a>
+                      <span class="text-muted-foreground" translate="no">{{ p.forge }}/{{ p.repo }}</span>
+                      @if (!p.namespace_enabled) {
+                        <a
+                          class="text-warning inline-flex items-center gap-1"
+                          [routerLink]="'/namespaces/' + p.namespace"
+                          ><ng-icon name="lucideTriangleAlert" size="14" aria-hidden="true" />Namespace disabled</a
+                        >
+                      }
+                      @for (note of p.production_access?.warnings; track note) {
+                        <span class="text-destructive inline-flex items-start gap-1"
+                          ><ng-icon name="lucideTriangleAlert" size="14" class="mt-px shrink-0" aria-hidden="true" />{{
+                            note
+                          }}</span
+                        >
+                      }
+                    </div>
+                  </td>
+                  <td hlmTd>
+                    @if (p.active_deployment) {
+                      #{{ p.active_deployment }}
+                    } @else {
+                      <span class="text-muted-foreground">No deployment</span>
+                    }
+                  </td>
+                  <td hlmTd><fp-status [value]="p.production_access?.effective" /></td>
+                  <td hlmTd class="text-end tabular-nums">{{ p.previews }}</td>
+                  <td hlmTd class="tabular-nums">{{ p.updated_at | date: 'medium' }}</td>
+                  <td hlmTd class="pe-3 text-end">
+                    @if (p.active_deployment) {
+                      <a hlmBtn variant="outline" size="sm" [href]="p.url" target="_blank" rel="noopener noreferrer"
+                        >Open site<ng-icon name="lucideExternalLink" aria-hidden="true"
+                      /></a>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       } @else {
         <fp-empty icon="lucideFolderGit2" title="No projects yet"
           >Register a repository you administer to publish its site and pull request previews.
-          <a actions hlmBtn routerLink="/projects/register/new">Register project</a>
+          <a actions hlmBtn routerLink="/projects/register/new"
+            ><ng-icon name="lucidePlus" aria-hidden="true" />Register project</a
+          >
           <ng-container links>
             <a routerLink="/account/identities">Link an identity</a>
             <a routerLink="/namespaces">Enable a namespace</a>
@@ -119,6 +180,12 @@ class Projects {
     const p = this.list.params();
     return { ...this.list.query(), forge: p['forge'], namespace: p['namespace'], access: p['access'] };
   });
+  readonly accessOptions: Option[] = [
+    { value: '', label: 'All access' },
+    { value: 'public', label: 'Public' },
+    { value: 'private', label: 'Private' },
+    { value: 'password', label: 'Password' },
+  ];
   readonly projects = this.s.query(
     () => ['projects', this.filters()],
     () => this.s.api.get('/api/v1/projects', { params: { query: this.filters() } }),
@@ -126,7 +193,42 @@ class Projects {
 }
 
 @Component({
-  imports: [RouterLink, HlmButton, HlmInput, DatePipe, List, Access, Tokens, FormField, Fields, Empty],
+  host: { class: 'grid min-w-0 gap-5' },
+  imports: [
+    RouterLink,
+    HlmButton,
+    HlmInput,
+    HlmTableImports,
+    HlmCardImports,
+    HlmFieldImports,
+    HlmInputGroupImports,
+    DatePipe,
+    List,
+    Access,
+    Tokens,
+    FormField,
+    Fields,
+    Empty,
+    PageHeader,
+    Facts,
+    Status,
+    Alert,
+    Loading,
+    NgIcon,
+  ],
+  providers: [
+    provideIcons({
+      lucideArrowRight,
+      lucideCheck,
+      lucideCopy,
+      lucideExternalLink,
+      lucidePencil,
+      lucideRefreshCw,
+      lucideSettings,
+      lucideTrash2,
+      lucideUndo2,
+    }),
+  ],
   templateUrl: 'project.html',
 })
 class Project {
@@ -186,7 +288,8 @@ class Project {
     () => this.section === 'previews' || this.section === 'overview',
   );
   readonly live = computed(() => this.previews.data()?.items.filter((v) => v.url) ?? []);
-  readonly tone = tone;
+  readonly tabList = tabList;
+  readonly tabTrigger = tabTrigger;
   readonly short = short;
   readonly size = size;
   readonly prod = viewChild<Access>('prod');

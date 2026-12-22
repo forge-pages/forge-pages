@@ -1,2 +1,5 @@
 @import '../../../libs/theme/base.css';
 @custom-variant dark (&:where(.dark, .dark *));
+/* Tailwind scans the whole workspace; the viewer skips the management app and the Helm components it never renders. */
+@source not '../../management';
+@source not '../../../libs/ui/{alert-dialog,avatar,badge,breadcrumb,checkbox,collapsible,command,dialog,dropdown-menu,empty,input-group,kbd,pagination,select,sheet,sidebar,skeleton,sonner,table,tabs,textarea,tooltip}';

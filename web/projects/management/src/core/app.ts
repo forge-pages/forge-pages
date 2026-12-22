@@ -1,24 +1,69 @@
-import { afterRenderEffect, Component, computed, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { RouterLink, RouterLinkActive, RouterOutlet, NavigationEnd } from '@angular/router';
 import { ThemeService } from 'dfx-theme';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideMenu } from '@ng-icons/lucide';
+import {
+  lucideBuilding2,
+  lucideCheck,
+  lucideCircleHelp,
+  lucideCopy,
+  lucideEye,
+  lucideEyeOff,
+  lucideFingerprint,
+  lucideFolderGit2,
+  lucideInfo,
+  lucideKeyRound,
+  lucideLogOut,
+  lucideMailPlus,
+  lucideMonitorSmartphone,
+  lucidePanelLeft,
+  lucidePlus,
+  lucideRefreshCw,
+  lucideSearch,
+  lucideSettings,
+  lucideShieldCheck,
+  lucideUser,
+  lucideUsers,
+} from '@ng-icons/lucide';
+import { injectIsFetching } from '@tanstack/angular-query';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
+import { HlmBreadcrumbImports } from '@spartan-ng/helm/breadcrumb';
+import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmCheckboxImports } from '@spartan-ng/helm/checkbox';
+import { HlmCommandImports } from '@spartan-ng/helm/command';
+import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
+import { HlmKbdImports } from '@spartan-ng/helm/kbd';
+import { HlmLabelImports } from '@spartan-ng/helm/label';
+import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
+import { HlmToasterImports } from '@spartan-ng/helm/sonner';
+import { toast } from '@spartan-ng/brain/sonner';
 import { Logo } from '@shared/branding/logo';
 import { ENDED, State } from './state';
-import { Empty } from './ui';
+import { Alert, Empty, PageHeader, Select, initials } from './ui';
 
 @Component({
   selector: 'fp-about',
-  imports: [HlmButton],
+  imports: [HlmButton, NgIcon, HlmInputGroupImports],
+  providers: [provideIcons({ lucideCheck, lucideCopy })],
   template: `
-    <h2>forge-pages · {{ s.info.data()?.version }}</h2>
-    <p>Host static sites and pull request previews from your Git repositories.</p>
-    <p class="muted">Sign in from the terminal</p>
-    <div class="line command">
-      <code>{{ s.command() }}</code><button hlmBtn variant="outline" (click)="s.copy(s.command())">Copy command</button>
+    <div class="grid gap-3">
+      <h2 class="text-base font-semibold">forge-pages · {{ s.info.data()?.version }}</h2>
+      <p class="text-muted-foreground">Host static sites and pull request previews from your Git repositories.</p>
+      <label class="text-muted-foreground text-xs" for="login-command">Sign in from the terminal</label>
+      <hlm-input-group>
+        <input hlmInputGroupInput id="login-command" readonly class="font-mono" [value]="s.command()" />
+        <hlm-input-group-addon align="inline-end">
+          <button hlmInputGroupButton (click)="s.copy(s.command())">
+            <ng-icon [name]="s.copied() === s.command() ? 'lucideCheck' : 'lucideCopy'" aria-hidden="true" />Copy
+            command
+          </button>
+        </hlm-input-group-addon>
+      </hlm-input-group>
     </div>
   `,
 })
@@ -65,105 +110,130 @@ export function breadcrumbs(path: string) {
 
 @Component({
   selector: 'fp-help',
-  imports: [Help],
+  imports: [Help, HlmCardImports, HlmKbdImports, PageHeader],
   template: `
-    <h1>Help</h1>
-    <section>
-      <h2>Keyboard</h2>
-      <dl class="keys">
-        <dt><kbd>Ctrl K</kbd> or <kbd>⌘ K</kbd></dt>
-        <dd>Open quick navigation for pages, projects, namespaces and actions</dd>
-        <dt><kbd>Esc</kbd></dt>
-        <dd>Close a dialog or the navigation drawer</dd>
-        <dt><kbd>Tab</kbd></dt>
-        <dd>Move between controls. The first stop skips to the main content.</dd>
-      </dl>
-    </section>
-    <section>
-      <h2>Guides</h2>
-      <p>
-        Uploads and builds run in CI or the <code>git pages</code> CLI. The dashboard and the terminal UI manage the
-        same server.
-      </p>
-      <ul>
-        <li><a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/ci.md">CI setup guide</a></li>
-        <li>
-          <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md">Operator guide</a>
-        </li>
-        <li>
-          <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/spec/12-web-management.md"
-            >Dashboard reference</a
-          >
-        </li>
-      </ul>
-    </section>
-    <section><fp-about /></section>
+    <div class="grid gap-5">
+      <fp-page-header title="Help"
+        ><p description>Shortcuts, guides and how to reach this server from the terminal.</p></fp-page-header
+      >
+      <section hlmCard>
+        <div hlmCardHeader><h2 hlmCardTitle>Keyboard</h2></div>
+        <dl hlmCardContent class="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-3 text-xs">
+          <dt><kbd hlmKbd>Ctrl K</kbd> or <kbd hlmKbd>⌘ K</kbd></dt>
+          <dd>Open quick navigation for pages, projects, namespaces and actions</dd>
+          <dt><kbd hlmKbd>Ctrl B</kbd> or <kbd hlmKbd>⌘ B</kbd></dt>
+          <dd>Show or hide the navigation</dd>
+          <dt><kbd hlmKbd>Esc</kbd></dt>
+          <dd>Close a dialog or the navigation sheet</dd>
+          <dt><kbd hlmKbd>Tab</kbd></dt>
+          <dd>Move between controls. The first stop skips to the main content.</dd>
+        </dl>
+      </section>
+      <section hlmCard>
+        <div hlmCardHeader>
+          <h2 hlmCardTitle>Guides</h2>
+          <p hlmCardDescription>
+            Uploads and builds run in CI or the <code>git pages</code> CLI. The dashboard and the terminal UI manage the
+            same server.
+          </p>
+        </div>
+        <ul hlmCardContent class="grid list-disc ps-9 text-xs [&_a]:inline-block [&_a]:py-1">
+          <li><a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/ci.md">CI setup guide</a></li>
+          <li>
+            <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md">Operator guide</a>
+          </li>
+          <li>
+            <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/spec/12-web-management.md"
+              >Dashboard reference</a
+            >
+          </li>
+        </ul>
+      </section>
+      <section hlmCard>
+        <div hlmCardContent><fp-about /></div>
+      </section>
+    </div>
   `,
 })
 export class HelpPage {}
 
 @Component({
-  imports: [Help],
-  template: `<h1>About</h1>
-    <section><fp-about /></section>`,
+  imports: [Help, HlmCardImports, PageHeader],
+  template: `<div class="grid gap-5">
+    <fp-page-header title="About" />
+    <section hlmCard>
+      <div hlmCardContent><fp-about /></div>
+    </section>
+  </div>`,
 })
 export class AboutPage {}
 
 @Component({
-  imports: [RouterLink, HlmButton, Empty],
+  imports: [RouterLink, HlmButton, Empty, PageHeader],
   template: `
-    <h1>Page not found</h1>
-    <fp-empty icon="lucideMapPinOff" title="Nothing at this address"
-      >This page doesn't exist or is no longer available.
-      <a actions hlmBtn routerLink="/projects">Open projects</a>
-    </fp-empty>
+    <div class="grid gap-5">
+      <fp-page-header title="Page not found" />
+      <fp-empty icon="lucideMapPinOff" title="Nothing at this address"
+        >This page doesn't exist or is no longer available.
+        <a actions hlmBtn routerLink="/projects">Open projects</a>
+      </fp-empty>
+    </div>
   `,
 })
 export class NotFound {}
 
 @Component({
-  imports: [Logo, HlmButton, HlmInput, Help],
+  imports: [Logo, HlmButton, HlmInput, Help, HlmCardImports, HlmLabelImports, Alert],
   template: `
-    <main class="login">
-      <section>
-        <div class="brand"><fp-logo /> forge-pages</div>
-        <h1>Sign in</h1>
-        @if (s.info.data()?.unclaimed) {
-          <p class="warning">This instance is unclaimed. The first person to sign in becomes its administrator.</p>
-        }
-        @if (error) {
-          <p role="alert">
-            {{
+    <main class="bg-muted/40 flex min-h-svh items-start justify-center px-4 py-[8vh]">
+      <section hlmCard class="w-full max-w-md border-t-[3px] border-t-(--brand-accent)">
+        <div hlmCardHeader>
+          <div class="flex items-center gap-2 text-base font-semibold tracking-tight">
+            <fp-logo class="h-7 w-5" /> forge-pages
+          </div>
+          <h1 hlmCardTitle class="pt-4 text-2xl">Sign in</h1>
+        </div>
+        <div hlmCardContent class="grid gap-4">
+          @if (s.info.data()?.unclaimed) {
+            <fp-alert>This instance is unclaimed. The first person to sign in becomes its administrator.</fp-alert>
+          }
+          @if (error) {
+            <fp-alert tone="error" role="alert">{{
               error.includes('invite')
                 ? 'Invalid, expired or already used invitation. Request a new code.'
                 : 'Sign-in failed or expired. Try again.'
-            }}
-          </p>
-        }
-        @if (ended) {
-          <p role="status">Your session ended. Sign in again to continue where you left off.</p>
-        }
-        @if (s.invite() === null) {
-          <p role="alert">Invalid invitation. Enter the code manually.</p>
-        }
-        <label
-          >Invitation code (optional)<input
-            hlmInput
-            type="password"
-            autocomplete="off"
-            [value]="s.invite() ?? ''"
-            (input)="s.invite.set($event.target.value)"
-        /></label>
-        @for (f of s.providers(); track f.host) {
-          <button class="wide" hlmBtn size="lg" [disabled]="s.pending()" (click)="s.login(f.host)">
-            Continue with {{ f.host }}
-          </button>
-        } @empty {
-          @if (!s.forges.isPending()) {
-            <p>No login provider available. Ask the operator to configure forge OAuth.</p>
+            }}</fp-alert>
           }
-        }
-        <fp-about />
+          @if (ended) {
+            <fp-alert tone="info" role="status"
+              >Your session ended. Sign in again to continue where you left off.</fp-alert
+            >
+          }
+          @if (s.invite() === null) {
+            <fp-alert tone="error" role="alert">Invalid invitation. Enter the code manually.</fp-alert>
+          }
+          <div class="grid gap-2">
+            <label hlmLabel for="invite-code">Invitation code (optional)</label>
+            <input
+              hlmInput
+              id="invite-code"
+              type="password"
+              autocomplete="off"
+              [value]="s.invite() ?? ''"
+              (input)="s.invite.set($event.target.value)"
+            />
+          </div>
+          @for (f of s.providers(); track f.host) {
+            <button class="w-full" hlmBtn size="lg" [disabled]="s.pending()" (click)="s.login(f.host)">
+              Continue with {{ f.host }}
+            </button>
+          } @empty {
+            @if (!s.forges.isPending()) {
+              <fp-alert>No login provider available. Ask the operator to configure forge OAuth.</fp-alert>
+            }
+          }
+        </div>
+        <div hlmCardFooter class="border-t pt-6"><fp-about class="w-full" /></div>
       </section>
     </main>
   `,
@@ -179,8 +249,53 @@ export class Login {
 
 @Component({
   selector: 'fp-root',
-  imports: [Logo, RouterLink, RouterLinkActive, RouterOutlet, HlmButton, HlmInput, NgIcon],
-  providers: [provideIcons({ lucideMenu })],
+  imports: [
+    Logo,
+    RouterLink,
+    RouterLinkActive,
+    RouterOutlet,
+    HlmButton,
+    HlmInput,
+    NgIcon,
+    Select,
+    Alert,
+    HlmAlertDialogImports,
+    HlmAvatarImports,
+    HlmBreadcrumbImports,
+    HlmCheckboxImports,
+    HlmCommandImports,
+    HlmDialogImports,
+    HlmInputGroupImports,
+    HlmKbdImports,
+    HlmLabelImports,
+    HlmSidebarImports,
+    HlmToasterImports,
+  ],
+  providers: [
+    provideIcons({
+      lucideBuilding2,
+      lucideCheck,
+      lucideCircleHelp,
+      lucideCopy,
+      lucideEye,
+      lucideEyeOff,
+      lucideFingerprint,
+      lucideFolderGit2,
+      lucideInfo,
+      lucideKeyRound,
+      lucideLogOut,
+      lucideMailPlus,
+      lucideMonitorSmartphone,
+      lucidePanelLeft,
+      lucidePlus,
+      lucideRefreshCw,
+      lucideSearch,
+      lucideSettings,
+      lucideShieldCheck,
+      lucideUser,
+      lucideUsers,
+    }),
+  ],
   templateUrl: 'app.html',
   host: {
     '(window:keydown)': 'shortcut($event)',
@@ -191,14 +306,7 @@ export class Login {
 export class App {
   readonly s = inject(State);
   readonly theme = inject(ThemeService);
-  readonly drawer = signal(false);
-  readonly narrow = matchMedia('(max-width:760px)');
-  readonly compact = signal(false);
-  readonly palette = viewChild.required<ElementRef<HTMLDialogElement>>('palette');
-  readonly confirm = viewChild.required<ElementRef<HTMLDialogElement>>('confirm');
-  readonly secret = viewChild.required<ElementRef<HTMLDialogElement>>('secret');
-  private shownConfirmation: unknown;
-  readonly toggleButton = viewChild<ElementRef<HTMLButtonElement>>('toggle');
+  readonly sidebar = inject(HlmSidebarService);
   readonly title = inject(Title);
   readonly filter = signal('');
   readonly typed = signal('');
@@ -206,19 +314,31 @@ export class App {
   readonly revealed = signal<number[]>([]);
   readonly path = signal(location.pathname);
   readonly crumbs = computed(() => breadcrumbs(this.path()));
+  readonly themes = [
+    { value: 'system', label: 'System' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ];
+  // Label, route and lucide icon; the same icons mark these concepts in empty states.
   readonly pages = computed(() => [
-    ['Projects', '/projects'],
-    ['Namespaces', '/namespaces'],
+    ['Projects', '/projects', 'lucideFolderGit2'],
+    ['Namespaces', '/namespaces', 'lucideBuilding2'],
     ...(this.s.admin()
       ? [
-          ['Accounts', '/admin/accounts'],
-          ['Invites', '/admin/invites'],
-          ...(this.s.info.data()?.managed_tls ? [['TLS', '/admin/tls']] : []),
+          ['Accounts', '/admin/accounts', 'lucideUsers'],
+          ['Invites', '/admin/invites', 'lucideMailPlus'],
+          ...(this.s.info.data()?.managed_tls ? [['TLS', '/admin/tls', 'lucideShieldCheck']] : []),
         ]
       : []),
-    ['Help', '/help'],
-    ['About', '/about'],
+    ['Help', '/help', 'lucideCircleHelp'],
+    ['About', '/about', 'lucideInfo'],
   ]);
+  readonly accountPages = [
+    ['Profile', '/account', 'lucideUser'],
+    ['Identities', '/account/identities', 'lucideFingerprint'],
+    ['Sessions', '/account/sessions', 'lucideMonitorSmartphone'],
+  ];
+  readonly fetching = injectIsFetching();
   readonly searching = signal(false);
   readonly projects = this.s.query(
     () => ['switch', this.filter()],
@@ -230,23 +350,19 @@ export class App {
     () => this.s.api.get('/api/v1/namespaces', { params: { query: { q: this.filter(), page_size: 8 } } }),
     () => this.searching(),
   );
-  readonly actions = computed(() =>
-    [
-      ...this.pages(),
-      ['Register project', '/projects/register/new'],
-      ['Profile', '/account'],
-      ['Identities', '/account/identities'],
-      ['Sessions', '/account/sessions'],
-    ].filter(([name]) => name.toLowerCase().includes(this.filter().toLowerCase())),
-  );
+  readonly actions = computed(() => [
+    ...this.pages(),
+    ['Register project', '/projects/register/new', 'lucidePlus'],
+    ...this.accountPages,
+  ]);
   constructor() {
     this.s.router.events.subscribe((event) => {
       if (event instanceof NavigationEnd) {
         const path = event.urlAfterRedirects.split(/[?#]/)[0];
         const moved = path !== this.path();
         this.path.set(path);
-        this.drawer.set(false);
-        this.palette().nativeElement.close();
+        this.sidebar.setOpenMobile(false);
+        this.searching.set(false);
         const labels = this.crumbs().map((c) => c.label);
         this.title.setTitle([...labels.reverse(), 'forge-pages'].join(' · '));
         // Move focus to the new page so screen readers announce it; filters and paging keep focus.
@@ -256,45 +372,34 @@ export class App {
     effect(() => {
       if (this.s.confirmation()) this.typed.set('');
     });
+    let shown = false;
     effect(() => {
       if (this.s.secrets().length) {
         this.ack.set(false);
         this.revealed.set([]);
-      }
-    });
-    // Open dialogs after their content renders so autofocus and the first control receive focus.
-    afterRenderEffect(() => {
-      const dialog = this.confirm().nativeElement;
-      this.shownConfirmation = this.s.confirmation();
-      if (this.shownConfirmation) {
-        if (!dialog.open) dialog.showModal();
-      } else dialog.close();
-    });
-    let shown = false;
-    afterRenderEffect(() => {
-      const dialog = this.secret().nativeElement;
-      if (this.s.secrets().length) {
-        if (!dialog.open) dialog.showModal();
         shown = true;
-      } else {
-        dialog.close();
-        if (shown) this.s.restoreFocus();
+      } else if (shown) {
         shown = false;
+        this.s.restoreFocus();
       }
     });
+    // Notices become toasts in Sonner's polite live region; they never carry secrets.
+    effect(() => {
+      const text = this.s.notice();
+      if (!text) return;
+      if (this.s.noticeOk()) toast.success(text);
+      else toast.error(text);
+      this.s.notice.set('');
+    });
   }
-  toggleNavigation() {
-    if (this.narrow.matches) this.drawer.update((v) => !v);
-    else this.compact.update((v) => !v);
+  readonly initials = initials;
+  // Escape or Cancel closes the confirmation; only answer when it is still waiting.
+  confirmState(state: string) {
+    if (state === 'closed' && this.s.confirmation()) this.s.answer(false);
   }
-  // A close event can arrive late, after the next confirmation started; only cancel the one that was shown.
-  confirmClosed() {
-    const c = this.s.confirmation();
-    if (c && c === this.shownConfirmation && !this.confirm().nativeElement.open) this.s.answer(false);
-  }
-  keepSecretOpen() {
-    const dialog = this.secret().nativeElement;
-    if (this.s.secrets().length && !dialog.open) dialog.showModal();
+  go(url: string) {
+    this.searching.set(false);
+    void this.s.router.navigateByUrl(url);
   }
   skip() {
     document.getElementById('content')?.focus();
@@ -309,10 +414,6 @@ export class App {
     if (event.persisted) location.reload();
   }
   shortcut(e: KeyboardEvent) {
-    if (e.key === 'Escape' && this.drawer()) {
-      this.drawer.set(false);
-      this.toggleButton()?.nativeElement.focus();
-    }
     if (
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === 'k' &&
@@ -327,6 +428,5 @@ export class App {
   open() {
     this.filter.set('');
     this.searching.set(true);
-    this.palette().nativeElement.showModal();
   }
 }

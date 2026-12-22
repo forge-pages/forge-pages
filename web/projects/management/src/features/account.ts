@@ -5,138 +5,199 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { Wire } from '@shared/api/client';
 import { State } from '../core/state';
 import { List, listing } from '../core/list';
-import { tone } from '../core/ui';
+import { Facts, PageHeader, Status, initials, tabList, tabTrigger } from '../core/ui';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideBan, lucideLogOut, lucidePencil, lucideUnlink, lucideUserPlus } from '@ng-icons/lucide';
 
+// Account settings (SimUI settings page): route tabs, then profile details, identities or sessions.
 @Component({
-  imports: [RouterLink, HlmButton, DatePipe, List],
+  host: { class: 'grid min-w-0 gap-5' },
+  imports: [
+    RouterLink,
+    HlmButton,
+    HlmTableImports,
+    HlmCardImports,
+    HlmAvatarImports,
+    DatePipe,
+    List,
+    PageHeader,
+    Facts,
+    Status,
+    NgIcon,
+  ],
+  providers: [provideIcons({ lucideLogOut, lucideBan, lucideUnlink, lucidePencil, lucideUserPlus })],
   template: `
-    <h1>Account</h1>
-    <nav class="tabs" aria-label="Account sections">
-      @for (tab of tabs; track tab[0]) {
-        <a
-          [routerLink]="tab[1]"
-          [class.current]="(section || 'profile') === tab[0]"
-          [attr.aria-current]="(section || 'profile') === tab[0] ? 'page' : null"
-          >{{ tab[2] }}</a
-        >
-      }
-    </nav>
+    <fp-page-header title="Account">
+      <p description>Your profile, the forge identities linked to it and where you are signed in.</p>
+    </fp-page-header>
+    <div class="group/tabs -mt-2 overflow-x-auto border-b" data-orientation="horizontal">
+      <nav aria-label="Account sections" data-variant="line" [class]="tabList">
+        @for (tab of tabs; track tab[0]) {
+          <a
+            [class]="tabTrigger"
+            [routerLink]="tab[1]"
+            [attr.data-active]="(section || 'profile') === tab[0] ? '' : null"
+            [attr.aria-current]="(section || 'profile') === tab[0] ? 'page' : null"
+            >{{ tab[2] }}</a
+          >
+        }
+      </nav>
+    </div>
     @if (s.me.data(); as me) {
       @switch (section) {
         @case ('identities') {
-          <section>
-            <div class="card-head"><h2>Linked identities</h2></div>
-            <table class="table">
-              <thead>
-                <tr>
-                  <th scope="col">Identity</th>
-                  <th scope="col">Status</th>
-                  <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (i of me.identities; track i.id) {
-                  <tr>
-                    <td data-label="Identity">
-                      <strong translate="no">{{ i.forge }}/{{ i.username }}</strong>
-                    </td>
-                    <td data-label="Status">
-                      <span [class]="tone(i.logged_in ? 'connected' : 'login expired')">{{
-                        i.logged_in ? 'Connected' : 'Login expired'
-                      }}</span>
-                    </td>
-                    <td class="actions">
-                      <button
-                        hlmBtn
-                        variant="outline"
-                        size="sm"
-                        [disabled]="me.identities.length <= 1"
-                        (click)="unlink(i)"
-                      >
-                        Unlink
-                      </button>
-                    </td>
-                  </tr>
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>Linked identities</h2>
+              <p hlmCardDescription>
+                @if (me.identities.length <= 1) {
+                  Link another identity before removing the last one.
+                } @else {
+                  Forge accounts that can sign in to this account.
                 }
-              </tbody>
-            </table>
-            @if (me.identities.length <= 1) {
-              <p class="muted">Link another identity before removing the last one.</p>
-            }
+              </p>
+            </div>
+            <div hlmTableContainer class="border-t">
+              <table hlmTable>
+                <thead hlmTHead>
+                  <tr hlmTr>
+                    <th hlmTh scope="col" class="ps-4">Identity</th>
+                    <th hlmTh scope="col">Status</th>
+                    <th hlmTh scope="col" class="pe-4 text-end"><span class="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody hlmTBody>
+                  @for (i of me.identities; track i.id) {
+                    <tr hlmTr>
+                      <td hlmTd class="ps-4 font-medium" translate="no">{{ i.forge }}/{{ i.username }}</td>
+                      <td hlmTd>
+                        <fp-status
+                          [value]="i.logged_in ? 'connected' : 'login expired'"
+                          [label]="i.logged_in ? 'Connected' : 'Login expired'"
+                        />
+                      </td>
+                      <td hlmTd class="pe-4 text-end">
+                        <button
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          [disabled]="me.identities.length <= 1"
+                          (click)="unlink(i)"
+                        >
+                          <ng-icon name="lucideUnlink" aria-hidden="true" />Unlink
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           </section>
-          <section>
-            <div class="card-head"><h2>Link an identity</h2></div>
-            <p class="muted">Link each forge account you use so its namespaces and repositories are available here.</p>
-            <div class="line">
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>Link an identity</h2>
+              <p hlmCardDescription>
+                Link each forge account you use so its namespaces and repositories are available here.
+              </p>
+            </div>
+            <div hlmCardContent class="flex flex-wrap gap-2">
               @for (f of s.providers(); track f.host) {
-                <button hlmBtn variant="outline" (click)="s.login(f.host, true)">Link with {{ f.host }}</button>
+                <button hlmBtn variant="outline" (click)="s.login(f.host, true)">
+                  <ng-icon name="lucideUserPlus" aria-hidden="true" />Link with {{ f.host }}
+                </button>
               }
             </div>
           </section>
         }
         @case ('sessions') {
-          <div class="card-head">
-            <h2>Sessions</h2>
-            <div class="head-actions">
-              <button hlmBtn variant="outline" (click)="others()">Sign out everywhere else</button>
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>Sessions</h2>
+              <p hlmCardDescription>Browsers and CLI clients signed in to your account.</p>
+              <div hlmCardAction>
+                <button hlmBtn variant="outline" size="sm" (click)="others()">
+                  <ng-icon name="lucideLogOut" aria-hidden="true" />Sign out everywhere else
+                </button>
+              </div>
             </div>
-          </div>
-          <fp-list [list]="list" [page]="sessions.data()" [error]="sessions.error()">
-            <table class="table">
-              <thead>
-                <tr>
-                  <th scope="col">Client</th>
-                  <th scope="col">Created</th>
-                  <th scope="col">Last used</th>
-                  <th scope="col">Expires</th>
-                  <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of sessions.data()?.items; track row.id) {
-                  <tr>
-                    <td data-label="Client">
-                      <span class="line"
-                        >{{ row.client }}
-                        @if (row.current) {
-                          <span class="badge">Current</span>
-                        }
-                      </span>
-                    </td>
-                    <td data-label="Created" class="date">{{ row.created_at | date: 'medium' }}</td>
-                    <td data-label="Last used" class="date">{{ row.last_used_at | date: 'medium' }}</td>
-                    <td data-label="Expires" class="date">{{ row.expires_at | date: 'medium' }}</td>
-                    <td class="actions">
-                      <button hlmBtn variant="outline" size="sm" (click)="revoke(row)">Revoke</button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </fp-list>
+            <div hlmCardContent>
+              <fp-list [list]="list" [page]="sessions.data()" [error]="sessions.error()">
+                <div hlmTableContainer class="ring-foreground/10 ring-1">
+                  <table hlmTable>
+                    <thead hlmTHead>
+                      <tr hlmTr>
+                        <th hlmTh scope="col" class="ps-3">Client</th>
+                        <th hlmTh scope="col">Created</th>
+                        <th hlmTh scope="col">Last used</th>
+                        <th hlmTh scope="col">Expires</th>
+                        <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
+                      </tr>
+                    </thead>
+                    <tbody hlmTBody>
+                      @for (row of sessions.data()?.items; track row.id) {
+                        <tr hlmTr>
+                          <td hlmTd class="ps-3">
+                            <span class="inline-flex items-center gap-2"
+                              >{{ row.client }}
+                              @if (row.current) {
+                                <fp-status value="Current" />
+                              }
+                            </span>
+                          </td>
+                          <td hlmTd class="tabular-nums">{{ row.created_at | date: 'medium' }}</td>
+                          <td hlmTd class="tabular-nums">{{ row.last_used_at | date: 'medium' }}</td>
+                          <td hlmTd class="tabular-nums">{{ row.expires_at | date: 'medium' }}</td>
+                          <td hlmTd class="pe-3 text-end">
+                            <button hlmBtn variant="outline" size="sm" (click)="revoke(row)">
+                              <ng-icon name="lucideBan" aria-hidden="true" />Revoke
+                            </button>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </fp-list>
+            </div>
+          </section>
         }
         @default {
-          <section>
-            <div class="card-head">
-              <h2>Profile</h2>
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>Profile</h2>
+              <p hlmCardDescription>How you appear to other people on this server.</p>
               @if (s.admin()) {
-                <div class="head-actions">
-                  <a hlmBtn variant="outline" size="sm" routerLink="/admin/accounts">Rename in Accounts</a>
+                <div hlmCardAction>
+                  <a hlmBtn variant="outline" size="sm" routerLink="/admin/accounts"
+                    ><ng-icon name="lucidePencil" aria-hidden="true" />Rename in Accounts</a
+                  >
                 </div>
               }
             </div>
-            <dl class="facts">
-              <dt>Name</dt>
-              <dd>{{ me.account.name }}</dd>
-              <dt>Account</dt>
-              <dd>#{{ me.account.id }}</dd>
-              <dt>Role</dt>
-              <dd>
-                <span class="badge">{{ me.account.role }}</span>
-              </dd>
-              <dt>Joined</dt>
-              <dd>{{ me.account.created_at | date: 'medium' }}</dd>
-            </dl>
+            <div hlmCardContent class="grid gap-5">
+              <div class="flex items-center gap-3">
+                <span hlmAvatar class="size-10" aria-hidden="true"
+                  ><span hlmAvatarFallback>{{ initials(me.account.name) }}</span></span
+                >
+                <div class="grid">
+                  <span class="text-sm font-medium">{{ me.account.name }}</span>
+                  <span class="text-muted-foreground text-xs">{{ me.account.role }}</span>
+                </div>
+              </div>
+              <dl fpFacts>
+                <dt>Name</dt>
+                <dd>{{ me.account.name }}</dd>
+                <dt>Account</dt>
+                <dd>#{{ me.account.id }}</dd>
+                <dt>Role</dt>
+                <dd><fp-status [value]="me.account.role" /></dd>
+                <dt>Joined</dt>
+                <dd>{{ me.account.created_at | date: 'medium' }}</dd>
+              </dl>
+            </div>
           </section>
         }
       }
@@ -151,7 +212,9 @@ class Account {
     ['identities', '/account/identities', 'Identities'],
     ['sessions', '/account/sessions', 'Sessions'],
   ];
-  readonly tone = tone;
+  readonly tabList = tabList;
+  readonly tabTrigger = tabTrigger;
+  readonly initials = initials;
   readonly list = listing('created_at', 'last_used_at', 'expires_at');
   readonly sessions = this.s.query(
     () => ['sessions', this.list.query()],

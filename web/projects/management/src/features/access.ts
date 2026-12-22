@@ -9,7 +9,14 @@ import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
 import { State } from '../core/state';
 import { List, listing } from '../core/list';
-import { Empty } from '../core/ui';
+import { Alert, Empty, PageHeader, Select, Status, type Option } from '../core/ui';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
+import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
+import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmLabel } from '@spartan-ng/helm/label';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucidePlus, lucideUserPlus } from '@ng-icons/lucide';
 
 export function passwordLengthError(password: string) {
   return Array.from(password).length < 8 || new TextEncoder().encode(password).length > 256
@@ -34,58 +41,65 @@ export function credentials(s: State, v: Wire['ProjectWriteResult']) {
   s.secrets.set(values);
 }
 
+// One access policy editor as a field set: current state, warnings, the policy select and password fields.
 @Component({
   selector: 'fp-access',
-  imports: [FormField, HlmInput, Fields, DatePipe],
+  imports: [FormField, HlmInput, HlmFieldImports, HlmCheckbox, Fields, DatePipe, Select, Alert],
+  host: { class: 'block min-w-0' },
   template: `
-    <h3>{{ label() }}</h3>
-    @if (current(); as c) {
-      <p class="muted">Configured {{ c.configured }} · Effective {{ c.effective }} via {{ c.source }}</p>
-      @if (c.pending) {
-        <p class="muted">Pending until {{ c.pending_expires_at | date: 'medium' }}</p>
+    <fieldset hlmFieldSet>
+      <legend hlmFieldLegend>{{ label() }}</legend>
+      @if (current(); as c) {
+        <p hlmFieldDescription>
+          Configured {{ c.configured }} · Effective {{ c.effective }} via {{ c.source }}
+          @if (c.pending) {
+            <br />Pending until {{ c.pending_expires_at | date: 'medium' }}
+          }
+        </p>
+        @for (note of c.warnings; track note) {
+          <fp-alert>{{ note }}</fp-alert>
+        }
       }
-      @for (note of c.warnings; track note) {
-        <p class="warning">{{ note }}</p>
+      <fp-select [label]="label() + ' policy'" [options]="modes" [formField]="fields.mode" />
+      @if (model().mode === 'password') {
+        <div hlmField orientation="horizontal">
+          <hlm-checkbox
+            [inputId]="ids.generate"
+            [checked]="model().generate"
+            (checkedChange)="fields.generate().value.set($event)"
+          />
+          <label hlmFieldLabel [for]="ids.generate">Generate password</label>
+        </div>
+        @if (!model().generate) {
+          <div hlmField>
+            <label hlmFieldLabel [for]="ids.password + '-input'">New password</label>
+            <input
+              hlmInput
+              type="password"
+              autocomplete="new-password"
+              [id]="ids.password + '-input'"
+              [formField]="fields.password"
+              [fpInvalid]="fields.password"
+              [fpInvalidId]="ids.password"
+            />
+            <fp-error [field]="fields.password" [id]="ids.password" />
+          </div>
+          <div hlmField>
+            <label hlmFieldLabel [for]="ids.repeat + '-input'">Repeat password</label>
+            <input
+              hlmInput
+              type="password"
+              autocomplete="new-password"
+              [id]="ids.repeat + '-input'"
+              [formField]="fields.repeat"
+              [fpInvalid]="fields.repeat"
+              [fpInvalidId]="ids.repeat"
+            />
+            <fp-error [field]="fields.repeat" [id]="ids.repeat" />
+          </div>
+        }
       }
-    }
-    <label
-      >{{ label() }} policy<select [formField]="fields.mode">
-        <option value="">Keep default or current policy</option>
-        <option value="inherit">Inherit from parent</option>
-        <option value="private">Private · repository readers</option>
-        <option value="public">Public · anyone</option>
-        <option value="password">Password · set or rotate</option>
-      </select></label
-    >
-    @if (model().mode === 'password') {
-      <label class="line"
-        ><input
-          type="checkbox"
-          [checked]="model().generate"
-          (change)="fields.generate().value.set($event.target.checked)"
-        />Generate password</label
-      >
-      @if (!model().generate) {
-        <label
-          >New password<input
-            hlmInput
-            type="password"
-            autocomplete="new-password"
-            [formField]="fields.password"
-            [fpInvalid]="fields.password"
-            [fpInvalidId]="ids.password" /><fp-error [field]="fields.password" [id]="ids.password"
-        /></label>
-        <label
-          >Repeat password<input
-            hlmInput
-            type="password"
-            autocomplete="new-password"
-            [formField]="fields.repeat"
-            [fpInvalid]="fields.repeat"
-            [fpInvalidId]="ids.repeat" /><fp-error [field]="fields.repeat" [id]="ids.repeat"
-        /></label>
-      }
-    }
+    </fieldset>
   `,
 })
 export class Access {
@@ -103,7 +117,14 @@ export class Access {
         : undefined,
     );
   });
-  readonly ids = { password: fieldId('password'), repeat: fieldId('repeat') };
+  readonly ids = { password: fieldId('password'), repeat: fieldId('repeat'), generate: fieldId('generate') };
+  readonly modes: Option[] = [
+    { value: '', label: 'Keep default or current policy' },
+    { value: 'inherit', label: 'Inherit from parent' },
+    { value: 'private', label: 'Private · repository readers' },
+    { value: 'public', label: 'Public · anyone' },
+    { value: 'password', label: 'Password · set or rotate' },
+  ];
   // Blocks submission while a manual password is invalid, including a server rejection.
   readonly error = computed(() => {
     const v = this.model();
@@ -126,7 +147,27 @@ export class Access {
 }
 
 @Component({
-  imports: [Owner, List, HlmButton, HlmInput, FormField, Access, Fields, Empty, RouterLink],
+  host: { class: 'grid min-w-0 gap-5' },
+  imports: [
+    Owner,
+    List,
+    HlmButton,
+    HlmInput,
+    HlmFieldImports,
+    HlmCardImports,
+    HlmTableImports,
+    FormField,
+    Access,
+    Fields,
+    Empty,
+    RouterLink,
+    HlmCheckbox,
+    PageHeader,
+    Status,
+    Alert,
+    NgIcon,
+  ],
+  providers: [provideIcons({ lucidePlus, lucideUserPlus })],
   templateUrl: 'register.html',
 })
 export class Register {

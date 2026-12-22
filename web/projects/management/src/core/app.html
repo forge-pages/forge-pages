@@ -1,153 +1,270 @@
 @if (s.account(); as account) {
-  <a class="skip" href="#content" (click)="$event.preventDefault(); skip()">Skip to main content</a>
-  <header>
-    <button
-      #toggle
-      hlmBtn
-      variant="ghost"
-      size="icon-lg"
-      aria-label="Toggle navigation"
-      [attr.aria-expanded]="narrow.matches ? drawer() : !compact()"
-      aria-controls="sidebar"
-      (click)="toggleNavigation()"
-    >
-      <ng-icon name="lucideMenu" size="18" aria-hidden="true" />
-    </button>
-    <a routerLink="/projects" class="brand"><fp-logo />forge-pages</a>
-    <button hlmBtn variant="outline" class="push" (click)="open()">Search <kbd>⌘&nbsp;K</kbd></button>
-    <button hlmBtn variant="ghost" (click)="s.cache.invalidateQueries()">Refresh</button>
-  </header>
-  <div class="layout" [class.compact]="compact()" [class.open]="drawer()">
-    <aside id="sidebar">
-      <nav aria-label="Main">
-        @for (item of pages(); track item[1]) {
-          <a [routerLink]="item[1]" routerLinkActive="current">{{ item[0] }}</a>
-        }
-      </nav>
-      <nav aria-label="Account">
-        <strong>{{ account.name }}</strong><small>{{ account.role }} · #{{ account.id }}</small>
-        <a routerLink="/account">Profile</a><a routerLink="/account/identities">Identities</a
-        ><a routerLink="/account/sessions">Sessions</a>
-        <label
-          >Appearance<select [value]="theme.theme()" (change)="theme.setTheme($any($event.target).value)">
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select></label
+  <a
+    class="bg-background fixed top-2 left-2 z-50 -translate-y-20 border px-3 py-2 text-sm focus:translate-y-0"
+    href="#content"
+    (click)="$event.preventDefault(); skip()"
+    >Skip to main content</a
+  >
+  <div hlmSidebarWrapper>
+    <hlm-sidebar srOnlySheetTitle="Navigation" srOnlySheetDescription="Main and account navigation">
+      <hlm-sidebar-header>
+        <a
+          routerLink="/projects"
+          class="text-sidebar-foreground flex h-10 items-center gap-2 px-2 text-base font-semibold tracking-tight hover:no-underline"
+          ><fp-logo class="h-7 w-5" />forge-pages</a
         >
-        <button hlmBtn variant="outline" [disabled]="s.pending()" (click)="s.logout()">Sign out</button>
-      </nav>
-    </aside>
-    <main id="content" tabindex="-1" [attr.inert]="drawer() && narrow.matches ? '' : null">
-      <nav aria-label="Breadcrumb" class="crumbs">
-        <ol>
-          @for (c of crumbs(); track $index) {
-            <li>
-              @if (c.url) {
-                <a [routerLink]="c.url">{{ c.label }}</a>
-              } @else {
-                <span [attr.aria-current]="$last ? 'page' : null">{{ c.label }}</span>
+      </hlm-sidebar-header>
+      <hlm-sidebar-content>
+        <nav aria-label="Main">
+          <hlm-sidebar-group>
+            <ul hlmSidebarMenu>
+              @for (item of pages(); track item[1]) {
+                <li hlmSidebarMenuItem>
+                  <a
+                    hlmSidebarMenuButton
+                    class="text-sm"
+                    [routerLink]="item[1]"
+                    routerLinkActive
+                    #main="routerLinkActive"
+                    [isActive]="main.isActive"
+                    [attr.aria-current]="main.isActive ? 'page' : null"
+                    ><ng-icon [name]="item[2]" aria-hidden="true" /><span>{{ item[0] }}</span></a
+                  >
+                </li>
               }
-            </li>
-          }
-        </ol>
-      </nav>
-      @if (s.me.data()?.admins === 1 && s.admin()) {
-        <p class="warning">⚠ Only one administrator remains. <a routerLink="/admin/invites">Invite another</a></p>
-      }
-      <fieldset [disabled]="s.pending()"><router-outlet /></fieldset>
+            </ul>
+          </hlm-sidebar-group>
+        </nav>
+      </hlm-sidebar-content>
+      <hlm-sidebar-footer>
+        <nav aria-label="Account" class="grid gap-2">
+          <div class="flex items-center gap-2 px-2 py-1">
+            <span hlmAvatar class="size-8"
+              ><span hlmAvatarFallback aria-hidden="true">{{ initials(account.name) }}</span></span
+            >
+            <span class="grid leading-tight">
+              <strong class="truncate text-sm">{{ account.name }}</strong>
+              <small class="text-muted-foreground text-xs">{{ account.role }} · #{{ account.id }}</small>
+            </span>
+          </div>
+          <ul hlmSidebarMenu>
+            @for (item of accountPages; track item[1]) {
+              <li hlmSidebarMenuItem>
+                <a
+                  hlmSidebarMenuButton
+                  class="text-sm"
+                  [routerLink]="item[1]"
+                  routerLinkActive
+                  #acct="routerLinkActive"
+                  [routerLinkActiveOptions]="{ exact: true }"
+                  [isActive]="acct.isActive"
+                  [attr.aria-current]="acct.isActive ? 'page' : null"
+                  ><ng-icon [name]="item[2]" aria-hidden="true" /><span>{{ item[0] }}</span></a
+                >
+              </li>
+            }
+          </ul>
+          <fp-select
+            class="px-2"
+            label="Appearance"
+            [options]="themes"
+            [value]="theme.theme()"
+            (valueChange)="theme.setTheme($any($event))"
+          />
+          <button hlmBtn variant="outline" class="mx-2" [disabled]="s.pending()" (click)="s.logout()">
+            <ng-icon name="lucideLogOut" data-icon="inline-start" aria-hidden="true" />Sign out
+          </button>
+        </nav>
+      </hlm-sidebar-footer>
+    </hlm-sidebar>
+    <main hlmSidebarInset class="min-w-0">
+      <header class="bg-background flex h-14 items-center gap-2 border-b px-3 md:px-5">
+        <button
+          hlmBtn
+          variant="ghost"
+          size="icon-lg"
+          aria-label="Toggle navigation"
+          [attr.aria-expanded]="sidebar.isMobile() ? sidebar.openMobile() : sidebar.open()"
+          (click)="sidebar.toggleSidebar()"
+        >
+          <ng-icon name="lucidePanelLeft" aria-hidden="true" />
+        </button>
+        <button hlmBtn variant="outline" class="ms-auto" (click)="open()">
+          <ng-icon name="lucideSearch" data-icon="inline-start" aria-hidden="true" />Search
+          <kbd hlmKbd class="hidden md:inline-flex">⌘K</kbd>
+        </button>
+        <button hlmBtn variant="ghost" (click)="s.cache.invalidateQueries()">
+          <ng-icon
+            name="lucideRefreshCw"
+            data-icon="inline-start"
+            aria-hidden="true"
+            class="motion-safe:data-[busy=true]:animate-spin"
+            [attr.data-busy]="fetching() > 0"
+          />Refresh
+        </button>
+      </header>
+      <!-- The page content; inert behind the mobile navigation sheet. -->
+      <div
+        id="content"
+        tabindex="-1"
+        class="mx-auto grid w-full max-w-6xl gap-5 px-4 py-5 outline-none md:px-8 md:py-7"
+        [attr.inert]="sidebar.isMobile() && sidebar.openMobile() ? '' : null"
+      >
+        <nav hlmBreadcrumb aria-label="Breadcrumb">
+          <ol hlmBreadcrumbList>
+            @for (c of crumbs(); track $index) {
+              @if (!$first) {
+                <li hlmBreadcrumbSeparator></li>
+              }
+              <li hlmBreadcrumbItem>
+                @if (c.url) {
+                  <a hlmBreadcrumbLink [link]="c.url">{{ c.label }}</a>
+                } @else if ($last) {
+                  <span hlmBreadcrumbPage>{{ c.label }}</span>
+                } @else {
+                  <span>{{ c.label }}</span>
+                }
+              </li>
+            }
+          </ol>
+        </nav>
+        @if (s.me.data()?.admins === 1 && s.admin()) {
+          <fp-alert>Only one administrator remains. <a routerLink="/admin/invites">Invite another</a></fp-alert>
+        }
+        <fieldset class="min-w-0" [disabled]="s.pending()"><router-outlet /></fieldset>
+      </div>
     </main>
   </div>
 } @else {
   <router-outlet />
 }
-<div role="status" aria-live="polite">
-  @if (s.notice()) {
-    <div class="notice line">
-      {{ s.notice() }} <button hlmBtn variant="outline" (click)="s.notice.set('')">Dismiss</button>
-    </div>
-  }
-</div>
-<dialog #palette aria-label="Quick navigation" (close)="searching.set(false)">
-  <input
-    autofocus
-    hlmInput
-    placeholder="Find a page, project or namespace"
-    aria-label="Search destinations"
-    [value]="filter()"
-    (input)="filter.set($event.target.value)"
-  />
-  <nav>
-    @for (item of actions(); track item[1]) {
-      <a [routerLink]="item[1]">{{ item[0] }}</a>
-    }
-    @for (p of projects.data()?.items; track p.name) {
-      <a [routerLink]="['/projects', p.name]">Project · {{ p.name }}</a>
-      @if (p.capabilities?.update) {
-        <a [routerLink]="['/projects', p.name, 'settings']">Edit settings · {{ p.name }}</a>
-      }
-      @if (p.capabilities?.manage_tokens) {
-        <a [routerLink]="['/projects', p.name, 'tokens']">Manage tokens · {{ p.name }}</a>
-      }
-    }
-    @for (n of namespaces.data()?.items; track n.namespace) {
-      <a [routerLink]="'/namespaces/' + n.namespace">Namespace · {{ n.namespace }}</a>
-    }
-  </nav>
-  <div class="line dialog-actions">
-    <button hlmBtn variant="outline" (click)="palette.close()">Close</button>
-  </div>
-</dialog>
-<dialog
-  #confirm
-  aria-labelledby="confirm-title"
-  aria-describedby="confirm-detail"
-  (cancel)="s.answer(false)"
-  (close)="confirmClosed()"
+<hlm-toaster
+  position="bottom-right"
+  [closeButton]="true"
+  [theme]="theme.resolvedTheme() === 'dark' ? 'dark' : 'light'"
+/>
+<hlm-command-dialog
+  title="Quick navigation"
+  description="Find a page, project or namespace"
+  [state]="searching() ? 'open' : 'closed'"
+  (stateChange)="searching.set($event === 'open')"
 >
-  @if (s.confirmation(); as c) {
-    <h2 id="confirm-title">{{ c.title }}</h2>
-    <p id="confirm-detail">{{ c.detail }}</p>
-    @if (c.name) {
-      <label>Type {{ c.name }} to confirm<input hlmInput (input)="typed.set($event.target.value)" /></label>
+  <hlm-command (searchChange)="filter.set($event)">
+    <label class="sr-only" for="palette-search">Search destinations</label>
+    <hlm-command-input inputId="palette-search" placeholder="Find a page, project or namespace" />
+    <hlm-command-list>
+      <div *hlmCommandEmptyState hlmCommandEmpty>No results</div>
+      <hlm-command-group>
+        <hlm-command-group-label>Pages</hlm-command-group-label>
+        @for (item of actions(); track item[1]) {
+          <button hlmCommandItem [value]="item[0]" (selected)="go(item[1])">
+            <ng-icon [name]="item[2]" aria-hidden="true" />{{ item[0] }}
+          </button>
+        }
+      </hlm-command-group>
+      @if (projects.data()?.items?.length) {
+        <hlm-command-group>
+          <hlm-command-group-label>Projects</hlm-command-group-label>
+          @for (p of projects.data()?.items; track p.name) {
+            <button hlmCommandItem [value]="'Project · ' + p.name" (selected)="go('/projects/' + p.name)">
+              <ng-icon name="lucideFolderGit2" aria-hidden="true" />Project · {{ p.name }}
+            </button>
+            @if (p.capabilities?.update) {
+              <button
+                hlmCommandItem
+                [value]="'Edit settings · ' + p.name"
+                (selected)="go('/projects/' + p.name + '/settings')"
+              >
+                <ng-icon name="lucideSettings" aria-hidden="true" />Edit settings · {{ p.name }}
+              </button>
+            }
+            @if (p.capabilities?.manage_tokens) {
+              <button
+                hlmCommandItem
+                [value]="'Manage tokens · ' + p.name"
+                (selected)="go('/projects/' + p.name + '/tokens')"
+              >
+                <ng-icon name="lucideKeyRound" aria-hidden="true" />Manage tokens · {{ p.name }}
+              </button>
+            }
+          }
+        </hlm-command-group>
+      }
+      @if (namespaces.data()?.items?.length) {
+        <hlm-command-group>
+          <hlm-command-group-label>Namespaces</hlm-command-group-label>
+          @for (n of namespaces.data()?.items; track n.namespace) {
+            <button hlmCommandItem [value]="'Namespace · ' + n.namespace" (selected)="go('/namespaces/' + n.namespace)">
+              <ng-icon name="lucideBuilding2" aria-hidden="true" />Namespace · {{ n.namespace }}
+            </button>
+          }
+        </hlm-command-group>
+      }
+    </hlm-command-list>
+  </hlm-command>
+</hlm-command-dialog>
+<hlm-alert-dialog [state]="s.confirmation() ? 'open' : 'closed'" (stateChanged)="confirmState($event)">
+  <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
+    @if (s.confirmation(); as c) {
+      <hlm-alert-dialog-header>
+        <h2 hlmAlertDialogTitle>{{ c.title }}</h2>
+        <p hlmAlertDialogDescription>{{ c.detail }}</p>
+      </hlm-alert-dialog-header>
+      @if (c.name) {
+        <div class="grid gap-2">
+          <label hlmLabel for="confirm-name">Type {{ c.name }} to confirm</label>
+          <input hlmInput id="confirm-name" autocomplete="off" (input)="typed.set($event.target.value)" />
+        </div>
+      }
+      <hlm-alert-dialog-footer>
+        <button hlmAlertDialogCancel (click)="s.answer(false)">Cancel</button>
+        <button hlmAlertDialogAction [disabled]="typed() !== c.name" (click)="s.answer(true)">Confirm</button>
+      </hlm-alert-dialog-footer>
     }
-    <div class="line dialog-actions">
-      <button autofocus hlmBtn variant="outline" (click)="s.answer(false)">Cancel</button
-      ><button hlmBtn [disabled]="typed() !== c.name" (click)="s.answer(true)">Confirm</button>
-    </div>
-  }
-</dialog>
-<!-- Only the acknowledgement closes it: closedby and the close handler also cover non-cancelable Escape presses. -->
-<dialog
-  #secret
-  closedby="none"
-  aria-labelledby="credentials"
-  aria-describedby="credentials-detail"
-  (cancel)="$event.preventDefault()"
-  (close)="keepSecretOpen()"
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>
+<!-- Only the acknowledgement closes it: Escape and outside presses are ignored, and it reopens while secrets remain. -->
+<hlm-dialog
+  [state]="s.secrets().length ? 'open' : 'closed'"
+  [disableClose]="true"
+  [closeOnOutsidePointerEvents]="false"
 >
-  <h2 id="credentials">Save your credentials</h2>
-  <p id="credentials-detail">Shown once. If lost, rotate the password or replace and revoke the credential.</p>
-  @for (entry of s.secrets(); track entry[0]; let i = $index) {
-    <label
-      >{{ entry[0]
-      }}<input
-        hlmInput
-        readonly
-        autocomplete="off"
-        [type]="revealed().includes(i) ? 'text' : 'password'"
-        [value]="revealed().includes(i) ? entry[1] : '••••••••••••'"
-    /></label>
-    <div class="line">
-      <button hlmBtn variant="outline" (click)="toggle(i)">
-        {{ revealed().includes(i) ? 'Hide' : 'Reveal' }}</button><button hlmBtn (click)="s.copy(entry[1])">Copy</button>
+  <hlm-dialog-content *hlmDialogPortal="let ctx" [showCloseButton]="false">
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle>Save your credentials</h2>
+      <p hlmDialogDescription>Shown once. If lost, rotate the password or replace and revoke the credential.</p>
+    </hlm-dialog-header>
+    @for (entry of s.secrets(); track entry[0]; let i = $index) {
+      <div class="grid gap-2">
+        <label hlmLabel [for]="'secret-' + i">{{ entry[0] }}</label>
+        <hlm-input-group>
+          <input
+            hlmInputGroupInput
+            readonly
+            autocomplete="off"
+            [id]="'secret-' + i"
+            [type]="revealed().includes(i) ? 'text' : 'password'"
+            [value]="revealed().includes(i) ? entry[1] : '••••••••••••'"
+          />
+          <hlm-input-group-addon align="inline-end">
+            <button hlmInputGroupButton (click)="toggle(i)">
+              <ng-icon [name]="revealed().includes(i) ? 'lucideEyeOff' : 'lucideEye'" aria-hidden="true" />{{
+                revealed().includes(i) ? 'Hide' : 'Reveal'
+              }}
+            </button>
+            <button hlmInputGroupButton (click)="s.copy(entry[1])">
+              <ng-icon [name]="s.copied() === entry[1] ? 'lucideCheck' : 'lucideCopy'" aria-hidden="true" />Copy
+            </button>
+          </hlm-input-group-addon>
+        </hlm-input-group>
+      </div>
+    }
+    <div class="flex items-center gap-2">
+      <hlm-checkbox inputId="secrets-saved" [checked]="ack()" (checkedChange)="ack.set($event)" />
+      <label hlmLabel for="secrets-saved">I saved these credentials</label>
     </div>
-  }
-  <label class="line"
-    ><input type="checkbox" [checked]="ack()" (change)="ack.set($event.target.checked)" />I saved these
-    credentials</label
-  >
-  <div class="line dialog-actions">
-    <button hlmBtn [disabled]="!ack()" (click)="s.secrets.set([])">Done</button>
-  </div>
-</dialog>
+    <hlm-dialog-footer>
+      <button hlmBtn [disabled]="!ack()" (click)="s.secrets.set([])">Done</button>
+    </hlm-dialog-footer>
+  </hlm-dialog-content>
+</hlm-dialog>

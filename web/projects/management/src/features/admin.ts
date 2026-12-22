@@ -6,80 +6,137 @@ import { applyServerErrors, Fields, fieldId } from '../core/forms';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { provideSpartanHlm } from '@spartan-ng/helm/utils';
+import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmCardImports } from '@spartan-ng/helm/card';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
+import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
+import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEllipsis } from '@ng-icons/lucide';
+import {
+  lucideBan,
+  lucideEllipsis,
+  lucideLogOut,
+  lucidePencil,
+  lucidePlus,
+  lucideRefreshCw,
+  lucideShieldMinus,
+  lucideShieldPlus,
+  lucideTrash2,
+  lucideTriangleAlert,
+  lucideUserMinus,
+} from '@ng-icons/lucide';
 import { Wire } from '@shared/api/client';
 import { State, message } from '../core/state';
 import { List, listing } from '../core/list';
-import { Empty, tone } from '../core/ui';
+import { Alert, Empty, Facts, PageHeader, Status, initials } from '../core/ui';
 
+// SimUI page header + inline form card + data table.
 @Component({
-  imports: [HlmButton, HlmInput, DatePipe, List, FormField, Fields, Empty],
+  host: { class: 'grid min-w-0 gap-5' },
+  imports: [
+    HlmButton,
+    HlmInput,
+    HlmTableImports,
+    HlmCardImports,
+    HlmFieldImports,
+    HlmCheckbox,
+    DatePipe,
+    List,
+    FormField,
+    Fields,
+    Empty,
+    PageHeader,
+    Status,
+    NgIcon,
+  ],
+  providers: [provideIcons({ lucidePlus, lucideBan })],
   template: `
-    <h1>Invites</h1>
-    <section>
-      <div class="card-head"><h2>Create invite</h2></div>
-      <div class="form-row">
-        <label
-          >Expiry duration<input
-            hlmInput
-            autocomplete="off"
-            placeholder="7d…"
-            [formField]="fields.expires"
-            [fpInvalid]="fields.expires"
-            [fpInvalidId]="ids.expires" /><fp-error [field]="fields.expires" [id]="ids.expires"
-        /></label>
-        <label class="line"><input type="checkbox" [formField]="fields.admin" />Grant administrator access</label>
-        <button hlmBtn [disabled]="fields().invalid()" (click)="create()">Create invite</button>
+    <fp-page-header title="Invites">
+      <p description>One-time codes that let a teammate create an account.</p>
+    </fp-page-header>
+    <section hlmCard>
+      <div hlmCardHeader>
+        <h2 hlmCardTitle>Create invite</h2>
+        <p hlmCardDescription>The code is shown once; share it privately.</p>
+      </div>
+      <div hlmCardContent>
+        <div class="flex flex-wrap items-start gap-x-5 gap-y-3">
+          <div hlmField class="max-w-xs flex-[1_1_12rem]">
+            <label hlmFieldLabel [for]="ids.expires + '-input'">Expiry duration</label>
+            <input
+              hlmInput
+              autocomplete="off"
+              placeholder="7d…"
+              [id]="ids.expires + '-input'"
+              [formField]="fields.expires"
+              [fpInvalid]="fields.expires"
+              [fpInvalidId]="ids.expires"
+            />
+            <fp-error [field]="fields.expires" [id]="ids.expires" />
+          </div>
+          <div hlmField orientation="horizontal" class="mt-6 w-auto">
+            <hlm-checkbox
+              inputId="invite-admin"
+              [checked]="model().admin"
+              (checkedChange)="fields.admin().value.set($event)"
+            />
+            <label hlmFieldLabel for="invite-admin">Grant administrator access</label>
+          </div>
+          <button hlmBtn class="mt-5" [disabled]="fields().invalid()" (click)="create()">
+            <ng-icon name="lucidePlus" aria-hidden="true" />Create invite
+          </button>
+        </div>
       </div>
     </section>
     <fp-list [list]="list" [page]="invites.data()" [error]="invites.error()">
       @if (invites.data()?.items?.length) {
-        <table class="table">
-          <thead>
-            <tr>
-              <th scope="col">Invite</th>
-              <th scope="col">Role</th>
-              <th scope="col">Status</th>
-              <th scope="col">Created by</th>
-              <th scope="col">Expires</th>
-              <th scope="col">Redeemed</th>
-              <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (i of invites.data()?.items; track i.id) {
-              <tr>
-                <td data-label="Invite">#{{ i.id }}</td>
-                <td data-label="Role">
-                  <span class="badge">{{ i.role }}</span>
-                </td>
-                <td data-label="Status">
-                  <span [class]="tone(i.status)">{{ i.status }}</span>
-                </td>
-                <td data-label="Created by">
-                  {{ i.created_by_name }} <span class="muted">#{{ i.created_by }}</span>
-                </td>
-                <td data-label="Expires" class="date">{{ i.expires_at | date: 'medium' }}</td>
-                <td data-label="Redeemed" class="date">
-                  @if (i.redeemed_at) {
-                    {{ i.redeemed_by_name }}<small>{{ i.redeemed_at | date: 'medium' }}</small>
-                  } @else {
-                    <span class="muted">Not yet</span>
-                  }
-                </td>
-                <td class="actions">
-                  @if (i.status === 'open') {
-                    <button hlmBtn variant="outline" size="sm" (click)="revoke(i.id)">Revoke</button>
-                  }
-                </td>
+        <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
+          <table hlmTable>
+            <thead hlmTHead>
+              <tr hlmTr>
+                <th hlmTh scope="col" class="ps-3">Invite</th>
+                <th hlmTh scope="col">Role</th>
+                <th hlmTh scope="col">Status</th>
+                <th hlmTh scope="col">Created by</th>
+                <th hlmTh scope="col">Expires</th>
+                <th hlmTh scope="col">Redeemed</th>
+                <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody hlmTBody>
+              @for (i of invites.data()?.items; track i.id) {
+                <tr hlmTr>
+                  <td hlmTd class="ps-3 font-medium">#{{ i.id }}</td>
+                  <td hlmTd><fp-status [value]="i.role" /></td>
+                  <td hlmTd><fp-status [value]="i.status" /></td>
+                  <td hlmTd>
+                    {{ i.created_by_name }} <span class="text-muted-foreground">#{{ i.created_by }}</span>
+                  </td>
+                  <td hlmTd class="tabular-nums">{{ i.expires_at | date: 'medium' }}</td>
+                  <td hlmTd class="tabular-nums">
+                    @if (i.redeemed_at) {
+                      <div class="grid">
+                        {{ i.redeemed_by_name }}
+                        <span class="text-muted-foreground">{{ i.redeemed_at | date: 'medium' }}</span>
+                      </div>
+                    } @else {
+                      <span class="text-muted-foreground">Not yet</span>
+                    }
+                  </td>
+                  <td hlmTd class="pe-3 text-end">
+                    @if (i.status === 'open') {
+                      <button hlmBtn variant="outline" size="sm" (click)="revoke(i.id)">
+                        <ng-icon name="lucideBan" aria-hidden="true" />Revoke
+                      </button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
       } @else {
-        <fp-empty icon="lucideMail" title="No invites yet"
+        <fp-empty icon="lucideMailPlus" title="No invites yet"
           >Create an invite so a teammate can sign in. Each code works once.</fp-empty
         >
       }
@@ -88,7 +145,6 @@ import { Empty, tone } from '../core/ui';
 })
 class Invites {
   readonly s = inject(State);
-  readonly tone = tone;
   readonly list = listing('created_at', 'id', 'expires_at');
   readonly invites = this.s.query(
     () => ['invites', this.list.query()],
@@ -124,19 +180,23 @@ class Invites {
 // Renaming one account inline in its table row; the button follows the field as it is typed.
 @Component({
   selector: 'fp-rename',
-  imports: [HlmButton, HlmInput, FormField, Fields],
-  host: { style: 'display: block' },
+  imports: [HlmButton, HlmInput, HlmFieldImports, FormField, Fields],
+  host: { class: 'grid min-w-56 gap-2' },
   template: `
-    <label
-      >Account name<input
+    <div hlmField>
+      <label hlmFieldLabel [for]="id + '-input'">Account name</label>
+      <input
         hlmInput
         autocomplete="off"
         spellcheck="false"
+        [id]="id + '-input'"
         [formField]="fields.name"
         [fpInvalid]="fields.name"
-        [fpInvalidId]="id" /><fp-error [field]="fields.name" [id]="id"
-    /></label>
-    <div class="line">
+        [fpInvalidId]="id"
+      />
+      <fp-error [field]="fields.name" [id]="id" />
+    </div>
+    <div class="flex gap-2">
       <button hlmBtn size="sm" [disabled]="fields().invalid()" (click)="rename()">Save name</button>
       <button hlmBtn variant="ghost" size="sm" (click)="done.emit()">Cancel</button>
     </div>
@@ -166,150 +226,193 @@ class Rename {
   }
 }
 
+// SimUI page header + data table with avatars and a row overflow menu.
 @Component({
-  imports: [List, HlmButton, Rename, NgIcon, HlmDropdownMenuImports],
-  providers: [provideIcons({ lucideEllipsis })],
+  host: { class: 'grid min-w-0 gap-5' },
+  imports: [
+    List,
+    HlmButton,
+    HlmTableImports,
+    HlmAvatarImports,
+    Rename,
+    NgIcon,
+    HlmDropdownMenuImports,
+    PageHeader,
+    Status,
+    Alert,
+  ],
+  providers: [
+    provideIcons({
+      lucideEllipsis,
+      lucidePencil,
+      lucideShieldPlus,
+      lucideShieldMinus,
+      lucideLogOut,
+      lucideTrash2,
+      lucideUserMinus,
+    }),
+  ],
   template: `
-    <h1>Accounts</h1>
+    <fp-page-header title="Accounts">
+      <p description>Everyone who can sign in, their linked identities and personal namespaces.</p>
+    </fp-page-header>
     <fp-list [list]="list" [page]="accounts.data()" [error]="accounts.error()">
-      <table class="table">
-        <thead>
-          <tr>
-            <th scope="col">Account</th>
-            <th scope="col">Role</th>
-            <th scope="col">Identities</th>
-            <th scope="col">Personal namespaces</th>
-            <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (a of accounts.data()?.items; track a.id) {
-            <tr>
-              <td data-label="Account">
-                @if (editing() === a.id) {
-                  <fp-rename [account]="a" (done)="editing.set(0)" />
-                } @else {
-                  <strong>{{ a.name }}</strong><small>#{{ a.id }}</small>
-                }
-              </td>
-              <td data-label="Role">
-                <span class="badge">{{ a.role }}</span>
-              </td>
-              <td data-label="Identities">
-                @for (i of a.identities; track i.id) {
-                  <span class="block" translate="no">{{ i.forge }}/{{ i.username }}</span>
-                }
-              </td>
-              <td data-label="Namespaces">
-                @for (n of a.personal_namespaces; track n) {
-                  <span class="block" translate="no">{{ n }}</span>
-                } @empty {
-                  <span class="muted">None</span>
-                }
-              </td>
-              <td class="actions">
-                <div class="line">
-                  @if (editing() !== a.id) {
-                    <button hlmBtn variant="outline" size="sm" (click)="editing.set(a.id)">Rename</button>
-                  }
-                  @if (!last(a) || a.id !== s.account()?.id) {
-                    <button
-                      hlmBtn
-                      variant="ghost"
-                      size="icon-sm"
-                      [hlmDropdownMenuTrigger]="more"
-                      [align]="menuAlign"
-                      [attr.aria-label]="'More actions for ' + a.name"
-                    >
-                      <ng-icon name="lucideEllipsis" aria-hidden="true" />
-                    </button>
-                    <ng-template #more>
-                      <div hlmDropdownMenu class="row-menu">
-                        @if (!last(a)) {
-                          <button hlmDropdownMenuItem (triggered)="role(a)">
-                            {{ a.role === 'admin' ? 'Demote to member' : 'Promote to admin' }}
-                          </button>
-                        }
-                        @if (a.id !== s.account()?.id) {
-                          <button hlmDropdownMenuItem (triggered)="revoke(a)">Revoke all sessions</button>
-                          @if (a.capabilities?.delete && !last(a)) {
-                            <div hlmDropdownMenuSeparator role="separator"></div>
-                            <button
-                              hlmDropdownMenuItem
-                              variant="destructive"
-                              (triggered)="page.set(1); review.set(review() === a.id ? 0 : a.id)"
-                            >
-                              {{ review() === a.id ? 'Hide removal review' : 'Review removal' }}
-                            </button>
-                          }
-                        }
-                      </div>
-                    </ng-template>
-                  } @else {
-                    <!-- Keeps Rename aligned with rows that have a menu. -->
-                    <span class="menu-spacer" aria-hidden="true"></span>
-                  }
-                </div>
-              </td>
+      <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
+        <table hlmTable>
+          <thead hlmTHead>
+            <tr hlmTr>
+              <th hlmTh scope="col" class="ps-3">Account</th>
+              <th hlmTh scope="col">Role</th>
+              <th hlmTh scope="col">Identities</th>
+              <th hlmTh scope="col">Personal namespaces</th>
+              <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
             </tr>
-            @if (review() === a.id) {
-              <tr class="detail">
-                <td colspan="5">
-                  <h3>Removal impact for {{ a.name }}</h3>
-                  <p class="muted">
-                    Tokens and sessions are revoked. Personal namespaces can be disabled and groups orphaned.
-                  </p>
-                  @if (impact.error()) {
-                    <p role="alert">{{ message(impact.error()) }}</p>
-                  } @else if (impact.data(); as result) {
-                    <ul>
-                      @for (row of result.items; track $index) {
-                        <li>
-                          {{ row.kind }} · <span translate="no">{{ row.name }}</span> · {{ row.action }}
-                        </li>
-                      } @empty {
-                        <li>No other resources are affected.</li>
-                      }
-                    </ul>
-                    <div class="line">
-                      @if (result.total > result.page_size) {
-                        <button
-                          hlmBtn
-                          variant="outline"
-                          size="sm"
-                          [disabled]="result.page <= 1"
-                          (click)="page.set(result.page - 1)"
-                        >
-                          Previous
-                        </button>
-                        <button
-                          hlmBtn
-                          variant="outline"
-                          size="sm"
-                          [disabled]="result.page * result.page_size >= result.total"
-                          (click)="page.set(result.page + 1)"
-                        >
-                          Next
-                        </button>
-                      }
-                      <button hlmBtn variant="destructive" size="sm" class="push" (click)="remove(a)">
-                        Remove account
-                      </button>
+          </thead>
+          <tbody hlmTBody>
+            @for (a of accounts.data()?.items; track a.id) {
+              <tr hlmTr>
+                <td hlmTd class="ps-3 align-top">
+                  @if (editing() === a.id) {
+                    <fp-rename [account]="a" (done)="editing.set(0)" />
+                  } @else {
+                    <div class="flex items-center gap-2.5">
+                      <span hlmAvatar class="size-7" aria-hidden="true"
+                        ><span hlmAvatarFallback class="text-[10px]">{{ initials(a.name) }}</span></span
+                      >
+                      <div class="grid">
+                        <span class="font-medium">{{ a.name }}</span>
+                        <span class="text-muted-foreground">#{{ a.id }}</span>
+                      </div>
                     </div>
                   }
                 </td>
+                <td hlmTd><fp-status [value]="a.role" /></td>
+                <td hlmTd>
+                  @for (i of a.identities; track i.id) {
+                    <span class="block" translate="no">{{ i.forge }}/{{ i.username }}</span>
+                  }
+                </td>
+                <td hlmTd>
+                  @for (n of a.personal_namespaces; track n) {
+                    <span class="block" translate="no">{{ n }}</span>
+                  } @empty {
+                    <span class="text-muted-foreground">None</span>
+                  }
+                </td>
+                <td hlmTd class="pe-3">
+                  <div class="flex items-center justify-end gap-1.5">
+                    @if (editing() !== a.id) {
+                      <button hlmBtn variant="outline" size="sm" (click)="editing.set(a.id)">
+                        <ng-icon name="lucidePencil" aria-hidden="true" />Rename
+                      </button>
+                    }
+                    @if (!last(a) || a.id !== s.account()?.id) {
+                      <button
+                        hlmBtn
+                        variant="ghost"
+                        size="icon-sm"
+                        align="end"
+                        [hlmDropdownMenuTrigger]="more"
+                        [attr.aria-label]="'More actions for ' + a.name"
+                      >
+                        <ng-icon name="lucideEllipsis" aria-hidden="true" />
+                      </button>
+                      <ng-template #more>
+                        <div hlmDropdownMenu class="min-w-48">
+                          @if (!last(a)) {
+                            <button hlmDropdownMenuItem (triggered)="role(a)">
+                              <ng-icon
+                                [name]="a.role === 'admin' ? 'lucideShieldMinus' : 'lucideShieldPlus'"
+                                aria-hidden="true"
+                              />
+                              {{ a.role === 'admin' ? 'Demote to member' : 'Promote to admin' }}
+                            </button>
+                          }
+                          @if (a.id !== s.account()?.id) {
+                            <button hlmDropdownMenuItem (triggered)="revoke(a)">
+                              <ng-icon name="lucideLogOut" aria-hidden="true" />Revoke all sessions
+                            </button>
+                            @if (a.capabilities?.delete && !last(a)) {
+                              <div hlmDropdownMenuSeparator role="separator"></div>
+                              <button
+                                hlmDropdownMenuItem
+                                variant="destructive"
+                                (triggered)="page.set(1); review.set(review() === a.id ? 0 : a.id)"
+                              >
+                                <ng-icon name="lucideUserMinus" aria-hidden="true" />
+                                {{ review() === a.id ? 'Hide removal review' : 'Review removal' }}
+                              </button>
+                            }
+                          }
+                        </div>
+                      </ng-template>
+                    } @else {
+                      <!-- Keeps Rename aligned with rows that have a menu. -->
+                      <span class="w-7 flex-none" aria-hidden="true"></span>
+                    }
+                  </div>
+                </td>
               </tr>
+              @if (review() === a.id) {
+                <tr hlmTr data-detail class="bg-muted/50 hover:bg-muted/50">
+                  <td hlmTd colspan="5" class="px-3 py-4 whitespace-normal">
+                    <div class="grid max-w-2xl gap-3">
+                      <h3 class="text-sm font-medium">Removal impact for {{ a.name }}</h3>
+                      <p class="text-muted-foreground">
+                        Tokens and sessions are revoked. Personal namespaces can be disabled and groups orphaned.
+                      </p>
+                      @if (impact.error()) {
+                        <fp-alert tone="error" role="alert">{{ message(impact.error()) }}</fp-alert>
+                      } @else if (impact.data(); as result) {
+                        <ul class="grid list-disc gap-1 ps-5">
+                          @for (row of result.items; track $index) {
+                            <li>
+                              {{ row.kind }} · <span translate="no">{{ row.name }}</span> · {{ row.action }}
+                            </li>
+                          } @empty {
+                            <li>No other resources are affected.</li>
+                          }
+                        </ul>
+                        <div class="flex flex-wrap items-center gap-2">
+                          @if (result.total > result.page_size) {
+                            <button
+                              hlmBtn
+                              variant="outline"
+                              size="sm"
+                              [disabled]="result.page <= 1"
+                              (click)="page.set(result.page - 1)"
+                            >
+                              Previous
+                            </button>
+                            <button
+                              hlmBtn
+                              variant="outline"
+                              size="sm"
+                              [disabled]="result.page * result.page_size >= result.total"
+                              (click)="page.set(result.page + 1)"
+                            >
+                              Next
+                            </button>
+                          }
+                          <button hlmBtn variant="destructive" size="sm" class="ms-auto" (click)="remove(a)">
+                            <ng-icon name="lucideTrash2" aria-hidden="true" />Remove account
+                          </button>
+                        </div>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
             }
-          }
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
     </fp-list>
   `,
 })
 class Accounts {
   readonly s = inject(State);
-  // The menu opens toward the content: actions sit at the row's end on wide screens and its start on narrow ones.
-  readonly menuAlign = matchMedia('(max-width:760px)').matches ? ('start' as const) : ('end' as const);
+  readonly initials = initials;
   readonly editing = signal(0);
   readonly list = listing('name', 'created_at', 'id');
   readonly accounts = this.s.query(
@@ -354,10 +457,28 @@ class Accounts {
       );
   }
 }
+// SimUI page header + data table, or one certificate as a detail card.
 @Component({
-  imports: [List, RouterLink, HlmButton, DatePipe, Empty],
+  host: { class: 'grid min-w-0 gap-5' },
+  imports: [
+    List,
+    RouterLink,
+    HlmButton,
+    HlmTableImports,
+    HlmCardImports,
+    DatePipe,
+    Empty,
+    PageHeader,
+    Facts,
+    Status,
+    Alert,
+    NgIcon,
+  ],
+  providers: [provideIcons({ lucideRefreshCw, lucideTriangleAlert })],
   template: `
-    <h1>Managed certificates</h1>
+    <fp-page-header title="Managed certificates">
+      <p description>Certificates this server requests and renews for its hostnames and custom domains.</p>
+    </fp-page-header>
     @if (!s.info.data()?.managed_tls) {
       @if (s.info.isSuccess()) {
         <fp-empty icon="lucideShieldCheck" title="Managed certificates are disabled"
@@ -366,33 +487,39 @@ class Accounts {
       }
     } @else if (host) {
       @for (t of rows(); track t.hostname) {
-        <section>
-          <div class="card-head">
-            <h2 translate="no">{{ t.hostname }}</h2>
-            <span [class]="tone(t.state)">{{ t.state }}</span>
-            <div class="head-actions">
-              <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">Retry TLS</button>
+        <section hlmCard>
+          <div hlmCardHeader>
+            <h2 hlmCardTitle class="flex flex-wrap items-center gap-2">
+              <span translate="no">{{ t.hostname }}</span><fp-status [value]="t.state" />
+            </h2>
+            <p hlmCardDescription>{{ kinds[t.kind ?? ''] ?? '' }}</p>
+            <div hlmCardAction>
+              <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">
+                <ng-icon name="lucideRefreshCw" aria-hidden="true" />Retry TLS
+              </button>
             </div>
           </div>
-          <dl class="facts">
-            <dt>Kind</dt>
-            <dd>{{ kinds[t.kind ?? ''] ?? '' }}</dd>
-            <dt>Project</dt>
-            <dd>
-              @if (t.project) {
-                <a [routerLink]="['/projects', t.project, 'domains']">{{ t.project }}</a>
-              } @else {
-                <span class="muted">None</span>
-              }
-            </dd>
-            <dt>Expires</dt>
-            <dd>{{ (t.expires_at | date: 'medium') || 'Unknown' }}</dd>
-            <dt>Next attempt</dt>
-            <dd>{{ (t.next_attempt | date: 'medium') || 'Unscheduled' }}</dd>
-          </dl>
-          @if (t.last_error || t.renewal_error) {
-            <p class="warning">⚠ {{ t.last_error }} {{ t.renewal_error }}</p>
-          }
+          <div hlmCardContent class="grid gap-4">
+            <dl fpFacts>
+              <dt>Kind</dt>
+              <dd>{{ kinds[t.kind ?? ''] ?? '' }}</dd>
+              <dt>Project</dt>
+              <dd>
+                @if (t.project) {
+                  <a [routerLink]="['/projects', t.project, 'domains']">{{ t.project }}</a>
+                } @else {
+                  <span class="text-muted-foreground">None</span>
+                }
+              </dd>
+              <dt>Expires</dt>
+              <dd>{{ (t.expires_at | date: 'medium') || 'Unknown' }}</dd>
+              <dt>Next attempt</dt>
+              <dd>{{ (t.next_attempt | date: 'medium') || 'Unscheduled' }}</dd>
+            </dl>
+            @if (t.last_error || t.renewal_error) {
+              <fp-alert>{{ t.last_error }} {{ t.renewal_error }}</fp-alert>
+            }
+          </div>
         </section>
       } @empty {
         @if (tls.isSuccess()) {
@@ -404,48 +531,59 @@ class Accounts {
     } @else {
       <fp-list [list]="list" [page]="tls.data()" [error]="tls.error()">
         @if (rows()?.length) {
-          <table class="table">
-            <thead>
-              <tr>
-                <th scope="col">Hostname</th>
-                <th scope="col">State</th>
-                <th scope="col">Project</th>
-                <th scope="col">Expires</th>
-                <th scope="col">Next attempt</th>
-                <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (t of rows(); track t.hostname) {
-                <tr>
-                  <td data-label="Hostname">
-                    <a translate="no" [routerLink]="['/admin/tls', t.hostname]">{{ t.hostname }}</a>
-                    <small>{{ kinds[t.kind ?? ''] ?? '' }}</small>
-                    @if (t.last_error || t.renewal_error) {
-                      <small class="error-text">⚠ {{ t.last_error }} {{ t.renewal_error }}</small>
-                    }
-                  </td>
-                  <td data-label="State">
-                    <span [class]="tone(t.state)">{{ t.state }}</span>
-                  </td>
-                  <td data-label="Project">
-                    @if (t.project) {
-                      <a [routerLink]="['/projects', t.project, 'domains']">{{ t.project }}</a>
-                    } @else {
-                      <span class="muted">None</span>
-                    }
-                  </td>
-                  <td data-label="Expires" class="date">{{ (t.expires_at | date: 'medium') || 'Unknown' }}</td>
-                  <td data-label="Next attempt" class="date">
-                    {{ (t.next_attempt | date: 'medium') || 'Unscheduled' }}
-                  </td>
-                  <td class="actions">
-                    <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">Retry TLS</button>
-                  </td>
+          <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
+            <table hlmTable>
+              <thead hlmTHead>
+                <tr hlmTr>
+                  <th hlmTh scope="col" class="ps-3">Hostname</th>
+                  <th hlmTh scope="col">State</th>
+                  <th hlmTh scope="col">Project</th>
+                  <th hlmTh scope="col">Expires</th>
+                  <th hlmTh scope="col">Next attempt</th>
+                  <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody hlmTBody>
+                @for (t of rows(); track t.hostname) {
+                  <tr hlmTr>
+                    <td hlmTd class="ps-3 whitespace-normal">
+                      <div class="grid gap-0.5">
+                        <a class="font-medium" translate="no" [routerLink]="['/admin/tls', t.hostname]">{{
+                          t.hostname
+                        }}</a>
+                        <span class="text-muted-foreground">{{ kinds[t.kind ?? ''] ?? '' }}</span>
+                        @if (t.last_error || t.renewal_error) {
+                          <span class="text-destructive inline-flex items-start gap-1"
+                            ><ng-icon
+                              name="lucideTriangleAlert"
+                              size="14"
+                              class="mt-px shrink-0"
+                              aria-hidden="true"
+                            />{{ t.last_error }} {{ t.renewal_error }}</span
+                          >
+                        }
+                      </div>
+                    </td>
+                    <td hlmTd><fp-status [value]="t.state" /></td>
+                    <td hlmTd>
+                      @if (t.project) {
+                        <a [routerLink]="['/projects', t.project, 'domains']">{{ t.project }}</a>
+                      } @else {
+                        <span class="text-muted-foreground">None</span>
+                      }
+                    </td>
+                    <td hlmTd class="tabular-nums">{{ (t.expires_at | date: 'medium') || 'Unknown' }}</td>
+                    <td hlmTd class="tabular-nums">{{ (t.next_attempt | date: 'medium') || 'Unscheduled' }}</td>
+                    <td hlmTd class="pe-3 text-end">
+                      <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">
+                        <ng-icon name="lucideRefreshCw" aria-hidden="true" />Retry TLS
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         } @else {
           <fp-empty icon="lucideShieldCheck" title="No managed certificates yet"
             >Certificates appear here once the server requests them for its hostnames and custom domains.</fp-empty
@@ -458,7 +596,6 @@ class Accounts {
 class TLS {
   readonly s = inject(State);
   readonly list = listing('hostname', 'state', 'kind', 'project');
-  readonly tone = tone;
   readonly kinds: Record<string, string> = {
     server: 'Server certificate (API host, base domain and production sites)',
     previews: 'Preview wildcard',
@@ -479,17 +616,9 @@ class TLS {
     this.s.write(this.s.api.post('/api/v1/tls/retry', { body: { hostname } }));
   }
 }
-// Only the administration pages open CDK overlays (row menus); providing the overlay defaults here keeps the
-// overlay module out of the initial bundle.
 export const routes: Routes = [
-  {
-    path: '',
-    providers: [provideSpartanHlm()],
-    children: [
-      { path: 'accounts', component: Accounts },
-      { path: 'invites', component: Invites },
-      { path: 'tls', component: TLS },
-      { path: 'tls/:host', component: TLS },
-    ],
-  },
+  { path: 'accounts', component: Accounts },
+  { path: 'invites', component: Invites },
+  { path: 'tls', component: TLS },
+  { path: 'tls/:host', component: TLS },
 ];
