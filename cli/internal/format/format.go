@@ -192,57 +192,38 @@ func MemberFlag(m apitypes.NamespaceMember) string {
 	return ""
 }
 
-// MemberLabel shows a member as "account (host/username)", with its warning.
-func MemberLabel(m apitypes.NamespaceMember) string {
-	s := m.AccountName + " (" + m.Identity + ")"
-	if f := MemberFlag(m); f != "" {
-		s += " " + f
-	}
-	return s
-}
-
-const noMembers = "⚠ no members"
-
-// Members renders a members column: every member, or a warning when there are none.
+// Members renders a members column: how many there are, or a warning when there are none.
 func Members(n apitypes.Namespace) string {
-	if len(n.Members) == 0 && n.MemberCount > 0 {
-		return fmt.Sprintf("%d members", n.MemberCount)
+	switch n.MemberCount {
+	case 0:
+		return "⚠ no members"
+	case 1:
+		return "1 member"
 	}
-	if len(n.Members) == 0 {
-		return noMembers
-	}
-	labels := make([]string, len(n.Members))
-	for i, m := range n.Members {
-		labels[i] = MemberLabel(m)
-	}
-	return strings.Join(labels, ", ")
+	return fmt.Sprintf("%d members", n.MemberCount)
 }
 
-// MembersSummary is a compact members column for narrow tables: account names only, flagged
-// members first so their warnings survive truncation.
-func MembersSummary(n apitypes.Namespace) string {
-	if len(n.Members) == 0 && n.MemberCount > 0 {
-		return fmt.Sprintf("%d members", n.MemberCount)
+// RegistrationState says whether a discovered repository can be registered, or why not.
+func RegistrationState(r wire.Repository) string {
+	if r.Reason == nil {
+		return "available"
 	}
-	if len(n.Members) == 0 {
-		return noMembers
+	switch *r.Reason {
+	case "already_registered":
+		return "registered"
+	case "admin_required":
+		return "needs repository admin"
+	case "namespace_disabled":
+		return "namespace not enabled"
 	}
-	var flagged, fine []string
-	for _, m := range n.Members {
-		if f := MemberFlag(m); f != "" {
-			flagged = append(flagged, m.AccountName+" "+f)
-		} else {
-			fine = append(fine, m.AccountName)
-		}
-	}
-	return strings.Join(append(flagged, fine...), ", ")
+	return *r.Reason
 }
 
 // EnableMessage describes what enabling a namespace did.
 func EnableMessage(n apitypes.Namespace) string {
 	switch n.Result {
 	case apitypes.NamespaceJoined:
-		return fmt.Sprintf("Joined %s. Members: %s.", n.Namespace, Members(n))
+		return fmt.Sprintf("Joined %s, which has %s now.", n.Namespace, Members(n))
 	case apitypes.NamespaceAlreadyMember:
 		return fmt.Sprintf("You're already a member of %s.", n.Namespace)
 	}

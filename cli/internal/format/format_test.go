@@ -43,21 +43,18 @@ func TestSmallHelpers(t *testing.T) {
 }
 
 func TestNamespaceMessages(t *testing.T) {
-	n := apitypes.Namespace{Namespace: "github.com/acme", Kind: "org", Members: []apitypes.NamespaceMember{
-		{Identity: "github.com/alice", AccountName: "alice", Status: apitypes.MemberOwner},
-		{Identity: "github.com/dave", AccountName: "dave", Status: apitypes.MemberNotOwner},
-	}}
-	if got := Members(n); got != "alice (github.com/alice), dave (github.com/dave) ⚠ no longer owner" {
+	n := apitypes.Namespace{Namespace: "github.com/acme", Kind: "org", MemberCount: 2}
+	if got := Members(n); got != "2 members" {
 		t.Fatal(got)
 	}
-	if got := MembersSummary(n); got != "dave ⚠ no longer owner, alice" {
+	if got := Members(apitypes.Namespace{MemberCount: 1}); got != "1 member" {
 		t.Fatal(got)
 	}
 	if got := Members(apitypes.Namespace{}); got != "⚠ no members" {
 		t.Fatal(got)
 	}
 	n.Result = apitypes.NamespaceJoined
-	if got := EnableMessage(n); got != "Joined github.com/acme. Members: "+Members(n)+"." {
+	if got := EnableMessage(n); got != "Joined github.com/acme, which has 2 members now." {
 		t.Fatal(got)
 	}
 	if got := MembershipMessage("Left x.", apitypes.MembershipChange{Disabled: true}); got != "Left x. It was a personal namespace, so it's disabled now." {

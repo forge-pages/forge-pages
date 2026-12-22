@@ -33,8 +33,8 @@ var keys = keyMap{
 	enter:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
 	browse:    key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in browser")),
 	refresh:   key.NewBinding(key.WithKeys("r", "ctrl+r"), key.WithHelp("r", "refresh")),
-	filter:    key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
-	nextTab:   key.NewBinding(key.WithKeys("tab", "right", "l"), key.WithHelp("tab →/l", "next")),
+	filter:    key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
+	nextTab:   key.NewBinding(key.WithKeys("tab", "right", "l"), key.WithHelp("tab →/l", "next tab")),
 	prevTab:   key.NewBinding(key.WithKeys("shift+tab", "left", "h"), key.WithHelp("⇧tab ←/h", "previous tab")),
 	tabN:      key.NewBinding(key.WithKeys("1", "2", "3", "4", "5", "6", "7", "8", "9"), key.WithHelp("1-9", "go to tab")),
 	back:      key.NewBinding(key.WithKeys("esc", "backspace"), key.WithHelp("esc", "back")),
@@ -69,18 +69,16 @@ func helpText(actions []action) string {
 			global[i] = key.NewBinding(key.WithKeys(free...), key.WithHelp(free[0], b.Help().Desc))
 		}
 	}
-	lines = append(lines, helpColumns(global)...)
+	lines = append(lines, helpColumns(global, 10, 20)...)
 	if len(actions) > 0 {
 		bs := make([]key.Binding, len(actions))
 		for i, a := range actions {
 			bs[i] = a.binding()
 		}
 		lines = append(lines, "", sTitle.Render("On this screen"), "")
-		for _, b := range bs {
-			lines = append(lines, fmt.Sprintf("%-10s %s", b.Help().Key, b.Help().Desc))
-		}
+		lines = append(lines, helpColumns(bs, 3, 27)...)
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(append(lines, "", sDim.Render("esc to close")), "\n")
 }
 
 // freeKeys are a global binding's keys that none of the actions use.
@@ -94,13 +92,13 @@ func freeKeys(b key.Binding, actions []action) []string {
 	return free
 }
 
-// helpColumns lays bindings out two per line.
-func helpColumns(bs []key.Binding) []string {
+// helpColumns lays bindings out two per line, in columns of the given widths.
+func helpColumns(bs []key.Binding, keyWidth, helpWidth int) []string {
 	var lines []string
 	for i := 0; i < len(bs); i += 2 {
-		l := fmt.Sprintf("%-10s %-16s", bs[i].Help().Key, bs[i].Help().Desc)
+		l := fmt.Sprintf("%-*s %-*s", keyWidth, bs[i].Help().Key, helpWidth, bs[i].Help().Desc)
 		if i+1 < len(bs) {
-			l += fmt.Sprintf(" %-10s %s", bs[i+1].Help().Key, bs[i+1].Help().Desc)
+			l += fmt.Sprintf(" %-*s %s", keyWidth, bs[i+1].Help().Key, bs[i+1].Help().Desc)
 		}
 		lines = append(lines, strings.TrimRight(l, " "))
 	}

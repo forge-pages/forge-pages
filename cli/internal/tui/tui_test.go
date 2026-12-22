@@ -114,7 +114,7 @@ func newHarness(t *testing.T, role string) *harness {
 		},
 		"GET /api/v1/namespaces": []map[string]any{
 			{"namespace": "fakeforge/acme", "kind": "org", "id": "100", "enabled_by": 1, "enabled_by_name": "alice", "enabled_at": now, "member_count": 2},
-			{"namespace": "fakeforge/beta", "kind": "org", "id": "101", "enabled_at": now, "members": []map[string]any{}},
+			{"namespace": "fakeforge/beta", "kind": "org", "id": "101", "enabled_at": now, "member_count": 0},
 		},
 		"POST /api/v1/namespaces":                                               map[string]any{"namespace": "fakeforge/beta", "kind": "org"},
 		"DELETE /api/v1/namespaces/fakeforge%2Facme":                            map[string]any{"disabled": "fakeforge/acme", "deleted_projects": 0},
@@ -184,6 +184,8 @@ func (h *harness) press(keys ...string) tea.Msg {
 			msg = tea.KeyMsg{Type: tea.KeyEnter}
 		case "esc":
 			msg = tea.KeyMsg{Type: tea.KeyEsc}
+		case "down":
+			msg = tea.KeyMsg{Type: tea.KeyDown}
 		case "tab":
 			msg = tea.KeyMsg{Type: tea.KeyTab}
 		default:
@@ -206,6 +208,41 @@ func (h *harness) input(initial string) *textinput.Model {
 		h.t.Fatalf("input starts with %q, want %q", d.input.Value(), initial)
 	}
 	return &d.input
+}
+
+// choose picks one of an open choice dialog's options, after checking the one it starts on.
+func (h *harness) choose(initial, value string) {
+	h.t.Helper()
+	d, ok := h.m.dialog.(*choiceDialog)
+	if !ok {
+		h.t.Fatalf("dialog %T, want a choice", h.m.dialog)
+	}
+	if got := d.options[d.cursor].value; got != initial {
+		h.t.Fatalf("choice starts on %q, want %q", got, initial)
+	}
+	for range d.options {
+		if d.options[d.cursor].value == value {
+			h.press("enter")
+			return
+		}
+		h.press("down")
+	}
+	h.t.Fatalf("no option %q", value)
+}
+
+// toggle selects or deselects options of an open dialog that takes several.
+func (h *harness) toggle(values ...string) {
+	h.t.Helper()
+	d, ok := h.m.dialog.(*choiceDialog)
+	if !ok || !d.many {
+		h.t.Fatalf("dialog %T, want a choice of many", h.m.dialog)
+	}
+	for _, v := range values {
+		for d.options[d.cursor].value != v {
+			h.press("down")
+		}
+		h.press(" ")
+	}
 }
 
 func (h *harness) wantView(parts ...string) {
@@ -275,6 +312,7 @@ func TestAdminTabs(t *testing.T) {
 
 func TestNamespaceActions(t *testing.T) {
 	h := newHarness(t, "member")
+	h.c.responses["GET /api/v1/me"].(map[string]any)["identities"] = []map[string]any{{"id": 1, "forge": "fakeforge", "username": "alice"}}
 	h.press("2")
 	h.wantView("fakeforge/acme", "ENABLED BY", "alice")
 
@@ -310,24 +348,27 @@ func TestNamespaceActions(t *testing.T) {
 	if !h.c.called("DELETE /api/v1/namespaces/fakeforge%2Facme?delete_projects=true") {
 		t.Fatalf("calls %v", h.c.calls)
 	}
-	h.wantView("Disabled fakeforge/acme and deleted 2 project(s).")
+	h.wantView("Disabled fakeforge/acme and deleted its projects (2).")
 }
 
 func TestNamespaceIdentityChoice(t *testing.T) {
 	h := newHarness(t, "member")
-	h.m.me.Identities = []apitypes.Identity{{Forge: "fakeforge", Username: "alice"}, {Forge: "fakeforge", Username: "alice-work"}, {Forge: "other", Username: "al"}}
+	me := h.c.responses["GET /api/v1/me"].(map[string]any)
+	me["identities"] = []map[string]any{{"forge": "fakeforge", "username": "alice"}, {"forge": "fakeforge", "username": "alice-work"}, {"forge": "other", "username": "al"}}
 	h.press("2", "n")
 	h.input("fakeforge/").SetValue("fakeforge/beta")
 	h.press("enter")
-	h.wantView("fakeforge/alice, fakeforge/alice-work")
-	h.input("").SetValue("fakeforge/alice-work")
-	h.press("enter")
+	h.wantView("Join fakeforge/beta with", "Every identity that owns it")
+	if strings.Contains(h.m.View(), "other/al") {
+		t.Fatal("offers an identity on another forge")
+	}
+	h.choose("all", "fakeforge/alice-work")
 	if b := h.c.body("POST /api/v1/namespaces"); b["namespace"] != "fakeforge/beta" || b["identity"] != "fakeforge/alice-work" {
 		t.Fatalf("enable body %+v", b)
 	}
 
 	// One identity on the forge: nothing to choose.
-	h.m.me.Identities = h.m.me.Identities[1:]
+	me["identities"] = me["identities"].([]map[string]any)[1:]
 	delete(h.c.bodies, "POST /api/v1/namespaces")
 	h.press("n")
 	h.input("fakeforge/").SetValue("fakeforge/beta")
@@ -462,7 +503,8 @@ func TestProjectActions(t *testing.T) {
 	// A new token asks for scopes, a PR and a description, and is revealed once. "4n" typed quickly
 	// arrives as one message.
 	h.press("4n")
-	h.input("preview:deploy").SetValue("preview:read, preview:deploy")
+	h.wantView("What may the token do?", "[x] preview:deploy", "[ ] preview:read", "View protected previews")
+	h.toggle("preview:read")
 	h.press("enter")
 	h.input("").SetValue("pr-4")
 	h.press("enter")
@@ -723,7 +765,7 @@ func TestTokenScopes(t *testing.T) {
 
 	// Production scopes skip the PR question and confirm first.
 	h.press("n")
-	h.input("preview:deploy").SetValue("preview:deploy,production:deploy")
+	h.toggle("production:deploy")
 	h.press("enter")
 	h.input("").SetValue("release")
 	h.press("enter")
@@ -735,34 +777,22 @@ func TestTokenScopes(t *testing.T) {
 	}
 	h.press("enter")
 
-	// Unknown scopes are rejected before any request.
+	// Without a scope there's nothing to continue with.
 	delete(h.c.bodies, "POST /api/v1/projects/docs-acme/tokens")
 	h.press("n")
-	h.input("preview:deploy").SetValue("everything")
+	h.toggle("preview:deploy")
 	h.press("enter")
-	h.wantView(`unknown scope "everything"`)
-	if h.c.body("POST /api/v1/projects/docs-acme/tokens") != nil {
-		t.Fatal("an invalid scope reached the server")
-	}
+	h.wantView("What may the token do?")
+	h.press("esc")
 
-	// A cleared scope field or PR 0 must not turn into the server's broader defaults.
-	for _, tc := range []struct{ scopes, pr, want string }{
-		{"", "", "no scope given"},
-		{" , ", "", "empty scope"},
-		{"preview:read", "0", "must be positive"},
-		{"preview:read", "pr-0", "must be positive"},
-		{"preview:read", "-3", "must be positive"},
-	} {
-		h.press("n")
-		h.input("preview:deploy").SetValue(tc.scopes)
+	// PR 0 must not turn into the server's broader default.
+	for _, pr := range []string{"0", "pr-0", "-3"} {
+		h.press("n", "enter")
+		h.input("").SetValue(pr)
 		h.press("enter")
-		if tc.pr != "" {
-			h.input("").SetValue(tc.pr)
-			h.press("enter")
-		}
-		h.wantView(tc.want)
+		h.wantView("must be positive")
 		if h.c.body("POST /api/v1/projects/docs-acme/tokens") != nil {
-			t.Fatalf("%+v reached the server", tc)
+			t.Fatalf("PR %s reached the server", pr)
 		}
 	}
 }
@@ -778,6 +808,13 @@ func TestAccess(t *testing.T) {
 		"warnings": []string{"production is public, but fakeforge/acme/docs is private"},
 	}
 	project["preview_access"] = access("inherit", "public", "server")
+	h.c.responses["GET /api/v1/projects/docs-acme/access"] = map[string]any{
+		"project": "docs-acme", "repo_private": true, "override_count": 1,
+		"production": access("private", "private", "project"), "previews": access("inherit", "private", "server"),
+	}
+	h.c.responses["GET /api/v1/projects/docs-acme/previews?page_size=100"] = []map[string]any{{"number": 4}}
+	h.c.responses["GET /api/v1/projects/docs-acme/previews/4/access"] = map[string]any{"number": 4, "configured": "inherit", "effective": "private", "source": "project"}
+	h.c.responses["GET /api/v1/projects/docs-acme/previews/9/access"] = map[string]any{"number": 9, "configured": "inherit", "effective": "private", "source": "project"}
 	h.c.responses["GET /api/v1/projects/docs-acme/previews"] = []map[string]any{
 		{"number": 4, "url": "https://pr-4.docs-acme.pages.test", "access": access("inherit", "private", "project")},
 	}
@@ -794,23 +831,37 @@ func TestAccess(t *testing.T) {
 	h.wantView("Production access", "public, set here", "Preview access", "public, inherited from the server default",
 		"production is public, but fakeforge/acme/docs is private")
 
-	// v: the preview default, starting from the configured mode.
+	// v: the preview default, starting from the configured mode. Nothing changes before the confirmation.
 	h.press("v")
-	h.input("inherit").SetValue("private")
-	h.press("enter")
+	h.wantView("Access for Previews of docs-acme", "Anyone can view it")
+	h.choose("inherit", "public")
+	h.wantView("private → public", "Its repository is private: this publishes the built site.", "Previews with their own access keep it (1).")
+	h.press("n")
+	if h.c.body("PUT /api/v1/projects/docs-acme/access/previews") != nil {
+		t.Fatal("changed access without a confirmation")
+	}
+	h.press("v")
+	h.choose("inherit", "private")
+	h.press("y")
 	if b := h.c.body("PUT /api/v1/projects/docs-acme/access/previews"); b["mode"] != "private" || b["password"] != nil {
 		t.Fatalf("preview default body %+v", b)
 	}
 
+	// The configured mode again changes nothing.
+	h.press("a")
+	h.choose("private", "private")
+	h.wantView("Unchanged.")
+
 	// a: production to password with a generated password, revealed once.
 	h.press("a")
-	h.input("public").SetValue("password")
-	h.press("enter")
+	h.choose("private", "password")
 	d := h.input("")
 	if d.EchoMode != textinput.EchoPassword {
 		t.Fatal("the password input echoes")
 	}
 	h.press("enter")
+	h.wantView("private → password", "Anyone who knows the password.")
+	h.press("y")
 	h.wantView("maple-orbit-sunny", "shown only once")
 	if b := h.c.body("PUT /api/v1/projects/docs-acme/access/production"); b["mode"] != "password" || b["generate_password"] != true {
 		t.Fatalf("production body %+v", b)
@@ -821,12 +872,11 @@ func TestAccess(t *testing.T) {
 	h.press("3")
 	h.wantView("ACCESS", "private (project)")
 	h.press("a")
-	h.input("inherit").SetValue("password")
-	h.press("enter")
+	h.choose("inherit", "password")
 	h.input("").SetValue("correct horse")
 	h.press("enter")
 	h.input("").SetValue("correct horse")
-	h.press("enter")
+	h.press("enter", "y")
 	if b := h.c.body("PUT /api/v1/projects/docs-acme/previews/4/access"); b["mode"] != "password" || b["password"] != "correct horse" {
 		t.Fatalf("preview body %+v", b)
 	}
@@ -837,8 +887,7 @@ func TestAccess(t *testing.T) {
 	// A mismatch changes nothing.
 	delete(h.c.bodies, "PUT /api/v1/projects/docs-acme/previews/4/access")
 	h.press("a")
-	h.input("inherit").SetValue("password")
-	h.press("enter")
+	h.choose("inherit", "password")
 	h.input("").SetValue("correct horse")
 	h.press("enter")
 	h.input("").SetValue("correct house")
@@ -852,18 +901,12 @@ func TestAccess(t *testing.T) {
 	h.press("A")
 	h.input("").SetValue("9")
 	h.press("enter")
-	h.input("inherit").SetValue("public")
-	h.press("enter")
+	h.choose("inherit", "public")
+	h.press("y")
 	h.wantView("pr-9 of docs-acme: public, set here; pending until the first deploy")
 	if b := h.c.body("PUT /api/v1/projects/docs-acme/previews/9/access"); b["mode"] != "public" {
 		t.Fatalf("pr-9 body %+v", b)
 	}
-
-	// Unknown modes fail without a request.
-	h.press("a")
-	h.input("inherit").SetValue("secret")
-	h.press("enter")
-	h.wantView("access must be one of")
 }
 
 func TestPageNavigation(t *testing.T) {
@@ -908,10 +951,10 @@ func TestSessionControlsAndRegistration(t *testing.T) {
 	h.press("8", "n")
 	h.input("fakeforge/acme/site")
 	h.press("enter", "enter", "enter")
-	h.input("inherit").SetValue("password")
-	h.press("enter", "enter")
-	h.input("inherit").SetValue("password")
-	h.press("enter", "enter")
+	h.choose("inherit", "password")
+	h.press("enter")
+	h.choose("inherit", "password")
+	h.press("enter")
 	h.wantView("site.pages.test")
 	h.press("y")
 	h.input("site-acme")
@@ -941,14 +984,72 @@ func TestRollbackComparesDeployments(t *testing.T) {
 	h.c.responses["GET /api/v1/projects/docs-acme/deployments/7"] = live
 	h.c.responses["POST /api/v1/projects/docs-acme/rollback"] = map[string]any{"project": "docs-acme", "deployment": map[string]any{"id": 5}}
 	h.press("enter", "2")
-	h.wantView("superse")
+	h.wantView("superseded")
 	h.press("R")
-	h.wantView("deployment 7 is already live")
+	h.wantView("production already serves deployment 7")
 	h.press("j", "R")
-	h.wantView("Serve deployment 5 as production of docs-acme?", "Live now:  7, commit aaaaaaaaaaaa, 3 files", "Selected:  5, commit bbbbbbbbbbbb, 2 files")
+	h.wantView("Serve deployment 5 as production of docs-acme?", "Active:    7, commit aaaaaaaaaaaa, 3 files", "Selected:  5, commit bbbbbbbbbbbb, 2 files")
 	h.press("y")
 	if b := h.c.body("POST /api/v1/projects/docs-acme/rollback"); b["deployment_id"] != float64(5) {
 		t.Fatalf("rollback body %+v", b)
 	}
 	h.wantView("Production of docs-acme now serves deployment 5.")
+}
+
+// Every tab stays reachable, and the help and quit keys stay visible, on an 80-column terminal.
+func TestNarrowTerminal(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.c.responses["GET /api/v1/repositories"] = []map[string]any{}
+	h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	h.wantView("1 Projects", "›", "? help", "q quit", "1–2 of 2")
+	h.press("8")
+	h.wantView("8 Repositories", "‹", "? help", "q quit")
+	h.press("4")
+	h.wantView("4 Users", "enter open", "…", "? help", "q quit")
+	h.press("1", "enter")
+	h.wantView("forge-pages › docs-acme", "5 Domains", "esc back")
+}
+
+// A search without matches says so instead of claiming that nothing exists.
+func TestSearchWithoutMatches(t *testing.T) {
+	h := newHarness(t, "member")
+	h.c.responses["GET /api/v1/projects?q=zz"] = []map[string]any{}
+	h.press("/", "z", "z", "enter")
+	h.wantView("No matches for “zz”.", "/zz")
+	// Another tab doesn't show this one's search.
+	h.press("2")
+	if strings.Contains(h.m.View(), "/zz") {
+		t.Fatalf("the search leaks into another tab:\n%s", h.m.View())
+	}
+}
+
+// Actions change more than their own tab: the others load again when they're shown.
+func TestActionsRefreshOtherTabs(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.press("2")
+	h.c.responses["GET /api/v1/namespace-impact?namespace=fakeforge%2Facme&page_size=100"] = []map[string]any{}
+	h.press("D")
+	h.input("").SetValue("fakeforge/acme")
+	h.c.responses["GET /api/v1/projects"] = []map[string]any{{"name": "left-over"}}
+	h.press("enter", "1")
+	h.wantView("left-over")
+	if strings.Contains(h.m.View(), "docs-acme") {
+		t.Fatal("still lists a deleted project")
+	}
+}
+
+// Dialogs fit an 80×24 terminal, down to the line that says how to close them.
+func TestDialogsFit(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	for i := range h.m.group().screens {
+		h.m.group().active = i
+		h.press("?")
+		h.wantView("ctrl+c", "On this screen", "esc to close")
+		h.press("esc")
+	}
+	for _, kind := range []string{"github", "gitlab", "forgejo", ""} {
+		h.m.dialog = &revealDialog{title: "Save these passwords now", body: "Production: one\nPreviews: two\n\n" + registrationGuide(kind, "https://pages.test")}
+		h.wantView("Production: one", "enter to close")
+	}
 }

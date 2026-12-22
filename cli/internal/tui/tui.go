@@ -7,6 +7,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,6 +49,9 @@ func Run(ctx context.Context, opts Options) error {
 	return err
 }
 
+// pageSize is how many rows the server returns per page.
+const pageSize = 25
+
 // ---- screen definitions ----
 
 type row struct {
@@ -67,6 +71,7 @@ type col struct {
 	title string
 	width int  // fixed width, or the minimum for flex columns
 	flex  bool // takes a share of the remaining width
+	drop  int  // on narrow terminals columns are left out, the highest number first; 0: never
 }
 
 type result struct {
@@ -74,6 +79,7 @@ type result struct {
 	status      string
 	reveal      string // shown once in a dialog (new tokens, invite commands)
 	revealTitle string
+	guide       bool // reveal is a guide without secrets
 	pop         bool // leave the current view afterwards (e.g. the project was deleted)
 	wait        *wait
 	prompt      *action
@@ -90,6 +96,7 @@ type action struct {
 	key, help string
 	needRow   bool
 	input     func(r row) (prompt, initial string) // asks for a value first (an empty prompt uses initial as is)
+	choose    func(r row) choices                  // picks the input from a list instead; without options the first initial value is used as is
 	secret    bool                                 // the input is a password: never echoed
 	confirm   func(r row, input string) string     // asks y/N first
 	run       func(ctx context.Context, r row, input string) (result, error)
@@ -135,6 +142,7 @@ type screenState struct {
 	filter                  string
 	loaded                  bool
 	loading                 bool
+	stale                   bool // an action may have changed it: reload when it's shown again
 	err                     error
 	width                   int
 	height                  int
@@ -193,7 +201,7 @@ func (s *screenState) applyFilter() {
 	}
 }
 
-// layout sizes the table: fixed columns keep their width; flex columns start at their minimum (or
+// layout sizes the table: columns that don't fit are left out (see col.drop); fixed columns keep their width; flex columns start at their minimum (or
 // their content, if narrower), grow towards their widest cell in turn, and whatever is left goes to
 // the last flex column.
 func (s *screenState) layout(width, height int) {
@@ -215,6 +223,19 @@ func (s *screenState) layout(width, height int) {
 		}
 		rest -= widths[i] + 2 // cell padding
 	}
+	for rest < 0 {
+		next := -1
+		for i, c := range cols {
+			if c.drop > 0 && widths[i] > 0 && (next < 0 || c.drop > cols[next].drop) {
+				next = i
+			}
+		}
+		if next < 0 {
+			break
+		}
+		rest += widths[next] + 2
+		widths[next], want[next] = 0, 0 // the table skips columns without a width
+	}
 	for grew := true; grew && rest > 0; {
 		grew = false
 		for i, c := range cols {
@@ -226,7 +247,7 @@ func (s *screenState) layout(width, height int) {
 		}
 	}
 	for i := len(cols) - 1; i >= 0 && rest > 0; i-- {
-		if cols[i].flex {
+		if cols[i].flex && widths[i] > 0 {
 			widths[i] += rest
 			break
 		}
@@ -308,7 +329,7 @@ func (m *model) load(st *screenState) tea.Cmd { return m.loadPage(st, st.page) }
 
 // loadPage loads one page of a screen. The screen moves to it only when it loads.
 func (m *model) loadPage(st *screenState, page int) tea.Cmd {
-	st.loading = true
+	st.loading, st.stale = true, false
 	st.generation++
 	generation := st.generation
 	opts := st.filters
@@ -345,7 +366,7 @@ func (m *model) loadForges() tea.Cmd {
 func (m *model) show() tea.Cmd {
 	st := m.current()
 	m.resize()
-	if !st.loaded && !st.loading {
+	if st.stale || !st.loaded && !st.loading {
 		return m.load(st)
 	}
 	return nil
@@ -354,7 +375,7 @@ func (m *model) show() tea.Cmd {
 func (m *model) bodyHeight() int {
 	// header, tabs, blank line, status, help (+ filter line)
 	h := m.height - 5
-	if m.filtering || m.current().filter != "" {
+	if m.filterLine(m.current()) != "" {
 		h--
 	}
 	return h
@@ -402,7 +423,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			st.serverFilter = msg.search
 			st.total = msg.total
 			st.page = msg.page
-			if last := max(1, (st.total+24)/25); st.page > last {
+			if last := max(1, (st.total+pageSize-1)/pageSize); st.page > last {
 				st.page = last
 				return m, m.load(st)
 			}
@@ -448,6 +469,7 @@ func (m *model) done(msg doneMsg) tea.Cmd {
 		return m.startWait(msg.st, w)
 	}
 	if a := msg.res.prompt; a != nil {
+		m.setStatus("", false)
 		return m.trigger(msg.st, *a)
 	}
 	if msg.res.filters != nil {
@@ -456,7 +478,12 @@ func (m *model) done(msg doneMsg) tea.Cmd {
 	}
 	m.setStatus(msg.res.status, false)
 	if msg.res.reveal != "" {
-		m.dialog = &revealDialog{title: msg.res.revealTitle, body: msg.res.reveal}
+		m.dialog = &revealDialog{title: msg.res.revealTitle, body: msg.res.reveal, guide: msg.res.guide}
+	}
+	for _, g := range m.stack {
+		for _, s := range g.screens {
+			s.stale = s.loaded || s.loading // e.g. a registration also changes the project list
+		}
 	}
 	if msg.res.pop && len(m.stack) > 1 {
 		m.stack = m.stack[:len(m.stack)-1]
@@ -489,13 +516,14 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	switch {
 	case k.String() == "[" && st.page > 1 && !st.loading:
 		return m.loadPage(st, st.page-1)
-	case k.String() == "]" && st.page*25 < st.total && !st.loading:
+	case k.String() == "]" && st.page*pageSize < st.total && !st.loading:
 		return m.loadPage(st, st.page+1)
 	case key.Matches(k, keys.quit):
 		if len(m.stack) == 1 {
 			return tea.Quit
 		}
 		m.stack = m.stack[:len(m.stack)-1]
+		m.setStatus("", false)
 		return m.show()
 	case key.Matches(k, keys.back):
 		if st.filter != "" {
@@ -505,19 +533,17 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		}
 		if len(m.stack) > 1 {
 			m.stack = m.stack[:len(m.stack)-1]
+			m.setStatus("", false)
 			return m.show()
 		}
 		return nil
 	case key.Matches(k, keys.nextTab):
-		g.active = (g.active + 1) % len(g.screens)
-		return m.show()
+		return m.activate(g, (g.active+1)%len(g.screens))
 	case key.Matches(k, keys.prevTab):
-		g.active = (g.active - 1 + len(g.screens)) % len(g.screens)
-		return m.show()
+		return m.activate(g, (g.active-1+len(g.screens))%len(g.screens))
 	case key.Matches(k, keys.tabN):
 		if i := int(k.String()[0] - '1'); i < len(g.screens) {
-			g.active = i
-			return m.show()
+			return m.activate(g, i)
 		}
 		return nil
 	case key.Matches(k, keys.refresh) && !st.overrides(k):
@@ -555,6 +581,13 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	return cmd
 }
 
+// activate switches to a tab.
+func (m *model) activate(g *group, tab int) tea.Cmd {
+	g.active = tab
+	m.setStatus("", false)
+	return m.show()
+}
+
 // filterKey edits the filter of the current screen.
 func (m *model) filterKey(k tea.KeyMsg) tea.Cmd {
 	st := m.current()
@@ -586,7 +619,7 @@ func (m *model) clearFilter(st *screenState) {
 	m.resize()
 }
 
-// trigger starts an action: input dialog → confirm dialog → run.
+// trigger starts an action: input or choice dialog → confirm dialog → run.
 func (m *model) trigger(st *screenState, a action) tea.Cmd {
 	r, ok := st.selected()
 	if a.needRow && !ok {
@@ -594,6 +627,15 @@ func (m *model) trigger(st *screenState, a action) tea.Cmd {
 		return nil
 	}
 	p := &pending{act: a, row: r, st: st}
+	if a.choose != nil {
+		c := a.choose(r)
+		if len(c.options) == 0 {
+			p.input = strings.Join(c.initial, ",")
+			return m.proceed(p)
+		}
+		m.dialog = newChoiceDialog(p, c)
+		return nil
+	}
 	if a.input != nil {
 		prompt, initial := a.input(r)
 		if prompt == "" {
@@ -649,6 +691,7 @@ var (
 	colAccent = lipgloss.AdaptiveColor{Light: "#0a7ea4", Dark: "#5fd7ff"}
 	colDim    = lipgloss.AdaptiveColor{Light: "#8a8a8a", Dark: "#6c6c6c"}
 	colErr    = lipgloss.AdaptiveColor{Light: "#c62828", Dark: "#ff6b6b"}
+	colWarn   = lipgloss.AdaptiveColor{Light: "#9a6700", Dark: "#ffd787"}
 	colOK     = lipgloss.AdaptiveColor{Light: "#2e7d32", Dark: "#87d787"}
 
 	sTitle     = lipgloss.NewStyle().Bold(true).Foreground(colAccent)
@@ -657,18 +700,14 @@ var (
 	sTabActive = lipgloss.NewStyle().Padding(0, 1).Bold(true).Foreground(lipgloss.Color("0")).Background(colAccent)
 	sErr       = lipgloss.NewStyle().Foreground(colErr)
 	sOK        = lipgloss.NewStyle().Foreground(colOK)
+	sWarn      = lipgloss.NewStyle().Foreground(colWarn)
 	sKey       = lipgloss.NewStyle().Bold(true)
 	sDialog    = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colAccent).Padding(1, 2)
 )
 
 func (m *model) View() string {
 	var b strings.Builder
-	who := fmt.Sprintf("%s (%s)", m.me.Account.Name, m.me.Account.Role)
-	head := sTitle.Render("forge-pages") + sDim.Render("  "+m.opts.Client.Server()+"  ·  "+who)
-	if m.busy > 0 {
-		head += "  " + m.spinner.View()
-	}
-	b.WriteString(head + "\n")
+	b.WriteString(m.headerView() + "\n")
 	b.WriteString(m.tabsView() + "\n\n")
 
 	st := m.current()
@@ -677,71 +716,158 @@ func (m *model) View() string {
 		body = m.box(m.dialog.view(m))
 	}
 	b.WriteString(lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).Render(body) + "\n")
-	if m.filtering || st.filter != "" {
-		b.WriteString(m.filterInput.View() + "\n")
+	if l := m.filterLine(st); l != "" {
+		b.WriteString(l + "\n")
 	}
-	switch {
-	case m.statusErr:
-		b.WriteString(sErr.Render(format.Truncate(m.status, m.width)) + "\n")
-	case m.status != "":
-		b.WriteString(sOK.Render(format.Truncate(m.status, m.width)) + "\n")
-	case len(st.failures) > 0:
-		b.WriteString(format.Truncate("Unavailable: "+strings.Join(st.failures, ", ")+". Use n for manual entry.", m.width) + "\n")
-	case st.total > 0:
-		fmt.Fprintf(&b, "[ ]  %d–%d of %d\n", (st.page-1)*25+1, min(st.page*25, st.total), st.total)
-	default:
-		b.WriteString("\n")
+	b.WriteString(m.statusView(st) + "\n")
+	if m.dialog == nil { // a dialog names its own keys
+		b.WriteString(m.keysView(st))
 	}
-	b.WriteString(format.Truncate(m.keysView(st), m.width))
 	return b.String()
 }
 
-func (m *model) tabsView() string {
-	var crumbs []string
-	for _, g := range m.stack[:len(m.stack)-1] {
-		crumbs = append(crumbs, g.title)
+// headerView is where you are and who you are; the server gives way on narrow terminals.
+func (m *model) headerView() string {
+	var crumbs string
+	for _, g := range m.stack[1:] {
+		crumbs += " › " + g.title
 	}
-	g := m.group()
+	busy := ""
+	if m.busy > 0 {
+		busy = "  " + m.spinner.View()
+	}
+	head := sTitle.Render(m.stack[0].title) + crumbs
+	who := fmt.Sprintf("  %s (%s) · %s", m.me.Account.Name, m.me.Account.Role, m.opts.Client.Server())
+	rest := m.width - lipgloss.Width(head) - lipgloss.Width(busy)
+	if rest < 4 {
+		return format.Truncate(head, m.width)
+	}
+	return head + sDim.Render(format.Truncate(who, rest)) + busy
+}
+
+// filterLine is the filter being typed, or the filters that hide rows; empty without any.
+func (m *model) filterLine(st *screenState) string {
+	if m.filtering {
+		return m.filterInput.View()
+	}
 	var parts []string
-	if len(crumbs) > 0 || len(m.stack) > 1 {
-		parts = append(parts, sDim.Render(strings.Join(append(crumbs, g.title), " › ")+"  "))
+	if st.filter != "" {
+		parts = append(parts, "/"+st.filter+sDim.Render("  esc clears"))
 	}
-	for i, s := range g.screens {
-		label := fmt.Sprintf("%d %s", i+1, s.def.title)
-		if i == g.active {
-			parts = append(parts, sTabActive.Render(label))
+	if f := st.filters; f.Forge != "" || f.Namespace != "" || f.Eligible {
+		on := cmp.Or(f.Namespace, f.Forge, "all forges")
+		if f.Eligible {
+			on += ", eligible only"
+		}
+		parts = append(parts, sDim.Render("Showing "+on))
+	}
+	return lipgloss.NewStyle().MaxWidth(m.width).Render(strings.Join(parts, "   "))
+}
+
+// statusView is what the last action did, or what is missing, with the list position beside it.
+func (m *model) statusView(st *screenState) string {
+	position := ""
+	if st.total > 0 && len(st.rows) > 0 && st.err == nil {
+		position = fmt.Sprintf("%d–%d of %d", (st.page-1)*pageSize+1, min(st.page*pageSize, st.total), st.total)
+		if st.total > pageSize {
+			position = sKey.Render("[ ]") + sDim.Render(" page  "+position)
 		} else {
-			parts = append(parts, sTab.Render(label))
+			position = sDim.Render(position)
 		}
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, parts...)
+	text, style := m.status, sOK
+	switch {
+	case m.statusErr:
+		style = sErr
+	case text == "" && len(st.failures) > 0:
+		text, style = "Unavailable: "+strings.Join(st.failures, ", ")+". Press n to enter a repository by hand.", sWarn
+	}
+	room := max(m.width-lipgloss.Width(position)-2, 0)
+	left := style.Render(format.Truncate(text, room))
+	return left + strings.Repeat(" ", max(m.width-lipgloss.Width(left)-lipgloss.Width(position), 0)) + position
+}
+
+// tabsView shows the tabs around the active one that fit, with arrows where there are more.
+func (m *model) tabsView() string {
+	g := m.group()
+	tabs := make([]string, len(g.screens))
+	for i, s := range g.screens {
+		label, style := s.def.title, sTab
+		if len(g.screens) > 1 {
+			label = fmt.Sprintf("%d %s", i+1, label)
+		}
+		if i == g.active {
+			style = sTabActive
+		}
+		tabs[i] = style.Render(label)
+	}
+	const arrow = 2
+	first, last := g.active, g.active
+	width := lipgloss.Width(tabs[g.active])
+	fits := func(i int) bool {
+		if i < 0 || i >= len(tabs) {
+			return false
+		}
+		room := m.width - 2*arrow
+		if width+lipgloss.Width(tabs[i]) > room {
+			return false
+		}
+		width += lipgloss.Width(tabs[i])
+		return true
+	}
+	for grew := true; grew; {
+		grew = false
+		if fits(last + 1) {
+			last, grew = last+1, true
+		}
+		if fits(first - 1) {
+			first, grew = first-1, true
+		}
+	}
+	line := strings.Join(tabs[first:last+1], "")
+	if first > 0 {
+		line = sDim.Render("‹ ") + line
+	}
+	if last < len(tabs)-1 {
+		line += sDim.Render(" ›")
+	}
+	return line
 }
 
 func (m *model) bodyView(st *screenState) string {
+	if st.err == nil && len(st.shown) > 0 {
+		return st.table.View()
+	}
+	return lipgloss.NewStyle().Width(m.width).Render(m.messageView(st))
+}
+
+// messageView says why there are no rows.
+func (m *model) messageView(st *screenState) string {
 	switch {
 	case st.err != nil:
 		return sErr.Render(errText(st.err)) + "\n\n" + sDim.Render("r to retry")
 	case !st.loaded:
 		return m.spinner.View() + " Loading…"
-	case len(st.rows) == 0:
-		empty := st.def.empty
-		if empty == "" {
-			empty = "Nothing here yet."
-		}
-		return sDim.Render(empty)
-	case len(st.shown) == 0:
+	case st.filter != "":
 		return sDim.Render("No matches for “" + st.filter + "”.")
+	case m.filterLine(st) != "":
+		return sDim.Render("Nothing matches these filters.")
 	}
-	return st.table.View()
+	return sDim.Render(cmp.Or(st.def.empty, "Nothing here yet."))
 }
 
 // box centers a dialog's content in the body.
 func (m *model) box(content string) string {
-	box := sDialog.Width(min(70, max(m.width-4, 20))).Render(content)
-	return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, box)
+	box := sDialog.Width(min(70, max(m.width-4, 20)))
+	if tall := box.Render(content); lipgloss.Height(tall) <= m.bodyHeight() {
+		return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, tall)
+	}
+	box = box.Padding(0, 2) // makes room on small terminals
+	return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, box.Render(content))
 }
 
-// keysView is the footer: the keys that do something on the current screen.
+// keysView is the footer: the keys that do something on the current screen. Those that don't fit are
+// only in the help, which always stays reachable from here.
 func (m *model) keysView(st *screenState) string {
 	var bs []key.Binding
 	if st.def.enter != nil {
@@ -750,16 +876,29 @@ func (m *model) keysView(st *screenState) string {
 	for _, a := range st.def.actions {
 		bs = append(bs, a.binding())
 	}
-	if len(m.group().screens) > 1 {
-		bs = append(bs, keys.nextTab)
-	}
+	always := []key.Binding{keys.filter, keys.help, keys.quit}
 	if len(m.stack) > 1 {
-		bs = append(bs, keys.back)
+		always[2] = keys.back
 	}
-	bs = append(bs, keys.filter, keys.help, keys.quit)
-	parts := make([]string, len(bs))
+	hint := func(b key.Binding) string { return sKey.Render(shortKey(b)) + " " + sDim.Render(shortHelp(b)) }
+	tail := make([]string, len(always))
+	for i, b := range always {
+		tail[i] = hint(b)
+	}
+	room := m.width - lipgloss.Width(strings.Join(tail, "  "))
+	var parts []string
 	for i, b := range bs {
-		parts[i] = sKey.Render(shortKey(b)) + " " + sDim.Render(shortHelp(b))
+		h := hint(b)
+		room -= lipgloss.Width(h) + 2
+		more := 0
+		if i < len(bs)-1 {
+			more = 3
+		}
+		if room < more {
+			parts = append(parts, sDim.Render("…"))
+			break
+		}
+		parts = append(parts, h)
 	}
-	return strings.Join(parts, "  ")
+	return lipgloss.NewStyle().MaxWidth(m.width).Render(strings.Join(append(parts, tail...), "  "))
 }
