@@ -66,7 +66,7 @@ for (const { name, mobile, scheme } of variants)
     await page.getByRole('searchbox').or(page.getByLabel('Search destinations')).first().fill('Projects');
     await page.getByRole('dialog').getByText('Projects', { exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
-    await expect(page.getByText('No matching projects')).toBeVisible();
+    await expect(page.getByText('No projects yet')).toBeVisible();
     await check(page, info, 'projects');
     await page.getByText('Register project', { exact: true }).first().click();
     // Bound values appear after the first change detection; typing earlier reaches unbound controls.
@@ -97,7 +97,7 @@ for (const { name, mobile, scheme } of variants)
     await check(page, info, 'settings');
     await page.goto(server.url + '/admin/accounts');
     await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible();
-    await expect(page.getByLabel('Account name')).toHaveValue('alice');
+    await expect(page.getByRole('row').filter({ hasText: 'fakeforge/alice' })).toContainText('admin');
     await expect(page.getByText('Only one administrator remains.', { exact: false })).toBeVisible();
     await check(page, info, 'admin');
     // The explicit choice overrides the system scheme and survives a reload.
@@ -133,7 +133,7 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await button('Enable or join').click();
   await confirm();
   await expect(page.getByText('View projects')).toBeVisible();
-  const member = page.locator('.row strong').filter({ hasText: 'fakeforge/alice' });
+  const member = page.getByRole('row').filter({ hasText: 'fakeforge/alice' });
   await expect(member).toBeVisible();
   // The last member can leave and a verified owner can join again.
   await button('Leave').click();
@@ -152,7 +152,7 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await expect(page.getByRole('status')).toContainText('Saved');
   // Production now serves the chosen deployment.
   await visit('/projects/docs');
-  const production = page.locator('section').filter({ hasText: 'Production ·' });
+  const production = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Production' }) });
   await expect(production.getByRole('link', { name: new RegExp('^#' + target + ' ') })).toBeVisible();
   await page.goto(server.site);
   await expect(page.locator('body')).toContainText('first');
@@ -232,7 +232,7 @@ test('administrator creates and revokes an invite, signs out other clients and e
   await dialog.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Revoke' }).click();
   await page.getByRole('button', { name: 'Confirm' }).click();
-  await expect(page.getByText('No invites.')).toBeVisible();
+  await expect(page.getByText('No invites yet')).toBeVisible();
 
   // A second browser signed in as the same account loses its session; it signs in again where it was.
   const context = await page.context().browser()!.newContext();
@@ -304,22 +304,25 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await member.goto(server.url + '/admin/accounts');
     await expect(member).toHaveURL(server.url + '/projects');
     await page.goto(server.url + '/admin/accounts');
-    const account = page.locator('section').filter({ hasText: 'fakeforge/bob' });
-    // The button follows the field while typing.
-    await account.getByLabel('Account name').fill('');
-    await expect(account.getByRole('button', { name: 'Rename' })).toBeDisabled();
-    await account.getByLabel('Account name').fill('robert');
-    await expect(account.getByRole('button', { name: 'Rename' })).toBeEnabled();
+    const account = page.locator('tbody tr:not(.detail)').filter({ hasText: 'fakeforge/bob' });
+    const role = account.locator('td[data-label=Role]');
+    // Rename edits inline in the row; the button follows the field while typing.
     await account.getByRole('button', { name: 'Rename' }).click();
-    await expect(account.getByRole('heading', { level: 2 })).toHaveText('robert · #2 · member');
+    await account.getByLabel('Account name').fill('');
+    await expect(account.getByRole('button', { name: 'Save name' })).toBeDisabled();
+    await account.getByLabel('Account name').fill('robert');
+    await expect(account.getByRole('button', { name: 'Save name' })).toBeEnabled();
+    await account.getByRole('button', { name: 'Save name' }).click();
+    await expect(account.locator('td[data-label=Account]')).toHaveText('robert#2');
+    await expect(role).toHaveText('member');
     await account.getByRole('button', { name: 'Promote' }).click();
     await page.getByRole('button', { name: 'Confirm' }).click();
-    await expect(account.getByRole('heading', { level: 2 })).toHaveText('robert · #2 · admin');
+    await expect(role).toHaveText('admin');
     await member.reload();
     await expect(member.getByRole('link', { name: 'Accounts' })).toBeVisible();
     await account.getByRole('button', { name: 'Demote' }).click();
     await page.getByRole('button', { name: 'Confirm' }).click();
-    await expect(account.getByRole('heading', { level: 2 })).toHaveText('robert · #2 · member');
+    await expect(role).toHaveText('member');
     await member.reload();
     await expect(member.getByRole('link', { name: 'Accounts' })).toHaveCount(0);
     await account.getByRole('button', { name: 'Revoke all sessions' }).click();
@@ -331,7 +334,7 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await member.getByText('bob').first().click();
     await expect(member.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
     await account.getByRole('button', { name: 'Review removal' }).click();
-    await account.getByRole('button', { name: 'Remove account' }).click();
+    await page.getByRole('button', { name: 'Remove account' }).click();
     await page.getByLabel('Type robert to confirm').fill('robert');
     await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(account).toHaveCount(0);
@@ -589,7 +592,7 @@ test.describe('variety', () => {
     await page.goto(server.url + '/projects?q=demo');
     await signIn(page, 'alice');
     await expect(page.getByText('1–25 of 60')).toBeVisible();
-    await expect(page.locator('.row')).toHaveCount(25);
+    await expect(page.locator('tbody tr')).toHaveCount(25);
     await page.getByRole('button', { name: 'Next' }).click();
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(page).toHaveURL(server.url + '/projects?q=demo&page=3');
@@ -597,16 +600,16 @@ test.describe('variety', () => {
     await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
     await page.getByLabel('Sort by').selectOption('name');
     await page.getByLabel('Order').selectOption('asc');
-    await expect(page.locator('.row a').first()).toHaveText('demo-001');
+    await expect(page.locator('tbody tr a').first()).toHaveText('demo-001');
 
     // Certificates needing attention come first by default: failed, pending, renewal errors, then healthy ones.
     await page.goto(server.url + '/admin/tls');
-    const hosts = page.locator('section h2 a');
+    const hosts = page.locator('td[data-label=Hostname] > a');
     await expect(hosts).toHaveText([/^\*\.docs\./, 'docs.example.org', 'www.spa.example', /^\*\./]);
-    const failed = page.locator('section').filter({ has: page.getByRole('link', { name: /^\*\.docs\./ }) });
+    const failed = page.getByRole('row').filter({ has: page.getByRole('link', { name: /^\*\.docs\./ }) });
     await expect(failed).toContainText('Preview wildcard');
-    await expect(page.locator('section').filter({ hasText: 'www.spa.example' })).toContainText('rate limited');
-    await expect(page.locator('section').last()).toContainText('Server certificate');
+    await expect(page.getByRole('row').filter({ hasText: 'www.spa.example' })).toContainText('rate limited');
+    await expect(page.getByRole('row').last()).toContainText('Server certificate');
     await page.getByLabel('Sort by').selectOption('project');
     await expect(page).toHaveURL(/sort=project/);
     await page.getByLabel('Sort by').selectOption('kind');
@@ -616,14 +619,17 @@ test.describe('variety', () => {
     await expect(page).toHaveURL(server.url + '/projects/docs/domains');
     await page.goto(server.url + '/admin/tls/www.spa.example');
     await expect(page.locator('section')).toHaveCount(1);
-    await expect(page.locator('section')).toContainText('Custom domain · spa');
+    await expect(page.locator('section')).toContainText('Custom domain');
+    await expect(page.locator('section').getByRole('link', { name: 'spa', exact: true })).toBeVisible();
   });
 
   test('shows membership warnings, nested groups and lets an admin remove a member', async ({ page, server }) => {
     await page.goto(server.url + '/namespaces');
     await signIn(page, 'alice');
-    await expect(page.locator('.row').filter({ hasText: 'fakeforge/initech' })).toContainText('⚠ Orphaned');
-    await expect(page.locator('.row').filter({ hasText: 'fakeforge/acme' })).toContainText('2 members');
+    const namespaceRow = (name: string) =>
+      page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+    await expect(namespaceRow('fakeforge/initech')).toContainText('Orphaned');
+    await expect(namespaceRow('fakeforge/acme').locator('td[data-label=Members]')).toHaveText('2');
     await page.getByRole('link', { name: 'gitlab.example/acme/web team/ops', exact: true }).click();
     await expect(page).toHaveURL(server.url + '/namespaces/gitlab.example/acme/web%20team/ops');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('gitlab.example/acme/web team/ops');
@@ -635,22 +641,22 @@ test.describe('variety', () => {
     await expectAccessible(page);
 
     await page.goto(server.url + '/namespaces/fakeforge/globex');
-    await expect(page.locator('.row').filter({ hasText: 'fakeforge/dave' })).toContainText('⚠ No longer owner');
-    await expect(page.locator('.row').filter({ hasText: 'fakeforge/carol' })).toContainText('Verified owner');
+    await expect(page.getByRole('row').filter({ hasText: 'fakeforge/dave' })).toContainText('No longer owner');
+    await expect(page.getByRole('row').filter({ hasText: 'fakeforge/carol' })).toContainText('Verified owner');
 
     await page.goto(server.url + '/namespaces/fakeforge/acme');
-    const carol = page.locator('.row').filter({ hasText: 'fakeforge/carol' });
+    const carol = page.getByRole('row').filter({ hasText: 'fakeforge/carol' });
     await carol.getByRole('button', { name: 'Remove member' }).click();
     await page
       .getByRole('dialog', { name: 'Remove fakeforge/carol?' })
       .getByRole('button', { name: 'Confirm' })
       .click();
     await expect(carol).toHaveCount(0);
-    await expect(page.getByText('1 members', { exact: false })).toBeVisible();
+    await expect(page.locator('.facts')).toContainText(/Members\s*1/);
 
     // A personal namespace can't be left; removing its member disables it.
     await page.goto(server.url + '/namespaces/fakeforge/alice');
-    await expect(page.getByText('user · Enabled by', { exact: false })).toBeVisible();
+    await expect(page.locator('.facts')).toContainText(/Kind\s*user/);
     await expect(page.getByRole('button', { name: 'Leave' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Remove member' }).click();
     await page
@@ -672,7 +678,9 @@ test.describe('variety', () => {
     await page.goto(server.url + '/projects/docs/deployments');
     await signIn(page, 'dave');
     await expect(tabs).toHaveText(['Overview', 'Deployments', 'Previews', 'Domains', 'Settings']);
-    await expect(page.getByText('#1 production', { exact: false })).toBeVisible();
+    await expect(
+      page.getByRole('row').filter({ hasText: 'production' }).getByRole('link', { name: /^#1 / }),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Roll back' })).toHaveCount(0);
     await tabs.getByText('Settings').click();
     await expect(page.getByText('Ask a project administrator to change settings.', { exact: false })).toBeVisible();
