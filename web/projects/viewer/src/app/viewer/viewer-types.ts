@@ -1,5 +1,4 @@
 import type { Wire } from '@shared/api/client';
-export type ViewerIdentity = Wire['ViewerIdentity'];
 export type ViewerSession = Wire['ViewerSession'];
 export type ViewerTransaction = Wire['ViewerTransaction'];
 export type ViewerRedirect = Wire['ViewerRedirect'];

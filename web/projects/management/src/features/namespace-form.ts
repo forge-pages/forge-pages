@@ -3,7 +3,7 @@ import { FormField, form, pattern, required } from '@angular/forms/signals';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { applyServerErrors } from '../core/forms';
-import { Server } from '../core/server';
+import { namespaceChanges, Server } from '../core/server';
 import { Select, type Option } from '../core/select';
 import { TextField } from '../core/text-field';
 import { FormDialog } from '../core/ui';
@@ -69,7 +69,7 @@ export class NamespaceForm {
         },
       }),
       {
-        changes: [['namespaces'], ['namespace'], ['projects'], ['project'], ['repositories']],
+        changes: namespaceChanges,
         done: (v) => {
           this.saved.emit(v.namespace);
           this.closed.emit();

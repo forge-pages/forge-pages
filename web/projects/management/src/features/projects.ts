@@ -12,6 +12,7 @@ import { Select, type Option } from '../core/select';
 import { Empty, PageHeader, Status } from '../core/ui';
 import { ForgeFilter, NamespaceFilter } from './filters';
 import { Project } from './project';
+import { needsAttention } from './project-shared';
 import { Register } from './register';
 
 // SimUI page header + data table: register action, toolbar filters, project table, pagination.
@@ -155,9 +156,8 @@ class Projects {
     () => ['projects', this.list.query()],
     () => this.server.api.get('/api/v1/projects', { params: { query: this.list.query() } }),
   );
-  // Deployed domains that don't resolve or have no certificate.
-  attention(domains: { verified?: boolean; tls?: { last_error?: string } }[] | undefined) {
-    return !!domains?.some((d) => !d.verified || d.tls?.last_error);
+  attention(domains: Parameters<typeof needsAttention>[0][] | undefined) {
+    return !!domains?.some(needsAttention);
   }
 }
 

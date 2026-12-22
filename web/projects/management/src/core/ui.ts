@@ -1,9 +1,8 @@
-import { Component, Directive, input, output } from '@angular/core';
+import { Component, computed, Directive, inject, input, OnDestroy, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideBuilding2,
-  lucideCircleCheck,
   lucideFingerprint,
   lucideFolderGit2,
   lucideGitPullRequest,
@@ -22,10 +21,11 @@ import {
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { HlmDialog, HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { Notices } from './notices';
 
 // Components here take a `title` input; '[attr.title]': 'null' keeps it from also becoming a tooltip.
 
@@ -100,8 +100,8 @@ export class PageHeader {
 export class Facts {}
 
 // Semantic color only where the value needs attention; everything else is a neutral badge.
-const bad = new Set(['failed', 'error', 'expired', 'revoked', 'login expired', 'not_owner', 'orphaned']);
-const warn = new Set(['pending', 'unverified', 'awaiting verification', 'renewal error']);
+const bad = new Set(['failed', 'error', 'expired', 'login expired', 'not_owner', 'orphaned']);
+const warn = new Set(['pending', 'unverified', 'awaiting verification']);
 // Past or unused states step back.
 const quiet = new Set(['inactive', 'redeemed', 'not_requested']);
 export function tone(value: string | undefined | null) {
@@ -143,7 +143,7 @@ export class Status {
 @Component({
   selector: 'fp-alert',
   imports: [NgIcon, HlmAlertImports],
-  providers: [provideIcons({ lucideTriangleAlert, lucideInfo, lucideCircleCheck })],
+  providers: [provideIcons({ lucideTriangleAlert, lucideInfo })],
   host: { class: 'block', '[attr.title]': 'null' },
   template: `
     <div
@@ -154,7 +154,7 @@ export class Status {
       <ng-icon
         size="16"
         aria-hidden="true"
-        [name]="tone() === 'info' ? 'lucideInfo' : tone() === 'success' ? 'lucideCircleCheck' : 'lucideTriangleAlert'"
+        [name]="tone() === 'info' ? 'lucideInfo' : 'lucideTriangleAlert'"
         [class.text-warning]="tone() === 'warning'"
         [class.text-muted-foreground]="tone() === 'info'"
       />
@@ -166,7 +166,7 @@ export class Status {
   `,
 })
 export class Alert {
-  readonly tone = input<'warning' | 'error' | 'info' | 'success'>('warning');
+  readonly tone = input<'warning' | 'error' | 'info'>('warning');
   readonly title = input<string>();
 }
 
@@ -183,12 +183,13 @@ export class Loading {
 
 // A dialog with a form, open for as long as it is rendered: create it when it opens, so it starts fresh, and
 // remove it on `closed`. Its submit button goes in the `actions` slot next to Cancel; Enter in a field submits too.
+// It stays open while its request runs, and shows what went wrong itself.
 @Component({
   selector: 'fp-dialog',
-  imports: [HlmDialogImports, HlmFieldImports, HlmButton],
+  imports: [Alert, HlmDialogImports, HlmFieldImports, HlmButton],
   host: { '[attr.title]': 'null' },
   template: `
-    <hlm-dialog state="open" (stateChanged)="$event === 'closed' && closed.emit()">
+    <hlm-dialog #dialog="hlmDialog" state="open" (stateChanged)="changed($event, dialog)">
       <hlm-dialog-content *hlmDialogPortal="let ctx" class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <hlm-dialog-header>
           <h2 hlmDialogTitle>{{ title() }}</h2>
@@ -197,6 +198,9 @@ export class Loading {
         <form novalidate (submit)="$event.preventDefault(); submitted.emit()">
           <fieldset hlmFieldSet class="min-w-0 gap-4" [disabled]="pending()">
             <ng-content />
+            @if (problem(); as text) {
+              <fp-alert tone="error">{{ text }}</fp-alert>
+            }
             <hlm-dialog-footer>
               <button hlmBtn type="button" variant="outline" hlmDialogClose>Cancel</button>
               <ng-content select="[actions]" />
@@ -207,12 +211,30 @@ export class Loading {
     </hlm-dialog>
   `,
 })
-export class FormDialog {
+export class FormDialog implements OnDestroy {
+  private readonly notices = inject(Notices);
   readonly title = input.required<string>();
   readonly description = input.required<string>();
   readonly pending = input(false);
   readonly closed = output();
   readonly submitted = output();
+  readonly problem = computed(() => {
+    const notice = this.notices.latest();
+    return notice?.tone === 'error' ? notice.text : undefined;
+  });
+  constructor() {
+    this.notices.dialogs++;
+  }
+  ngOnDestroy() {
+    this.notices.dialogs--;
+    if (this.problem()) this.notices.clear();
+  }
+  // Escape, the backdrop and X would lose the input, or hide that the request still worked.
+  changed(state: string, dialog: HlmDialog) {
+    if (state !== 'closed') return;
+    if (this.pending()) dialog.open();
+    else this.closed.emit();
+  }
 }
 
 // Avatar fallback: the first letters of up to two words of a name.
@@ -224,7 +246,7 @@ export function initials(name: string | undefined | null) {
   return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)).toUpperCase();
 }
 
-// Short commit identifiers keep tables compact; the full value stays in a title attribute.
+// Short commit identifiers keep tables compact; the full value goes in a tooltip.
 export function short(sha: string | undefined | null) {
   return (sha ?? '').slice(0, 7);
 }

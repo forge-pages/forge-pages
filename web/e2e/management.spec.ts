@@ -925,4 +925,55 @@ test.describe('variety', () => {
     await expect(repo).toHaveAttribute('aria-invalid', 'true');
     await expect(repo).toHaveAccessibleDescription(/already has a project/);
   });
+
+  test('failed and pending requests keep what is on screen', async ({ page, server }) => {
+    // An outage leaves a loaded namespace on screen next to the error, and doesn't offer to enable it.
+    await page.goto(server.url + '/namespaces/fakeforge/acme');
+    await signIn(page, 'alice');
+    await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
+    await page.route('**/api/v1/namespaces/**', (route) => route.fulfill({ status: 503, json: {} }));
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByRole('alert')).toContainText('Could not reach the server.');
+    await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Enable or join' })).toHaveCount(0);
+
+    // A form dialog waits for its request, and shows the problem where screen readers can reach it.
+    await page.goto(server.url + '/projects/docs/tokens');
+    await page.getByRole('button', { name: 'New token' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create a project token' });
+    await dialog.getByLabel('Description').fill('Release');
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/v1/projects/docs/tokens', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await held;
+      await route.fulfill({ status: 503, json: {} });
+    });
+    await dialog.getByRole('button', { name: 'Create token' }).click();
+    await expect(dialog.getByLabel('Description')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeVisible();
+    answer();
+    await expect(dialog.getByRole('alert')).toContainText('Check the result before retrying.');
+    await expect(dialog.getByLabel('Description')).toHaveValue('Release');
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+    await expectAccessible(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    // Project names ignore case in the URL, also when a write reads the project again.
+    await page.goto(server.url + '/projects/DOCS/settings');
+    const save = page.getByRole('button', { name: 'Save settings' });
+    await page.getByLabel('Production branch').fill('release');
+    await save.click();
+    await expect(toasts(page)).toContainText('Saved.');
+    await expect(save).toBeDisabled();
+
+    // Quick navigation finds an action by its name and its project.
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByLabel('Search destinations').fill('manage tokens docs');
+    await page.getByRole('option', { name: 'Manage tokens · docs' }).click();
+    await expect(page).toHaveURL(server.url + '/projects/docs/tokens');
+  });
 });

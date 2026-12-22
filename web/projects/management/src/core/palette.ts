@@ -5,11 +5,33 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideInfo, lucideKeyRound, lucidePlus, lucideSettings } from '@ng-icons/lucide';
 import { HlmCommandImports } from '@spartan-ng/helm/command';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
+import { Wire } from '@shared/api/client';
 import { Confirm } from './confirm';
 import { type Destination, Navigation, navigationIcons } from './navigation';
 import { Secrets } from './secrets';
 import { Server } from './server';
 import { Session } from './session';
+
+const words = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[\s·]+/)
+    .filter(Boolean);
+
+// Every typed word has to appear, in any order: "manage tokens docs" finds "Manage tokens · docs".
+export function matches(value: string, search: string) {
+  return words(search).every((word) => value.toLowerCase().includes(word));
+}
+
+// What to ask the server for: the typed text without the name of an action, which no project contains.
+export function searchTerm(typed: string) {
+  const text = words(typed).join(' ');
+  for (const action of ['edit settings', 'manage tokens']) {
+    if (text === action || text.startsWith(action + ' ')) return text.slice(action.length + 1);
+    if (text.includes(' ') && action.startsWith(text)) return '';
+  }
+  return typed.trim();
+}
 
 // Quick navigation (Ctrl/⌘ K): pages, projects, namespaces and what can be done with them.
 @Component({
@@ -24,7 +46,7 @@ import { Session } from './session';
       [state]="opened() ? 'open' : 'closed'"
       (stateChange)="opened.set($event === 'open')"
     >
-      <hlm-command (searchChange)="filter.set($event)">
+      <hlm-command [filter]="matches" (searchChange)="filter.set($event)">
         <label hlmLabel class="sr-only" for="palette-search">Search destinations</label>
         <hlm-command-input inputId="palette-search" placeholder="Find a page, project or namespace" />
         <hlm-command-list>
@@ -41,13 +63,17 @@ import { Session } from './session';
             <hlm-command-group>
               <hlm-command-group-label>Projects</hlm-command-group-label>
               @for (p of projects.data()?.items; track p.name) {
-                <button hlmCommandItem [value]="'Project · ' + p.name" (selected)="go('/projects/' + p.name)">
+                <button
+                  hlmCommandItem
+                  [value]="'Project · ' + p.name + place(p)"
+                  (selected)="go('/projects/' + p.name)"
+                >
                   <ng-icon name="lucideFolderGit2" aria-hidden="true" />Project · {{ p.name }}
                 </button>
                 @if (p.capabilities?.update) {
                   <button
                     hlmCommandItem
-                    [value]="'Edit settings · ' + p.name"
+                    [value]="'Edit settings · ' + p.name + place(p)"
                     (selected)="go('/projects/' + p.name + '/settings')"
                   >
                     <ng-icon name="lucideSettings" aria-hidden="true" />Edit settings · {{ p.name }}
@@ -56,7 +82,7 @@ import { Session } from './session';
                 @if (p.capabilities?.manage_tokens) {
                   <button
                     hlmCommandItem
-                    [value]="'Manage tokens · ' + p.name"
+                    [value]="'Manage tokens · ' + p.name + place(p)"
                     (selected)="go('/projects/' + p.name + '/tokens')"
                   >
                     <ng-icon name="lucideKeyRound" aria-hidden="true" />Manage tokens · {{ p.name }}
@@ -91,9 +117,10 @@ export class Palette {
   private readonly secrets = inject(Secrets);
   private readonly navigation = inject(Navigation);
   private readonly server = inject(Server);
+  readonly matches = matches;
   readonly opened = signal(false);
   readonly filter = signal('');
-  private readonly query = computed(() => ({ q: this.filter(), page_size: 8 }));
+  private readonly query = computed(() => ({ q: searchTerm(this.filter()), page_size: 8 }));
   readonly projects = this.server.query(
     () => ['projects', 'palette', this.query()],
     () => this.server.api.get('/api/v1/projects', { params: { query: this.query() } }),
@@ -116,6 +143,10 @@ export class Palette {
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
       if (event instanceof NavigationEnd) this.opened.set(false);
     });
+  }
+  // The server also finds projects by these, so they have to match here too.
+  place(p: Wire['Project']) {
+    return ' ' + p.forge + '/' + p.repo + ' ' + p.namespace;
   }
   open() {
     this.filter.set('');

@@ -7,7 +7,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { listing, ListImports } from '../core/list';
-import { message } from '../core/errors';
+import { message, temporary } from '../core/errors';
 import { Server } from '../core/server';
 import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
 
@@ -35,7 +35,8 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
     </fp-page-header>
     @if (server.info.error() || (host && tls.error()); as error) {
       <fp-alert tone="error">{{ message(error) }}</fp-alert>
-    } @else if (!server.info.data()?.managed_tls) {
+    }
+    @if (!server.info.data()?.managed_tls) {
       @if (server.info.isSuccess()) {
         <fp-empty icon="lucideShieldCheck" title="Managed certificates are disabled"
           >This server doesn't request certificates itself.</fp-empty
@@ -167,7 +168,11 @@ export class TLS {
     () => !!this.server.info.data()?.managed_tls,
     (v) => v.items.some((t) => t.state === 'pending' || !!t.next_attempt),
   );
-  readonly rows = computed(() => this.tls.data()?.items);
+  // While the server is unreachable what was loaded stays; after a refusal it goes.
+  readonly rows = computed(() => {
+    const error = this.tls.error();
+    return error && !temporary(error) ? undefined : this.tls.data()?.items;
+  });
   retry(hostname: string) {
     void this.server.write(this.server.api.post('/api/v1/tls/retry', { body: { hostname } }), {
       changes: [['certificates'], ['project']],

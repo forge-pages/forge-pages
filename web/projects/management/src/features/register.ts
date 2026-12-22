@@ -19,6 +19,7 @@ import { Alert, Empty, PageHeader, Status } from '../core/ui';
 import { Access, consequences, credentials, passwordFields } from './access';
 import { ForgeFilter, NamespaceFilter } from './filters';
 import { NamespaceForm } from './namespace-form';
+import { defaultNames } from './project-shared';
 
 // Registers a project before its first upload: pick a discovered repository or enter its path, then its details.
 @Component({
@@ -64,7 +65,7 @@ export class Register {
     pattern(p.repo, /^\s*[^/\s]+(\/[^/\s]+){2,}\s*$/, { message: 'Use host/owner/repository.' });
     branchName(p.branch);
   });
-  readonly suggested = computed(() => this.model().repo.split('/').at(-1)?.toLowerCase() ?? '');
+  readonly suggested = computed(() => defaultNames(this.model().repo));
   readonly prod = viewChild.required<Access>('prod');
   readonly preview = viewChild.required<Access>('preview');
   // The namespace being enabled in the dialog, and the repository to pick once that worked.
@@ -88,22 +89,18 @@ export class Register {
     const repo = this.model().repo.trim(),
       name = this.model().name.trim(),
       branch = this.model().branch.trim();
+    const domain = '.' + this.server.info.data()?.base_domain;
+    const [first, second] = name ? [name] : this.suggested();
+    const site = first
+      ? 'Its site will be ' + first + domain + (second ? ', or ' + second + domain + ' if that is taken.' : '.')
+      : 'The server shortens the name of its site.';
     const access = [this.prod(), this.preview()].flatMap((editor) => {
       const inherited = editor.inherited();
       return editor.value()
         ? consequences(editor)
         : [editor.label() + ': ' + editor.parent() + (inherited ? ' (' + inherited + ')' : '') + '.'];
     });
-    if (
-      !(await this.confirm.ask(
-        'Register ' + repo + '?',
-        [
-          'Its site will be ' + (name || this.suggested()) + '.' + this.server.info.data()?.base_domain + '.',
-          ...access,
-        ].join('\n'),
-      ))
-    )
-      return;
+    if (!(await this.confirm.ask('Register ' + repo + '?', [site, ...access].join('\n')))) return;
     const body = {
       repo,
       name: name || undefined,

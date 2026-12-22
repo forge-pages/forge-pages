@@ -1,4 +1,4 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -6,20 +6,23 @@ import { Wire } from '@shared/api/client';
 import { Confirm } from '../core/confirm';
 import { listing, ListImports } from '../core/list';
 import { Server } from '../core/server';
-import { Empty, Status } from '../core/ui';
+import { Alert, Empty, Status } from '../core/ui';
 import { PreviewAccess } from './preview-access';
 
 // The previews of pull and merge requests: who can read each one, and deleting them early.
 @Component({
   selector: 'fp-project-previews',
   host: { class: 'grid min-w-0 gap-5' },
-  imports: [DatePipe, Empty, HlmButton, HlmTableImports, ListImports, PreviewAccess, Status],
+  imports: [Alert, DatePipe, Empty, HlmButton, HlmTableImports, ListImports, PreviewAccess, Status],
   template: `
     <fp-list [list]="list" [page]="previews.data()" [error]="previews.error()" placeholder="Search previews…">
       @if (project().capabilities?.rollback) {
         <button actions hlmBtn variant="outline" class="sm:ms-auto" (click)="protecting.set('any')">
           Set access for a PR
         </button>
+      }
+      @for (note of warnings(); track note) {
+        <fp-alert>{{ note }}</fp-alert>
       }
       @if (previews.data()?.items?.length) {
         <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
@@ -49,9 +52,7 @@ import { PreviewAccess } from './preview-access';
                   <td hlmTd>
                     <div class="grid justify-items-start gap-0.5">
                       <fp-status [value]="v.access?.effective" />
-                      <span class="text-muted-foreground">{{
-                        v.access?.configured === 'inherit' ? 'Default' : 'Set for this PR'
-                      }}</span>
+                      <span class="text-muted-foreground">{{ v.access?.source ? sources[v.access.source] : '' }}</span>
                     </div>
                   </td>
                   <td hlmTd class="tabular-nums max-md:hidden">{{ v.expires_at | date }}</td>
@@ -100,6 +101,15 @@ export class ProjectPreviews {
         params: { path: { p: this.project().name }, query: this.list.query() },
       }),
   );
+  // Overview warns about the preview default; these are about previews with their own setting.
+  readonly warnings = computed(
+    () => this.previews.data()?.items.flatMap((v) => (v.access?.source === 'preview' && v.access.warnings) || []) ?? [],
+  );
+  readonly sources: Record<string, string> = {
+    preview: 'Set for this PR',
+    project: 'Project default',
+    server: 'Server default',
+  };
   // The preview whose access is being edited: a number, or 'any' to enter one.
   readonly protecting = signal<number | 'any' | undefined>(undefined);
   async deletePreview(n: number) {

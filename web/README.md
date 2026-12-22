@@ -21,7 +21,7 @@ For a separate local dataset run `dev/dashboard-fixtures.sh` and follow the prin
 
 Change the [OpenAPI contract](../openapi/forge-pages.yaml) first. Use `make generate`, commit both generated clients and run `make check-generated`. Use the [management specification](../docs/spec/12-web-management.md) for shared component, theme and query conventions.
 
-Management pages live in `projects/management/src/features`, one lazy route each, and own their queries. `core` holds what they share: `Server` reads and writes the API, `Session` knows who is signed in, and there is one service each for confirmations, notices, one-time secrets and focus. Every write names the queries it `changes`, by the start of their keys. Use `fp-text-field` for form inputs and `[fpCopy]` for copy buttons. Colors for both applications belong in `libs/theme`.
+Management pages live in `projects/management/src/features`, one lazy route each, and own their queries. `core` holds what they share: `Server` reads and writes the API, `Session` knows who is signed in, and there is one service each for confirmations, notices, one-time secrets and focus. Every write names the queries it `changes`, by the start of their keys. Use `fp-text-field` for form inputs (Login and the confirmation dialog use a plain `hlmInput`, which keeps Signal Forms out of the initial bundle) and `[fpCopy]` for copy buttons. Colors for both applications belong in `libs/theme`.
 
 `make web` installs the locked workspace and checks both entry points in `server/internal/{managementui,viewerui}/dist/app`. Build before compiling with Go so both bundles are embedded. `make build-server`, Docker source builds and GoReleaser handle this automatically.
 

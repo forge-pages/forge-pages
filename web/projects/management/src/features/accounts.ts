@@ -19,7 +19,7 @@ import { applyServerErrors } from '../core/forms';
 import { listing, ListImports, Pager, type Paging } from '../core/list';
 import { Confirm } from '../core/confirm';
 import { message } from '../core/errors';
-import { Server } from '../core/server';
+import { namespaceChanges, Server } from '../core/server';
 import { Session } from '../core/session';
 import { TextField } from '../core/text-field';
 import { Alert, FormDialog, PageHeader, Status, initials } from '../core/ui';
@@ -299,7 +299,7 @@ export class Accounts {
       )
     )
       void this.server.write(this.server.api.delete('/api/v1/users/{id}', { params: { path: { id: a.id } } }), {
-        changes: [['accounts'], ['me'], ['invites'], ['namespaces'], ['namespace'], ['projects'], ['project']],
+        changes: [['accounts'], ['me'], ['invites'], ...namespaceChanges],
         done: () => {
           this.review.set(0);
           return 'Removed ' + a.name + '.';

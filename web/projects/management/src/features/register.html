@@ -74,11 +74,14 @@
         placeholder="host/owner/repository"
         [field]="fields.repo"
       />
-      <fp-text-field label="Project name (optional)" [placeholder]="suggested()" #name [field]="fields.name">
-        @if (suggested()) {
+      <fp-text-field label="Project name (optional)" [placeholder]="suggested()[0] ?? ''" #name [field]="fields.name">
+        @if (model().name.trim() || suggested()[0]; as site) {
           <p hlmFieldDescription>
-            Served at <code translate="no">{{ model().name || suggested() }}.{{ server.info.data()?.base_domain }}</code
-            >. If that is taken, try {{ suggested() }}-{{ model().repo.split('/').at(-2) }}.
+            Served at <code translate="no">{{ site }}.{{ server.info.data()?.base_domain }}</code
+            >.
+            @if (!model().name.trim() && suggested()[1]; as other) {
+              If that is taken, the server uses {{ other }}.
+            }
           </p>
         }
       </fp-text-field>

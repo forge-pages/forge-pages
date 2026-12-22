@@ -101,10 +101,10 @@ export class App {
         if (moved && event.id > 1) setTimeout(() => this.skip());
       }
     });
-    // Notices become toasts in Sonner's polite live region.
+    // Notices become toasts in Sonner's polite live region, except problems that a form dialog shows.
     effect(() => {
       const notice = notices.latest();
-      if (!notice) return;
+      if (!notice || (notice.tone === 'error' && notices.dialogs)) return;
       toast[notice.tone](notice.text);
       notices.clear();
     });

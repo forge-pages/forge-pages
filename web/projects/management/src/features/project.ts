@@ -94,7 +94,8 @@ export class Project {
   private readonly route = inject(ActivatedRoute);
   private readonly params = toSignal(this.route.params, { initialValue: this.route.snapshot.params });
   readonly section = this.route.snapshot.data['section'] as string;
-  readonly name = computed<string>(() => this.params()['project']);
+  // Names are lower case and the server ignores case; queries and what writes change must use the same one.
+  readonly name = computed<string>(() => this.params()['project'].toLowerCase());
   readonly id = computed(() => Number(this.params()['id']) || undefined);
   // Read again while a deployment, certificate or domain is still on its way; Domains does that for its own.
   readonly project = this.server.query(

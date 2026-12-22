@@ -10,8 +10,8 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideArrowRight, lucideChevronRight, lucidePlus } from '@ng-icons/lucide';
 import { listing, ListImports, Pager, type Paging } from '../core/list';
 import { Confirm } from '../core/confirm';
-import { message } from '../core/errors';
-import { type Key, Server } from '../core/server';
+import { message, temporary } from '../core/errors';
+import { namespaceChanges, Server } from '../core/server';
 import { Alert, Empty, Facts, Loading, PageHeader, Status } from '../core/ui';
 import { NamespaceForm } from './namespace-form';
 
@@ -104,9 +104,6 @@ class Namespaces {
   );
 }
 
-// What leaving or disabling a namespace changes: also whether its projects can deploy, or exist.
-const changes: Key[] = [['namespaces'], ['namespace'], ['projects'], ['project'], ['repositories']];
-
 // Namespace detail (SimUI detail page): header with the membership action, facts, members, then the danger zone
 // with a collapsible list of affected projects.
 @Component({
@@ -147,6 +144,9 @@ const changes: Key[] = [['namespaces'], ['namespace'], ['projects'], ['project']
         }
       </ng-container>
     </fp-page-header>
+    @if (info.error(); as error) {
+      <fp-alert tone="error">{{ temporary(error) ? '' : 'Not enabled or unavailable. ' }}{{ message(error) }}</fp-alert>
+    }
     @if (current(); as n) {
       @if (!n.member_count) {
         <fp-alert>Nobody vouches for this namespace any more. Someone who owns it on the forge can join.</fp-alert>
@@ -289,8 +289,9 @@ const changes: Key[] = [['namespaces'], ['namespace'], ['projects'], ['project']
         </section>
       }
     } @else if (info.isError()) {
-      <fp-alert tone="error">Not enabled or unavailable. {{ message(info.error()) }}</fp-alert>
-      <button hlmBtn class="justify-self-start" (click)="joining.set(true)">Enable or join</button>
+      @if (!temporary(info.error())) {
+        <button hlmBtn class="justify-self-start" (click)="joining.set(true)">Enable or join</button>
+      }
     } @else {
       <fp-loading />
     }
@@ -308,6 +309,7 @@ class Namespace {
   private readonly router = inject(Router);
   private readonly server = inject(Server);
   readonly message = message;
+  readonly temporary = temporary;
   readonly segments = toSignal(inject(ActivatedRoute).url, { initialValue: [] });
   readonly name = computed(() =>
     this.segments()
@@ -334,8 +336,12 @@ class Namespace {
     not_owner: 'No longer owner',
     unverified: 'Ownership not verified',
   };
-  // A failed refetch keeps the previous data; a namespace that was just disabled must not look enabled.
-  readonly current = computed(() => (this.info.isError() ? undefined : this.info.data()));
+  // A failed refetch keeps the previous data. Show it while the server is unreachable, but a namespace that was
+  // just disabled must not look enabled.
+  readonly current = computed(() => {
+    const error = this.info.error();
+    return error && !temporary(error) ? undefined : this.info.data();
+  });
   readonly page = linkedSignal<string, Paging>({ source: this.name, computation: () => ({ page: 1 }) });
   readonly impact = this.server.query(
     () => ['namespace', this.name(), 'impact', this.page()],
@@ -359,7 +365,10 @@ class Namespace {
         this.server.api.delete('/api/v1/memberships/{ns}', {
           params: { path: { ns: this.name() }, query: { identity } },
         }),
-        { changes, done: () => (identity ? 'Removed ' + identity + '.' : 'Left ' + this.name() + '.') },
+        {
+          changes: namespaceChanges,
+          done: () => (identity ? 'Removed ' + identity + '.' : 'Left ' + this.name() + '.'),
+        },
       );
   }
   async disable(cascade: boolean) {
@@ -378,7 +387,8 @@ class Namespace {
         params: { path: { ns: this.name() }, query: { delete_projects: cascade } },
       }),
       {
-        changes,
+        // Deleted projects take their certificates along.
+        changes: cascade ? [...namespaceChanges, ['certificates']] : namespaceChanges,
         done: (result) => {
           void this.router.navigate(['/namespaces']);
           const deleted = result.deleted_projects;

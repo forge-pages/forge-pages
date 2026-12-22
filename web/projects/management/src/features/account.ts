@@ -6,7 +6,7 @@ import { Wire } from '@shared/api/client';
 import { Auth, loginError } from '../core/auth';
 import { Confirm } from '../core/confirm';
 import { message } from '../core/errors';
-import { Server } from '../core/server';
+import { namespaceChanges, Server } from '../core/server';
 import { Session } from '../core/session';
 import { listing, ListImports } from '../core/list';
 import { RouteTabs } from '../core/route-tabs';
@@ -231,7 +231,7 @@ class Account {
       )
     )
       void this.server.write(this.server.api.delete('/api/v1/me/identities/{id}', { params: { path: { id: i.id } } }), {
-        changes: [['me'], ['namespaces'], ['namespace'], ['projects'], ['project'], ['repositories']],
+        changes: [['me'], ...namespaceChanges],
         done: () => 'Unlinked ' + i.forge + '/' + i.username + '.',
       });
   }

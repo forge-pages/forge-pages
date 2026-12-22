@@ -5,6 +5,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { Logo } from '@shared/branding/logo';
 import { Auth, loginError } from './auth';
+import { message } from './errors';
 import { About } from './pages';
 import { Server } from './server';
 import { ENDED } from './session';
@@ -54,7 +55,10 @@ import { Alert } from './ui';
               Continue with {{ f.host }}
             </button>
           } @empty {
-            @if (!server.forges.isPending()) {
+            @if (server.forges.error(); as problem) {
+              <fp-alert tone="error">{{ message(problem) }}</fp-alert>
+              <button hlmBtn variant="outline" (click)="server.refresh()">Try again</button>
+            } @else if (!server.forges.isPending()) {
               <fp-alert>No forge has login configured. Ask the operator to set up forge OAuth.</fp-alert>
             }
           }
@@ -73,6 +77,7 @@ export class Login {
   readonly auth = inject(Auth);
   readonly server = inject(Server);
   readonly loginError = loginError;
+  readonly message = message;
   readonly error = new URLSearchParams(location.search).get('error');
   readonly ended = sessionStorage.getItem(ENDED) === '1';
   // Only new accounts need an invite: the field appears for an invite link, a rejected code or on request.

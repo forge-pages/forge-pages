@@ -13,7 +13,7 @@ import { message } from '../core/errors';
 import { Server } from '../core/server';
 import { Alert, Facts, short, Status } from '../core/ui';
 import { deploySnippet } from './ci-snippets';
-import { AccessMode, activeDeployment, projectUrl } from './project-shared';
+import { AccessMode, activeDeployment, needsAttention, projectUrl } from './project-shared';
 
 // What production serves, what needs attention, and the latest deployments and previews.
 @Component({
@@ -36,7 +36,7 @@ import { AccessMode, activeDeployment, projectUrl } from './project-shared';
   providers: [provideIcons({ lucideArrowRight, lucideExternalLink })],
   template: `
     @for (d of project().domains; track d.domain) {
-      @if (!d.verified || d.tls?.last_error) {
+      @if (needsAttention(d)) {
         <fp-alert
           ><a [routerLink]="url('domains')">Check DNS and TLS for {{ d.domain }}</a></fp-alert
         >
@@ -248,6 +248,7 @@ export class ProjectOverview {
     deploySnippet(this.server.forges.data()?.find((f) => f.host === this.project().forge)?.type, this.server.url()),
   );
   readonly message = message;
+  readonly needsAttention = needsAttention;
   readonly short = short;
   url(tab: string) {
     return projectUrl(this.project().name, tab);

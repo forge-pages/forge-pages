@@ -52,6 +52,8 @@ export class Session {
         location.reload();
         return;
       }
+      // Signed in again elsewhere: Login never got to show the notice.
+      if (!this.current()) sessionStorage.removeItem(ENDED);
       this.current.set(next);
     } catch (e) {
       if (!(e instanceof HttpErrorResponse && e.status === 401)) this.notices.fail(message(e));
