@@ -13,6 +13,7 @@ import {
 import { FormField, form, maxLengthError, required, submit, validate } from '@angular/forms/signals';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
+import { injectQuery } from '@tanstack/angular-query';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideCircleAlert,
@@ -31,7 +32,7 @@ import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { Page } from '../shell/page';
 import { BrowserLocation } from '../viewer/browser-location';
 import { showView } from '../shell/show-view';
-import { ViewerApi, toApiError } from '../viewer/viewer-api';
+import { ViewerApi, once, toApiError } from '../viewer/viewer-api';
 import type { ViewerTransaction } from '../viewer/viewer-types';
 
 /** What the page currently shows. Each view has one heading, which receives focus when it appears. */
@@ -81,11 +82,19 @@ export class SignIn implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly view = signal<SignInView>('loading');
-  protected readonly tx = signal<ViewerTransaction | undefined>(undefined);
+  private readonly txId = this.route.snapshot.queryParamMap.get('tx') ?? '';
+  /** What the site asks for. load() reads it, again after its access settings changed. */
+  private readonly transaction = injectQuery(() => ({
+    ...once,
+    queryKey: ['transaction', this.txId],
+    queryFn: () => this.api.transaction(this.txId),
+    enabled: false,
+    gcTime: 0,
+  }));
+  protected readonly tx = computed(() => this.transaction.data());
   /** A one-off notice above the current view, such as a cancelled forge sign-in. */
   protected readonly notice = signal<string | undefined>(undefined);
   protected readonly busy = signal(false);
-  protected readonly passwordError = signal<string | undefined>(undefined);
   protected readonly errorMessage = signal('');
   /** Epoch milliseconds until which password attempts or retries are throttled. */
   private readonly blockedUntil = signal(0);
@@ -106,9 +115,14 @@ export class SignIn implements OnInit {
     );
   });
 
+  /** What is wrong with the password, from the checks above or from the server. */
+  protected readonly passwordError = computed(() => {
+    const field = this.passwordForm.password();
+    return field.touched() ? field.errors()[0]?.message : undefined;
+  });
+
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly passwordInput = viewChild<ElementRef<HTMLInputElement>>('passwordInput');
-  private txId = '';
   /** Consecutive reloads after `mode_changed`, so a flapping policy can't loop forever. */
   private reloads = 0;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -118,22 +132,19 @@ export class SignIn implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
-    const params = this.route.snapshot.queryParamMap;
-    this.txId = params.get('tx') ?? '';
-    const oauthError = params.get('error');
     if (!this.txId) {
       this.show('expired');
       return;
     }
-    await this.load(oauthError);
+    await this.load(this.route.snapshot.queryParamMap.get('error'));
   }
 
   /** Fetch the transaction and show what it needs; continue on its own when nothing is needed. */
   private async load(oauthError?: string | null): Promise<void> {
     try {
       await this.api.session();
-      const tx = await this.api.transaction(this.txId);
-      this.tx.set(tx);
+      const { data } = await this.transaction.refetch({ throwOnError: true });
+      const tx = data!;
       if (oauthError) {
         // Coming back from a failed forge sign-in: never loop into another automatic attempt.
         this.notice.set(OAUTH_ERRORS[oauthError] ?? OAUTH_ERRORS['oauth_failed']);
@@ -169,19 +180,28 @@ export class SignIn implements OnInit {
     if (this.busy() || this.waitSeconds() > 0) {
       return;
     }
-    void submit(this.passwordForm, async () => {
-      this.busy.set(true);
-      this.passwordError.set(undefined);
-      try {
-        const { redirect_url } = await this.api.password(this.txId, this.model().password);
-        this.reloads = 0;
-        this.model.set({ password: '' });
-        this.leave(redirect_url);
-      } catch (err) {
-        this.fail(err);
-      } finally {
-        this.busy.set(false);
-      }
+    const errors = this.passwordForm.password().errors();
+    void submit(this.passwordForm, {
+      // A password the server rejected may be sent again: the site's password can have changed since.
+      ignoreValidators: errors.every((e) => e.kind === 'server') ? 'all' : 'none',
+      action: async ({ password }) => {
+        this.busy.set(true);
+        try {
+          const { redirect_url } = await this.api.password(this.txId, password().value());
+          this.reloads = 0;
+          this.model.set({ password: '' });
+          this.leave(redirect_url);
+        } catch (err) {
+          if (toApiError(err).code === 'invalid_password') {
+            this.show('password', 'password');
+            return { kind: 'server', message: 'That password is not correct.', fieldTree: password };
+          }
+          this.fail(err);
+        } finally {
+          this.busy.set(false);
+        }
+        return undefined;
+      },
     });
   }
 
@@ -216,8 +236,7 @@ export class SignIn implements OnInit {
       return;
     }
     this.notice.set("This site's access settings changed. Continue with the new ones.");
-    this.model.set({ password: '' });
-    this.passwordError.set(undefined);
+    this.passwordForm().reset({ password: '' });
     this.busy.set(false);
     await this.load();
   }
@@ -248,13 +267,8 @@ export class SignIn implements OnInit {
       case 'password_required':
         this.show('password');
         return;
-      case 'invalid_password':
-        this.passwordError.set('That password is not correct.');
-        this.show('password', 'password');
-        return;
       case 'too_many_attempts':
         this.throttle(e.retryAfter ?? 60);
-        this.passwordError.set(undefined);
         this.show('password', 'password');
         return;
       case 'login_required':

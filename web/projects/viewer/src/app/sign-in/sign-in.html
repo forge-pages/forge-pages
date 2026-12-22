@@ -55,14 +55,9 @@
               autocapitalize="none"
               spellcheck="false"
               [formField]="passwordForm.password"
-              [attr.aria-invalid]="passwordError() ? true : null"
+              [attr.aria-invalid]="passwordError() ? 'true' : null"
               [attr.aria-describedby]="passwordError() ? 'password-error' : null"
             />
-            @if (passwordForm.password().touched()) {
-              @for (error of passwordForm.password().errors(); track error.kind) {
-                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-              }
-            }
             @if (passwordError(); as message) {
               <hlm-field-error id="password-error" forceShow>{{ message }}</hlm-field-error>
             }

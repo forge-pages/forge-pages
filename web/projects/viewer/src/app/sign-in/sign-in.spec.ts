@@ -164,6 +164,31 @@ describe('SignIn', () => {
       expect(location.replace).not.toHaveBeenCalled();
     });
 
+    it('sends a rejected password again when asked to, and clears the error when it changes', async () => {
+      api.transaction.mockResolvedValue(passwordTx);
+      api.password.mockRejectedValueOnce(apiError(401, 'invalid_password'));
+      const fixture = await open('/?tx=abc');
+      const input = fixture.nativeElement.querySelector('input[type=password]') as HTMLInputElement;
+      input.value = 'nope-nope-nope';
+      input.dispatchEvent(new Event('input'));
+      button(fixture, 'Continue').click();
+      await settle(fixture);
+      input.value = 'nope-nope-nop';
+      input.dispatchEvent(new Event('input'));
+      await settle(fixture);
+      expect(fixture.nativeElement.querySelector('#password-error')).toBeNull();
+
+      api.password.mockRejectedValueOnce(apiError(401, 'invalid_password'));
+      button(fixture, 'Continue').click();
+      await settle(fixture);
+      expect(text(fixture)).toContain('not correct');
+      api.password.mockResolvedValue({ redirect_url: 'https://pr-3/' });
+      button(fixture, 'Continue').click();
+      await settle(fixture);
+      expect(api.password).toHaveBeenCalledTimes(3);
+      expect(location.replace).toHaveBeenCalledWith('https://pr-3/');
+    });
+
     it('blocks submission while throttled', async () => {
       vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
       api.transaction.mockResolvedValue(passwordTx);

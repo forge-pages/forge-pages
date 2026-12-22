@@ -4,12 +4,14 @@ import {
   ElementRef,
   Injector,
   OnInit,
+  computed,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
+import { injectQuery } from '@tanstack/angular-query';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleAlert, lucideLogOut } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
@@ -20,8 +22,8 @@ import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { Page } from '../shell/page';
 import { showView } from '../shell/show-view';
 import { BrowserLocation } from '../viewer/browser-location';
-import { ViewerApi, ViewerApiError } from '../viewer/viewer-api';
-import type { ViewerIdentity, ViewerLogoutInfo, ViewerLogoutScope } from '../viewer/viewer-types';
+import { ViewerApi, ViewerApiError, once } from '../viewer/viewer-api';
+import type { ViewerLogoutScope } from '../viewer/viewer-types';
 
 export type LogoutView = 'loading' | 'choose' | 'done' | 'error';
 
@@ -130,33 +132,44 @@ export class Logout implements OnInit {
   private readonly injector = inject(Injector);
 
   protected readonly view = signal<LogoutView>('loading');
-  protected readonly info = signal<ViewerLogoutInfo | undefined>(undefined);
-  protected readonly identities = signal<ViewerIdentity[]>([]);
+  private readonly ticket = this.route.snapshot.queryParamMap.get('ticket') ?? '';
+  /** Who is signed in and, while its ticket is known, the site to sign out of. ngOnInit() reads it. */
+  private readonly signedIn = injectQuery(() => ({
+    ...once,
+    queryKey: ['logout', this.ticket],
+    queryFn: async () => {
+      const { identities } = await this.api.session(true);
+      return { identities: identities ?? [], info: this.ticket ? await this.site(this.ticket) : null };
+    },
+    enabled: false,
+    gcTime: 0,
+  }));
+  protected readonly info = computed(() => this.signedIn.data()?.info);
+  protected readonly identities = computed(() => this.signedIn.data()?.identities ?? []);
   protected readonly scope = signal<ViewerLogoutScope>('policy');
   protected readonly busy = signal(false);
   protected readonly errorMessage = signal('');
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
-  private ticket = '';
 
   async ngOnInit(): Promise<void> {
-    this.ticket = this.route.snapshot.queryParamMap.get('ticket') ?? '';
     this.show('loading');
     try {
-      const session = await this.api.session(true);
-      this.identities.set(session.identities ?? []);
-      if (this.ticket) {
-        try {
-          this.info.set(await this.api.logoutInfo(this.ticket));
-        } catch (err) {
-          if (!(err instanceof ViewerApiError && err.code === 'logout_ticket_not_found')) {
-            throw err;
-          }
-          this.ticket = '';
-        }
-      }
+      await this.signedIn.refetch({ throwOnError: true });
       this.show('choose');
     } catch (err) {
       this.fail(err);
+    }
+  }
+
+  /** The site behind a ticket; null when the ticket is unknown, so already used or expired. */
+  private async site(ticket: string) {
+    try {
+      return await this.api.logoutInfo(ticket);
+    } catch (err) {
+      if (err instanceof ViewerApiError && err.code === 'logout_ticket_not_found') {
+        return null;
+      }
+      throw err;
     }
   }
 
@@ -164,8 +177,7 @@ export class Logout implements OnInit {
     this.busy.set(true);
     this.scope.set(scope);
     try {
-      const { redirect_url } = await this.api.logout(scope, this.ticket || undefined);
-      this.identities.set([]);
+      const { redirect_url } = await this.api.logout(scope, this.info() ? this.ticket : undefined);
       if (redirect_url) {
         this.location.assign(redirect_url);
         return;

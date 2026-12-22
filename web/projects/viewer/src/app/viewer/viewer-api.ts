@@ -47,35 +47,39 @@ export function toApiError(err: unknown): ViewerApiError {
   );
 }
 
+/** Queries that run when the page asks, and report a failure at once, also while offline. */
+export const once = { retry: false, networkMode: 'always' } as const;
+
 /**
  * Client for /auth/viewer/api. Secrets (passwords, codes) only ever travel in request bodies or come back
- * as redirect targets; nothing is written to browser storage. The CSRF token lives in memory only.
+ * as redirect targets; nothing is written to browser storage. The CSRF token lives in memory only, and POSTs
+ * bypass the mutation cache, which would keep their variables.
  */
 @Injectable({ providedIn: 'root' })
 export class ViewerApi {
   private readonly queries = inject(QueryClient);
   private readonly http = injectApi();
-  private csrf: Promise<ViewerSession> | undefined;
 
-  /** The central viewer session: CSRF token and the forge identities already signed in. */
+  /**
+   * The central viewer session: CSRF token and the forge identities already signed in. The query cache keeps it
+   * until it is refreshed or signing out everywhere ends it.
+   */
   session(refresh = false): Promise<ViewerSession> {
-    if (refresh || !this.csrf) {
-      const p = this.get(this.http.get('/auth/viewer/api/session'));
-      p.catch(() => {
-        if (this.csrf === p) this.csrf = undefined;
-      });
-      this.csrf = p;
-    }
-    return this.csrf;
+    if (refresh) this.forgetSession();
+    return this.queries.fetchQuery({
+      ...once,
+      queryKey: ['session'],
+      staleTime: Infinity,
+      gcTime: Infinity,
+      queryFn: () => this.get(this.http.get('/auth/viewer/api/session')),
+    });
+  }
+  private forgetSession(): void {
+    this.queries.removeQueries({ queryKey: ['session'] });
   }
 
   transaction(tx: string): Promise<ViewerTransaction> {
-    return this.queries.fetchQuery({
-      queryKey: ['transaction', tx],
-      gcTime: 0,
-      retry: false,
-      queryFn: () => this.get(this.http.get('/auth/viewer/api/transactions/{tx}', { params: { path: { tx } } })),
-    });
+    return this.get(this.http.get('/auth/viewer/api/transactions/{tx}', { params: { path: { tx } } }));
   }
   complete(tx: string): Promise<ViewerRedirect> {
     return this.post((headers, header) =>
@@ -114,7 +118,7 @@ export class ViewerApi {
       );
     } finally {
       // Signing out everywhere clears the central cookie, and with it the CSRF token.
-      if (scope === 'all') this.csrf = undefined;
+      if (scope === 'all') this.forgetSession();
     }
   }
 

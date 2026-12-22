@@ -1,4 +1,5 @@
-import { Provider } from '@angular/core';
+import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
+import { EnvironmentProviders, Provider } from '@angular/core';
 import { ComponentFixture } from '@angular/core/testing';
 import { vi } from 'vitest';
 
@@ -23,8 +24,12 @@ export function fakeLocation() {
   return { replace: vi.fn(), assign: vi.fn() };
 }
 
-export function provideFakes(api: ReturnType<typeof fakeApi>, location: ReturnType<typeof fakeLocation>): Provider[] {
+export function provideFakes(
+  api: ReturnType<typeof fakeApi>,
+  location: ReturnType<typeof fakeLocation>,
+): (Provider | EnvironmentProviders)[] {
   return [
+    provideTanStackQuery(() => new QueryClient()),
     { provide: ViewerApi, useValue: api },
     { provide: BrowserLocation, useValue: location },
   ];
