@@ -4,7 +4,7 @@
 
 - Go (version from `go.mod`), Docker with Compose v2
 - `jq` (dev scripts), Node (version in `.node-version`) and pnpm: Prettier, Changesets and the two Angular applications in `web/`, which `make run`, `make test` and `make build-server` build first
-- [`golangci-lint`](https://golangci-lint.run) and [`sqlc`](https://docs.sqlc.dev) need no install: they're pinned in `tools/go.mod` (a separate module, so their dependencies never affect the product's) and run with `go tool -modfile=tools/go.mod …` through `make lint` / `make generate`
+- [`golangci-lint`](https://golangci-lint.run), [`sqlc`](https://docs.sqlc.dev) and [`oapi-codegen`](https://github.com/oapi-codegen/oapi-codegen) need no install: they're pinned in `tools/go.mod` (a separate module, so their dependencies never affect the product's) and run with `go tool -modfile=tools/go.mod …` through `make lint` / `make generate`
 - GoLand / IntelliJ with the Go plugin picks up the shared run configurations in `.run/`
 
 ## Layout
@@ -14,6 +14,7 @@
 | `server/`                                                | The server: `cmd/forge-pages-server`, its packages in `server/internal/…`, `Dockerfile` (source builds and GoReleaser), `sqlc.yaml`, `e2e/` (`-tags e2e`)                                                                        |
 | `cli/`                                                   | The CLI: `cmd/forge-pages` (works as `forge-pages`, `git pages`, `fp`), commands, `internal/` (TUI, CI detection, comments), `Dockerfile`, the GitHub Action (with `install.sh`, the release installer) and the GitLab component |
 | `libs/`                                                  | Shared by both: API wire types, API errors, repo config (`forge-pages.yml`), env lookup, version                                                                                                                                 |
+| `openapi/`                                               | The HTTP API contract. `make generate` writes the Go wire types and the TypeScript client from it                                                                                                                                |
 | `web/`                                                   | Angular management and viewer applications with shared Spartan components. `make web` builds both bundles for embedding in Go.                                                                                                   |
 | `dev/`                                                   | Dev server config (`server.yml`), Caddyfile, `deploy.sh`, `render-docs.sh`, Forgejo seeding, `fakeforge/` (OIDC issuer, OAuth, forge API for dev/tests; seed data in `seed.yml`) and `infratest/` (tests of `infrastructure/`)   |
 | `examples/`                                              | Sample sites and CI workflows                                                                                                                                                                                                    |

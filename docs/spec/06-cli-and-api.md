@@ -99,9 +99,9 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 - `enter` on a project opens its tabs: Overview, Deployments, Previews, Tokens, Domains.
 - Actions are the commands above, keyed per screen and shown in the footer:
   - Projects: `n` registers a project by discovery or manual path.
-  - Repositories: discovered repositories with their registration state. `n` registers the selected one or a manual path, `f` filters by forge, namespace or eligibility, `e` enables the selected repository's namespace after a confirmation.
+  - Repositories: discovered repositories and whether each can be registered. `n` registers the selected one or a manual path, `f` filters by forge, namespace or eligibility, `e` enables the selected repository's namespace after a confirmation.
   - Overview shows production and preview TLS status and expiry, and production and preview access with their source and warnings. `b` production branch, `a` production access, `v` preview access, `D` delete project (type its name).
-  - Deployments: `R` rolls back to the selected production deployment after comparing it with the live one.
+  - Deployments: `R` rolls back to the selected production deployment after comparing it with the active one.
   - Previews show each preview's access. `a` sets the selected preview's access, `A` any PR number's (also before it deploys), `d` delete.
   - Tokens: `n` new project token (scopes, optional PR, description), `d` revoke.
   - Domains show DNS, TLS state and expiry. `c` checks DNS, `enter` opens details and instance admins can retry TLS with `r`.
@@ -111,10 +111,12 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
   - Users: `p` promote, `m` demote, `e` rename, `x` revoke all sessions, `D` remove (shows the removal impact, then asks you to type the account name). `enter` lists the removal impact. Each account shows its personal namespaces.
   - Sessions: your sessions with client, current marker and times. `d` revokes the selected one, `D` all others.
   - Account: `n` link an identity (shows the device code or opens the browser, then waits; `esc` cancels), `d` unlink.
+- Changing access opens a menu of the modes, asks for a password if needed, then confirms. The confirmation names the old and new access, whether a private repository becomes public, and how many previews keep their own access.
 - Destructive actions ask for confirmation. Deleting a project, a namespace with its projects or an account requires typing its name. New tokens, generated passwords and invite commands are
   shown once, in a dialog. Passwords are typed without echo and asked twice; an empty one is generated.
-- Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` searches, `[` and `]` change pages, `o` opens the selected URL in
+- Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` searches (submit it empty to clear the search), `[` and `]` change pages, `o` opens the selected URL in
   the browser, `r` reloads (only `ctrl+r` where `r` retries TLS), `esc` goes back, `?` lists the keys, `q` quits.
+- On a narrow terminal the tab bar scrolls to the current tab and the least important columns disappear. An action reloads the other tabs too.
 - The TUI only shows what the API returns for the caller. The server enforces permissions as for any
   other client.
 
