@@ -315,17 +315,33 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await account.getByRole('button', { name: 'Save name' }).click();
     await expect(account.locator('td[data-label=Account]')).toHaveText('robert#2');
     await expect(role).toHaveText('member');
-    await account.getByRole('button', { name: 'Promote' }).click();
+    // Secondary account actions live in a row menu: keyboard opens it on the first item, Escape returns focus.
+    const more = account.getByRole('button', { name: 'More actions for robert' });
+    const menu = page.getByRole('menu');
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await expectAccessible(page);
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitem', { name: 'Revoke all sessions' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await more.click();
+    await menu.getByRole('menuitem', { name: 'Promote to admin' }).click();
     await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(role).toHaveText('admin');
     await member.reload();
     await expect(member.getByRole('link', { name: 'Accounts' })).toBeVisible();
-    await account.getByRole('button', { name: 'Demote' }).click();
+    await more.click();
+    await menu.getByRole('menuitem', { name: 'Demote to member' }).click();
     await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(role).toHaveText('member');
     await member.reload();
     await expect(member.getByRole('link', { name: 'Accounts' })).toHaveCount(0);
-    await account.getByRole('button', { name: 'Revoke all sessions' }).click();
+    await more.click();
+    await menu.getByRole('menuitem', { name: 'Revoke all sessions' }).click();
     await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByRole('status')).toContainText('Saved');
     await member.reload();
@@ -333,7 +349,8 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await member.getByRole('button', { name: 'Continue with fakeforge' }).click();
     await member.getByText('bob').first().click();
     await expect(member.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
-    await account.getByRole('button', { name: 'Review removal' }).click();
+    await more.click();
+    await menu.getByRole('menuitem', { name: 'Review removal' }).click();
     await page.getByRole('button', { name: 'Remove account' }).click();
     await page.getByLabel('Type robert to confirm').fill('robert');
     await page.getByRole('button', { name: 'Confirm' }).click();
@@ -635,9 +652,12 @@ test.describe('variety', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('gitlab.example/acme/web team/ops');
     await expect(page.getByText('Orphaned. A verified owner can join.')).toBeVisible();
     // Disabling a group affects its nested projects; only an administrator sees them.
-    await expect(page.locator('section').filter({ hasText: 'Disable namespace' })).toContainText('handbook');
+    const affected = page.locator('section').filter({ hasText: 'Disable namespace' });
+    await affected.getByText(/affected projects?, including nested groups/).click();
+    await expect(affected.getByRole('listitem').filter({ hasText: 'handbook' })).toBeVisible();
     await page.goto(server.url + '/namespaces/gitlab.example/acme/web%20team');
-    await expect(page.locator('section').filter({ hasText: 'Disable namespace' })).toContainText('runbook');
+    await affected.getByText(/affected projects?, including nested groups/).click();
+    await expect(affected.getByRole('listitem').filter({ hasText: 'runbook' })).toBeVisible();
     await expectAccessible(page);
 
     await page.goto(server.url + '/namespaces/fakeforge/globex');
