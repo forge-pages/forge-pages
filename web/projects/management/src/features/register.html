@@ -3,15 +3,7 @@
 </fp-page-header>
 <fp-list [list]="list" [page]="repos.data()" [error]="repos.error()" placeholder="Search repositories…">
   <fp-forge-filter filters [value]="list.query().forge" (changed)="list.change('forge', $event)" />
-  <input
-    filters
-    hlmInput
-    class="flex-[1_1_9rem] sm:max-w-44"
-    aria-label="Namespace"
-    placeholder="Any namespace"
-    [value]="list.query().namespace ?? ''"
-    (change)="list.change('namespace', $event.target.value)"
-  />
+  <fp-namespace-filter filters [value]="list.query().namespace" (changed)="list.change('namespace', $event)" />
   <div filters hlmField orientation="horizontal" class="h-8 w-auto flex-none items-center">
     <hlm-checkbox
       inputId="eligible-only"
@@ -41,7 +33,7 @@
                 @if (r.eligible) {
                   <fp-status value="Available" />
                 } @else {
-                  <span class="text-muted-foreground">{{ reasons[r.reason ?? ''] ?? r.reason }}</span>
+                  <span class="text-muted-foreground">{{ r.reason && reasons[r.reason] }}</span>
                 }
               </td>
               <td hlmTd class="pe-3 text-end">
@@ -76,55 +68,23 @@
   </div>
   <div hlmCardContent>
     <div hlmFieldGroup class="grid gap-5 sm:grid-cols-2">
-      <div hlmField class="sm:col-span-2">
-        <label hlmFieldLabel [for]="ids.repo + '-input'">Repository</label>
-        <input
-          hlmInput
-          placeholder="host/owner/repository"
-          autocomplete="off"
-          spellcheck="false"
-          [id]="ids.repo + '-input'"
-          [formField]="fields.repo"
-          [fpInvalid]="fields.repo"
-          [fpInvalidId]="ids.repo"
-        />
-        <fp-error [field]="fields.repo" [id]="ids.repo" />
-      </div>
-      <div hlmField>
-        <label hlmFieldLabel [for]="ids.name + '-input'">Project name (optional)</label>
-        <input
-          hlmInput
-          autocomplete="off"
-          spellcheck="false"
-          [id]="ids.name + '-input'"
-          [placeholder]="suggested()"
-          [formField]="fields.name"
-          [fpInvalid]="fields.name"
-          [fpInvalidId]="ids.name"
-        />
-        <fp-error [field]="fields.name" [id]="ids.name" />
+      <fp-text-field
+        class="sm:col-span-2"
+        label="Repository"
+        placeholder="host/owner/repository"
+        [field]="fields.repo"
+      />
+      <fp-text-field label="Project name (optional)" [placeholder]="suggested()" #name [field]="fields.name">
         @if (suggested()) {
           <p hlmFieldDescription>
-            Served at <code translate="no">{{ model().name || suggested() }}.{{ s.info.data()?.base_domain }}</code
+            Served at <code translate="no">{{ model().name || suggested() }}.{{ server.info.data()?.base_domain }}</code
             >. If that is taken, try {{ suggested() }}-{{ model().repo.split('/').at(-2) }}.
           </p>
         }
-      </div>
-      <div hlmField>
-        <label hlmFieldLabel [for]="ids.branch + '-input'">Production branch</label>
-        <input
-          hlmInput
-          autocomplete="off"
-          spellcheck="false"
-          [id]="ids.branch + '-input'"
-          [formField]="fields.branch"
-          [fpInvalid]="fields.branch"
-          [fpInvalidId]="ids.branch"
-        />
-        <fp-error [field]="fields.branch" [id]="ids.branch" />
-      </div>
-      <fp-access #prod label="Production" [parentMode]="s.info.data()?.default_access?.production" />
-      <fp-access #preview label="Preview" [parentMode]="s.info.data()?.default_access?.previews" />
+      </fp-text-field>
+      <fp-text-field label="Production branch" [field]="fields.branch" />
+      <fp-access #prod label="Production" [parentMode]="server.info.data()?.default_access?.production" />
+      <fp-access #preview label="Preview" [parentMode]="server.info.data()?.default_access?.previews" />
     </div>
   </div>
   <div hlmCardFooter class="justify-end gap-2">

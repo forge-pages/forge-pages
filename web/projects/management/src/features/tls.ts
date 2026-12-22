@@ -7,7 +7,8 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { listing, ListImports } from '../core/list';
-import { State, message } from '../core/state';
+import { message } from '../core/errors';
+import { Server } from '../core/server';
 import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
 
 // SimUI page header + data table, or one certificate as a detail card.
@@ -32,10 +33,10 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
     <fp-page-header title="Managed certificates">
       <p description>Certificates this server requests and renews for its hostnames and custom domains.</p>
     </fp-page-header>
-    @if (s.info.error() || (host && tls.error()); as error) {
+    @if (server.info.error() || (host && tls.error()); as error) {
       <fp-alert tone="error">{{ message(error) }}</fp-alert>
-    } @else if (!s.info.data()?.managed_tls) {
-      @if (s.info.isSuccess()) {
+    } @else if (!server.info.data()?.managed_tls) {
+      @if (server.info.isSuccess()) {
         <fp-empty icon="lucideShieldCheck" title="Managed certificates are disabled"
           >This server doesn't request certificates itself.</fp-empty
         >
@@ -148,7 +149,7 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
   `,
 })
 export class TLS {
-  readonly s = inject(State);
+  readonly server = inject(Server);
   readonly message = message;
   readonly list = listing(['hostname', 'state', 'project']);
   readonly kinds: Record<string, string> = {
@@ -157,20 +158,20 @@ export class TLS {
     domain: 'Custom domain',
   };
   readonly host = inject(ActivatedRoute).snapshot.paramMap.get('host');
-  readonly tls = this.s.query(
-    () => ['tls', this.host, this.list.query()],
+  readonly tls = this.server.query(
+    () => ['certificates', this.host, this.list.query()],
     () =>
-      this.s.api.get('/api/v1/tls', {
+      this.server.api.get('/api/v1/tls', {
         params: { query: this.host ? { hostname: this.host } : this.list.query() },
       }),
-    () => !!this.s.info.data()?.managed_tls,
+    () => !!this.server.info.data()?.managed_tls,
     (v) => v.items.some((t) => t.state === 'pending' || !!t.next_attempt),
   );
   readonly rows = computed(() => this.tls.data()?.items);
   retry(hostname: string) {
-    void this.s.write(
-      this.s.api.post('/api/v1/tls/retry', { body: { hostname } }),
-      () => 'Retrying the certificate for ' + hostname + '.',
-    );
+    void this.server.write(this.server.api.post('/api/v1/tls/retry', { body: { hostname } }), {
+      changes: [['certificates'], ['project']],
+      done: () => 'Retrying the certificate for ' + hostname + '.',
+    });
   }
 }

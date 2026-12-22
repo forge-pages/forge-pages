@@ -2,26 +2,28 @@ import { inject, provideAppInitializer } from '@angular/core';
 import { DATE_PIPE_DEFAULT_OPTIONS } from '@angular/common';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angular/common/http';
-import { provideRouter, Routes } from '@angular/router';
+import { provideRouter, Router, Routes } from '@angular/router';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
 import { provideTheme, withThemeStorage } from 'dfx-theme';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
 import { provideHlmSidebarConfig } from '@spartan-ng/helm/sidebar';
-import { App, Login, HelpPage, AboutPage, NotFound } from './core/app';
-import { State, management } from './core/state';
+import { App } from './core/app';
+import { Login } from './core/login';
+import { AboutPage, HelpPage, NotFound } from './core/pages';
+import { management, Session } from './core/session';
 
 const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: () => (inject(State).session() ? '/projects' : '/login') },
+  { path: '', pathMatch: 'full', redirectTo: () => (inject(Session).account() ? '/projects' : '/login') },
   {
     path: 'login',
     component: Login,
     // Linking an identity comes back here too when it fails; its error belongs to Identities.
     canActivate: [
       (route) => {
-        const { session, router } = inject(State);
+        const router = inject(Router);
         const error = route.queryParamMap.get('error');
         return (
-          !session() ||
+          !inject(Session).account() ||
           (error
             ? router.createUrlTree(['/account/identities'], { queryParams: { error } })
             : router.parseUrl('/projects'))
@@ -29,7 +31,7 @@ const routes: Routes = [
       },
     ],
   },
-  { path: '**', canMatch: [() => !inject(State).session()], component: Login },
+  { path: '**', canMatch: [() => !inject(Session).account()], component: Login },
   {
     path: '',
     children: [
@@ -38,7 +40,7 @@ const routes: Routes = [
       { path: 'account', loadChildren: () => import('./features/account').then((m) => m.routes) },
       {
         path: 'admin',
-        canActivate: [() => inject(State).admin() || inject(State).router.parseUrl('/projects')],
+        canActivate: [() => inject(Session).admin() || inject(Router).parseUrl('/projects')],
         loadChildren: () => import('./features/admin').then((m) => m.routes),
       },
       { path: 'about', component: AboutPage },
@@ -63,6 +65,6 @@ bootstrapApplication(App, {
           },
         }),
     ),
-    provideAppInitializer(() => inject(State).init()),
+    provideAppInitializer(() => inject(Session).refresh()),
   ],
 });

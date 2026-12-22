@@ -1,5 +1,5 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
-import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink, Routes } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -9,7 +9,9 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideArrowRight, lucideChevronRight, lucidePlus } from '@ng-icons/lucide';
 import { listing, ListImports, Pager, type Paging } from '../core/list';
-import { State, message } from '../core/state';
+import { Confirm } from '../core/confirm';
+import { message } from '../core/errors';
+import { type Key, Server } from '../core/server';
 import { Alert, Empty, Facts, Loading, PageHeader, Status } from '../core/ui';
 import { NamespaceForm } from './namespace-form';
 
@@ -87,19 +89,23 @@ import { NamespaceForm } from './namespace-form';
       }
     </fp-list>
     @if (joining()) {
-      <fp-namespace-form (saved)="s.router.navigateByUrl('/namespaces/' + $event)" (closed)="joining.set(false)" />
+      <fp-namespace-form (saved)="router.navigateByUrl('/namespaces/' + $event)" (closed)="joining.set(false)" />
     }
   `,
 })
 class Namespaces {
-  readonly s = inject(State);
+  readonly router = inject(Router);
+  private readonly server = inject(Server);
   readonly joining = signal(false);
   readonly list = listing(['namespace', 'enabled_at']);
-  readonly namespaces = this.s.query(
+  readonly namespaces = this.server.query(
     () => ['namespaces', this.list.query()],
-    () => this.s.api.get('/api/v1/namespaces', { params: { query: this.list.query() } }),
+    () => this.server.api.get('/api/v1/namespaces', { params: { query: this.list.query() } }),
   );
 }
+
+// What leaving or disabling a namespace changes: also whether its projects can deploy, or exist.
+const changes: Key[] = [['namespaces'], ['namespace'], ['projects'], ['project'], ['repositories']];
 
 // Namespace detail (SimUI detail page): header with the membership action, facts, members, then the danger zone
 // with a collapsible list of affected projects.
@@ -298,7 +304,9 @@ class Namespaces {
   `,
 })
 class Namespace {
-  readonly s = inject(State);
+  private readonly confirm = inject(Confirm);
+  private readonly router = inject(Router);
+  private readonly server = inject(Server);
   readonly message = message;
   readonly segments = toSignal(inject(ActivatedRoute).url, { initialValue: [] });
   readonly name = computed(() =>
@@ -308,14 +316,16 @@ class Namespace {
   );
   readonly list = listing(['identity', 'joined_at']);
   readonly joining = linkedSignal({ source: this.name, computation: () => false });
-  readonly members = this.s.query(
-    () => ['members', this.name(), this.list.query()],
+  readonly members = this.server.query(
+    () => ['namespace', this.name(), 'members', this.list.query()],
     () =>
-      this.s.api.get('/api/v1/memberships', { params: { query: { ...this.list.query(), namespace: this.name() } } }),
+      this.server.api.get('/api/v1/memberships', {
+        params: { query: { ...this.list.query(), namespace: this.name() } },
+      }),
   );
-  readonly info = this.s.query(
+  readonly info = this.server.query(
     () => ['namespace', this.name()],
-    () => this.s.api.get('/api/v1/namespaces/{ns}', { params: { path: { ns: this.name() } } }),
+    () => this.server.api.get('/api/v1/namespaces/{ns}', { params: { path: { ns: this.name() } } }),
   );
   // The route reuses this page for another namespace, which starts afresh.
   readonly affectedOpen = linkedSignal({ source: this.name, computation: () => false });
@@ -327,29 +337,34 @@ class Namespace {
   // A failed refetch keeps the previous data; a namespace that was just disabled must not look enabled.
   readonly current = computed(() => (this.info.isError() ? undefined : this.info.data()));
   readonly page = linkedSignal<string, Paging>({ source: this.name, computation: () => ({ page: 1 }) });
-  readonly impact = this.s.query(
-    () => ['namespace-impact', this.name(), this.page()],
-    () => this.s.api.get('/api/v1/namespace-impact', { params: { query: { ...this.page(), namespace: this.name() } } }),
+  readonly impact = this.server.query(
+    () => ['namespace', this.name(), 'impact', this.page()],
+    () =>
+      this.server.api.get('/api/v1/namespace-impact', {
+        params: { query: { ...this.page(), namespace: this.name() } },
+      }),
     () => !!this.current()?.capabilities?.delete,
   );
   async leave(identity?: string) {
     const personal = this.current()?.kind === 'user';
     if (
-      await this.s.confirm(
+      await this.confirm.ask(
         identity ? 'Remove ' + identity + '?' : 'Leave ' + this.name() + '?',
         personal
           ? 'This disables the namespace: existing sites stay online and new deployments stop.'
           : 'Without members a group is orphaned. Its projects keep working until someone disables it.',
       )
     )
-      void this.s.write(
-        this.s.api.delete('/api/v1/memberships/{ns}', { params: { path: { ns: this.name() }, query: { identity } } }),
-        () => (identity ? 'Removed ' + identity + '.' : 'Left ' + this.name() + '.'),
+      void this.server.write(
+        this.server.api.delete('/api/v1/memberships/{ns}', {
+          params: { path: { ns: this.name() }, query: { identity } },
+        }),
+        { changes, done: () => (identity ? 'Removed ' + identity + '.' : 'Left ' + this.name() + '.') },
       );
   }
   async disable(cascade: boolean) {
     if (
-      !(await this.s.confirm(
+      !(await this.confirm.ask(
         cascade ? 'Disable ' + this.name() + ' and delete its projects?' : 'Disable ' + this.name() + '?',
         cascade
           ? 'This permanently removes its sites, including nested groups. If some deletions fail, review it again.'
@@ -358,20 +373,22 @@ class Namespace {
       ))
     )
       return;
-    void this.s.write(
-      this.s.api.delete('/api/v1/namespaces/{ns}', {
+    void this.server.write(
+      this.server.api.delete('/api/v1/namespaces/{ns}', {
         params: { path: { ns: this.name() }, query: { delete_projects: cascade } },
       }),
-      (result) => {
-        void this.s.router.navigate(['/namespaces']);
-        return (
-          'Disabled ' +
-          result.disabled +
-          '.' +
-          (cascade
-            ? ' Deleted ' + result.deleted_projects + (result.deleted_projects === 1 ? ' project.' : ' projects.')
-            : '')
-        );
+      {
+        changes,
+        done: (result) => {
+          void this.router.navigate(['/namespaces']);
+          const deleted = result.deleted_projects;
+          return (
+            'Disabled ' +
+            result.disabled +
+            '.' +
+            (cascade ? ' Deleted ' + deleted + (deleted === 1 ? ' project.' : ' projects.') : '')
+          );
+        },
       },
     );
   }

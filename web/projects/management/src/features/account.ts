@@ -3,7 +3,11 @@ import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Wire } from '@shared/api/client';
-import { loginError, message, State } from '../core/state';
+import { Auth, loginError } from '../core/auth';
+import { Confirm } from '../core/confirm';
+import { message } from '../core/errors';
+import { Server } from '../core/server';
+import { Session } from '../core/session';
 import { listing, ListImports } from '../core/list';
 import { RouteTabs } from '../core/route-tabs';
 import { Alert, Facts, Loading, PageHeader, Status, initials } from '../core/ui';
@@ -38,12 +42,12 @@ import { lucideUserPlus } from '@ng-icons/lucide';
       <p description>Your profile, the forge identities linked to it and where you are signed in.</p>
     </fp-page-header>
     <fp-route-tabs label="Account sections" [tabs]="tabs" />
-    @if (s.me.error()) {
-      <fp-alert tone="error">{{ message(s.me.error()) }}</fp-alert>
-    } @else if (!s.me.data()) {
+    @if (server.me.error()) {
+      <fp-alert tone="error">{{ message(server.me.error()) }}</fp-alert>
+    } @else if (!server.me.data()) {
       <fp-loading />
     }
-    @if (s.me.data(); as me) {
+    @if (server.me.data(); as me) {
       @switch (section) {
         @case ('identities') {
           @if (linkError) {
@@ -103,8 +107,8 @@ import { lucideUserPlus } from '@ng-icons/lucide';
               </p>
             </div>
             <div hlmCardContent class="flex flex-wrap gap-2">
-              @for (f of s.loginForges(); track f.host) {
-                <button hlmBtn variant="outline" (click)="s.login(f.host, true)">
+              @for (f of server.loginForges(); track f.host) {
+                <button hlmBtn variant="outline" (click)="auth.login(f.host, true)">
                   <ng-icon name="lucideUserPlus" aria-hidden="true" />Link with {{ f.host }}
                 </button>
               }
@@ -164,7 +168,7 @@ import { lucideUserPlus } from '@ng-icons/lucide';
             <div hlmCardHeader>
               <h2 hlmCardTitle>Profile</h2>
               <p hlmCardDescription>How you appear to other people on this server.</p>
-              @if (s.admin()) {
+              @if (session.admin()) {
                 <div hlmCardAction>
                   <a hlmBtn variant="outline" size="sm" routerLink="/admin/accounts">Rename in Accounts</a>
                 </div>
@@ -194,7 +198,10 @@ import { lucideUserPlus } from '@ng-icons/lucide';
   `,
 })
 class Account {
-  readonly s = inject(State);
+  readonly auth = inject(Auth);
+  private readonly confirm = inject(Confirm);
+  readonly server = inject(Server);
+  readonly session = inject(Session);
   readonly section = inject(ActivatedRoute).snapshot.routeConfig?.path;
   readonly tabs = [
     { path: '', label: 'Profile' },
@@ -211,45 +218,48 @@ class Account {
   readonly linkError = inject(ActivatedRoute).snapshot.queryParamMap.get('error');
   readonly initials = initials;
   readonly list = listing(['created_at', 'last_used_at', 'expires_at']);
-  readonly sessions = this.s.query(
-    () => ['sessions', this.list.query()],
-    () => this.s.api.get('/api/v1/me/sessions', { params: { query: this.list.query() } }),
+  readonly sessions = this.server.query(
+    () => ['me', 'sessions', this.list.query()],
+    () => this.server.api.get('/api/v1/me/sessions', { params: { query: this.list.query() } }),
     () => this.section === 'sessions',
   );
   async unlink(i: Wire['Identity']) {
     if (
-      await this.s.confirm(
+      await this.confirm.ask(
         'Unlink ' + i.forge + '/' + i.username + '?',
         'This can disable its personal namespace, remove memberships and orphan groups without another owner.',
       )
     )
-      void this.s.write(
-        this.s.api.delete('/api/v1/me/identities/{id}', { params: { path: { id: i.id } } }),
-        () => 'Unlinked ' + i.forge + '/' + i.username + '.',
-      );
+      void this.server.write(this.server.api.delete('/api/v1/me/identities/{id}', { params: { path: { id: i.id } } }), {
+        changes: [['me'], ['namespaces'], ['namespace'], ['projects'], ['project'], ['repositories']],
+        done: () => 'Unlinked ' + i.forge + '/' + i.username + '.',
+      });
   }
   async revoke(row: Wire['Session']) {
     if (
-      await this.s.confirm(
+      await this.confirm.ask(
         row.current ? 'Revoke this session?' : 'Revoke ' + row.client + '?',
         row.current ? 'This signs you out now.' : 'This client must sign in again.',
       )
     )
-      void this.s.write(this.s.api.delete('/api/v1/me/sessions/{id}', { params: { path: { id: row.id } } }), () => {
-        if (row.current) this.s.end(true);
-        return 'Session revoked.';
+      void this.server.write(this.server.api.delete('/api/v1/me/sessions/{id}', { params: { path: { id: row.id } } }), {
+        changes: [['me', 'sessions']],
+        done: () => {
+          if (row.current) this.session.end(true);
+          return 'Session revoked.';
+        },
       });
   }
   async others() {
     if (
-      await this.s.confirm(
+      await this.confirm.ask(
         'Sign out everywhere else?',
         'All other browsers and CLI sessions will need to sign in again.',
       )
     )
-      void this.s.write(
-        this.s.api.delete('/api/v1/me/sessions', { params: { query: { except_current: true } } }),
-        () => 'Signed out everywhere else.',
+      void this.server.write(
+        this.server.api.delete('/api/v1/me/sessions', { params: { query: { except_current: true } } }),
+        { changes: [['me', 'sessions']], done: () => 'Signed out everywhere else.' },
       );
   }
 }

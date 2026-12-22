@@ -1,9 +1,8 @@
 import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { FormField, form, pattern, required } from '@angular/forms/signals';
-import { applyServerErrors, branchName, Fields, fieldId } from '../core/forms';
+import { Router, RouterLink } from '@angular/router';
+import { form, pattern, required } from '@angular/forms/signals';
+import { applyServerErrors, branchName } from '../core/forms';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmCardImports } from '@spartan-ng/helm/card';
@@ -11,11 +10,14 @@ import { HlmTableImports } from '@spartan-ng/helm/table';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCheck, lucidePlus } from '@ng-icons/lucide';
 import { Wire } from '@shared/api/client';
-import { State } from '../core/state';
+import { Confirm } from '../core/confirm';
+import { Secrets } from '../core/secrets';
+import { Server } from '../core/server';
+import { TextField } from '../core/text-field';
 import { flag, listing, ListImports, text } from '../core/list';
 import { Alert, Empty, PageHeader, Status } from '../core/ui';
 import { Access, consequences, credentials, passwordFields } from './access';
-import { ForgeFilter } from './filters';
+import { ForgeFilter, NamespaceFilter } from './filters';
 import { NamespaceForm } from './namespace-form';
 
 // Registers a project before its first upload: pick a discovered repository or enter its path, then its details.
@@ -24,15 +26,14 @@ import { NamespaceForm } from './namespace-form';
   imports: [
     ListImports,
     ForgeFilter,
+    NamespaceFilter,
     NamespaceForm,
     HlmButton,
-    HlmInput,
     HlmFieldImports,
     HlmCardImports,
     HlmTableImports,
-    FormField,
     Access,
-    Fields,
+    TextField,
     Empty,
     RouterLink,
     HlmCheckbox,
@@ -45,12 +46,15 @@ import { NamespaceForm } from './namespace-form';
   templateUrl: 'register.html',
 })
 export class Register {
-  readonly s = inject(State);
+  private readonly confirm = inject(Confirm);
+  private readonly router = inject(Router);
+  private readonly secrets = inject(Secrets);
+  readonly server = inject(Server);
   readonly list = listing(['repo'], { forge: text, namespace: text, eligible: flag });
-  readonly repos = this.s.query(
-    () => ['repos', this.list.query()],
+  readonly repos = this.server.query(
+    () => ['repositories', this.list.query()],
     () =>
-      this.s.api.get('/api/v1/repositories', {
+      this.server.api.get('/api/v1/repositories', {
         params: { query: { ...this.list.query(), page_size: this.list.query().page_size ?? 10 } },
       }),
   );
@@ -60,14 +64,14 @@ export class Register {
     pattern(p.repo, /^\s*[^/\s]+(\/[^/\s]+){2,}\s*$/, { message: 'Use host/owner/repository.' });
     branchName(p.branch);
   });
-  readonly ids = { repo: fieldId('repo'), name: fieldId('name'), branch: fieldId('branch') };
   readonly suggested = computed(() => this.model().repo.split('/').at(-1)?.toLowerCase() ?? '');
   readonly prod = viewChild.required<Access>('prod');
   readonly preview = viewChild.required<Access>('preview');
   // The namespace being enabled in the dialog, and the repository to pick once that worked.
   readonly enabling = signal<Wire['Repository'] | undefined>(undefined);
-  readonly details = viewChild<ElementRef<HTMLElement>>('details');
-  readonly reasons: Record<string, string> = {
+  readonly details = viewChild.required<ElementRef<HTMLElement>>('details');
+  readonly name = viewChild.required<TextField>('name');
+  readonly reasons: Record<Wire['RegistrationBlock'], string> = {
     admin_required: 'Needs repository admin rights',
     already_registered: 'Already registered',
     namespace_disabled: 'Namespace not enabled',
@@ -77,9 +81,8 @@ export class Register {
   }
   select(row: Wire['Repository']) {
     this.model.update((m) => ({ ...m, repo: this.path(row) }));
-    const card = this.details()?.nativeElement;
-    card?.scrollIntoView({ block: 'nearest' });
-    card?.querySelector<HTMLElement>('input[id^=fp-name]')?.focus({ preventScroll: true });
+    this.details().nativeElement.scrollIntoView({ block: 'nearest' });
+    this.name().focus({ preventScroll: true });
   }
   async register() {
     const repo = this.model().repo.trim(),
@@ -92,10 +95,10 @@ export class Register {
         : [editor.label() + ': ' + editor.parent() + (inherited ? ' (' + inherited + ')' : '') + '.'];
     });
     if (
-      !(await this.s.confirm(
+      !(await this.confirm.ask(
         'Register ' + repo + '?',
         [
-          'Its site will be ' + (name || this.suggested()) + '.' + this.s.info.data()?.base_domain + '.',
+          'Its site will be ' + (name || this.suggested()) + '.' + this.server.info.data()?.base_domain + '.',
           ...access,
         ].join('\n'),
       ))
@@ -118,15 +121,15 @@ export class Register {
     };
     this.prod().clearSecrets();
     this.preview().clearSecrets();
-    await this.s.write(
-      this.s.api.post('/api/v1/projects', { body }),
-      (v) => {
+    await this.server.write(this.server.api.post('/api/v1/projects', { body }), {
+      changes: [['projects'], ['repositories']],
+      done: (v) => {
         this.prod().clear();
         this.preview().clear();
-        credentials(this.s, v);
-        void this.s.router.navigate(['/projects', v.name]);
+        this.secrets.show(credentials(v));
+        void this.router.navigate(['/projects', v.name]);
       },
-      (e) => applyServerErrors(e, fields),
-    );
+      toFields: (e) => applyServerErrors(e, fields),
+    });
   }
 }

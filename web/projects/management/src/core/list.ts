@@ -28,7 +28,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmPaginationImports, keepPaginationFocus } from '@spartan-ng/helm/pagination';
 import { Select } from './select';
-import { message, temporary } from './state';
+import { message, temporary } from './errors';
 import { Alert, Empty, Loading } from './ui';
 
 export type Paging = { page: number; page_size?: number };

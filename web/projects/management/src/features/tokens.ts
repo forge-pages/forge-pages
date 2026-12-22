@@ -1,11 +1,13 @@
 import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormField, form, pattern, required, validate } from '@angular/forms/signals';
-import { applyServerErrors, Fields, fieldId } from '../core/forms';
+import { form, pattern, required, validate } from '@angular/forms/signals';
+import { applyServerErrors } from '../core/forms';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmInput } from '@spartan-ng/helm/input';
 import { Wire } from '@shared/api/client';
-import { State } from '../core/state';
+import { Confirm } from '../core/confirm';
+import { Secrets } from '../core/secrets';
+import { Server } from '../core/server';
+import { TextField } from '../core/text-field';
 import { listing, ListImports } from '../core/list';
 import { Empty, FormDialog, Status } from '../core/ui';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -19,7 +21,7 @@ const scopes = ['production:read', 'production:deploy', 'preview:read', 'preview
 // Creates a token, or with `replaces` one like it; the old one keeps working until it is revoked.
 @Component({
   selector: 'fp-token-form',
-  imports: [Fields, FormDialog, FormField, HlmButton, HlmCheckbox, HlmFieldImports, HlmInput],
+  imports: [FormDialog, HlmButton, HlmCheckbox, HlmFieldImports, TextField],
   template: `
     <fp-dialog
       [title]="replaces() ? 'Replace token #' + replaces()?.id : 'Create a project token'"
@@ -28,41 +30,14 @@ const scopes = ['production:read', 'production:deploy', 'preview:read', 'preview
           ? 'Creates a new token with these settings. Move your pipeline to it, then revoke the old one.'
           : 'For pipelines without identity tokens, or for jobs that read protected sites.'
       "
-      [pending]="s.pending()"
+      [pending]="server.pending()"
       (closed)="closed.emit()"
       (submitted)="create()"
     >
       <div hlmFieldGroup class="grid gap-4 sm:grid-cols-2">
-        <div hlmField class="sm:col-span-2">
-          <label hlmFieldLabel for="token-description">Description</label>
-          <input hlmInput id="token-description" autocomplete="off" [formField]="fields.description" />
-        </div>
-        <div hlmField>
-          <label hlmFieldLabel [for]="ids.expires + '-input'">Expiry duration</label>
-          <input
-            hlmInput
-            placeholder="90d or never…"
-            autocomplete="off"
-            [id]="ids.expires + '-input'"
-            [formField]="fields.expires"
-            [fpInvalid]="fields.expires"
-            [fpInvalidId]="ids.expires"
-          />
-          <fp-error [field]="fields.expires" [id]="ids.expires" />
-        </div>
-        <div hlmField>
-          <label hlmFieldLabel [for]="ids.preview + '-input'">Restrict to PR (optional)</label>
-          <input
-            hlmInput
-            inputmode="numeric"
-            autocomplete="off"
-            [id]="ids.preview + '-input'"
-            [formField]="fields.preview"
-            [fpInvalid]="fields.preview"
-            [fpInvalidId]="ids.preview"
-          />
-          <fp-error [field]="fields.preview" [id]="ids.preview" />
-        </div>
+        <fp-text-field class="sm:col-span-2" label="Description" [field]="fields.description" />
+        <fp-text-field label="Expiry duration" placeholder="90d or never…" [field]="fields.expires" />
+        <fp-text-field label="Restrict to PR (optional)" inputmode="numeric" [field]="fields.preview" />
         <fieldset hlmFieldSet class="sm:col-span-2">
           <legend hlmFieldLegend variant="label" data-variant="label">Scopes</legend>
           @for (group of ['production', 'preview']; track group) {
@@ -99,7 +74,8 @@ const scopes = ['production:read', 'production:deploy', 'preview:read', 'preview
   `,
 })
 class TokenForm {
-  readonly s = inject(State);
+  private readonly secrets = inject(Secrets);
+  readonly server = inject(Server);
   readonly project = input.required<string>();
   readonly replaces = input<Wire['ProjectToken']>();
   readonly closed = output();
@@ -127,7 +103,6 @@ class TokenForm {
       this.allowed().length ? undefined : { kind: 'required', message: 'Choose at least one scope.' },
     );
   });
-  readonly ids = { expires: fieldId('expires'), preview: fieldId('preview') };
   toggle(scope: string) {
     this.model.update((m) => ({
       ...m,
@@ -136,20 +111,20 @@ class TokenForm {
   }
   create() {
     const v = this.model();
-    void this.s.write(
-      this.s.api.post('/api/v1/projects/{p}/tokens', {
+    void this.server.write(
+      this.server.api.post('/api/v1/projects/{p}/tokens', {
         params: { path: { p: this.project() } },
         body: { ...v, preview: Number(v.preview) || undefined, scopes: this.allowed() },
       }),
-      (t) => {
-        if (t.token) this.s.secrets.set([['Project token', t.token]]);
-        this.closed.emit();
+      {
+        changes: [['project', this.project(), 'tokens']],
+        done: ({ token }) => {
+          if (token) this.secrets.show([{ label: 'Project token', value: token }]);
+          this.closed.emit();
+        },
+        toFields: (e) =>
+          applyServerErrors(e, { invalid_expiry: this.fields.expires, invalid_preview: this.fields.preview }),
       },
-      (e) =>
-        applyServerErrors(e, {
-          invalid_expiry: this.fields.expires,
-          invalid_preview: this.fields.preview,
-        }),
     );
   }
 }
@@ -233,28 +208,29 @@ class TokenForm {
   `,
 })
 export class Tokens {
-  readonly s = inject(State);
+  private readonly confirm = inject(Confirm);
+  private readonly server = inject(Server);
   readonly project = input.required<string>();
   readonly list = listing(['created_at', 'description']);
-  readonly tokens = this.s.query(
-    () => ['tokens', this.project(), this.list.query()],
+  readonly tokens = this.server.query(
+    () => ['project', this.project(), 'tokens', this.list.query()],
     () =>
-      this.s.api.get('/api/v1/projects/{p}/tokens', {
+      this.server.api.get('/api/v1/projects/{p}/tokens', {
         params: { path: { p: this.project() }, query: this.list.query() },
       }),
   );
   readonly editing = signal<Wire['ProjectToken'] | 'new' | undefined>(undefined);
   async revoke(t: Wire['ProjectToken']) {
     if (
-      await this.s.confirm(
+      await this.confirm.ask(
         'Revoke token #' + t.id + ' of ' + this.project() + '?',
         'Pipelines using this token will stop working.',
         { danger: true },
       )
     )
-      void this.s.write(
-        this.s.api.delete('/api/v1/tokens/{id}', { params: { path: { id: t.id } } }),
-        () => 'Revoked token #' + t.id + '.',
-      );
+      void this.server.write(this.server.api.delete('/api/v1/tokens/{id}', { params: { path: { id: t.id } } }), {
+        changes: [['project', this.project(), 'tokens']],
+        done: () => 'Revoked token #' + t.id + '.',
+      });
   }
 }

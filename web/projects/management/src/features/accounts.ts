@@ -1,6 +1,6 @@
 import { Component, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormField, form, validate } from '@angular/forms/signals';
+import { form, validate } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideEllipsis,
@@ -13,64 +13,57 @@ import {
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { Wire } from '@shared/api/client';
-import { applyServerErrors, Fields, fieldId } from '../core/forms';
+import { applyServerErrors } from '../core/forms';
 import { listing, ListImports, Pager, type Paging } from '../core/list';
-import { State, message } from '../core/state';
+import { Confirm } from '../core/confirm';
+import { message } from '../core/errors';
+import { Server } from '../core/server';
+import { Session } from '../core/session';
+import { TextField } from '../core/text-field';
 import { Alert, FormDialog, PageHeader, Status, initials } from '../core/ui';
 
 @Component({
   selector: 'fp-rename',
-  imports: [FormDialog, HlmButton, HlmInput, HlmFieldImports, FormField, Fields],
+  imports: [FormDialog, HlmButton, TextField],
   template: `
     <fp-dialog
       [title]="'Rename ' + account().name + ' #' + account().id"
       description="The name other people on this server see. Forge identities keep their own."
-      [pending]="s.pending()"
+      [pending]="server.pending()"
       (closed)="closed.emit()"
       (submitted)="rename()"
     >
-      <div hlmField>
-        <label hlmFieldLabel [for]="id + '-input'">Account name</label>
-        <input
-          hlmInput
-          autocomplete="off"
-          spellcheck="false"
-          [id]="id + '-input'"
-          [formField]="fields.name"
-          [fpInvalid]="fields.name"
-          [fpInvalidId]="id"
-        />
-        <fp-error [field]="fields.name" [id]="id" />
-      </div>
+      <fp-text-field label="Account name" [field]="fields.name" />
       <button actions hlmBtn type="submit" [disabled]="fields().invalid()">Save name</button>
     </fp-dialog>
   `,
 })
 class Rename {
-  readonly s = inject(State);
+  readonly server = inject(Server);
+  private readonly session = inject(Session);
   readonly account = input.required<Wire['User']>();
   readonly closed = output();
   readonly model = linkedSignal(() => ({ name: this.account().name }));
   readonly fields = form(this.model, (p) =>
     validate(p.name, ({ value }) => (value().trim() ? undefined : { kind: 'required', message: 'Enter a name.' })),
   );
-  readonly id = fieldId('account-name');
   rename() {
-    void this.s.write(
-      this.s.api.patch('/api/v1/users/{id}', {
+    void this.server.write(
+      this.server.api.patch('/api/v1/users/{id}', {
         params: { path: { id: this.account().id } },
         body: { name: this.model().name.trim() },
       }),
-      (v) => {
-        this.closed.emit();
-        void this.s.init();
-        return 'Renamed to ' + v.name + '.';
+      {
+        changes: [['accounts'], ['me'], ['invites'], ['namespaces'], ['namespace']],
+        done: (v) => {
+          this.closed.emit();
+          void this.session.refresh();
+          return 'Renamed to ' + v.name + '.';
+        },
+        toFields: (e) => applyServerErrors(e, { invalid_name: this.fields.name }),
       },
-      (e) => applyServerErrors(e, { invalid_name: this.fields.name }),
     );
   }
 }
@@ -106,7 +99,7 @@ class Rename {
     <fp-page-header title="Accounts">
       <p description>Everyone who can sign in, their linked identities and personal namespaces.</p>
     </fp-page-header>
-    @if (s.me.data()?.admins === 1) {
+    @if (server.me.data()?.admins === 1) {
       <fp-alert tone="info"
         >This server has one admin. Promote a second one so losing an account can't lock you out.</fp-alert
       >
@@ -177,7 +170,7 @@ class Rename {
                           {{ a.role === 'admin' ? 'Demote to member' : 'Promote to admin' }}
                         </button>
                       }
-                      @if (a.id !== s.account()?.id) {
+                      @if (a.id !== session.account()?.id) {
                         <button hlmDropdownMenuItem (triggered)="revoke(a)">
                           <ng-icon name="lucideLogOut" aria-hidden="true" />Revoke all sessions
                         </button>
@@ -243,32 +236,34 @@ class Rename {
   `,
 })
 export class Accounts {
-  readonly s = inject(State);
+  private readonly confirm = inject(Confirm);
+  readonly server = inject(Server);
+  readonly session = inject(Session);
   readonly initials = initials;
   readonly editing = signal<Wire['User'] | undefined>(undefined);
   readonly list = listing(['name', 'created_at']);
-  readonly accounts = this.s.query(
-    () => ['users', this.list.query()],
-    () => this.s.api.get('/api/v1/users', { params: { query: this.list.query() } }),
+  readonly accounts = this.server.query(
+    () => ['accounts', this.list.query()],
+    () => this.server.api.get('/api/v1/users', { params: { query: this.list.query() } }),
   );
   readonly review = signal(0);
   readonly page = signal<Paging>({ page: 1 });
   readonly message = message;
-  readonly impact = this.s.query(
-    () => ['impact', this.review(), this.page()],
+  readonly impact = this.server.query(
+    () => ['accounts', 'impact', this.review(), this.page()],
     () =>
-      this.s.api.get('/api/v1/users/{id}/impact', {
+      this.server.api.get('/api/v1/users/{id}/impact', {
         params: { path: { id: this.review() }, query: this.page() },
       }),
     () => !!this.review(),
   );
   last(a: Wire['User']) {
-    return a.role === 'admin' && this.s.me.data()?.admins === 1;
+    return a.role === 'admin' && this.server.me.data()?.admins === 1;
   }
   async role(a: Wire['User']) {
     const role = a.role === 'admin' ? 'member' : 'admin';
     if (
-      await this.s.confirm(
+      await this.confirm.ask(
         role === 'admin'
           ? 'Promote ' + a.name + ' #' + a.id + ' to admin?'
           : 'Demote ' + a.name + ' #' + a.id + ' to member?',
@@ -277,32 +272,38 @@ export class Accounts {
           : 'They keep access only to projects their identities can reach.',
       )
     )
-      void this.s.write(
-        this.s.api.patch('/api/v1/users/{id}', { params: { path: { id: a.id } }, body: { role } }),
-        () => {
-          if (a.id === this.s.account()?.id) location.replace('/account');
-          return a.name + (role === 'admin' ? ' is an admin now.' : ' is a member now.');
+      void this.server.write(
+        this.server.api.patch('/api/v1/users/{id}', { params: { path: { id: a.id } }, body: { role } }),
+        {
+          changes: [['accounts'], ['me']],
+          done: () => {
+            if (a.id === this.session.account()?.id) location.replace('/account');
+            return a.name + (role === 'admin' ? ' is an admin now.' : ' is a member now.');
+          },
         },
       );
   }
   async revoke(a: Wire['User']) {
-    if (await this.s.confirm('Sign out ' + a.name + ' #' + a.id + '?', 'All browser and CLI sessions will end.'))
-      void this.s.write(
-        this.s.api.delete('/api/v1/users/{id}/sessions', { params: { path: { id: a.id } } }),
-        () => 'Signed out ' + a.name + '.',
+    if (await this.confirm.ask('Sign out ' + a.name + ' #' + a.id + '?', 'All browser and CLI sessions will end.'))
+      void this.server.write(
+        this.server.api.delete('/api/v1/users/{id}/sessions', { params: { path: { id: a.id } } }),
+        { changes: [], done: () => 'Signed out ' + a.name + '.' },
       );
   }
   async remove(a: Wire['User']) {
     if (
-      await this.s.confirm(
+      await this.confirm.ask(
         'Remove ' + a.name + ' #' + a.id + '?',
         'This permanently removes the account and revokes its tokens.',
         { name: a.name },
       )
     )
-      void this.s.write(this.s.api.delete('/api/v1/users/{id}', { params: { path: { id: a.id } } }), () => {
-        this.review.set(0);
-        return 'Removed ' + a.name + '.';
+      void this.server.write(this.server.api.delete('/api/v1/users/{id}', { params: { path: { id: a.id } } }), {
+        changes: [['accounts'], ['me'], ['invites'], ['namespaces'], ['namespace'], ['projects'], ['project']],
+        done: () => {
+          this.review.set(0);
+          return 'Removed ' + a.name + '.';
+        },
       });
   }
 }

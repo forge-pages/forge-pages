@@ -4,13 +4,13 @@ import { RouterLink, Routes } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideExternalLink, lucidePlus, lucideTriangleAlert } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmTableImports } from '@spartan-ng/helm/table';
-import { State } from '../core/state';
+import { Server } from '../core/server';
+import { Session } from '../core/session';
 import { listing, ListImports, oneOf, text } from '../core/list';
 import { Select, type Option } from '../core/select';
 import { Empty, PageHeader, Status } from '../core/ui';
-import { ForgeFilter } from './filters';
+import { ForgeFilter, NamespaceFilter } from './filters';
 import { Project } from './project';
 import { Register } from './register';
 
@@ -20,11 +20,11 @@ import { Register } from './register';
   imports: [
     RouterLink,
     HlmButton,
-    HlmInput,
     HlmTableImports,
     DatePipe,
     ListImports,
     ForgeFilter,
+    NamespaceFilter,
     Empty,
     PageHeader,
     Select,
@@ -41,15 +41,7 @@ import { Register } from './register';
     </fp-page-header>
     <fp-list [list]="list" [page]="projects.data()" [error]="projects.error()" placeholder="Search projects…">
       <fp-forge-filter filters [value]="list.query().forge" (changed)="list.change('forge', $event)" />
-      <input
-        filters
-        hlmInput
-        class="flex-[1_1_9rem] sm:max-w-44"
-        placeholder="Any namespace"
-        aria-label="Namespace"
-        [value]="list.query().namespace ?? ''"
-        (change)="list.change('namespace', $any($event.target).value)"
-      />
+      <fp-namespace-filter filters [value]="list.query().namespace" (changed)="list.change('namespace', $event)" />
       <fp-select
         filters
         hideLabel
@@ -135,7 +127,7 @@ import { Register } from './register';
           <ng-container links>
             <a routerLink="/account/identities">Link an identity</a>
             <a routerLink="/namespaces">Enable a namespace</a>
-            @if (s.admin()) {
+            @if (session.admin()) {
               <a routerLink="/admin/invites">Invite teammates</a>
               <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md">Operator guide</a>
             }
@@ -146,7 +138,8 @@ import { Register } from './register';
   `,
 })
 class Projects {
-  readonly s = inject(State);
+  private readonly server = inject(Server);
+  readonly session = inject(Session);
   readonly list = listing(['name', 'updated_at'], {
     forge: text,
     namespace: text,
@@ -158,9 +151,9 @@ class Projects {
     { value: 'private', label: 'Private' },
     { value: 'password', label: 'Password' },
   ];
-  readonly projects = this.s.query(
+  readonly projects = this.server.query(
     () => ['projects', this.list.query()],
-    () => this.s.api.get('/api/v1/projects', { params: { query: this.list.query() } }),
+    () => this.server.api.get('/api/v1/projects', { params: { query: this.list.query() } }),
   );
   // Deployed domains that don't resolve or have no certificate.
   attention(domains: { verified?: boolean; tls?: { last_error?: string } }[] | undefined) {

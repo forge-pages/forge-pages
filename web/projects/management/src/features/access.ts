@@ -1,13 +1,13 @@
 import { Component, computed, input, linkedSignal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormField, form, validate } from '@angular/forms/signals';
-import { Fields, fieldId } from '../core/forms';
-import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { Wire } from '@shared/api/client';
-import { State } from '../core/state';
+import { fieldId } from '../core/forms';
+import { type Secret } from '../core/secrets';
 import { Select, type Option } from '../core/select';
+import { TextField } from '../core/text-field';
 import { Alert } from '../core/ui';
 
 export function passwordLengthError(password: string) {
@@ -16,16 +16,17 @@ export function passwordLengthError(password: string) {
     : '';
 }
 // Server codes for a rejected password, attached to the password field of the editor that sent one.
-export const passwordCodes = ['password_too_short', 'password_too_long', 'invalid_password', 'password_required'];
+const passwordCodes = ['password_too_short', 'password_too_long', 'invalid_password', 'password_required'];
 export function passwordFields(...editors: (Access | undefined)[]) {
   const manual = editors.filter((e) => e?.setsPassword() && !e.model().generate) as Access[];
   return Object.fromEntries(passwordCodes.map((code) => [code, manual.map((e) => e.fields.password)]));
 }
-export function credentials(s: State, v: Wire['ProjectWriteResult']) {
-  const values: [string, string][] = [];
-  if (v.production_password) values.push(['Production password', v.production_password]);
-  if (v.preview_password) values.push(['Preview password', v.preview_password]);
-  s.secrets.set(values);
+// The passwords a project write generated, to show once.
+export function credentials(v: Wire['ProjectWriteResult']): Secret[] {
+  return [
+    { label: 'Production password', value: v.production_password },
+    { label: 'Preview password', value: v.preview_password },
+  ].filter((secret): secret is Secret => !!secret.value);
 }
 
 // What a change does to who can read a site, one sentence per consequence; shown before it is saved.
@@ -71,7 +72,7 @@ export const sessionsNote = 'Signed-in viewers may have to sign in again. Projec
 // One environment's access as a field set: the configured mode, what it means and the password fields.
 @Component({
   selector: 'fp-access',
-  imports: [FormField, HlmInput, HlmFieldImports, HlmCheckbox, Fields, DatePipe, Select, Alert],
+  imports: [FormField, HlmFieldImports, HlmCheckbox, DatePipe, Select, TextField, Alert],
   host: { class: 'block min-w-0' },
   template: `
     <fieldset hlmFieldSet class="gap-4">
@@ -109,32 +110,8 @@ export const sessionsNote = 'Signed-in viewers may have to sign in again. Projec
           <label hlmFieldLabel [for]="ids.generate">Generate password</label>
         </div>
         @if (!model().generate) {
-          <div hlmField>
-            <label hlmFieldLabel [for]="ids.password + '-input'">New password</label>
-            <input
-              hlmInput
-              type="password"
-              autocomplete="new-password"
-              [id]="ids.password + '-input'"
-              [formField]="fields.password"
-              [fpInvalid]="fields.password"
-              [fpInvalidId]="ids.password"
-            />
-            <fp-error [field]="fields.password" [id]="ids.password" />
-          </div>
-          <div hlmField>
-            <label hlmFieldLabel [for]="ids.repeat + '-input'">Repeat password</label>
-            <input
-              hlmInput
-              type="password"
-              autocomplete="new-password"
-              [id]="ids.repeat + '-input'"
-              [formField]="fields.repeat"
-              [fpInvalid]="fields.repeat"
-              [fpInvalidId]="ids.repeat"
-            />
-            <fp-error [field]="fields.repeat" [id]="ids.repeat" />
-          </div>
+          <fp-text-field label="New password" type="password" autocomplete="new-password" [field]="fields.password" />
+          <fp-text-field label="Repeat password" type="password" autocomplete="new-password" [field]="fields.repeat" />
         }
       }
     </fieldset>
@@ -172,12 +149,7 @@ export class Access {
       manual() && value() !== valueOf(p.password) ? { kind: 'mismatch', message: 'Passwords must match.' } : undefined,
     );
   });
-  readonly ids = {
-    rotate: fieldId('rotate'),
-    password: fieldId('password'),
-    repeat: fieldId('repeat'),
-    generate: fieldId('generate'),
-  };
+  readonly ids = { rotate: fieldId('rotate'), generate: fieldId('generate') };
   readonly modes = computed<Option[]>(() => [
     { value: 'inherit', label: this.parent().charAt(0).toUpperCase() + this.parent().slice(1) },
     { value: 'public', label: 'Public' },

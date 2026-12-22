@@ -1,12 +1,7 @@
-import { Component, computed, Directive, input } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { submit, validate, type FieldTree, type SchemaPath } from '@angular/forms/signals';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideTriangleAlert } from '@ng-icons/lucide';
-import { HlmFieldError } from '@spartan-ng/helm/field';
 
-// A text or number form field.
-export type Field = FieldTree<string> | FieldTree<number>;
+type Field = FieldTree<string>;
 // API error codes (spec 13: `error.code`, `error.message`, optional `error.hint`) that belong to a field.
 export type FieldMap = Partial<Record<string, Field | Field[]>>;
 
@@ -29,7 +24,7 @@ export function visibleErrors(field: Field) {
 }
 
 // Attach a server error to the field through Signal Forms submission errors; it clears when the value changes.
-export function setServerError(field: Field, message: string) {
+function setServerError(field: Field, message: string) {
   return submit(field as FieldTree<unknown>, {
     action: async () => ({ kind: 'server', message }),
     ignoreValidators: 'all',
@@ -45,45 +40,3 @@ export function applyServerErrors(e: unknown, fields: FieldMap) {
   for (const field of [target].flat()) void setServerError(field, message);
   return true;
 }
-
-// aria-invalid and aria-describedby for a control bound to a field; pair with <fp-error>.
-@Directive({
-  selector: '[fpInvalid]',
-  host: {
-    '[attr.aria-invalid]': 'shown() ? "true" : null',
-    '[attr.aria-describedby]': 'shown() ? fpInvalidId() : null',
-  },
-})
-export class Invalid {
-  readonly fpInvalid = input.required<Field>();
-  readonly fpInvalidId = input.required<string>();
-  readonly shown = computed(() => visibleErrors(this.fpInvalid()));
-}
-
-// The field's error text below its control, announced when it appears; the control also points at it
-// through aria-describedby (Invalid).
-@Component({
-  selector: 'fp-error',
-  imports: [HlmFieldError, NgIcon],
-  providers: [provideIcons({ lucideTriangleAlert })],
-  host: { class: 'contents' },
-  template: `
-    @if (shown()) {
-      <hlm-field-error forceShow class="flex items-start gap-1.5" [id]="id()">
-        <ng-icon name="lucideTriangleAlert" size="14" class="mt-px shrink-0" aria-hidden="true" />
-        <span>
-          @for (e of field()().errors(); track $index) {
-            {{ e.message }}
-          }
-        </span>
-      </hlm-field-error>
-    }
-  `,
-})
-export class FieldError {
-  readonly field = input.required<Field>();
-  readonly id = input.required<string>();
-  readonly shown = computed(() => visibleErrors(this.field()));
-}
-
-export const Fields = [Invalid, FieldError] as const;

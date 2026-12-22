@@ -1,42 +1,32 @@
 import { Component, inject, output, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormField, form, required } from '@angular/forms/signals';
+import { form, required } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmTableImports } from '@spartan-ng/helm/table';
-import { applyServerErrors, Fields, fieldId } from '../core/forms';
+import { applyServerErrors } from '../core/forms';
 import { listing, ListImports } from '../core/list';
-import { State } from '../core/state';
+import { Confirm } from '../core/confirm';
+import { type Secret, Secrets } from '../core/secrets';
+import { Server } from '../core/server';
+import { TextField } from '../core/text-field';
 import { Empty, FormDialog, PageHeader, Status } from '../core/ui';
 
 @Component({
   selector: 'fp-invite-form',
-  imports: [Fields, FormDialog, FormField, HlmButton, HlmCheckbox, HlmFieldImports, HlmInput],
+  imports: [FormDialog, HlmButton, HlmCheckbox, HlmFieldImports, TextField],
   template: `
     <fp-dialog
       title="Create an invite"
       description="The code works once and is shown once. Share it privately."
-      [pending]="s.pending()"
+      [pending]="server.pending()"
       (closed)="closed.emit()"
       (submitted)="create()"
     >
-      <div hlmField>
-        <label hlmFieldLabel [for]="ids.expires + '-input'">Expires in</label>
-        <input
-          hlmInput
-          autocomplete="off"
-          placeholder="7d"
-          [id]="ids.expires + '-input'"
-          [formField]="fields.expires"
-          [fpInvalid]="fields.expires"
-          [fpInvalidId]="ids.expires"
-        />
-        <fp-error [field]="fields.expires" [id]="ids.expires" />
-      </div>
+      <fp-text-field label="Expires in" placeholder="7d" [field]="fields.expires" />
       <div hlmField orientation="horizontal">
         <hlm-checkbox
           inputId="invite-admin"
@@ -50,31 +40,32 @@ import { Empty, FormDialog, PageHeader, Status } from '../core/ui';
   `,
 })
 class InviteForm {
-  readonly s = inject(State);
+  private readonly confirm = inject(Confirm);
+  private readonly secrets = inject(Secrets);
+  readonly server = inject(Server);
   readonly closed = output();
   readonly model = signal({ admin: false, expires: '7d' });
   readonly fields = form(this.model, (p) => required(p.expires, { message: 'Enter a duration such as 7d.' }));
-  readonly ids = { expires: fieldId('invite-expires') };
   async create() {
     if (
       this.model().admin &&
-      !(await this.s.confirm('Invite an admin?', 'Admins manage every account, invite and project on this server.'))
+      !(await this.confirm.ask('Invite an admin?', 'Admins manage every account, invite and project on this server.'))
     )
       return;
-    void this.s.write(
-      this.s.api.post('/api/v1/invites', { body: this.model() }),
-      (i) => {
+    void this.server.write(this.server.api.post('/api/v1/invites', { body: this.model() }), {
+      changes: [['invites']],
+      done: ({ code, browser_url }) => {
         this.closed.emit();
-        if (!i.code) return;
-        const entries: [string, string][] = [
-          ['Invite code', i.code],
-          ['CLI command', this.s.command() + ' --invite ' + i.code],
+        if (!code) return;
+        const secrets: Secret[] = [
+          { label: 'Invite code', value: code },
+          { label: 'CLI command', value: this.server.loginCommand() + ' --invite ' + code },
         ];
-        if (i.browser_url) entries.push(['Browser link', i.browser_url]);
-        this.s.secrets.set(entries);
+        if (browser_url) secrets.push({ label: 'Browser link', value: browser_url });
+        this.secrets.show(secrets);
       },
-      (e) => applyServerErrors(e, { invalid_expiry: this.fields.expires }),
-    );
+      toFields: (e) => applyServerErrors(e, { invalid_expiry: this.fields.expires }),
+    });
   }
 }
 
@@ -150,18 +141,19 @@ class InviteForm {
   `,
 })
 export class Invites {
-  readonly s = inject(State);
+  private readonly confirm = inject(Confirm);
+  private readonly server = inject(Server);
   readonly creating = signal(false);
   readonly list = listing(['id', 'expires_at']);
-  readonly invites = this.s.query(
+  readonly invites = this.server.query(
     () => ['invites', this.list.query()],
-    () => this.s.api.get('/api/v1/invites', { params: { query: this.list.query() } }),
+    () => this.server.api.get('/api/v1/invites', { params: { query: this.list.query() } }),
   );
   async revoke(id: number) {
-    if (await this.s.confirm('Revoke invite #' + id + '?', 'This code will stop working.', { danger: true }))
-      void this.s.write(
-        this.s.api.delete('/api/v1/invites/{id}', { params: { path: { id } } }),
-        () => 'Revoked invite #' + id + '.',
-      );
+    if (await this.confirm.ask('Revoke invite #' + id + '?', 'This code will stop working.', { danger: true }))
+      void this.server.write(this.server.api.delete('/api/v1/invites/{id}', { params: { path: { id } } }), {
+        changes: [['invites']],
+        done: () => 'Revoked invite #' + id + '.',
+      });
   }
 }
