@@ -178,6 +178,6 @@ describe('Management', () => {
     fields.name().value.set('');
     await fixture.whenStable();
     expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(fixture.nativeElement.querySelector('.field-error').textContent.trim()).toBe('Enter a name.');
+    expect(fixture.nativeElement.querySelector('[data-slot=field-error]').textContent.trim()).toBe('Enter a name.');
   });
 });
