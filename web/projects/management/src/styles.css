@@ -842,3 +842,13 @@ fp-owner label,
   font-size: 12px;
   gap: 0.2rem;
 }
+
+.menu-spacer {
+  flex: none;
+  width: 1.75rem;
+}
+@media (max-width: 760px) {
+  .menu-spacer {
+    display: none;
+  }
+}

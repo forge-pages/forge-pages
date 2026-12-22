@@ -245,6 +245,9 @@ class Rename {
                         }
                       </div>
                     </ng-template>
+                  } @else {
+                    <!-- Keeps Rename aligned with rows that have a menu. -->
+                    <span class="menu-spacer" aria-hidden="true"></span>
                   }
                 </div>
               </td>
