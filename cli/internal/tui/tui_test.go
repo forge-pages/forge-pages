@@ -1126,6 +1126,12 @@ func TestSearchWithoutMatches(t *testing.T) {
 	h.c.responses["GET /api/v1/projects?q=zz"] = []map[string]any{}
 	h.press("/", "z", "z", "enter")
 	h.wantView("No matches for “zz”.", "/zz")
+	// Rows that come back are selected again, so keys act on them.
+	h.press("esc")
+	if r, ok := h.m.current().selected(); !ok || r.key != "docs-acme" {
+		t.Fatalf("selected %+v, %v", r, ok)
+	}
+	h.press("/", "z", "z", "enter")
 	// Another tab doesn't show this one's search.
 	h.press("2")
 	if strings.Contains(h.m.View(), "/zz") {

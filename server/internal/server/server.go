@@ -247,9 +247,9 @@ func (s *Server) gc(ctx context.Context) {
 	s.Access.GC(ctx)
 	s.Viewer.GC(ctx)
 	now := s.now().Unix()
-	if err := s.Store.ClearExpiredAccountTokens(ctx, now); err != nil {
-		s.Log.Error("gc: clearing expired account credentials", "err", err)
-	} else if n, err := s.Store.DeleteExpiredSessions(ctx, now); err == nil && n > 0 {
+	// Expiry keeps the account's forge credentials (spec 2.1): project tokens of private repositories and
+	// the path checks of private GitLab groups still need them.
+	if n, err := s.Store.DeleteExpiredSessions(ctx, now); err == nil && n > 0 {
 		s.Log.Info("gc: expired sessions removed", "count", n)
 	}
 	_, _ = s.Store.DeleteExpiredLoginRequests(ctx, now)

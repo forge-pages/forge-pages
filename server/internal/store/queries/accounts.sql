@@ -40,9 +40,6 @@ DELETE FROM forge_identities WHERE id = ? AND account_id = ?;
 -- name: ListAccountIdentities :many
 SELECT * FROM forge_identities WHERE account_id = ? ORDER BY id;
 
--- name: ListAllIdentities :many
-SELECT * FROM forge_identities ORDER BY account_id, id;
-
 -- name: CreateIdentity :one
 INSERT INTO forge_identities (account_id, forge, forge_user_id, username, access_token, refresh_token, token_expiry, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;

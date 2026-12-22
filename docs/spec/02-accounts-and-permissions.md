@@ -32,9 +32,9 @@ If the server has no accounts, the first successful dashboard or CLI management 
 
 ### Management sessions
 
-CLI and browser logins issue independent sessions with the same absolute `sessions.ttl`. Linking an identity preserves the current session. Activity updates last use without extending expiry. Keep one session across browser tabs. The TUI uses the CLI credential. Logout revokes only the current session. Preserve account cleanup when the last session ends.
+CLI and browser logins issue independent sessions with the same absolute `sessions.ttl`. Linking an identity preserves the current session. Activity updates last use without extending expiry. Keep one session across browser tabs. The TUI uses the CLI credential. Logout revokes only the current session. Signing out of or revoking the last session discards the account's forge tokens (2.2). Expiry keeps them, because project tokens of private repositories and the path checks of private GitLab groups still need them.
 
-Account holders can list and revoke their own sessions or sign out everywhere else. Admins may revoke all sessions of another account without seeing its session list. Revoking sessions leaves project tokens intact. Before removal, show a read-only impact preview with authorized details and aggregate effects. Recheck permissions and last-admin protection at execution.
+Account holders can list and revoke their own sessions or sign out everywhere else. Admins may revoke all sessions of another account without seeing its session list. Revoking sessions leaves project tokens intact, but once no session is left those of private repositories stop working until their creator signs in again. Before removal, show a read-only impact preview with authorized details and aggregate effects. Recheck permissions and last-admin protection at execution.
 
 ## 2.2 Login (human CLI)
 
@@ -43,7 +43,7 @@ Account holders can list and revoke their own sessions or sign out everywhere el
 - If the forge supports it, the server uses the **OAuth 2.0 device authorization grant**: the CLI prints a code and URL, and the user approves on the forge. Supported by GitHub (device flow must be enabled in the OAuth app) and GitLab ≥ 17.1.
 - Otherwise (Forgejo, Gitea, older GitLab) it uses **browser login** with OAuth authorization code and PKCE. The browser shows a one-time confirmation code after forge authorization. Paste it into the terminal that started the login to create the session or link the identity. The browser URL and the CLI polling credential are separate.
 - The server then issues its own **session token** (opaque, revocable, default lifetime 90 days). The CLI stores it in `~/.config/forge-pages/credentials.json` (mode 0600), keyed by server URL.
-- The server stores the user's **forge OAuth token** (and refresh token), encrypted at rest, per identity. It uses these credentials for repository discovery, live permission checks and namespace verification. It never writes to the forge. Logging out of an account's last session discards the tokens of all its identities; each identity gets a token back when you log in (or link) with it again. When an identity without a token might have granted an action, the action fails with `forge_token_missing` instead of `forbidden`.
+- The server stores the user's **forge OAuth token** (and refresh token), encrypted at rest, per identity. It uses these credentials for repository discovery, live permission checks and namespace verification. It never writes to the forge. Logging out of an account's last session, or revoking it, discards the tokens of all its identities; each identity gets a token back when you log in (or link) with it again. When an identity without a token might have granted an action, the action fails with `forge_token_missing` instead of `forbidden`.
 - OAuth scopes are minimal and read-only where the forge allows: user identity, org/group membership, repository discovery and permission lookup.
 
 ## 2.3 Namespaces

@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -881,6 +882,14 @@ func TestAccessChangeWarnsAboutPrivateRepository(t *testing.T) {
 	res = e.putAccess(alice, projectPreviewAccessPath("docs", 7), apitypes.AccessUpdate{Mode: "public"})
 	if len(res.Access.Warnings) != 1 || !strings.Contains(res.Access.Warnings[0], "preview 7 is public") {
 		t.Fatalf("preview warnings %q", res.Access.Warnings)
+	}
+	// Reading a preview's access repeats its warning.
+	var one apitypes.PreviewAccess
+	e.must(e.call("GET", projectPreviewAccessPath("docs", 7), alice, nil, &one))
+	var all apitypes.Page[apitypes.Preview]
+	e.must(e.call("GET", "/api/v1/projects/docs/previews", alice, nil, &all))
+	if i := slices.IndexFunc(all.Items, func(v apitypes.Preview) bool { return v.Number == 7 }); len(one.Warnings) != 1 || i < 0 || len(all.Items[i].Access.Warnings) != 1 {
+		t.Fatalf("warnings %q, previews %+v", one.Warnings, all.Items)
 	}
 	if res = e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"}); len(res.Access.Warnings) != 0 {
 		t.Fatalf("warnings for private access %q", res.Access.Warnings)

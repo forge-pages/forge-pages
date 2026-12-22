@@ -55,3 +55,19 @@ func TestCollectionTraversal(t *testing.T) {
 		})
 	}
 }
+
+// A server behind a path prefix keeps it.
+func TestServerPathPrefix(t *testing.T) {
+	var got string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer s.Close()
+	for server, want := range map[string]string{s.URL: "/api/v1/projects/docs", s.URL + "/pages": "/pages/api/v1/projects/docs"} {
+		if _, err := New(server).Project(t.Context(), "docs"); err != nil || got != want {
+			t.Errorf("%s: requested %q, %v", server, got, err)
+		}
+	}
+}

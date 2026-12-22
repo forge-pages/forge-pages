@@ -48,7 +48,7 @@ func (c *Client) Deploy(ctx context.Context, meta apitypes.DeployRequest, writeA
 		_ = pw.CloseWithError(err)
 	}()
 	var res apitypes.DeployResult
-	req, err := wire.NewCreateDeploymentRequestWithBody(c.server, mw.FormDataContentType(), pr)
+	req, err := wire.NewCreateDeploymentRequestWithBody(c.base(), mw.FormDataContentType(), pr)
 	if err != nil {
 		_ = pr.CloseWithError(err) // stops the writer
 		return res, err

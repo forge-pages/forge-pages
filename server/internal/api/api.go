@@ -59,7 +59,7 @@ type API struct {
 	Now        func() time.Time
 
 	discoveryOnce   sync.Once
-	discoveryCache  *ttlcache.Cache[discoveryKey, []forge.Repo]
+	discoveryCache  *ttlcache.Cache[discoveryKey, discovered]
 	discoveryFlight singleflight.Group
 	canEnableCache  *ttlcache.Cache[canEnableKey, bool]
 	privacyOnce     sync.Once
@@ -161,7 +161,7 @@ func (a *API) Handler() http.Handler {
 func (a *API) guardCookies(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if a.Cfg.Web.Enabled && (r.URL.Path == "/api/v1/auth/browser" || r.URL.Path == "/api/v1/auth/logout" || (strings.HasPrefix(r.URL.Path, "/auth/") && strings.HasSuffix(r.URL.Path, "/callback"))) {
+		if a.Cfg.Web.Enabled && (r.URL.Path == browserLoginPath || r.URL.Path == "/api/v1/auth/logout" || (strings.HasPrefix(r.URL.Path, "/auth/") && strings.HasSuffix(r.URL.Path, "/callback"))) {
 			h.ServeHTTP(w, r)
 			return
 		}

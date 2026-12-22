@@ -212,8 +212,9 @@ func (s *screenState) applyFilter() {
 		trs[i] = r.cells
 	}
 	s.table.SetRows(trs)
-	if s.table.Cursor() >= len(trs) {
-		s.table.SetCursor(max(len(trs)-1, 0))
+	// The table's cursor is -1 after a filter that matched nothing; without this no row would be selected.
+	if c := s.table.Cursor(); len(trs) > 0 && (c < 0 || c >= len(trs)) {
+		s.table.SetCursor(min(max(c, 0), len(trs)-1))
 	}
 }
 

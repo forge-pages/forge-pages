@@ -73,42 +73,42 @@ func collect[T any](ctx context.Context, c *Client, opts ListOptions, request *h
 }
 
 func (c *Client) Members(ctx context.Context, ns string, opts ListOptions) (List[apitypes.NamespaceMember], error) {
-	request, buildErr := wire.NewListMembersRequest(c.server, &wire.ListMembersParams{Namespace: ns})
+	request, buildErr := wire.NewListMembersRequest(c.base(), &wire.ListMembersParams{Namespace: ns})
 	return collect[apitypes.NamespaceMember](ctx, c, opts, request, buildErr)
 }
 
 func (c *Client) Sessions(ctx context.Context, opts ListOptions) (List[wire.Session], error) {
-	request, buildErr := wire.NewListSessionsRequest(c.server, nil)
+	request, buildErr := wire.NewListSessionsRequest(c.base(), nil)
 	return collect[wire.Session](ctx, c, opts, request, buildErr)
 }
 
 func (c *Client) RevokeSession(ctx context.Context, id string) error {
-	request, err := wire.NewRevokeSessionRequest(c.server, id, nil)
+	request, err := wire.NewRevokeSessionRequest(c.base(), id, nil)
 	return c.sendEmpty(ctx, request, err)
 }
 
 func (c *Client) RevokeOthers(ctx context.Context) error {
-	request, err := wire.NewRevokeOthersRequest(c.server, &wire.RevokeOthersParams{ExceptCurrent: true})
+	request, err := wire.NewRevokeOthersRequest(c.base(), &wire.RevokeOthersParams{ExceptCurrent: true})
 	return c.sendEmpty(ctx, request, err)
 }
 
 func (c *Client) RevokeAll(ctx context.Context, id int64) error {
-	request, err := wire.NewRevokeAllRequest(c.server, id, nil)
+	request, err := wire.NewRevokeAllRequest(c.base(), id, nil)
 	return c.sendEmpty(ctx, request, err)
 }
 
 func (c *Client) UserImpact(ctx context.Context, id int64, opts ListOptions) (List[wire.Impact], error) {
-	request, buildErr := wire.NewUserImpactRequest(c.server, id, nil)
+	request, buildErr := wire.NewUserImpactRequest(c.base(), id, nil)
 	return collect[wire.Impact](ctx, c, opts, request, buildErr)
 }
 
 // NamespaceImpact lists the projects you can see that disabling a namespace affects.
 func (c *Client) NamespaceImpact(ctx context.Context, ns string, opts ListOptions) (List[wire.Impact], error) {
-	request, buildErr := wire.NewNamespaceImpactRequest(c.server, &wire.NamespaceImpactParams{Namespace: strings.Trim(ns, "/")})
+	request, buildErr := wire.NewNamespaceImpactRequest(c.base(), &wire.NamespaceImpactParams{Namespace: strings.Trim(ns, "/")})
 	return collect[wire.Impact](ctx, c, opts, request, buildErr)
 }
 
 func (c *Client) Repositories(ctx context.Context, opts ListOptions) (List[wire.Repository], error) {
-	request, buildErr := wire.NewListRepositoriesRequest(c.server, nil)
+	request, buildErr := wire.NewListRepositoriesRequest(c.base(), nil)
 	return collect[wire.Repository](ctx, c, opts, request, buildErr)
 }

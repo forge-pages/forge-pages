@@ -263,3 +263,20 @@ func forgeByHost(c *Server, host string) (Forge, bool) {
 	}
 	return Forge{}, false
 }
+
+// Browsers send a lower-case origin without the default port, whatever public_url says.
+func TestPublicOrigin(t *testing.T) {
+	for public, want := range map[string]string{
+		"https://pages.example.com":         "https://pages.example.com",
+		"https://Pages.Example.com:443":     "https://pages.example.com",
+		"https://pages.example.com:8443/":   "https://pages.example.com:8443",
+		"http://pages.localhost:8080":       "http://pages.localhost:8080",
+		"http://pages.localhost:80/control": "http://pages.localhost",
+	} {
+		c := &Server{PublicURL: public}
+		c.normalize()
+		if got := c.PublicOrigin(); got != want {
+			t.Errorf("%s: origin %q, want %q", public, got, want)
+		}
+	}
+}

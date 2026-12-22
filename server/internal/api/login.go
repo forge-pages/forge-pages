@@ -146,7 +146,7 @@ func (a *API) browserCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	if strings.HasPrefix(q.Get("state"), accounts.ManagementState) {
+	if strings.HasPrefix(q.Get("state"), accounts.ManagementStatePrefix) {
 		a.finishManagementLogin(w, r)
 		return
 	}

@@ -4,7 +4,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -53,6 +52,10 @@ func New(server string, opts ...Option) *Client {
 	return c
 }
 
+// base is the server's URL for the generated request builders. They resolve paths relative to it, so
+// without the slash they would drop the last segment of a server behind a path prefix.
+func (c *Client) base() string { return strings.TrimSuffix(c.server, "/") + "/" }
+
 // Server is the server's URL.
 func (c *Client) Server() string { return c.server }
 
@@ -78,27 +81,6 @@ func (c *Client) WithTimeout(d time.Duration) *Client {
 
 func (c *Client) httpClient(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: c.transport}
-}
-
-// Do sends in as JSON (when not nil) and decodes the JSON response into out (when not nil).
-// Error responses become *apierr.Error with the HTTP status.
-func (c *Client) Do(ctx context.Context, method, path string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.server+path, body)
-	if err != nil {
-		return err
-	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	return c.send(c.httpClient(c.timeout), req, out)
 }
 
 func (c *Client) send(hc *http.Client, req *http.Request, out any) error {

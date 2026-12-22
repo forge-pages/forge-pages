@@ -16,11 +16,6 @@ SELECT COUNT(*) FROM sessions WHERE account_id = ? AND expires_at > sqlc.arg(now
 -- name: DeleteExpiredSessions :execrows
 DELETE FROM sessions WHERE expires_at <= ?;
 
--- name: ClearExpiredAccountTokens :exec
-UPDATE forge_identities SET access_token = NULL, refresh_token = NULL, token_expiry = NULL
-WHERE account_id IN (SELECT account_id FROM sessions AS expired WHERE expired.expires_at <= sqlc.arg(now))
-  AND account_id NOT IN (SELECT account_id FROM sessions AS live WHERE live.expires_at > sqlc.arg(now));
-
 -- name: CreateLoginRequest :execrows
 INSERT INTO login_requests (id, forge, kind, invite_hash, link_account_id, browser_handle, poll_interval, created_at, expires_at)
 SELECT sqlc.arg(id), sqlc.arg(forge), sqlc.arg(kind), sqlc.narg(invite_hash), sqlc.narg(link_account_id),

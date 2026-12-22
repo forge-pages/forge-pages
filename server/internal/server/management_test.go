@@ -188,6 +188,17 @@ func TestManagementBrowser(t *testing.T) {
 	call("POST", "auth/browser", body, e.url, "", "", 200, &start)
 	e.clock.Advance(16 * time.Minute)
 	expired(c, callback("fakeforge"))
+	// A login that expired at the forge still says where it was going.
+	call("POST", "auth/browser", strings.Replace(body, "/projects", "/projects/docs", 1), e.url, "", "", 200, &start)
+	e.clock.Advance(16 * time.Minute)
+	late, err := c.Get(callback("fakeforge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	late.Body.Close()
+	if got := late.Header.Get("Location"); got != "/login?error=login_expired&return_to=%2Fprojects%2Fdocs" {
+		t.Fatalf("late login: %q", got)
+	}
 }
 
 func TestManagementContract(t *testing.T) {
@@ -442,6 +453,14 @@ func TestManagementSessionLifetimeAndIsolation(t *testing.T) {
 	e.clock.Advance(e.cfg.Sessions.TTL.D() + time.Minute)
 	me(browser, http.StatusUnauthorized)
 	e.wantErr(e.call("GET", apitypes.MePath, cli, nil, nil), 401, "session_invalid")
+
+	// Expiry, unlike signing out, keeps the forge tokens: bob's project tokens for private repositories
+	// still need them.
+	e.srv.GC(t.Context())
+	ids, err := e.srv.Store.ListAccountIdentities(t.Context(), bob.Id)
+	if err != nil || len(ids) != 1 || ids[0].AccessToken == nil {
+		t.Fatal("forge token dropped when the sessions expired")
+	}
 }
 
 // The removal preview lists what removing an account revokes, and removal does it (spec 2.2).

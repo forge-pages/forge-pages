@@ -316,7 +316,7 @@ func (a *API) listPreviews(r *request) (any, error) {
 	for _, row := range rows {
 		// A pending override is listed until its preview deploys; then the preview row shows it.
 		if row.Target == access.TargetPreview && row.PendingUntil != nil && *row.PendingUntil > a.Now().Unix() && a.Access != nil && !deployed[row.PreviewNumber] {
-			view := a.Access.View(rows, access.Target{Kind: access.TargetPreview, Preview: int(row.PreviewNumber)})
+			view := a.accessView(r.ctx(), p, rows, access.Target{Kind: access.TargetPreview, Preview: int(row.PreviewNumber)})
 			out = append(out, apitypes.Preview{Capabilities: caps, Number: row.PreviewNumber, Access: &view, UpdatedAt: store.Time(row.UpdatedAt), ExpiresAt: store.Time(*row.PendingUntil)})
 		}
 	}
@@ -327,7 +327,7 @@ func (a *API) listPreviews(r *request) (any, error) {
 			UpdatedAt: store.Time(v.UpdatedAt), ExpiresAt: store.Time(v.UpdatedAt).Add(a.Cfg.Previews.TTL.D()),
 		}
 		if a.Access != nil {
-			view := a.Access.View(rows, access.Target{Kind: access.TargetPreview, Preview: int(v.Number)})
+			view := a.accessView(r.ctx(), p, rows, access.Target{Kind: access.TargetPreview, Preview: int(v.Number)})
 			pv.Access = &view
 		}
 		out = append(out, pv)

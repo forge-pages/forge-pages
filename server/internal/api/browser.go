@@ -1,7 +1,9 @@
 package api
 
 import (
+	"cmp"
 	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/url"
@@ -27,6 +29,43 @@ func (a *API) cookieName(kind string) string {
 
 func (a *API) setManagementCookie(w http.ResponseWriter, kind, value string, age int, mode http.SameSite) {
 	http.SetCookie(w, &http.Cookie{Name: a.cookieName(kind), Value: value, Path: "/", Secure: !a.Cfg.LocalHTTP(), HttpOnly: true, SameSite: mode, MaxAge: age}) //nolint:gosec // G124: only localhost uses HTTP. All paths set Strict or Lax.
+}
+
+// browserLoginPath starts a dashboard login; it works without a session, or with an expired one.
+const browserLoginPath = "/api/v1/auth/browser"
+
+// The flow cookie outlives the login it belongs to, so that a login that expired at the forge can still
+// say where to return to.
+const flowCookieAge = 24 * 60 * 60
+
+// flowCookie joins a login's browser binding with its return route. A route too long for a cookie is left
+// out; the login itself remembers it too.
+func flowCookie(binding, dest string) string {
+	if len(dest) > 1024 {
+		return binding
+	}
+	return binding + "." + base64.RawURLEncoding.EncodeToString([]byte(dest))
+}
+
+// parseFlowCookie returns the binding and the return route, empty unless it is a dashboard page.
+func parseFlowCookie(value string) (binding, dest string) {
+	binding, encoded, _ := strings.Cut(value, ".")
+	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil || !localRoute(string(raw)) {
+		return binding, ""
+	}
+	return binding, string(raw)
+}
+
+// fromDashboard reports whether a request carries the dashboard's own Origin.
+func (a *API) fromDashboard(r *request) bool {
+	o := r.Header.Values("Origin")
+	return len(o) == 1 && o[0] == a.Cfg.PublicOrigin()
+}
+
+func validCSRF(r *request, session string) bool {
+	h := r.Header.Values(apitypes.ViewerCSRFHeader)
+	return len(h) == 1 && subtle.ConstantTimeCompare([]byte(csrf(session)), []byte(h[0])) == 1
 }
 
 func csrf(token string) string { return secretbox.Hash("management-csrf:" + token) }
@@ -57,7 +96,7 @@ func (a *API) authenticate(r *request) (*auth.Principal, error) {
 	}
 	acc, sess, err := a.Accounts.Authenticate(r.ctx(), cookie.Value, r.UserAgent())
 	if err != nil || sess.Client != accounts.ClientBrowser {
-		if r.URL.Path == "/api/v1/auth/browser" {
+		if r.URL.Path == browserLoginPath {
 			return nil, nil
 		}
 		return nil, apierr.Unauthorized("session_invalid", "browser session expired")
@@ -68,7 +107,7 @@ func (a *API) authenticate(r *request) (*auth.Principal, error) {
 	if site := r.Header.Values("Sec-Fetch-Site"); len(site) > 1 || (len(site) == 1 && site[0] != "same-origin" && site[0] != "none") {
 		return nil, apierr.Forbidden("cross_site", "the browser session only works from the dashboard itself")
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && (len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != a.Cfg.PublicURL || len(r.Header.Values("X-Forge-Pages-CSRF")) != 1 || subtle.ConstantTimeCompare([]byte(csrf(cookie.Value)), []byte(r.Header.Get("X-Forge-Pages-CSRF"))) != 1) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && (!a.fromDashboard(r) || !validCSRF(r, cookie.Value)) {
 		return nil, apierr.Forbidden("invalid_csrf", "invalid origin or CSRF token")
 	}
 	r.browserToken = cookie.Value
@@ -89,7 +128,7 @@ func localRoute(dest string) bool {
 }
 
 func (a *API) startBrowserLogin(r *request) (any, error) {
-	if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != a.Cfg.PublicURL || r.Header.Get("Authorization") != "" {
+	if !a.fromDashboard(r) || r.Header.Get("Authorization") != "" {
 		return nil, apierr.Forbidden("invalid_origin", "same-origin browser required")
 	}
 	r.Body = http.MaxBytesReader(r.w, r.Body, loginBodyLimit)
@@ -123,7 +162,7 @@ func (a *API) startBrowserLogin(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.setManagementCookie(r.w, "flow", binding, 900, http.SameSiteLaxMode)
+	a.setManagementCookie(r.w, "flow", flowCookie(binding, dest), flowCookieAge, http.SameSiteLaxMode)
 	return wire.BrowserStart{AuthorizationUrl: target}, nil
 }
 
@@ -138,18 +177,20 @@ func (a *API) finishManagementLogin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?error=login_expired", http.StatusSeeOther)
 		return
 	}
+	binding, wanted := parseFlowCookie(cookie.Value)
 	q := r.URL.Query()
 	code := q.Get("code")
 	if q.Get("error") != "" {
 		code = ""
 	}
-	token, dest, err := a.Accounts.FinishManagement(r.Context(), r.PathValue("forge"), q.Get("state"), cookie.Value, code, r.UserAgent())
+	token, dest, err := a.Accounts.FinishManagement(r.Context(), r.PathValue("forge"), q.Get("state"), binding, code, r.UserAgent())
 	if err != nil {
 		reason := "login_failed"
 		if e, ok := apierr.As(err); ok {
 			reason = e.Code
 		}
 		back := url.Values{"error": {reason}}
+		dest = cmp.Or(dest, wanted)            // an expired login is gone
 		if dest != "" && dest != "/projects" { // trying again still leads there
 			back.Set("return_to", dest)
 		}

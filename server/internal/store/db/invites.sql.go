@@ -107,42 +107,6 @@ func (q *Queries) GetInviteByHash(ctx context.Context, codeHash string) (Invite,
 	return i, err
 }
 
-const listInvites = `-- name: ListInvites :many
-SELECT id, code_hash, role, created_by, created_at, expires_at, redeemed_at, redeemed_by FROM invites ORDER BY id
-`
-
-func (q *Queries) ListInvites(ctx context.Context) ([]Invite, error) {
-	rows, err := q.db.QueryContext(ctx, listInvites)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Invite{}
-	for rows.Next() {
-		var i Invite
-		if err := rows.Scan(
-			&i.ID,
-			&i.CodeHash,
-			&i.Role,
-			&i.CreatedBy,
-			&i.CreatedAt,
-			&i.ExpiresAt,
-			&i.RedeemedAt,
-			&i.RedeemedBy,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listInvitesPage = `-- name: ListInvitesPage :many
 SELECT i.id, i.code_hash, i.role, i.created_by, i.created_at, i.expires_at, i.redeemed_at, i.redeemed_by FROM invites i
 CROSS JOIN (SELECT CAST(?1 AS TEXT) AS sort_by, CAST(?2 AS INTEGER) AS descending) o

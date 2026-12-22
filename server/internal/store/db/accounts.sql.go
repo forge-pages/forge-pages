@@ -393,44 +393,6 @@ func (q *Queries) ListAccountsPage(ctx context.Context, arg ListAccountsPagePara
 	return items, nil
 }
 
-const listAllIdentities = `-- name: ListAllIdentities :many
-SELECT id, account_id, forge, forge_user_id, username, access_token, refresh_token, token_expiry, created_at, updated_at FROM forge_identities ORDER BY account_id, id
-`
-
-func (q *Queries) ListAllIdentities(ctx context.Context) ([]ForgeIdentity, error) {
-	rows, err := q.db.QueryContext(ctx, listAllIdentities)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ForgeIdentity{}
-	for rows.Next() {
-		var i ForgeIdentity
-		if err := rows.Scan(
-			&i.ID,
-			&i.AccountID,
-			&i.Forge,
-			&i.ForgeUserID,
-			&i.Username,
-			&i.AccessToken,
-			&i.RefreshToken,
-			&i.TokenExpiry,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listIdentitiesOfAccounts = `-- name: ListIdentitiesOfAccounts :many
 SELECT id, account_id, forge, forge_user_id, username, access_token, refresh_token, token_expiry, created_at, updated_at FROM forge_identities WHERE account_id IN (/*SLICE:account_ids*/?) ORDER BY account_id, id
 `

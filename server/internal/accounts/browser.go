@@ -11,7 +11,9 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
-const ManagementState = "web_"
+// ManagementStatePrefix marks the OAuth states of dashboard logins, which share the forge callback with
+// CLI logins.
+const ManagementStatePrefix = "web_"
 
 func (s *Service) BeginManagement(ctx context.Context, host, invite, destination, binding string, link *db.Session) (string, error) {
 	f, err := s.loginForge(host)
@@ -24,7 +26,7 @@ func (s *Service) BeginManagement(ctx context.Context, host, invite, destination
 	if !s.browserStarts.allow(s.Now()) {
 		return "", loginBusy()
 	}
-	state := ManagementState + secretbox.RandomID(24)
+	state := ManagementStatePrefix + secretbox.RandomID(24)
 	now := s.Now()
 	p := db.CreateBrowserLoginParams{StateHash: secretbox.Hash(state), BindingHash: secretbox.Hash(binding), Forge: f.Host(), Verifier: oauth2.GenerateVerifier(), ReturnTo: destination, ExpiresAt: now.Add(loginTTL).Unix()}
 	if invite != "" {

@@ -765,6 +765,23 @@ func defaultIssuer(f Forge) string {
 	return f.URL + forgeTypes[f.Type].issuerPath
 }
 
+// PublicOrigin is public_url's origin the way browsers send it in the Origin header: lower case,
+// without a default port or path.
+func (c *Server) PublicOrigin() string {
+	u := c.publicURL
+	if u == nil {
+		return ""
+	}
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return u.Scheme + "://" + host
+}
+
 // OAuthCallbackURL is the OAuth redirect URI for logins with a forge.
 func (c *Server) OAuthCallbackURL(forgeHost string) string {
 	return c.PublicURL + "/auth/" + forgeHost + "/callback"

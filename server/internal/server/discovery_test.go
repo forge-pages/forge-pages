@@ -190,4 +190,22 @@ func TestDiscoveryCrawlsOncePerCredential(t *testing.T) {
 	if got := crawls.Load(); got != 2 {
 		t.Fatalf("%d crawls after the cache expired, want 2", got)
 	}
+	// Neither does a forge that fails.
+	e.forge.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v3/user/repos" {
+			crawls.Add(1)
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		ff.ServeHTTP(w, r)
+	})
+	e.clock.Advance(21 * time.Second)
+	crawls.Store(0)
+	for _, query := range []string{"q=1", "q=2"} {
+		var p wire.RepositoryPage
+		e.must(e.call("GET", "/api/v1/repositories?"+query, alice, nil, &p))
+		if p.Failures == nil || len(*p.Failures) != 1 || crawls.Load() != 1 {
+			t.Fatalf("%s: failures %v after %d crawls", query, p.Failures, crawls.Load())
+		}
+	}
 }

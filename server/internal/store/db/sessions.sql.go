@@ -61,17 +61,6 @@ func (q *Queries) ClaimDevicePoll(ctx context.Context, arg ClaimDevicePollParams
 	return result.RowsAffected()
 }
 
-const clearExpiredAccountTokens = `-- name: ClearExpiredAccountTokens :exec
-UPDATE forge_identities SET access_token = NULL, refresh_token = NULL, token_expiry = NULL
-WHERE account_id IN (SELECT account_id FROM sessions AS expired WHERE expired.expires_at <= ?1)
-  AND account_id NOT IN (SELECT account_id FROM sessions AS live WHERE live.expires_at > ?1)
-`
-
-func (q *Queries) ClearExpiredAccountTokens(ctx context.Context, now int64) error {
-	_, err := q.db.ExecContext(ctx, clearExpiredAccountTokens, now)
-	return err
-}
-
 const completeBrowserLogin = `-- name: CompleteBrowserLogin :execrows
 UPDATE login_requests SET status = 'done', oauth_token = ?, confirmation_hash = ?, pkce_verifier = NULL
 WHERE oauth_state = ? AND status = 'pending' AND expires_at > ?4

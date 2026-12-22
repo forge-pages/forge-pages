@@ -38,6 +38,8 @@ type canEnableKey struct {
 	namespace, nsID string
 }
 
+// discovered is what one crawl found. Without ok, repositories are missing: the forge failed or the
+// identity sees more than discoveryPages pages.
 type discovered struct {
 	rows []forge.Repo
 	ok   bool
@@ -45,7 +47,7 @@ type discovered struct {
 
 func (a *API) discoveryCaches() {
 	a.discoveryOnce.Do(func() {
-		a.discoveryCache = ttlcache.New[discoveryKey, []forge.Repo](discoveryTTL, a.Now)
+		a.discoveryCache = ttlcache.New[discoveryKey, discovered](discoveryTTL, a.Now)
 		a.canEnableCache = ttlcache.New[canEnableKey, bool](discoveryTTL, a.Now)
 	})
 }
@@ -63,21 +65,21 @@ func (a *API) discover(r *request, i db.ForgeIdentity) ([]forge.Repo, bool) {
 	}
 	a.discoveryCaches()
 	key := discoveryKey{i.AccountID, i.ID, i.Forge, secretbox.Hash(cred.Token)}
-	if rows, found := a.discoveryCache.Get(key); found {
-		return rows, true
+	if d, found := a.discoveryCache.Get(key); found {
+		return d.rows, d.ok
 	}
 	flight := fmt.Sprintf("%d/%d/%s/%s", key.account, key.identity, key.host, key.credential)
 	v, _, _ := a.discoveryFlight.Do(flight, func() (any, error) {
-		if rows, found := a.discoveryCache.Get(key); found {
-			return discovered{rows, true}, nil
+		if d, found := a.discoveryCache.Get(key); found {
+			return d, nil
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx()), discoveryTimeout)
 		defer cancel()
 		rows, ok := crawl(ctx, provider, cred.Token)
-		if ok {
-			a.discoveryCache.Set(key, rows)
-		}
-		return discovered{rows, ok}, nil
+		d := discovered{rows, ok}
+		// Incomplete results too: searching and paging must not crawl a failing or huge forge again.
+		a.discoveryCache.Set(key, d)
+		return d, nil
 	})
 	d := v.(discovered)
 	return d.rows, d.ok
