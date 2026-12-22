@@ -27,16 +27,27 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/server"
 )
 
-// clock is a controllable time source: real time plus an offset.
+// clock is a controllable time source: real time, or the time it was frozen at, plus an offset.
 type clock struct {
 	mu     sync.Mutex
+	frozen time.Time
 	offset time.Duration
 }
 
 func (c *clock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.frozen.IsZero() {
+		return c.frozen.Add(c.offset)
+	}
 	return time.Now().Add(c.offset)
+}
+
+// Freeze stops real time from passing, so per-second limits don't depend on how fast the test runs.
+func (c *clock) Freeze() {
+	c.mu.Lock()
+	c.frozen = time.Now()
+	c.mu.Unlock()
 }
 
 func (c *clock) Advance(d time.Duration) {

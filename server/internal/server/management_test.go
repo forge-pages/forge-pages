@@ -539,6 +539,7 @@ func TestBrowserLoginFlood(t *testing.T) {
 		return resp.Header.Get("Location")
 	}
 
+	e.clock.Freeze()
 	early := browser()
 	_, earlyURL := start(early)
 	attacker := &http.Client{}
