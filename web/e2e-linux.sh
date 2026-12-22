@@ -40,13 +40,13 @@ docker run --rm --platform linux/amd64 --ipc=host --init \
     cd web
     update=false
     [[ " $* " == *" --update-snapshots"* || " $* " == *" -u "* ]] && update=true
-    $update && rm -rf e2e/baselines/linux
     status=0
     pnpm exec tsc -p tsconfig.e2e.json
     pnpm exec playwright test "$@" || status=$?
     cp -R test-results/. /results/ 2>/dev/null || true
     if $update && [[ $status == 0 ]]; then
-      rm -f /baselines/*.png && cp e2e/baselines/linux/*.png /baselines/
+      # A filtered update may cover just one screen. Keep all other baselines intact.
+      cp e2e/baselines/linux/*.png /baselines/
     fi
     exit $status
   ' bash "$@"
