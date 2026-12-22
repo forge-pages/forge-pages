@@ -364,12 +364,12 @@ func TestNamespaceActions(t *testing.T) {
 	h.wantView("Disable fakeforge/acme?")
 	h.press("y")
 	h.wantView("Disabled fakeforge/acme. Its sites keep serving.")
-	// Cascading deletion names the projects you can see and needs the namespace typed.
+	// Cascading deletion names the projects and needs the namespace typed.
 	h.c.responses["GET /api/v1/namespace-impact?namespace=fakeforge%2Facme&page_size=100"] = []map[string]any{
 		{"kind": "project", "name": "docs", "action": "disable_deployments_or_delete"},
 	}
 	h.press("D")
-	h.wantView("DELETE all its projects?", "Projects you can see: docs.", "Type fakeforge/acme to confirm")
+	h.wantView("DELETE all its projects?", "Projects: docs.", "Type fakeforge/acme to confirm")
 	h.input("").SetValue("fakeforge/acm")
 	h.press("enter")
 	h.wantView("the name doesn't match: nothing was deleted")
@@ -1030,6 +1030,9 @@ func TestSessionControlsAndRegistration(t *testing.T) {
 	h.choose("inherit", "password")
 	h.press("enter")
 	h.wantView("site.pages.test")
+	if strings.Contains(h.m.View(), "Anyone can read") {
+		t.Fatal("warns about public access to protected environments")
+	}
 	h.press("y")
 	h.wantView("name unavailable")
 	h.input("site-acme")
@@ -1065,6 +1068,60 @@ func TestSessionControlsAndRegistration(t *testing.T) {
 			t.Fatalf("missing %s", field)
 		}
 	}
+}
+
+// The suggested names are the server's, and public access is pointed out before and after, also when it is
+// only the server default.
+func TestRegistrationNamesAndWarnings(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.c.responses["GET /api/v1/repositories"] = []map[string]any{{"repo": "gitlab.com/Acme/Web_Team/My.Docs", "eligible": true}}
+	h.c.responses["POST /api/v1/projects"] = apierr.Conflict("name_taken", "name unavailable")
+	h.press("8", "n", "enter", "enter", "enter")
+	h.choose("inherit", "inherit") // production is public by default
+	h.choose("inherit", "private")
+	h.wantView("my-docs.pages.test", "public (server default)", "Anyone can read what is public")
+	h.press("y")
+	h.input("my-docs-web-team-acme")
+	h.c.responses["POST /api/v1/projects"] = map[string]any{"name": "my-docs-web-team-acme", "production_access": map[string]any{
+		"effective": "public", "warnings": []string{"production is public, but the repository is private"},
+	}}
+	h.press("enter", "y")
+	h.wantView("Set up CI", "production is public, but the repository is private")
+	h.press("enter")
+	h.wantView("Registered my-docs-web-team-acme.")
+}
+
+// After a failed reload the rows are hidden, so nothing may act on the one that was selected.
+func TestFailedReloadHidesRowsFromActions(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.press("2", "j")
+	namespaces := h.c.responses["GET /api/v1/namespaces"]
+	h.c.responses["GET /api/v1/namespaces"] = apierr.Forbidden("forbidden", "unavailable")
+	h.press("r")
+	h.wantView("unavailable")
+	h.press("d")
+	if h.m.dialog != nil {
+		t.Fatalf("acts on a hidden row:\n%s", h.m.View())
+	}
+	h.c.responses["GET /api/v1/namespaces"] = namespaces
+	h.press("r", "d")
+	h.wantView("Disable fakeforge/beta?")
+}
+
+// A question about a large impact asks for one page of it and counts the rest.
+func TestImpactQuestionsAreBounded(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.c.responses["GET /api/v1/namespace-impact?namespace=fakeforge%2Facme&page_size=100"] = apitypes.Page[map[string]any]{
+		Page: 1, PageSize: 100, Total: 130, Items: []map[string]any{{"kind": "project", "name": "docs"}},
+	}
+	h.press("2", "D")
+	h.wantView("Projects: docs and 129 more.")
+	h.press("esc")
+	h.c.responses["GET /api/v1/users/2/impact?page_size=100"] = apitypes.Page[map[string]any]{
+		Page: 1, PageSize: 100, Total: 130, Items: []map[string]any{{"kind": "token", "name": "fakeforge/acme/docs #3"}},
+	}
+	h.press("4", "j", "D")
+	h.wantView("Revokes 1 project token(s)", "and 129 more")
 }
 
 func TestRollbackComparesDeployments(t *testing.T) {

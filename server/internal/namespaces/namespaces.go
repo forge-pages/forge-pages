@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
@@ -39,6 +41,13 @@ type Service struct {
 
 	statuses  *ttlcache.Cache[memberKey, string]
 	disablers *ttlcache.Cache[disableKey, bool]
+	repos     *ttlcache.Cache[repoKey, creds.RepoLookup]
+}
+
+// repoKey caches where an account's identities found a repository.
+type repoKey struct {
+	account     int64
+	forge, repo string
 }
 
 // disableKey caches whether an account may disable a namespace.
@@ -49,6 +58,7 @@ func New(a *Allowlist, c *creds.Service, projects ProjectDeleter, log *slog.Logg
 	return &Service{
 		Allowlist: a, Creds: c, Projects: projects, Log: log, Now: now,
 		statuses: ttlcache.New[memberKey, string](memberTTL, now), disablers: ttlcache.New[disableKey, bool](memberTTL, now),
+		repos: ttlcache.New[repoKey, creds.RepoLookup](memberTTL, now),
 	}
 }
 
@@ -369,7 +379,7 @@ func (s *Service) Disable(ctx context.Context, acc db.Account, ref string, delet
 	}
 	deleted := 0
 	if deleteProjects {
-		projects, err := s.ProjectsIn(ctx, ns)
+		projects, err := s.projectsNow(ctx, acc, ns, true)
 		if err != nil {
 			return 0, err
 		}
@@ -383,26 +393,100 @@ func (s *Service) Disable(ctx context.Context, acc db.Account, ref string, delet
 	return deleted, s.Store.DeleteNamespace(ctx, ns.ID)
 }
 
+// Affected previews which projects Disable deletes with deleteProjects.
+func (s *Service) Affected(ctx context.Context, acc db.Account, ns db.Namespace) ([]db.Project, error) {
+	return s.projectsNow(ctx, acc, ns, false)
+}
+
+// projectsNow lists the projects whose repository is in a namespace that acc may disable. ProjectsIn goes
+// by what the last deploy or lookup stored, and a repository may have moved away since. Owners see every
+// repository of their namespace, so one they can't find isn't in it. A server admin may not see them all;
+// what is stored counts where the forge doesn't answer them. fresh skips lookups made within memberTTL.
+func (s *Service) projectsNow(ctx context.Context, acc db.Account, ns db.Namespace, fresh bool) ([]db.Project, error) {
+	stored, err := s.ProjectsIn(ctx, ns)
+	if err != nil {
+		return nil, err
+	}
+	// Refreshes an expired token once. The lookups below would each do it, and a refresh token works once.
+	if len(stored) > 0 {
+		_, _ = s.Creds.ForgeTokens(ctx, acc.ID, ns.Forge)
+	}
+	in := make([]bool, len(stored))
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(8)
+	for i, p := range stored {
+		g.Go(func() error {
+			look, err := s.findRepo(ctx, acc.ID, p, fresh)
+			switch {
+			case err == nil && look.Found:
+				in[i] = s.covers(ns, look.Repo.NamespaceID, look.Repo.NamespacePath)
+			case acc.Role == accounts.RoleAdmin:
+				in[i] = true
+			default:
+				return err
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	var out []db.Project
+	for i, p := range stored {
+		if in[i] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// findRepo looks a project's repository up with an account's identities. An identity that can't be asked
+// is only an error when no other one finds it.
+func (s *Service) findRepo(ctx context.Context, account int64, p db.Project, fresh bool) (creds.RepoLookup, error) {
+	k := repoKey{account, p.Forge, p.ForgeRepoID}
+	if look, ok := s.repos.Get(k); ok && !fresh {
+		return look, nil
+	}
+	look, err := s.Creds.BestRepo(ctx, account, p.Forge, func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error) {
+		return f.RepoByID(ctx, token, p.ForgeRepoID)
+	})
+	if err != nil {
+		return look, err
+	}
+	if !look.Found && look.Err != nil {
+		return look, look.Err
+	}
+	s.repos.Set(k, look)
+	return look, nil
+}
+
 // Allowlist answers whether a repository's namespace is enabled.
 type Allowlist struct {
 	Store  *store.Store
 	Forges forge.Registry
 }
 
-// ProjectsIn lists the projects belonging to a namespace (including GitLab subgroups).
+// ProjectsIn lists the projects stored as belonging to a namespace (including GitLab subgroups).
 func (s *Allowlist) ProjectsIn(ctx context.Context, ns db.Namespace) ([]db.Project, error) {
 	all, err := s.Store.ListForgeProjects(ctx, ns.Forge)
 	if err != nil {
 		return nil, err
 	}
-	gitlab := s.isGitLab(ns.Forge)
 	var out []db.Project
 	for _, p := range all {
-		if (gitlab && oidc.MatchesGitLabNamespace(p.NamespacePath, ns.Path)) || (!gitlab && p.NamespaceID == ns.ForgeNamespaceID) {
+		if s.covers(ns, p.NamespaceID, p.NamespacePath) {
 			out = append(out, p)
 		}
 	}
 	return out, nil
+}
+
+// covers reports whether a repository in the namespace nsID at nsPath belongs to ns.
+func (s *Allowlist) covers(ns db.Namespace, nsID, nsPath string) bool {
+	if s.isGitLab(ns.Forge) {
+		return oidc.MatchesGitLabNamespace(nsPath, ns.Path)
+	}
+	return nsID == ns.ForgeNamespaceID
 }
 
 func (s *Allowlist) isGitLab(host string) bool {

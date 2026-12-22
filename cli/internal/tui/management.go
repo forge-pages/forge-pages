@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/libs/naming"
 	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
@@ -183,7 +183,7 @@ func (r *registration) askPreviews() (result, error) {
 func (r *registration) confirm(problem string) (result, error) {
 	return result{prompt: &action{
 		confirm: func(row, string) string {
-			site := cmp.Or(r.name, path.Base(r.repo))
+			site := cmp.Or(r.name, r.defaultNames()[0])
 			if domain := r.m.info.BaseDomain; domain != "" {
 				site += "." + domain
 			}
@@ -193,11 +193,34 @@ func (r *registration) confirm(problem string) (result, error) {
 				}
 				return mode
 			}
-			return withProblem(problem, fmt.Sprintf("Register %s on %s?\nProposed site %s\nProduction %s, previews %s.", r.repo, r.branch, site,
-				mode(r.production, r.m.info.DefaultAccess.Production), mode(r.previews, r.m.info.DefaultAccess.Previews)))
+			production, previews := r.m.info.DefaultAccess.Production, r.m.info.DefaultAccess.Previews
+			question := fmt.Sprintf("Register %s on %s?\nProposed site %s\nProduction %s, previews %s.", r.repo, r.branch, site,
+				mode(r.production, production), mode(r.previews, previews))
+			if resolved(r.production, production) == apitypes.AccessPublic || resolved(r.previews, previews) == apitypes.AccessPublic {
+				question += "\n⚠ Anyone can read what is public, even if the repository is private."
+			}
+			return withProblem(problem, question)
 		},
 		run: func(ctx context.Context, _ row, _ string) (result, error) { return r.create(ctx) },
 	}}, nil
+}
+
+// resolved is the access that a chosen mode results in.
+func resolved(mode, inherited string) string {
+	if mode == apitypes.AccessInherit {
+		return inherited
+	}
+	return mode
+}
+
+// defaultNames are the names the server tries for a project without one.
+func (r *registration) defaultNames() []string {
+	host, repo, _ := strings.Cut(r.repo, "/")
+	names := slices.DeleteFunc(naming.Defaults(host, repo), naming.IsReserved)
+	if len(names) == 0 {
+		return []string{""}
+	}
+	return names
 }
 
 // create registers the project. A refusal goes back to the field it is about.
@@ -209,8 +232,8 @@ func (r *registration) create(ctx context.Context) (result, error) {
 	if e, ok := apierr.As(err); ok && e.Status < http.StatusInternalServerError {
 		switch e.Code {
 		case "name_taken":
-			if parts := strings.Split(r.repo, "/"); r.name == "" {
-				r.name = parts[len(parts)-1] + "-" + parts[len(parts)-2]
+			if names := r.defaultNames(); r.name == "" {
+				r.name = names[len(names)-1] // to start from: the server tried them all
 			}
 			return r.askName(errText(err), again)
 		case "invalid_name":
@@ -243,7 +266,10 @@ func (r *registration) create(ctx context.Context) (result, error) {
 	} else {
 		passwords = append(passwords, "", "")
 	}
-	res.reveal = strings.Join(passwords, "\n") + registrationGuide(kind, r.m.api().Server())
+	for _, w := range format.AccessWarnings(v.ProductionAccess, v.PreviewAccess) {
+		res.reveal += "⚠ " + w + "\n\n"
+	}
+	res.reveal += strings.Join(passwords, "\n") + registrationGuide(kind, r.m.api().Server())
 	return res, nil
 }
 

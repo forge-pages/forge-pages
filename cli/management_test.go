@@ -43,9 +43,9 @@ func TestNamespaceManagement(t *testing.T) {
 		t.Fatalf("enable body %+v", b)
 	}
 
-	// Cascading deletion names the projects you can see before asking.
+	// Cascading deletion names the projects before asking.
 	_, stderr, err := f.run(runOpts{stdin: "n\n"}, "namespace", "disable", "fakeforge/acme", "--delete-projects")
-	if err == nil || !strings.Contains(stderr, "delete 1 project(s) you can see (docs)") {
+	if err == nil || !strings.Contains(stderr, "delete its 1 project(s) (docs)?") {
 		t.Fatalf("declined deletion: %v\n%s", err, stderr)
 	}
 	if _, called := f.bodies["DELETE /api/v1/namespaces/fakeforge%2Facme"]; called {

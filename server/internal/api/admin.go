@@ -232,13 +232,13 @@ func (a *API) endMembership(r *request) (any, error) {
 
 // ---- invites ----
 
-// inviteViewOf renders an invite; names maps account IDs to names (accounts removed since are left out).
-func (a *API) inviteViewOf(i db.Invite, names map[int64]string) apitypes.Invite {
+// inviteViewOf renders an invite as of now; names maps account IDs to names (accounts removed since are left out).
+func inviteViewOf(i db.Invite, now int64, names map[int64]string) apitypes.Invite {
 	status := apitypes.InviteOpen
 	switch {
 	case i.RedeemedAt != nil:
 		status = apitypes.InviteRedeemed
-	case i.ExpiresAt < a.Now().Unix():
+	case i.ExpiresAt <= now:
 		status = apitypes.InviteExpired
 	}
 	name := func(id *int64) string {
@@ -283,7 +283,7 @@ func (a *API) listInvites(r *request) (any, error) {
 	}
 	out := make([]apitypes.Invite, 0, len(is))
 	for _, i := range is {
-		out = append(out, a.inviteViewOf(i, names))
+		out = append(out, inviteViewOf(i, now, names))
 	}
 	return sqlPage(p, out, total), nil
 }
@@ -312,7 +312,7 @@ func (a *API) createInvite(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := a.inviteViewOf(inv, map[int64]string{p.Account.ID: p.Account.Name})
+	v := inviteViewOf(inv, a.Now().Unix(), map[int64]string{p.Account.ID: p.Account.Name})
 	v.Code = code
 	if a.Cfg.Web.Enabled {
 		v.BrowserURL = a.Cfg.PublicURL + "/login#invite=" + code

@@ -494,25 +494,32 @@ func (q *Queries) UpdateIdentityLogin(ctx context.Context, arg UpdateIdentityLog
 	return err
 }
 
-const updateIdentityTokens = `-- name: UpdateIdentityTokens :exec
-UPDATE forge_identities SET access_token = ?, refresh_token = ?, token_expiry = ?, updated_at = ? WHERE id = ?
+const updateIdentityTokens = `-- name: UpdateIdentityTokens :execrows
+UPDATE forge_identities SET access_token = ?, refresh_token = ?, token_expiry = ?, updated_at = ?
+WHERE id = ? AND access_token = ?6
 `
 
 type UpdateIdentityTokensParams struct {
-	AccessToken  []byte
-	RefreshToken []byte
-	TokenExpiry  *int64
-	UpdatedAt    int64
-	ID           int64
+	AccessToken   []byte
+	RefreshToken  []byte
+	TokenExpiry   *int64
+	UpdatedAt     int64
+	ID            int64
+	RefreshedFrom []byte
 }
 
-func (q *Queries) UpdateIdentityTokens(ctx context.Context, arg UpdateIdentityTokensParams) error {
-	_, err := q.db.ExecContext(ctx, updateIdentityTokens,
+// Stores refreshed tokens, unless the ones they were refreshed from were discarded or replaced meanwhile.
+func (q *Queries) UpdateIdentityTokens(ctx context.Context, arg UpdateIdentityTokensParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateIdentityTokens,
 		arg.AccessToken,
 		arg.RefreshToken,
 		arg.TokenExpiry,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.RefreshedFrom,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

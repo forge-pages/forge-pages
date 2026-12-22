@@ -1131,6 +1131,8 @@ type DomainRecheckParams struct {
 
 // ListPreviewsParams defines parameters for ListPreviews.
 type ListPreviewsParams struct {
+	// Deployed Leaves out access overrides whose preview has not been deployed yet.
+	Deployed *bool                    `form:"deployed,omitempty" json:"deployed,omitempty"`
 	Page     *int                     `form:"page,omitempty" json:"page,omitempty"`
 	PageSize *int                     `form:"page_size,omitempty" json:"page_size,omitempty"`
 	Q        *string                  `form:"q,omitempty" json:"q,omitempty"`
@@ -4806,6 +4808,22 @@ func NewListPreviewsRequest(server string, p string, params *ListPreviewsParams)
 
 	if params != nil {
 		queryValues := queryURL.Query()
+
+		if params.Deployed != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "deployed", runtime.ParamLocationQuery, *params.Deployed); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
 
 		if params.Page != nil {
 
@@ -12809,6 +12827,14 @@ func (siw *ServerInterfaceWrapper) ListPreviews(w http.ResponseWriter, r *http.R
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListPreviewsParams
+
+	// ------------- Optional query parameter "deployed" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "deployed", r.URL.Query(), &params.Deployed)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "deployed", Err: err})
+		return
+	}
 
 	// ------------- Optional query parameter "page" -------------
 

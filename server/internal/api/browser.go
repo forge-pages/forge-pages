@@ -95,6 +95,9 @@ func (a *API) authenticate(r *request) (*auth.Principal, error) {
 		return nil, err
 	}
 	acc, sess, err := a.Accounts.Authenticate(r.ctx(), cookie.Value, r.UserAgent())
+	if e, ok := apierr.As(err); err != nil && (!ok || e.Code != "session_invalid") {
+		return nil, err // the storage failed, so the session may well be fine
+	}
 	if err != nil || sess.Client != accounts.ClientBrowser {
 		if r.URL.Path == browserLoginPath {
 			return nil, nil

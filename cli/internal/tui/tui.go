@@ -174,9 +174,10 @@ func newScreenState(s *screen) *screenState {
 	return ss
 }
 
+// selected is the row under the cursor. After a failed load none is: the rows aren't shown then.
 func (s *screenState) selected() (row, bool) {
 	i := s.table.Cursor()
-	if i < 0 || i >= len(s.shown) {
+	if s.err != nil || i < 0 || i >= len(s.shown) {
 		return row{}, false
 	}
 	return s.shown[i], true
@@ -186,7 +187,7 @@ func (s *screenState) selected() (row, bool) {
 // act on, or when loading failed, the global key keeps working.
 func (s *screenState) overrides(k tea.KeyMsg) bool {
 	_, ok := s.selected()
-	return ok && s.err == nil && slices.ContainsFunc(s.def.actions, func(a action) bool { return key.Matches(k, a.binding()) })
+	return ok && slices.ContainsFunc(s.def.actions, func(a action) bool { return key.Matches(k, a.binding()) })
 }
 
 // reselect moves the cursor back to the row with key after a reload reordered the rows. Without

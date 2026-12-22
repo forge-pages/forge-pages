@@ -102,7 +102,7 @@ func (c *Client) UserImpact(ctx context.Context, id int64, opts ListOptions) (Li
 	return collect[wire.Impact](ctx, c, opts, request, buildErr)
 }
 
-// NamespaceImpact lists the projects you can see that disabling a namespace affects.
+// NamespaceImpact lists the projects that disabling a namespace affects.
 func (c *Client) NamespaceImpact(ctx context.Context, ns string, opts ListOptions) (List[wire.Impact], error) {
 	request, buildErr := wire.NewNamespaceImpactRequest(c.base(), &wire.NamespaceImpactParams{Namespace: strings.Trim(ns, "/")})
 	return collect[wire.Impact](ctx, c, opts, request, buildErr)

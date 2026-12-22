@@ -15,6 +15,7 @@ import (
 	"github.com/forge-pages/forge-pages/cli/internal/login"
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
 func (m *model) api() *api.Client { return m.opts.Client }
@@ -637,6 +638,17 @@ func (m *model) certificateScreen(hostname string) *screen {
 
 // ---- namespaces ----
 
+// impactPage is how much of an impact a question about it names.
+var impactPage = api.ListOptions{Size: 100}
+
+// andMore counts the rows of an impact that impactPage left out.
+func andMore(l api.List[wire.Impact]) string {
+	if n := l.Total - len(l.Items); n > 0 {
+		return fmt.Sprintf(" and %d more", n)
+	}
+	return ""
+}
+
 func (m *model) namespacesScreen() *screen {
 	disable := func(deleteProjects bool) func(context.Context, row, string) (result, error) {
 		return func(ctx context.Context, r row, _ string) (result, error) {
@@ -711,7 +723,7 @@ func (m *model) namespacesScreen() *screen {
 			{
 				key: "D", help: "disable + delete projects", needRow: true,
 				run: func(ctx context.Context, r row, _ string) (result, error) {
-					impact, err := m.api().NamespaceImpact(ctx, r.key, api.ListOptions{})
+					impact, err := m.api().NamespaceImpact(ctx, r.key, impactPage)
 					if err != nil {
 						return result{}, err
 					}
@@ -719,9 +731,9 @@ func (m *model) namespacesScreen() *screen {
 					for _, i := range impact.Items {
 						names = append(names, i.Name)
 					}
-					affected := "You can see none of its projects."
+					affected := "It has no projects."
 					if len(names) > 0 {
-						affected = fmt.Sprintf("Projects you can see: %s.", strings.Join(names, ", "))
+						affected = fmt.Sprintf("Projects: %s%s.", strings.Join(names, ", "), andMore(impact))
 					}
 					question := fmt.Sprintf("Disable %s and DELETE all its projects?\n%s\nTheir sites, previews and deployments are removed. This can't be undone.", r.key, affected)
 					return result{prompt: &action{
@@ -954,11 +966,14 @@ func (m *model) usersScreen() *screen {
 				key: "D", help: "remove account", needRow: true,
 				run: func(ctx context.Context, r row, _ string) (result, error) {
 					u := user(r)
-					impact, err := m.api().UserImpact(ctx, u.ID, api.ListOptions{})
+					impact, err := m.api().UserImpact(ctx, u.ID, impactPage)
 					if err != nil {
 						return result{}, err
 					}
 					question := fmt.Sprintf("Remove %s?\nAll their sessions end. %s", account(r), format.Impact(impact.Items))
+					if more := andMore(impact); more != "" {
+						question += "\nNot everything is listed (" + strings.TrimSpace(more) + "). Press enter on the account to see everything."
+					}
 					return result{prompt: &action{
 						input: func(row) (string, string) { return typedPrompt(question, u.Name), "" },
 						run: func(ctx context.Context, _ row, typed string) (result, error) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -57,13 +58,17 @@ func warnAccess(v *apitypes.EnvironmentAccess, what string, p db.Project, privat
 	}
 }
 
-// accessView is one target's access, with that warning.
-func (a *API) accessView(ctx context.Context, p db.Project, rows []db.AccessPolicy, t access.Target) apitypes.EnvironmentAccess {
-	view := a.Access.View(rows, t)
-	if view.Effective == access.Public {
-		warnAccess(&view, environmentIs(t), p, a.repoPrivate(ctx, p))
+// accessViewer returns what shows one target's access with that warning. It asks the forge at most once, and
+// only for a public target.
+func (a *API) accessViewer(ctx context.Context, p db.Project, rows []db.AccessPolicy) func(access.Target) apitypes.EnvironmentAccess {
+	private := sync.OnceValue(func() *bool { return a.repoPrivate(ctx, p) })
+	return func(t access.Target) apitypes.EnvironmentAccess {
+		view := a.Access.View(rows, t)
+		if view.Effective == access.Public {
+			warnAccess(&view, environmentIs(t), p, private())
+		}
+		return view
 	}
-	return view
 }
 
 // environmentIs starts a target's warning (warnAccess).
@@ -133,7 +138,7 @@ func (a *API) putAccess(r *request, need forge.Permission, target func() (access
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.AccessResult{Access: a.accessView(r.ctx(), p, rows, t), GeneratedPassword: u.Generated}, nil
+	return apitypes.AccessResult{Access: a.accessViewer(r.ctx(), p, rows)(t), GeneratedPassword: u.Generated}, nil
 }
 
 func accountRef(acc *db.Account) string { return fmt.Sprintf("account %d", acc.ID) }
@@ -182,7 +187,7 @@ func (a *API) getPreviewAccess(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.PreviewAccess{Number: int64(t.Preview), EnvironmentAccess: a.accessView(r.ctx(), p, rows, t)}, nil
+	return apitypes.PreviewAccess{Number: int64(t.Preview), EnvironmentAccess: a.accessViewer(r.ctx(), p, rows)(t)}, nil
 }
 
 // preparedAccess is the access part of a project write, hashed before its transaction.

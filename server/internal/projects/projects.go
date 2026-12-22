@@ -10,8 +10,8 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/libs/naming"
 	"github.com/forge-pages/forge-pages/server/internal/errs"
-	"github.com/forge-pages/forge-pages/server/internal/projects/naming"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )

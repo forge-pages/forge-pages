@@ -80,9 +80,7 @@ func (s *Service) RevokeSessions(ctx context.Context, account, keep int64) error
 		if err := q.DeleteOtherSessions(ctx, db.DeleteOtherSessionsParams{AccountID: account, KeepID: keep}); err != nil {
 			return err
 		}
-		if keep == 0 {
-			return q.ClearAccountForgeTokens(ctx, account)
-		}
-		return nil
+		// The session to keep may be gone: another one can have revoked it meanwhile.
+		return s.dropUnusedForgeTokens(ctx, q, account)
 	})
 }

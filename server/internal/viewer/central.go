@@ -430,7 +430,7 @@ func (v *Service) logoutInfo(w http.ResponseWriter, r *http.Request) (any, error
 	return apitypes.ViewerLogoutInfo{Host: t.Host, Mode: mode, ReturnURL: v.Cfg.SiteURL(t.Host) + "/"}, nil
 }
 
-var errTicketNotFound = apierr.NotFound("logout_ticket_not_found", "you're already signed out")
+var errTicketNotFound = apierr.NotFound("logout_ticket_not_found", "this sign-out link expired or was already used")
 
 // logoutTicket loads a logout ticket of this browser.
 func (v *Service) logoutTicket(r *http.Request, browser, id string) (db.GetViewerLogoutTicketRow, error) {

@@ -32,10 +32,11 @@ type discoveryKey struct {
 	host, credential  string
 }
 
-// canEnableKey caches whether an account may enable a namespace from the discovery list.
+// canEnableKey caches whether an account may enable a namespace from the discovery list, with the identities
+// (and forge logins) it has linked.
 type canEnableKey struct {
-	account         int64
-	namespace, nsID string
+	account                     int64
+	identities, namespace, nsID string
 }
 
 // discovered is what one crawl found. Without ok, repositories are missing: the forge failed or the
@@ -114,10 +115,11 @@ func crawl(ctx context.Context, provider forge.Discovery, token string) ([]forge
 // eligibility explains, for one request, why discovered repositories can or can't be registered.
 // It remembers what it looked up, so each namespace is checked once.
 type eligibility struct {
-	a       *API
-	r       *request
-	account *db.Account
-	allowed map[string]bool
+	a          *API
+	r          *request
+	account    *db.Account
+	identities string // see canEnableKey
+	allowed    map[string]bool
 }
 
 func (e *eligibility) explain(v *wire.Repository, repo forge.Repo, withCanEnable bool) error {
@@ -150,7 +152,7 @@ func (e *eligibility) explain(v *wire.Repository, repo forge.Repo, withCanEnable
 	if !withCanEnable {
 		return nil
 	}
-	k := canEnableKey{e.account.ID, v.Namespace, repo.NamespaceID}
+	k := canEnableKey{e.account.ID, e.identities, v.Namespace, repo.NamespaceID}
 	can, cached := e.a.canEnableCache.Get(k)
 	if !cached {
 		check, err := e.a.Auth.Creds.NamespaceAdmins(ctx, e.account.ID, v.Forge, v.Namespace, func(ctx context.Context, f forge.Forge, token string) (forge.Namespace, error) {
@@ -181,7 +183,9 @@ func (a *API) listRepositories(r *request) (any, error) {
 	failures := []string{}
 	type key struct{ host, id string }
 	repos := map[key]forge.Repo{}
+	var linked strings.Builder
 	for _, i := range ids {
+		fmt.Fprintf(&linked, "%d@%d ", i.ID, i.UpdatedAt) // a login updates it
 		if q.Get("forge") != "" && q.Get("forge") != i.Forge {
 			continue
 		}
@@ -196,7 +200,7 @@ func (a *API) listRepositories(r *request) (any, error) {
 			}
 		}
 	}
-	e := &eligibility{a: a, r: r, account: pr.Account, allowed: map[string]bool{}}
+	e := &eligibility{a: a, r: r, account: pr.Account, identities: linked.String(), allowed: map[string]bool{}}
 	onlyEligible := q.Get("eligible") == "true"
 	out := []wire.Repository{}
 	for k, repo := range repos {

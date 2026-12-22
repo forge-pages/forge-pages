@@ -136,7 +136,7 @@ func namespaceCmd(g *Globals) *cobra.Command {
 	disable.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
 	cmd.AddCommand(disable)
 	cmd.AddCommand(listCmd(g, list[wire.Impact]{
-		use: "impact <host>/<path>", short: "Preview what disabling a namespace with --delete-projects affects (projects you can see)",
+		use: "impact <host>/<path>", short: "Preview what disabling a namespace with --delete-projects affects",
 		picks: []argPick{namespaceArg()}, header: "KIND\tNAME\tACTION",
 		fetch: func(ctx context.Context, c *api.Client, args []string, opts api.ListOptions) (api.List[wire.Impact], error) {
 			return c.NamespaceImpact(ctx, args[0], opts)
@@ -156,9 +156,9 @@ func deletionQuestion(ns string, impact []wire.Impact) string {
 		}
 	}
 	if len(names) == 0 {
-		return fmt.Sprintf("Disable %s? You can see none of its projects; any others are deleted too.", ns)
+		return fmt.Sprintf("Disable %s? It has no projects to delete.", ns)
 	}
-	return fmt.Sprintf("Disable %s and delete %d project(s) you can see (%s), with any others in it?", ns, len(names), strings.Join(names, ", "))
+	return fmt.Sprintf("Disable %s and delete its %d project(s) (%s)?", ns, len(names), strings.Join(names, ", "))
 }
 
 func namespaceMemberCmd(g *Globals) *cobra.Command {

@@ -293,7 +293,7 @@ func (a *API) rollback(r *request) (any, error) {
 	return apitypes.RollbackResult{Project: p.Name, URL: url, Deployment: deploymentViewOf(d)}, nil
 }
 
-// GET /api/v1/projects/{p}/previews
+// GET /api/v1/projects/{p}/previews; deployed=true leaves out pending overrides.
 func (a *API) listPreviews(r *request) (any, error) {
 	p, perm, err := a.projectWithPermission(r, forge.Read)
 	if err != nil {
@@ -309,14 +309,19 @@ func (a *API) listPreviews(r *request) (any, error) {
 	}
 	out := []apitypes.Preview{}
 	caps := wire.Capabilities{Delete: perm >= forge.Write, ManageAccess: perm >= forge.Write}
+	accessOf := a.accessViewer(r.ctx(), p, rows)
 	deployed := map[int64]bool{}
 	for _, v := range pvs {
 		deployed[v.Number] = true
 	}
-	for _, row := range rows {
+	pending := rows
+	if r.URL.Query().Get("deployed") == "true" {
+		pending = nil
+	}
+	for _, row := range pending {
 		// A pending override is listed until its preview deploys; then the preview row shows it.
 		if row.Target == access.TargetPreview && row.PendingUntil != nil && *row.PendingUntil > a.Now().Unix() && a.Access != nil && !deployed[row.PreviewNumber] {
-			view := a.accessView(r.ctx(), p, rows, access.Target{Kind: access.TargetPreview, Preview: int(row.PreviewNumber)})
+			view := accessOf(access.Target{Kind: access.TargetPreview, Preview: int(row.PreviewNumber)})
 			out = append(out, apitypes.Preview{Capabilities: caps, Number: row.PreviewNumber, Access: &view, UpdatedAt: store.Time(row.UpdatedAt), ExpiresAt: store.Time(*row.PendingUntil)})
 		}
 	}
@@ -327,7 +332,7 @@ func (a *API) listPreviews(r *request) (any, error) {
 			UpdatedAt: store.Time(v.UpdatedAt), ExpiresAt: store.Time(v.UpdatedAt).Add(a.Cfg.Previews.TTL.D()),
 		}
 		if a.Access != nil {
-			view := a.accessView(r.ctx(), p, rows, access.Target{Kind: access.TargetPreview, Preview: int(v.Number)})
+			view := accessOf(access.Target{Kind: access.TargetPreview, Preview: int(v.Number)})
 			pv.Access = &view
 		}
 		out = append(out, pv)

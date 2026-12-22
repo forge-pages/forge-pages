@@ -32,7 +32,7 @@ If the server has no accounts, the first successful dashboard or CLI management 
 
 ### Management sessions
 
-CLI and browser logins issue independent sessions with the same absolute `sessions.ttl`. Linking an identity preserves the current session. Activity updates last use without extending expiry. Keep one session across browser tabs. The TUI uses the CLI credential. Logout revokes only the current session. Signing out of or revoking the last session discards the account's forge tokens (2.2). Expiry keeps them, because project tokens of private repositories and the path checks of private GitLab groups still need them.
+CLI and browser logins issue independent sessions with the same absolute `sessions.ttl`. Linking an identity preserves the current session. Activity updates last use without extending expiry. Keep one session across browser tabs. The TUI uses the CLI credential. Logout revokes only the current session. Signing out of or revoking the last session discards the account's forge tokens (2.2), also when a refresh of them is in progress. Expiry keeps them, because project tokens of private repositories and the path checks of private GitLab groups still need them.
 
 Account holders can list and revoke their own sessions or sign out everywhere else. Admins may revoke all sessions of another account without seeing its session list. Revoking sessions leaves project tokens intact, but once no session is left those of private repositories stop working until their creator signs in again. Before removal, show a read-only impact preview with authorized details and aggregate effects. Recheck permissions and last-admin protection at execution.
 
@@ -70,7 +70,7 @@ A namespace is a forge user or organization/group, stored as `(forge host, immut
 
 ### Disabling
 
-- An admin, or any account that is _currently_ an owner/admin of the namespace on the forge, can run `git pages namespace disable <ns>`. Disabling blocks new deploys. Existing sites keep serving until deleted (`--delete-projects` removes those whose repo is currently in the namespace, see 2.4).
+- An admin, or any account that is _currently_ an owner/admin of the namespace on the forge, can run `git pages namespace disable <ns>`. Disabling blocks new deploys. Existing sites keep serving until deleted (`--delete-projects` removes those whose repo is currently in the namespace, see 2.4). The server looks each repository up on the forge with your identities, for the impact preview and again before deleting. A project whose repository moved away stays, and so does one whose repository an owner can't find there. A server admin may not see every repository, so for them the last known namespace counts where the forge gives no answer.
 - **GitLab subgroups**: enabling a group covers its subgroups by matching the `namespace_path` prefix. If the forge can no longer verify the parent group's path, deployments from that exact namespace still match by immutable ID. A group owner can re-enable (join) the namespace to restore verification for subgroups. See the rename caveat in [Security](08-security.md).
 
 ## 2.4 Projects and permissions

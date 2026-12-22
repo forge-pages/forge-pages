@@ -128,15 +128,17 @@ func (s *Service) Logout(ctx context.Context, sess db.Session) error {
 		if err := q.DeleteSession(ctx, sess.TokenHash); err != nil {
 			return err
 		}
-		live, err := q.CountAccountSessions(ctx, db.CountAccountSessionsParams{AccountID: sess.AccountID, Now: s.Now().Unix()})
-		if err != nil {
-			return err
-		}
-		if live == 0 {
-			return q.ClearAccountForgeTokens(ctx, sess.AccountID)
-		}
-		return nil
+		return s.dropUnusedForgeTokens(ctx, q, sess.AccountID)
 	})
+}
+
+// dropUnusedForgeTokens discards an account's forge tokens once it has no session left.
+func (s *Service) dropUnusedForgeTokens(ctx context.Context, q *db.Queries, account int64) error {
+	live, err := q.CountAccountSessions(ctx, db.CountAccountSessionsParams{AccountID: account, Now: s.Now().Unix()})
+	if err != nil || live > 0 {
+		return err
+	}
+	return q.ClearAccountForgeTokens(ctx, account)
 }
 
 // ---- invites ----

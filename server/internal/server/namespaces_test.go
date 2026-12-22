@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -167,10 +166,14 @@ func TestNamespaceDisableStopsAtVerifiedOwner(t *testing.T) {
 	if len(me.Identities) != 2 || me.Identities[0].Username != "carol" || me.Identities[1].Username != "dave" {
 		t.Fatalf("expected Carol and Dave's identities, got %+v", me.Identities)
 	}
-	if err := e.srv.Store.UpdateIdentityTokens(context.Background(), db.UpdateIdentityTokensParams{
-		ID: me.Identities[0].ID, AccessToken: e.srv.Accounts.Box.Seal("revoked-fake-forge-token"),
-	}); err != nil {
+	stored, err := e.srv.Store.GetIdentityByID(t.Context(), me.Identities[0].ID)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if n, err := e.srv.Store.UpdateIdentityTokens(t.Context(), db.UpdateIdentityTokensParams{
+		ID: stored.ID, AccessToken: e.srv.Accounts.Box.Seal("revoked-fake-forge-token"), RefreshedFrom: stored.AccessToken,
+	}); err != nil || n != 1 {
+		t.Fatalf("stored %d tokens: %v", n, err)
 	}
 	e.must(e.call("DELETE", "/api/v1/namespaces/fakeforge/acme", carol, nil, nil))
 }

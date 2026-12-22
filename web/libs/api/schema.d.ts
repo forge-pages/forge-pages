@@ -2353,6 +2353,8 @@ export interface operations {
   listPreviews: {
     parameters: {
       query?: {
+        /** @description Leaves out access overrides whose preview has not been deployed yet. */
+        deployed?: boolean;
         page?: number;
         page_size?: number;
         q?: string;

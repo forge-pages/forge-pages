@@ -11,6 +11,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -66,9 +67,10 @@ func TestDisablePartialCascade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	allowlist := &Allowlist{Store: st, Forges: forge.Registry{host: forge.New(config.Forge{Host: host, Type: config.ForgeGitHub}, nil)}}
+	forges := forge.Registry{host: forge.New(config.Forge{Host: host, Type: config.ForgeGitHub}, nil)}
 	deleter := &flakyDeleter{st: st, fail: "b"}
-	s := New(allowlist, nil, deleter, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
+	// This admin has no identity on the forge, so what is stored counts.
+	s := New(&Allowlist{Store: st, Forges: forges}, &creds.Service{Store: st, Forges: forges}, deleter, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
 
 	n, err := s.Disable(ctx, admin, host+"/acme", true)
 	if err == nil || n != 1 {

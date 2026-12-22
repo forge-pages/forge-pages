@@ -68,23 +68,13 @@ func (a *API) namespaceImpact(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ps, err := a.Namespaces.ProjectsIn(r.ctx(), ns)
+	ps, err := a.Namespaces.Affected(r.ctx(), *pr.Account, ns)
 	if err != nil {
 		return nil, err
 	}
 	out := []wire.Impact{}
-	var lastErr error
 	for _, p := range ps {
-		// An identity that can't be asked doesn't hide what the others may see.
-		res, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
-		if res.Permission >= forge.Read {
-			out = append(out, wire.Impact{Kind: wire.ImpactKindProject, Name: p.Name, Action: wire.ImpactActionDisableDeploymentsOrDelete})
-		} else if err != nil {
-			lastErr = err
-		}
-	}
-	if len(out) == 0 && lastErr != nil {
-		return nil, lastErr
+		out = append(out, wire.Impact{Kind: wire.ImpactKindProject, Name: p.Name, Action: wire.ImpactActionDisableDeploymentsOrDelete})
 	}
 	return page(r, out, impactRows)
 }

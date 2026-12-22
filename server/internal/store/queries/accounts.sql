@@ -47,8 +47,10 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;
 -- name: UpdateIdentityLogin :exec
 UPDATE forge_identities SET username = ?, access_token = ?, refresh_token = ?, token_expiry = ?, updated_at = ? WHERE id = ?;
 
--- name: UpdateIdentityTokens :exec
-UPDATE forge_identities SET access_token = ?, refresh_token = ?, token_expiry = ?, updated_at = ? WHERE id = ?;
+-- Stores refreshed tokens, unless the ones they were refreshed from were discarded or replaced meanwhile.
+-- name: UpdateIdentityTokens :execrows
+UPDATE forge_identities SET access_token = ?, refresh_token = ?, token_expiry = ?, updated_at = ?
+WHERE id = ? AND access_token = sqlc.arg(refreshed_from);
 
 -- name: ClearAccountForgeTokens :exec
 UPDATE forge_identities SET access_token = NULL, refresh_token = NULL, token_expiry = NULL WHERE account_id = ?;

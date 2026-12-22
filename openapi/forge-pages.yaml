@@ -812,6 +812,12 @@ paths:
           required: true
           schema:
             type: string
+        - name: deployed
+          in: query
+          required: false
+          description: Leaves out access overrides whose preview has not been deployed yet.
+          schema:
+            type: boolean
         - name: page
           in: query
           required: false
