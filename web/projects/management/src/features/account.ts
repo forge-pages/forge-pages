@@ -222,7 +222,7 @@ class Account {
   async revoke(row: Wire['Session']) {
     if (
       await this.s.confirm(
-        'Revoke this session?',
+        row.current ? 'Revoke this session?' : 'Revoke ' + row.client + '?',
         row.current ? 'This signs you out now.' : 'This client must sign in again.',
       )
     )

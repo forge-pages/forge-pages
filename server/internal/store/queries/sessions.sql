@@ -1,11 +1,11 @@
 -- name: CreateSession :one
-INSERT INTO sessions (token_hash, account_id, created_at, expires_at, last_used_at, client) VALUES (?, ?, ?, ?, ?, ?) RETURNING *;
+INSERT INTO sessions (token_hash, account_id, created_at, expires_at, last_used_at, client, client_name) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: GetSessionByHash :one
 SELECT * FROM sessions WHERE token_hash = ?;
 
 -- name: TouchSession :exec
-UPDATE sessions SET last_used_at = ? WHERE id = ?;
+UPDATE sessions SET last_used_at = ?, client_name = ? WHERE id = ?;
 
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = ?;

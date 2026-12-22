@@ -10,6 +10,7 @@ import (
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/wire"
+	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/auth"
 	"github.com/forge-pages/forge-pages/server/internal/managementui"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
@@ -54,8 +55,8 @@ func (a *API) authenticate(r *request) (*auth.Principal, error) {
 	if err != nil {
 		return nil, err
 	}
-	acc, sess, err := a.Accounts.Authenticate(r.ctx(), cookie.Value)
-	if err != nil || sess.Client != "browser" {
+	acc, sess, err := a.Accounts.Authenticate(r.ctx(), cookie.Value, r.UserAgent())
+	if err != nil || sess.Client != accounts.ClientBrowser {
 		if r.URL.Path == "/api/v1/auth/browser" {
 			return nil, nil
 		}
@@ -138,7 +139,7 @@ func (a *API) finishManagementLogin(w http.ResponseWriter, r *http.Request) {
 	if q.Get("error") != "" {
 		code = ""
 	}
-	token, dest, err := a.Accounts.FinishManagement(r.Context(), r.PathValue("forge"), q.Get("state"), cookie.Value, code)
+	token, dest, err := a.Accounts.FinishManagement(r.Context(), r.PathValue("forge"), q.Get("state"), cookie.Value, code, r.UserAgent())
 	if err != nil {
 		reason := "login_failed"
 		if e, ok := apierr.As(err); ok {
@@ -169,7 +170,7 @@ func (a *API) listSessions(r *request) (any, error) {
 	}
 	out := []wire.Session{}
 	for _, s := range rows {
-		out = append(out, wire.Session{Id: sessionID(s), Current: s.ID == r.principal.Session.ID, Client: s.Client, CreatedAt: store.Time(s.CreatedAt), LastUsedAt: store.Time(s.LastUsedAt), ExpiresAt: store.Time(s.ExpiresAt)})
+		out = append(out, wire.Session{Id: sessionID(s), Current: s.ID == r.principal.Session.ID, Client: accounts.ClientName(s), CreatedAt: store.Time(s.CreatedAt), LastUsedAt: store.Time(s.LastUsedAt), ExpiresAt: store.Time(s.ExpiresAt)})
 	}
 	return page(r, out, "created_at last_used_at expires_at", "desc")
 }

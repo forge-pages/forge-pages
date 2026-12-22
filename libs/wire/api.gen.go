@@ -719,6 +719,7 @@ type ServerInfo struct {
 
 // Session defines model for Session.
 type Session struct {
+	// Client What the session was last used with, for example "Chrome 143 on desktop" or "forge-pages CLI v0.6.0". Taken from the User-Agent header.
 	Client     string    `json:"client"`
 	CreatedAt  time.Time `json:"created_at"`
 	Current    bool      `json:"current"`

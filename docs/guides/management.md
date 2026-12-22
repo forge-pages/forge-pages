@@ -18,7 +18,7 @@ Disabling a namespace stops new deployments and keeps existing sites available. 
 
 ## Sessions and account recovery
 
-Review active logins under Account or run `git pages session list`. Revoke a lost device with `git pages session revoke <id>`. Use `git pages session revoke-others` to keep only the current login. Tabs in the same browser profile share a session. The TUI uses the CLI session.
+Review active logins under Account or run `git pages session list`. Each login is named after the client that last used it, such as `Chrome 143 on desktop` or `forge-pages CLI v0.6.0`. The name comes from the client's `User-Agent`, so use it as a hint, not as proof. Revoke a lost device with `git pages session revoke <id>`. Use `git pages session revoke-others` to keep only the current login. Tabs in the same browser profile share a session. The TUI uses the CLI session.
 
 Admins can use `git pages user revoke-sessions <id>` to sign another account out everywhere. Removing the account also revokes its project tokens and may disable personal namespaces or leave an organization without members. Preview this with `git pages user impact <id>` and arrange replacement credentials first.
 

@@ -82,7 +82,7 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 			if a.ExpiringSession && newAccount {
 				// Display-only fixture. No usable credential leaves the seeder.
 				if _, err := q.CreateSession(ctx, db.CreateSessionParams{
-					AccountID: acc.ID, TokenHash: secretbox.Hash(secretbox.NewToken("fps_")), Client: "cli",
+					AccountID: acc.ID, TokenHash: secretbox.Hash(secretbox.NewToken("fps_")), Client: accounts.ClientCLI, ClientName: "forge-pages CLI v0.5.0",
 					CreatedAt: now, LastUsedAt: now, ExpiresAt: now + 3600,
 				}); err != nil {
 					return err
@@ -91,7 +91,7 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 			for _, tok := range a.Sessions {
 				if _, err := q.GetSessionByHash(ctx, secretbox.Hash(tok)); store.IsNotFound(err) {
 					if _, err := q.CreateSession(ctx, db.CreateSessionParams{
-						Client: "cli", TokenHash: secretbox.Hash(tok), AccountID: acc.ID, CreatedAt: now, ExpiresAt: far, LastUsedAt: now,
+						Client: accounts.ClientCLI, TokenHash: secretbox.Hash(tok), AccountID: acc.ID, CreatedAt: now, ExpiresAt: far, LastUsedAt: now,
 					}); err != nil {
 						return err
 					}

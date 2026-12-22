@@ -13,6 +13,7 @@ import (
 	"github.com/forge-pages/forge-pages/dev/fakeforge"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/wire"
+	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/api"
 	"github.com/forge-pages/forge-pages/server/internal/auth"
 	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
@@ -172,7 +173,7 @@ func varietySetup(t *testing.T) (*env, string) {
 	e.must(e.call(http.MethodGet, apitypes.MePath, alice, nil, &me))
 	// Display only: nobody holds this session's token.
 	if _, err := st.CreateSession(ctx, db.CreateSessionParams{
-		AccountID: me.Account.ID, TokenHash: secretbox.Hash(secretbox.NewToken("fps_")), Client: "cli",
+		AccountID: me.Account.ID, TokenHash: secretbox.Hash(secretbox.NewToken("fps_")), Client: accounts.ClientCLI, ClientName: "forge-pages CLI v0.5.0",
 		CreatedAt: now - 3600, LastUsedAt: now - 600, ExpiresAt: now + 1800,
 	}); err != nil {
 		t.Fatal(err)

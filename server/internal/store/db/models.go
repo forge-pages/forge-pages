@@ -195,6 +195,7 @@ type Session struct {
 	ExpiresAt  int64
 	LastUsedAt int64
 	Client     string
+	ClientName string
 }
 
 type TLSCleanup struct {

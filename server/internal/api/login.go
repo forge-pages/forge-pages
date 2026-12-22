@@ -59,7 +59,7 @@ func (a *API) loginPoll(r *request) (any, error) {
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	res, err := a.Accounts.Poll(r.ctx(), body.RequestID, body.ConfirmationCode)
+	res, err := a.Accounts.Poll(r.ctx(), body.RequestID, body.ConfirmationCode, r.UserAgent())
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (a *API) loginPoll(r *request) (any, error) {
 		account := accountViewOf(acc)
 		return apitypes.LoginPoll{Status: res.Status, Linked: true, Account: &account}, nil
 	}
-	acc, _, err := a.Accounts.Authenticate(r.ctx(), res.SessionToken)
+	acc, _, err := a.Accounts.Authenticate(r.ctx(), res.SessionToken, r.UserAgent())
 	if err != nil {
 		return nil, err
 	}

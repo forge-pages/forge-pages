@@ -252,7 +252,7 @@ func (q *Queries) CreateLoginRequest(ctx context.Context, arg CreateLoginRequest
 }
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (token_hash, account_id, created_at, expires_at, last_used_at, client) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, token_hash, account_id, created_at, expires_at, last_used_at, client
+INSERT INTO sessions (token_hash, account_id, created_at, expires_at, last_used_at, client, client_name) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, token_hash, account_id, created_at, expires_at, last_used_at, client, client_name
 `
 
 type CreateSessionParams struct {
@@ -262,6 +262,7 @@ type CreateSessionParams struct {
 	ExpiresAt  int64
 	LastUsedAt int64
 	Client     string
+	ClientName string
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
@@ -272,6 +273,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		arg.ExpiresAt,
 		arg.LastUsedAt,
 		arg.Client,
+		arg.ClientName,
 	)
 	var i Session
 	err := row.Scan(
@@ -282,6 +284,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.Client,
+		&i.ClientName,
 	)
 	return i, err
 }
@@ -458,7 +461,7 @@ func (q *Queries) GetLoginRequestByState(ctx context.Context, oauthState *string
 }
 
 const getSessionByHash = `-- name: GetSessionByHash :one
-SELECT id, token_hash, account_id, created_at, expires_at, last_used_at, client FROM sessions WHERE token_hash = ?
+SELECT id, token_hash, account_id, created_at, expires_at, last_used_at, client, client_name FROM sessions WHERE token_hash = ?
 `
 
 func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash string) (Session, error) {
@@ -472,12 +475,13 @@ func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash string) (Sessi
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.Client,
+		&i.ClientName,
 	)
 	return i, err
 }
 
 const listSessions = `-- name: ListSessions :many
-SELECT id, token_hash, account_id, created_at, expires_at, last_used_at, client FROM sessions WHERE account_id = ? AND expires_at > ?2 ORDER BY id
+SELECT id, token_hash, account_id, created_at, expires_at, last_used_at, client, client_name FROM sessions WHERE account_id = ? AND expires_at > ?2 ORDER BY id
 `
 
 type ListSessionsParams struct {
@@ -502,6 +506,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]S
 			&i.ExpiresAt,
 			&i.LastUsedAt,
 			&i.Client,
+			&i.ClientName,
 		); err != nil {
 			return nil, err
 		}
@@ -571,16 +576,17 @@ func (q *Queries) SetLoginRequestPoll(ctx context.Context, arg SetLoginRequestPo
 }
 
 const touchSession = `-- name: TouchSession :exec
-UPDATE sessions SET last_used_at = ? WHERE id = ?
+UPDATE sessions SET last_used_at = ?, client_name = ? WHERE id = ?
 `
 
 type TouchSessionParams struct {
 	LastUsedAt int64
+	ClientName string
 	ID         int64
 }
 
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
-	_, err := q.db.ExecContext(ctx, touchSession, arg.LastUsedAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, touchSession, arg.LastUsedAt, arg.ClientName, arg.ID)
 	return err
 }
 

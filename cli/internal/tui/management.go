@@ -33,7 +33,7 @@ func (m *model) sessionsScreen() *screen {
 				if s.Current {
 					return "Revoke this session?\nYou're using it here: you'll have to log in again."
 				}
-				return "Revoke the " + s.Client + " session created " + format.Date(s.CreatedAt) + "?"
+				return "Revoke " + s.Client + ", signed in " + format.Date(s.CreatedAt) + "?\nIt must log in again."
 			}, run: func(ctx context.Context, r row, _ string) (result, error) {
 				return result{status: "Session revoked."}, m.api().RevokeSession(ctx, r.key)
 			}},

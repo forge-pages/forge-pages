@@ -73,7 +73,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (*Pri
 	case tok == "":
 		return nil, nil
 	case strings.HasPrefix(tok, accounts.SessionPrefix):
-		acc, sess, err := a.Accounts.Authenticate(ctx, tok)
+		acc, sess, err := a.Accounts.Authenticate(ctx, tok, r.UserAgent())
 		if err != nil {
 			return nil, err
 		}

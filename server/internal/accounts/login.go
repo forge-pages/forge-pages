@@ -159,7 +159,7 @@ func loginBusy() *apierr.Error {
 
 // Poll advances a login request. For device logins it asks the forge at most once per interval.
 // For browser logins it requires the confirmation shown after OAuth before creating a session.
-func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResult, error) {
+func (s *Service) Poll(ctx context.Context, id, confirmation, userAgent string) (*PollResult, error) {
 	if len(id) != loginIDLength {
 		return nil, expiredLogin()
 	}
@@ -173,7 +173,7 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 	}
 	switch req.Status {
 	case loginDone:
-		return s.finishBrowserLogin(ctx, req.ID, confirmation)
+		return s.finishBrowserLogin(ctx, req.ID, confirmation, userAgent)
 	case loginFailed:
 		_ = s.Store.DeleteLoginRequest(ctx, id)
 		e := &apierr.Error{Status: http.StatusForbidden, Code: deref(req.ErrorCode), Message: deref(req.ErrorMessage)}
@@ -212,7 +212,7 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 		_ = s.Store.DeleteLoginRequest(ctx, id)
 		return nil, apierr.Forbidden("login_failed", "%s rejected the login: %s", f.Host(), oerr)
 	}
-	session, err := s.completeLogin(ctx, req, f, tok, nil)
+	session, err := s.completeLogin(ctx, req, f, tok, nil, userAgent)
 	if err != nil {
 		_ = s.Store.DeleteLoginRequest(ctx, id)
 		return nil, err
@@ -225,7 +225,7 @@ func expiredLogin() *apierr.Error {
 	return apierr.NotFound("login_expired", "login request not found or expired").WithHint("Start again with: git pages login")
 }
 
-func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation string) (*PollResult, error) {
+func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation, userAgent string) (*PollResult, error) {
 	if confirmation == "" {
 		return &PollResult{Status: PollConfirmationRequired}, nil
 	}
@@ -253,7 +253,7 @@ func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation strin
 	if err := json.Unmarshal([]byte(raw), &tok); err != nil {
 		return nil, err
 	}
-	session, err := s.completeLogin(ctx, req, f, &tok, nil)
+	session, err := s.completeLogin(ctx, req, f, &tok, nil, userAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +391,7 @@ func (s *Service) BrowserCallback(ctx context.Context, forgeHost, state, code, o
 
 // completeLogin maps the forge user to an account (existing identity, link, first-login admin, or invite)
 // and creates a session, except when linking: the account is logged in already.
-func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forge.Forge, tok *oauth2.Token, browser *db.BrowserLogin) (string, error) {
+func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forge.Forge, tok *oauth2.Token, browser *db.BrowserLogin, userAgent string) (string, error) {
 	user, err := f.CurrentUser(ctx, tok.AccessToken)
 	if err != nil {
 		return "", apierr.BadGateway("forge_error", "reading your %s user failed: %v", f.Host(), err)
@@ -407,7 +407,7 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 	err = s.Store.Tx(ctx, func(q *db.Queries) error {
 		if browser != nil && browser.LinkSession != nil {
 			sess, e := q.GetSessionByHash(ctx, *browser.LinkSession)
-			if e != nil || sess.Client != "browser" || sess.ExpiresAt <= s.Now().Unix() {
+			if e != nil || sess.Client != ClientBrowser || sess.ExpiresAt <= s.Now().Unix() {
 				return expiredLogin()
 			}
 			req.LinkAccountID = &sess.AccountID
@@ -437,7 +437,7 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 		if req.LinkAccountID != nil {
 			return nil
 		}
-		session, err = s.createSession(ctx, q, accountID, browser != nil)
+		session, err = s.createSession(ctx, q, accountID, browser != nil, userAgent)
 		return err
 	})
 	if err != nil {

@@ -3421,6 +3421,7 @@ components:
           type: boolean
         client:
           type: string
+          description: What the session was last used with, for example "Chrome 143 on desktop" or "forge-pages CLI v0.6.0". Taken from the User-Agent header.
         created_at:
           type: string
           format: date-time

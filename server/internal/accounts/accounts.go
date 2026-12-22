@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -82,8 +83,9 @@ func (s *Service) loginForge(host string) (forge.Forge, error) {
 
 // ---- sessions ----
 
-// Authenticate resolves a session token.
-func (s *Service) Authenticate(ctx context.Context, token string) (db.Account, db.Session, error) {
+// Authenticate resolves a session token. userAgent keeps the session's client name current, as browsers
+// and the CLI are updated while a session lasts.
+func (s *Service) Authenticate(ctx context.Context, token, userAgent string) (db.Account, db.Session, error) {
 	sess, err := s.Store.GetSessionByHash(ctx, secretbox.Hash(token))
 	if err != nil || sess.ExpiresAt <= s.Now().Unix() {
 		if err != nil && !store.IsNotFound(err) {
@@ -96,21 +98,22 @@ func (s *Service) Authenticate(ctx context.Context, token string) (db.Account, d
 	if err != nil {
 		return db.Account{}, db.Session{}, err
 	}
-	if now := s.Now().Unix(); now-sess.LastUsedAt > 60 {
-		_ = s.Store.TouchSession(ctx, db.TouchSessionParams{LastUsedAt: now, ID: sess.ID})
+	name := cmp.Or(clientName(sess.Client, userAgent), sess.ClientName)
+	if now := s.Now().Unix(); now-sess.LastUsedAt > 60 || name != sess.ClientName {
+		_ = s.Store.TouchSession(ctx, db.TouchSessionParams{LastUsedAt: now, ClientName: name, ID: sess.ID})
 	}
 	return acc, sess, nil
 }
 
-func (s *Service) createSession(ctx context.Context, q *db.Queries, accountID int64, browser bool) (string, error) {
-	client, prefix := "cli", SessionPrefix
+func (s *Service) createSession(ctx context.Context, q *db.Queries, accountID int64, browser bool, userAgent string) (string, error) {
+	client, prefix := ClientCLI, SessionPrefix
 	if browser {
-		client, prefix = "browser", "fpw_"
+		client, prefix = ClientBrowser, "fpw_"
 	}
 	tok := secretbox.NewToken(prefix)
 	now := s.Now()
 	_, err := q.CreateSession(ctx, db.CreateSessionParams{
-		Client: client, TokenHash: secretbox.Hash(tok), AccountID: accountID,
+		Client: client, ClientName: clientName(client, userAgent), TokenHash: secretbox.Hash(tok), AccountID: accountID,
 		CreatedAt: now.Unix(), ExpiresAt: now.Add(s.Cfg.Sessions.TTL.D()).Unix(), LastUsedAt: now.Unix(),
 	})
 	return tok, err

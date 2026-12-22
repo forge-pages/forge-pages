@@ -1299,6 +1299,7 @@ export interface components {
     Session: {
       id: string;
       current: boolean;
+      /** @description What the session was last used with, for example "Chrome 143 on desktop" or "forge-pages CLI v0.6.0". Taken from the User-Agent header. */
       client: string;
       /** Format: date-time */
       created_at: string;

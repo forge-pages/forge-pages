@@ -937,9 +937,13 @@ func TestPageNavigation(t *testing.T) {
 
 func TestSessionControlsAndRegistration(t *testing.T) {
 	h := newHarness(t, "admin")
-	h.c.responses["GET /api/v1/me/sessions"] = []map[string]any{{"id": "current", "client": "cli", "current": true}}
+	h.c.responses["GET /api/v1/me/sessions"] = []map[string]any{{"id": "current", "client": "forge-pages CLI v0.6.0", "current": true}, {"id": "other", "client": "Chrome 143 on desktop"}}
 	h.c.responses["DELETE /api/v1/me/sessions?except_current=true"] = nil
-	h.press("7", "D")
+	h.press("7")
+	h.wantView("forge-pages CLI v0.6.0 (this session)")
+	h.press("j", "d")
+	h.wantView("Revoke Chrome 143 on desktop, signed in")
+	h.press("n", "D")
 	h.wantView("Revoke every session")
 	h.press("y")
 	if !h.c.called("DELETE /api/v1/me/sessions?except_current=true") {

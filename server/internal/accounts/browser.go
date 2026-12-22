@@ -45,7 +45,7 @@ func (s *Service) BeginManagement(ctx context.Context, host, invite, destination
 	return f.OAuthConfig(s.Cfg.OAuthCallbackURL(f.Host())).AuthCodeURL(state, oauth2.S256ChallengeOption(p.Verifier)), nil
 }
 
-func (s *Service) FinishManagement(ctx context.Context, host, state, binding, code string) (string, string, error) {
+func (s *Service) FinishManagement(ctx context.Context, host, state, binding, code, userAgent string) (string, string, error) {
 	row, err := s.Store.ConsumeManagementLogin(ctx, db.ConsumeManagementLoginParams{StateHash: secretbox.Hash(state), BindingHash: secretbox.Hash(binding), Forge: host, Now: s.Now().Unix()})
 	if store.IsNotFound(err) {
 		return "", "", expiredLogin()
@@ -65,7 +65,7 @@ func (s *Service) FinishManagement(ctx context.Context, host, state, binding, co
 		return "", "", apierr.BadGateway("forge_error", "code exchange failed")
 	}
 	req := db.LoginRequest{InviteHash: row.InviteHash}
-	session, err := s.completeLogin(ctx, req, f, tok, &row)
+	session, err := s.completeLogin(ctx, req, f, tok, &row, userAgent)
 	return session, row.ReturnTo, err
 }
 

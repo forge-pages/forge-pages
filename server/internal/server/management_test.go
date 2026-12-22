@@ -8,6 +8,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,7 @@ func TestManagementBrowser(t *testing.T) {
 		}
 		return nil
 	}}
+	agent := ""
 	call := func(method, path, body, origin, csrf, auth string, want int, out any) {
 		t.Helper()
 		req, err := http.NewRequest(method, e.url+"/api/v1/"+path, strings.NewReader(body))
@@ -43,6 +45,7 @@ func TestManagementBrowser(t *testing.T) {
 		if auth != "" {
 			req.Header.Set("Authorization", auth)
 		}
+		req.Header.Set("User-Agent", agent)
 		resp, err := c.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -143,6 +146,21 @@ func TestManagementBrowser(t *testing.T) {
 	call("GET", "me/sessions", "", "", "", "", 200, &sessions)
 	if sessions.Total != 2 || sessions.Items[0].Current == sessions.Items[1].Current {
 		t.Fatalf("sessions %+v", sessions)
+	}
+	// Sessions are named after the client that last used them. Unknown clients keep the last name.
+	for _, tc := range []struct{ agent, auth, want string }{
+		{"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", "", "Chrome 143 on desktop"},
+		{"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36", "", "Chrome 144 on desktop"},
+		{"curl/8.7.1", "", "Chrome 144 on desktop"},
+		{"curl/8.7.1", "Bearer " + cli, "forge-pages CLI"},
+		{"forge-pages/0.6.0", "Bearer " + cli, "forge-pages CLI v0.6.0"},
+	} {
+		agent = tc.agent
+		call("GET", "me/sessions", "", "", "", tc.auth, 200, &sessions)
+		i := slices.IndexFunc(sessions.Items, func(s wire.Session) bool { return s.Current })
+		if i < 0 || sessions.Items[i].Client != tc.want {
+			t.Errorf("%s: sessions %+v, want %q", tc.agent, sessions.Items, tc.want)
+		}
 	}
 	// A sign-out that fails keeps the session and its cookie, so it can be tried again.
 	if _, err := e.srv.Store.DB.Exec("CREATE TRIGGER keep_sessions BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'busy'); END"); err != nil {

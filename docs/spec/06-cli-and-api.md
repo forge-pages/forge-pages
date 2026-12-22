@@ -109,7 +109,7 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
   - Namespaces: `n` enable or join (prefilled with the forge host when there's one; asks which identity joins when you have several on that forge), `x` leave, `d` disable, `D` disable and delete its projects (lists the projects you can see, then asks you to type the namespace). The list shows member counts and `⚠ no members`; `enter` lists the members with `⚠ no longer owner` and `⚠ unverified` flags, where admins remove one with `D`.
   - Invites: `n` member invite, `A` admin invite, `d` revoke.
   - Users: `p` promote, `m` demote, `e` rename, `x` revoke all sessions, `D` remove (shows the removal impact, then asks you to type the account name). `enter` lists the removal impact. Each account shows its personal namespaces.
-  - Sessions: your sessions with client, current marker and times. `d` revokes the selected one, `D` all others.
+  - Sessions: your sessions with client name, current marker and times. `d` revokes the selected one, `D` all others.
   - Account: `n` link an identity (shows the device code or opens the browser, then waits; `esc` cancels), `d` unlink.
 - Changing access opens a menu of the modes, asks for a password if needed, then confirms. The confirmation names the old and new access, whether a private repository becomes public, and how many previews keep their own access.
 - Destructive actions ask for confirmation. Deleting a project, a namespace with its projects or an account requires typing its name. New tokens, generated passwords and invite commands are

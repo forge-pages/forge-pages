@@ -290,6 +290,7 @@ test('administrator creates and revokes an invite, signs out other clients and e
     await expect(other.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
     await page.goto(server.url + '/account/sessions');
     await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(2);
+    await expect(page.getByRole('cell', { name: /^Chrome \d+ on desktop/ })).toHaveCount(2);
     await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
     await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(1);
