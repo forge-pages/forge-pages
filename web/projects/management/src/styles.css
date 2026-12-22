@@ -1,25 +1,26 @@
 @import '../../../libs/theme/base.css';
-@custom-variant dark (&:where(.dark, .dark *));
 /* Tailwind scans the whole workspace; the viewer's own classes are not needed here. */
 @source not '../../viewer';
-/* Tokens: the brand primary (white on #b43613 is about 6:1), link, warning and AA-contrast destructive colors. */
+/* Only this app has a sidebar. */
 :root {
-  color-scheme: light;
-  --primary: #b43613;
-  --primary-foreground: #fff;
-  --link: #9f3215;
-  --warning: #855400;
-  --destructive: #a22d1d;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.141 0 0);
+  --sidebar-primary: oklch(0.21 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.967 0 0);
+  --sidebar-accent-foreground: oklch(0.21 0 0);
+  --sidebar-border: oklch(0.92 0 0);
+  --sidebar-ring: oklch(0.705 0 0);
 }
 :root.dark {
-  color-scheme: dark;
-  --link: #ffa589;
-  --warning: #f2c46d;
-  --destructive: #ffb6a8;
-}
-@theme inline {
-  --color-link: var(--link);
-  --color-warning: var(--warning);
+  --sidebar: oklch(0.21 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.985 0 0);
+  --sidebar-primary-foreground: oklch(0.21 0 0);
+  --sidebar-accent: oklch(0.274 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.48 0 0);
 }
 /* Font and the few element defaults Tailwind's preflight removes: inline links, code and long values. */
 @layer base {
@@ -44,13 +45,5 @@
   pre {
     font-family: var(--font-mono);
     font-size: 0.95em;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after {
-    transition: none !important;
-    animation: none !important;
   }
 }

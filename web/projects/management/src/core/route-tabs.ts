@@ -1,6 +1,7 @@
 import { afterRenderEffect, booleanAttribute, Component, computed, ElementRef, inject, input } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { listVariants } from '@spartan-ng/helm/tabs';
+import { listVariants, triggerClasses } from '@spartan-ng/helm/tabs';
+import { hlm } from '@spartan-ng/helm/utils';
 import { Select } from './select';
 
 // Route tabs: router links that open in a new tab, styled as the Spartan line tabs list and triggers.
@@ -50,8 +51,7 @@ export class RouteTabs {
   readonly current = computed(() => this.tabs().find((tab) => tab.active)?.url ?? '');
   private readonly router = inject(Router);
   readonly list = listVariants({ variant: 'line' }) + ' h-9 justify-start';
-  readonly trigger =
-    "gap-1.5 rounded-none border border-transparent px-2 py-0.5 text-xs font-medium [&_ng-icon:not([class*='text-'])]:text-[length:--spacing(4)] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring text-foreground/60 hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground relative inline-flex h-[calc(100%-1px)] flex-none items-center justify-center whitespace-nowrap transition-all focus-visible:ring-[3px] focus-visible:outline-1 data-active:text-foreground after:bg-foreground after:absolute after:inset-x-0 after:bottom-[-5px] after:h-0.5 after:opacity-0 after:transition-opacity data-active:after:opacity-100";
+  readonly trigger = hlm(triggerClasses, 'flex-none px-2');
   open(url: string) {
     if (url && url !== this.current()) void this.router.navigateByUrl(url);
   }

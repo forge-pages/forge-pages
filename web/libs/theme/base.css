@@ -5,8 +5,11 @@
 
 @import '@spartan-ng/brain/hlm-tailwind-preset.css';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* White on the light primary and #171717 on the dark one are at least 6:1; link, warning and destructive meet AA. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   /* forge-pages logo colors; the dark face is lifted in dark mode so it stays visible. */
   --brand-accent: #fc5e37;
@@ -23,29 +26,25 @@
   --card-foreground: oklch(0.141 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.141 0 0);
-  --primary: #262626;
-  --primary-foreground: oklch(0.985 0 0);
+  --primary: #b43613;
+  --primary-foreground: #fff;
+  --link: #9f3215;
+  --warning: #855400;
   --secondary: oklch(0.967 0 0);
   --secondary-foreground: oklch(0.21 0 0);
   --muted: oklch(0.967 0 0);
   --muted-foreground: oklch(0.48 0 0);
   --accent: oklch(0.967 0 0);
   --accent-foreground: oklch(0.21 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: #a22d1d;
   --border: oklch(0.92 0 0);
   --input: oklch(0.92 0 0);
   --ring: #b43613;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.141 0 0);
-  --sidebar-primary: oklch(0.21 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.967 0 0);
-  --sidebar-accent-foreground: oklch(0.21 0 0);
-  --sidebar-border: oklch(0.92 0 0);
-  --sidebar-ring: oklch(0.705 0 0);
 }
 
 :root.dark {
+  color-scheme: dark;
+
   --background: oklch(0.141 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.21 0 0);
@@ -54,25 +53,24 @@
   --popover-foreground: oklch(0.985 0 0);
   --primary: #ff906c;
   --primary-foreground: #171717;
+  --link: #ffa589;
+  --warning: #f2c46d;
   --secondary: oklch(0.274 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.274 0 0);
   --muted-foreground: oklch(0.705 0 0);
   --accent: oklch(0.274 0 0);
   --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
+  --destructive: #ffb6a8;
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: #ff906c;
   --brand-face: oklch(0.62 0.17 285);
-  --sidebar: oklch(0.21 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.985 0 0);
-  --sidebar-primary-foreground: oklch(0.21 0 0);
-  --sidebar-accent: oklch(0.274 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.48 0 0);
+}
+
+@theme inline {
+  --color-link: var(--link);
+  --color-warning: var(--warning);
 }
 
 @layer base {
@@ -81,5 +79,14 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+    animation: none !important;
   }
 }
