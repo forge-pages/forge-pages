@@ -245,6 +245,12 @@ type Capabilities struct {
 	Update       bool `json:"update"`
 }
 
+// DefaultAccess The server's default modes, which projects follow with `inherit`.
+type DefaultAccess struct {
+	Previews   string `json:"previews"`
+	Production string `json:"production"`
+}
+
 // DeployEvent defines model for DeployEvent.
 type DeployEvent struct {
 	Error    *Error          `json:"error,omitempty"`
@@ -710,11 +716,14 @@ type RollbackResult struct {
 type ServerInfo struct {
 	Audience   string `json:"audience"`
 	BaseDomain string `json:"base_domain"`
-	ManagedTLS bool   `json:"managed_tls"`
-	PublicURL  string `json:"public_url"`
-	Unclaimed  bool   `json:"unclaimed"`
-	Version    string `json:"version"`
-	WebEnabled bool   `json:"web_enabled"`
+
+	// DefaultAccess The server's default modes, which projects follow with `inherit`.
+	DefaultAccess DefaultAccess `json:"default_access"`
+	ManagedTLS    bool          `json:"managed_tls"`
+	PublicURL     string        `json:"public_url"`
+	Unclaimed     bool          `json:"unclaimed"`
+	Version       string        `json:"version"`
+	WebEnabled    bool          `json:"web_enabled"`
 }
 
 // Session defines model for Session.
@@ -1014,14 +1023,16 @@ type DisableNamespaceParams struct {
 
 // ListProjectsParams defines parameters for ListProjects.
 type ListProjectsParams struct {
-	Page      *int                     `form:"page,omitempty" json:"page,omitempty"`
-	PageSize  *int                     `form:"page_size,omitempty" json:"page_size,omitempty"`
-	Q         *string                  `form:"q,omitempty" json:"q,omitempty"`
-	Sort      *ListProjectsParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
-	Order     *ListProjectsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
-	Forge     *string                  `form:"forge,omitempty" json:"forge,omitempty"`
-	Namespace *string                  `form:"namespace,omitempty" json:"namespace,omitempty"`
-	Access    *string                  `form:"access,omitempty" json:"access,omitempty"`
+	Page     *int                     `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int                     `form:"page_size,omitempty" json:"page_size,omitempty"`
+	Q        *string                  `form:"q,omitempty" json:"q,omitempty"`
+	Sort     *ListProjectsParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
+	Order    *ListProjectsParamsOrder `form:"order,omitempty" json:"order,omitempty"`
+	Forge    *string                  `form:"forge,omitempty" json:"forge,omitempty"`
+
+	// Namespace A namespace as <host>/<path>. Includes its nested GitLab groups.
+	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
+	Access    *string `form:"access,omitempty" json:"access,omitempty"`
 }
 
 // ListProjectsParamsSort defines parameters for ListProjects.
@@ -1137,14 +1148,16 @@ type CreateTokenParams struct {
 
 // ListRepositoriesParams defines parameters for ListRepositories.
 type ListRepositoriesParams struct {
-	Page      *int                         `form:"page,omitempty" json:"page,omitempty"`
-	PageSize  *int                         `form:"page_size,omitempty" json:"page_size,omitempty"`
-	Q         *string                      `form:"q,omitempty" json:"q,omitempty"`
-	Sort      *ListRepositoriesParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
-	Order     *ListRepositoriesParamsOrder `form:"order,omitempty" json:"order,omitempty"`
-	Forge     *string                      `form:"forge,omitempty" json:"forge,omitempty"`
-	Namespace *string                      `form:"namespace,omitempty" json:"namespace,omitempty"`
-	Eligible  *bool                        `form:"eligible,omitempty" json:"eligible,omitempty"`
+	Page     *int                         `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int                         `form:"page_size,omitempty" json:"page_size,omitempty"`
+	Q        *string                      `form:"q,omitempty" json:"q,omitempty"`
+	Sort     *ListRepositoriesParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
+	Order    *ListRepositoriesParamsOrder `form:"order,omitempty" json:"order,omitempty"`
+	Forge    *string                      `form:"forge,omitempty" json:"forge,omitempty"`
+
+	// Namespace A namespace as <host>/<path>. Includes its nested GitLab groups.
+	Namespace *string `form:"namespace,omitempty" json:"namespace,omitempty"`
+	Eligible  *bool   `form:"eligible,omitempty" json:"eligible,omitempty"`
 }
 
 // ListRepositoriesParamsSort defines parameters for ListRepositories.
@@ -1155,6 +1168,8 @@ type ListRepositoriesParamsOrder string
 
 // TlsInventoryParams defines parameters for TlsInventory.
 type TlsInventoryParams struct {
+	// Hostname Only the certificate with exactly this name.
+	Hostname *string `form:"hostname,omitempty" json:"hostname,omitempty"`
 	Page     *int    `form:"page,omitempty" json:"page,omitempty"`
 	PageSize *int    `form:"page_size,omitempty" json:"page_size,omitempty"`
 	Q        *string `form:"q,omitempty" json:"q,omitempty"`
@@ -5465,6 +5480,22 @@ func NewTlsInventoryRequest(server string, params *TlsInventoryParams) (*http.Re
 
 	if params != nil {
 		queryValues := queryURL.Query()
+
+		if params.Hostname != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "hostname", runtime.ParamLocationQuery, *params.Hostname); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
 
 		if params.Page != nil {
 
@@ -13277,6 +13308,14 @@ func (siw *ServerInterfaceWrapper) TlsInventory(w http.ResponseWriter, r *http.R
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params TlsInventoryParams
+
+	// ------------- Optional query parameter "hostname" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "hostname", r.URL.Query(), &params.Hostname)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hostname", Err: err})
+		return
+	}
 
 	// ------------- Optional query parameter "page" -------------
 

@@ -30,6 +30,7 @@ const scopes = ['production:read', 'production:deploy', 'preview:read', 'preview
       "
       [pending]="s.pending()"
       (closed)="closed.emit()"
+      (submitted)="create()"
     >
       <div hlmFieldGroup class="grid gap-4 sm:grid-cols-2">
         <div hlmField class="sm:col-span-2">
@@ -82,10 +83,18 @@ const scopes = ['production:read', 'production:deploy', 'preview:read', 'preview
               }
             </div>
           }
-          <p hlmFieldDescription>Preview deploy also allows deleting previews.</p>
+          @if (!allowed().length) {
+            <hlm-field-error forceShow>Choose at least one scope.</hlm-field-error>
+          }
+          <p hlmFieldDescription>
+            Preview deploy also allows deleting previews.
+            @if (model().preview) {
+              A token for one PR can't reach production.
+            }
+          </p>
         </fieldset>
       </div>
-      <button actions hlmBtn [disabled]="fields().invalid()" (click)="create()">Create token</button>
+      <button actions hlmBtn type="submit" [disabled]="fields().invalid()">Create token</button>
     </fp-dialog>
   `,
 })
@@ -240,6 +249,7 @@ export class Tokens {
       await this.s.confirm(
         'Revoke token #' + t.id + ' of ' + this.project() + '?',
         'Pipelines using this token will stop working.',
+        { danger: true },
       )
     )
       void this.s.write(

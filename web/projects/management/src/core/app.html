@@ -232,12 +232,26 @@
       @if (c.name) {
         <div class="grid gap-2">
           <label hlmLabel for="confirm-name">Type {{ c.name }} to confirm</label>
-          <input hlmInput id="confirm-name" autocomplete="off" (input)="typed.set($event.target.value)" />
+          <input
+            hlmInput
+            id="confirm-name"
+            autocomplete="off"
+            spellcheck="false"
+            (input)="typed.set($event.target.value)"
+            (keydown.enter)="typed() === c.name && s.answer(true)"
+          />
         </div>
       }
       <hlm-alert-dialog-footer>
         <button hlmAlertDialogCancel (click)="s.answer(false)">Cancel</button>
-        <button hlmAlertDialogAction [disabled]="typed() !== c.name" (click)="s.answer(true)">Confirm</button>
+        <button
+          hlmAlertDialogAction
+          [variant]="c.danger ? 'destructive' : 'default'"
+          [disabled]="typed() !== c.name"
+          (click)="s.answer(true)"
+        >
+          Confirm
+        </button>
       </hlm-alert-dialog-footer>
     }
   </hlm-alert-dialog-content>

@@ -380,6 +380,7 @@ paths:
           schema:
             type: string
         - name: namespace
+          description: A namespace as <host>/<path>. Includes its nested GitLab groups.
           in: query
           required: false
           schema:
@@ -1257,6 +1258,12 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
       parameters:
+        - name: hostname
+          in: query
+          required: false
+          description: Only the certificate with exactly this name.
+          schema:
+            type: string
         - name: page
           in: query
           required: false
@@ -1890,6 +1897,7 @@ paths:
           schema:
             type: string
         - name: namespace
+          description: A namespace as <host>/<path>. Includes its nested GitLab groups.
           in: query
           required: false
           schema:
@@ -2608,6 +2616,8 @@ components:
         managed_tls:
           type: boolean
           x-go-name: ManagedTLS
+        default_access:
+          "$ref": "#/components/schemas/DefaultAccess"
       required:
         - audience
         - base_domain
@@ -2616,6 +2626,18 @@ components:
         - version
         - web_enabled
         - managed_tls
+        - default_access
+    DefaultAccess:
+      type: object
+      description: The server's default modes, which projects follow with `inherit`.
+      properties:
+        production:
+          type: string
+        previews:
+          type: string
+      required:
+        - production
+        - previews
     Forge:
       type: object
       properties:

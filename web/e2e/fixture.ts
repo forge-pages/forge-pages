@@ -48,7 +48,7 @@ export const test = base.extend<{ mode: string; server: Server }>({
       page.on('console', (message) => {
         if (
           ['warning', 'error'].includes(message.type()) &&
-          !/^Failed to load resource: the server responded with a status of 4\d\d/.test(message.text())
+          !/^Failed to load resource: the server responded with a status of (4\d\d|503)/.test(message.text())
         )
           issues.push(message.text().split('?')[0]);
       });

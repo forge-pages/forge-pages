@@ -70,7 +70,7 @@
     </fp-empty>
   }
 </fp-list>
-<section hlmCard #details class="scroll-mt-4">
+<form hlmCard #details class="scroll-mt-4" novalidate (submit)="$event.preventDefault(); register()">
   <div hlmCardHeader>
     <h2 hlmCardTitle>Project details</h2>
   </div>
@@ -123,16 +123,16 @@
         />
         <fp-error [field]="fields.branch" [id]="ids.branch" />
       </div>
-      <fp-access #prod label="Production" />
-      <fp-access #preview label="Preview" />
+      <fp-access #prod label="Production" [parentMode]="s.info.data()?.default_access?.production" />
+      <fp-access #preview label="Preview" [parentMode]="s.info.data()?.default_access?.previews" />
     </div>
   </div>
   <div hlmCardFooter class="justify-end gap-2">
-    <button hlmBtn [disabled]="fields().invalid() || !!prod.error() || !!preview.error()" (click)="register()">
+    <button hlmBtn type="submit" [disabled]="fields().invalid() || !!prod.error() || !!preview.error()">
       <ng-icon name="lucidePlus" aria-hidden="true" />Register project
     </button>
   </div>
-</section>
+</form>
 @if (enabling(); as r) {
   <fp-namespace-form verb="Enable" [namespace]="r.namespace" (saved)="select(r)" (closed)="enabling.set(undefined)" />
 }

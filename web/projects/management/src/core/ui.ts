@@ -1,4 +1,4 @@
-import { afterRenderEffect, Component, Directive, ElementRef, inject, input, output } from '@angular/core';
+import { Component, Directive, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
@@ -24,8 +24,8 @@ import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { listVariants } from '@spartan-ng/helm/tabs';
 
 // Components here take a `title` input; '[attr.title]': 'null' keeps it from also becoming a tooltip.
 
@@ -181,48 +181,11 @@ export class Loading {
   readonly label = input('Loading…');
 }
 
-// Route tabs: router links that open in a new tab, styled as the Spartan line tabs list and triggers.
-export type RouteTab = { label: string; url: string; active: boolean };
-@Component({
-  selector: 'fp-route-tabs',
-  imports: [RouterLink],
-  host: { class: 'group/tabs -mt-2 block overflow-x-auto border-b', 'data-orientation': 'horizontal' },
-  template: `
-    <nav data-variant="line" [attr.aria-label]="label()" [class]="list">
-      @for (tab of tabs(); track tab.url) {
-        <a
-          [class]="trigger"
-          [routerLink]="tab.url"
-          [attr.data-active]="tab.active ? '' : null"
-          [attr.aria-current]="tab.active ? 'page' : null"
-          >{{ tab.label }}</a
-        >
-      }
-    </nav>
-  `,
-})
-export class RouteTabs {
-  readonly label = input.required<string>();
-  readonly tabs = input.required<RouteTab[]>();
-  readonly list = listVariants({ variant: 'line' }) + ' h-9 justify-start';
-  readonly trigger =
-    "gap-1.5 rounded-none border border-transparent px-2 py-0.5 text-xs font-medium [&_ng-icon:not([class*='text-'])]:text-[length:--spacing(4)] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring text-foreground/60 hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground relative inline-flex h-[calc(100%-1px)] flex-none items-center justify-center whitespace-nowrap transition-all focus-visible:ring-[3px] focus-visible:outline-1 data-active:text-foreground after:bg-foreground after:absolute after:inset-x-0 after:bottom-[-5px] after:h-0.5 after:opacity-0 after:transition-opacity data-active:after:opacity-100";
-  constructor() {
-    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    // On narrow screens the current tab may start outside the visible part.
-    afterRenderEffect(() => {
-      this.tabs();
-      const active = host.querySelector<HTMLElement>('[aria-current=page]');
-      if (active) host.scrollLeft = active.offsetLeft - (host.clientWidth - active.offsetWidth) / 2;
-    });
-  }
-}
-
 // A dialog with a form, open for as long as it is rendered: create it when it opens, so it starts fresh, and
-// remove it on `closed`. Buttons go in the `actions` slot next to Cancel.
+// remove it on `closed`. Its submit button goes in the `actions` slot next to Cancel; Enter in a field submits too.
 @Component({
   selector: 'fp-dialog',
-  imports: [HlmDialogImports, HlmButton],
+  imports: [HlmDialogImports, HlmFieldImports, HlmButton],
   host: { '[attr.title]': 'null' },
   template: `
     <hlm-dialog state="open" (stateChanged)="$event === 'closed' && closed.emit()">
@@ -231,13 +194,15 @@ export class RouteTabs {
           <h2 hlmDialogTitle>{{ title() }}</h2>
           <p hlmDialogDescription>{{ description() }}</p>
         </hlm-dialog-header>
-        <fieldset class="grid min-w-0 gap-4" [disabled]="pending()">
-          <ng-content />
-          <hlm-dialog-footer>
-            <button hlmBtn variant="outline" hlmDialogClose>Cancel</button>
-            <ng-content select="[actions]" />
-          </hlm-dialog-footer>
-        </fieldset>
+        <form novalidate (submit)="$event.preventDefault(); submitted.emit()">
+          <fieldset hlmFieldSet class="min-w-0 gap-4" [disabled]="pending()">
+            <ng-content />
+            <hlm-dialog-footer>
+              <button hlmBtn type="button" variant="outline" hlmDialogClose>Cancel</button>
+              <ng-content select="[actions]" />
+            </hlm-dialog-footer>
+          </fieldset>
+        </form>
       </hlm-dialog-content>
     </hlm-dialog>
   `,
@@ -247,6 +212,7 @@ export class FormDialog {
   readonly description = input.required<string>();
   readonly pending = input(false);
   readonly closed = output();
+  readonly submitted = output();
 }
 
 // Avatar fallback: the first letters of up to two words of a name.

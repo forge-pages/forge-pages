@@ -161,12 +161,12 @@ export class TLS {
     () => ['tls', this.host, this.list.query()],
     () =>
       this.s.api.get('/api/v1/tls', {
-        params: { query: { ...this.list.query(), q: this.host ?? this.list.query().q } },
+        params: { query: this.host ? { hostname: this.host } : this.list.query() },
       }),
     () => !!this.s.info.data()?.managed_tls,
     (v) => v.items.some((t) => t.state === 'pending' || !!t.next_attempt),
   );
-  readonly rows = computed(() => this.tls.data()?.items.filter((t) => !this.host || this.host === t.hostname));
+  readonly rows = computed(() => this.tls.data()?.items);
   retry(hostname: string) {
     void this.s.write(
       this.s.api.post('/api/v1/tls/retry', { body: { hostname } }),

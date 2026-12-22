@@ -20,37 +20,40 @@ import { Wire } from '@shared/api/client';
 import { applyServerErrors, Fields, fieldId } from '../core/forms';
 import { listing, ListImports, Pager, type Paging } from '../core/list';
 import { State, message } from '../core/state';
-import { Alert, PageHeader, Status, initials } from '../core/ui';
+import { Alert, FormDialog, PageHeader, Status, initials } from '../core/ui';
 
-// Renaming one account inline in its table row; the button follows the field as it is typed.
 @Component({
   selector: 'fp-rename',
-  imports: [HlmButton, HlmInput, HlmFieldImports, FormField, Fields],
-  host: { class: 'grid min-w-56 gap-2' },
+  imports: [FormDialog, HlmButton, HlmInput, HlmFieldImports, FormField, Fields],
   template: `
-    <div hlmField>
-      <label hlmFieldLabel [for]="id + '-input'">Account name</label>
-      <input
-        hlmInput
-        autocomplete="off"
-        spellcheck="false"
-        [id]="id + '-input'"
-        [formField]="fields.name"
-        [fpInvalid]="fields.name"
-        [fpInvalidId]="id"
-      />
-      <fp-error [field]="fields.name" [id]="id" />
-    </div>
-    <div class="flex gap-2">
-      <button hlmBtn size="sm" [disabled]="fields().invalid()" (click)="rename()">Save name</button>
-      <button hlmBtn variant="ghost" size="sm" (click)="done.emit()">Cancel</button>
-    </div>
+    <fp-dialog
+      [title]="'Rename ' + account().name + ' #' + account().id"
+      description="The name other people on this server see. Forge identities keep their own."
+      [pending]="s.pending()"
+      (closed)="closed.emit()"
+      (submitted)="rename()"
+    >
+      <div hlmField>
+        <label hlmFieldLabel [for]="id + '-input'">Account name</label>
+        <input
+          hlmInput
+          autocomplete="off"
+          spellcheck="false"
+          [id]="id + '-input'"
+          [formField]="fields.name"
+          [fpInvalid]="fields.name"
+          [fpInvalidId]="id"
+        />
+        <fp-error [field]="fields.name" [id]="id" />
+      </div>
+      <button actions hlmBtn type="submit" [disabled]="fields().invalid()">Save name</button>
+    </fp-dialog>
   `,
 })
 class Rename {
   readonly s = inject(State);
   readonly account = input.required<Wire['User']>();
-  readonly done = output();
+  readonly closed = output();
   readonly model = linkedSignal(() => ({ name: this.account().name }));
   readonly fields = form(this.model, (p) =>
     validate(p.name, ({ value }) => (value().trim() ? undefined : { kind: 'required', message: 'Enter a name.' })),
@@ -62,9 +65,10 @@ class Rename {
         params: { path: { id: this.account().id } },
         body: { name: this.model().name.trim() },
       }),
-      () => {
-        this.done.emit();
+      (v) => {
+        this.closed.emit();
         void this.s.init();
+        return 'Renamed to ' + v.name + '.';
       },
       (e) => applyServerErrors(e, { invalid_name: this.fields.name }),
     );
@@ -124,19 +128,15 @@ class Rename {
             @for (a of accounts.data()?.items; track a.id) {
               <tr hlmTr>
                 <td hlmTd class="ps-3 align-top">
-                  @if (editing() === a.id) {
-                    <fp-rename [account]="a" (done)="editing.set(0)" />
-                  } @else {
-                    <div class="flex items-center gap-2.5">
-                      <span hlmAvatar class="size-7" aria-hidden="true"
-                        ><span hlmAvatarFallback class="text-[10px]">{{ initials(a.name) }}</span></span
-                      >
-                      <div class="grid">
-                        <span class="font-medium">{{ a.name }}</span>
-                        <span class="text-muted-foreground">#{{ a.id }}</span>
-                      </div>
+                  <div class="flex items-center gap-2.5">
+                    <span hlmAvatar class="size-7" aria-hidden="true"
+                      ><span hlmAvatarFallback class="text-[10px]">{{ initials(a.name) }}</span></span
+                    >
+                    <div class="grid">
+                      <span class="font-medium">{{ a.name }}</span>
+                      <span class="text-muted-foreground">#{{ a.id }}</span>
                     </div>
-                  }
+                  </div>
                 </td>
                 <td hlmTd><fp-status [value]="a.role" /></td>
                 <td hlmTd>
@@ -165,7 +165,7 @@ class Rename {
                   </button>
                   <ng-template #more>
                     <div hlmDropdownMenu class="min-w-48">
-                      <button hlmDropdownMenuItem (triggered)="editing.set(a.id)">
+                      <button hlmDropdownMenuItem (triggered)="editing.set(a)">
                         <ng-icon name="lucidePencil" aria-hidden="true" />Rename
                       </button>
                       @if (!last(a)) {
@@ -237,12 +237,15 @@ class Rename {
         </table>
       </div>
     </fp-list>
+    @if (editing(); as account) {
+      <fp-rename [account]="account" (closed)="editing.set(undefined)" />
+    }
   `,
 })
 export class Accounts {
   readonly s = inject(State);
   readonly initials = initials;
-  readonly editing = signal(0);
+  readonly editing = signal<Wire['User'] | undefined>(undefined);
   readonly list = listing(['name', 'created_at']);
   readonly accounts = this.s.query(
     () => ['users', this.list.query()],
@@ -266,7 +269,9 @@ export class Accounts {
     const role = a.role === 'admin' ? 'member' : 'admin';
     if (
       await this.s.confirm(
-        role === 'admin' ? 'Promote ' + a.name + ' to admin?' : 'Demote ' + a.name + ' to member?',
+        role === 'admin'
+          ? 'Promote ' + a.name + ' #' + a.id + ' to admin?'
+          : 'Demote ' + a.name + ' #' + a.id + ' to member?',
         role === 'admin'
           ? 'Admins manage every account, invite and project on this server.'
           : 'They keep access only to projects their identities can reach.',
@@ -292,7 +297,7 @@ export class Accounts {
       await this.s.confirm(
         'Remove ' + a.name + ' #' + a.id + '?',
         'This permanently removes the account and revokes its tokens.',
-        a.name,
+        { name: a.name },
       )
     )
       void this.s.write(this.s.api.delete('/api/v1/users/{id}', { params: { path: { id: a.id } } }), () => {

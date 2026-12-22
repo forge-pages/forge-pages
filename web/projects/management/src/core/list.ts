@@ -28,7 +28,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmPaginationImports, keepPaginationFocus } from '@spartan-ng/helm/pagination';
 import { Select } from './select';
-import { message } from './state';
+import { message, temporary } from './state';
 import { Alert, Empty, Loading } from './ui';
 
 export type Paging = { page: number; page_size?: number };
@@ -285,6 +285,11 @@ export class Pager {
   readonly max = Math.max;
   constructor() {
     keepPaginationFocus(this.pages);
+    // Without a URL to correct (List does that), a page that no longer exists moves to the last one.
+    effect(() => {
+      const d = this.data();
+      if (this.local() && d && d.page > this.last()) this.pick.emit({ page: this.last(), page_size: d.page_size });
+    });
   }
   // The narrowest screens only have room for the pages next to the current one.
   near(page: number, current: number) {
@@ -326,7 +331,8 @@ export class Pager {
     </div>
     @if (error()) {
       <fp-alert tone="error">{{ message(error()) }}</fp-alert>
-    } @else if (page(); as data) {
+    }
+    @if (shown(); as data) {
       @if (!data.total && list().filtered()) {
         <fp-empty icon="lucideSearchX" title="No matches"
           >Nothing matches this search and these filters.
@@ -338,7 +344,7 @@ export class Pager {
       @if (data.total) {
         <fp-pager [data]="data" [compact]="compact()" (pick)="list().paginate($event)" />
       }
-    } @else {
+    } @else if (!error()) {
       <fp-loading />
     }
   `,
@@ -355,6 +361,8 @@ export class List {
     return !this.compact() || this.list().filtered() || (!!page && long(page));
   });
   readonly message = message;
+  // Rows loaded before the server became unreachable stay; after a refusal they go.
+  readonly shown = computed(() => (!this.error() || temporary(this.error()) ? this.page() : undefined));
   private timer?: ReturnType<typeof setTimeout>;
   // Search follows typing after a short pause; Enter searches at once.
   type(value: string) {

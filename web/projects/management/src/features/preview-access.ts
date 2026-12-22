@@ -4,20 +4,21 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { applyServerErrors, Fields, fieldId } from '../core/forms';
-import { State } from '../core/state';
-import { FormDialog } from '../core/ui';
+import { State, message } from '../core/state';
+import { Alert, FormDialog } from '../core/ui';
 import { Access, consequences, passwordFields, sessionsNote } from './access';
 
 // Changes who can read one preview, picked from the list or by its number before it is deployed.
 @Component({
   selector: 'fp-preview-access',
-  imports: [Access, Fields, FormDialog, FormField, HlmButton, HlmFieldImports, HlmInput],
+  imports: [Access, Alert, Fields, FormDialog, FormField, HlmButton, HlmFieldImports, HlmInput],
   template: `
     <fp-dialog
       [title]="preview() ? 'Access of PR ' + preview() : 'Set access for a PR'"
       description="Protects one preview differently from the others. It ends when the preview is deleted or expires."
       [pending]="s.pending()"
       (closed)="closed.emit()"
+      (submitted)="save()"
     >
       @if (!preview()) {
         <div hlmField>
@@ -35,6 +36,9 @@ import { Access, consequences, passwordFields, sessionsNote } from './access';
           <p hlmFieldDescription>It doesn't need to be deployed yet.</p>
         </div>
       }
+      @if (override.error() || project.error(); as error) {
+        <fp-alert tone="error">{{ message(error) }}</fp-alert>
+      }
       <fp-access
         label="Preview"
         parent="preview default"
@@ -44,8 +48,15 @@ import { Access, consequences, passwordFields, sessionsNote } from './access';
       <button
         actions
         hlmBtn
-        [disabled]="!number() || fields().invalid() || !!access().error() || !access().value()"
-        (click)="save()"
+        type="submit"
+        [disabled]="
+          !number() ||
+          fields().invalid() ||
+          !!access().error() ||
+          !access().value() ||
+          !override.isSuccess() ||
+          !project.isSuccess()
+        "
       >
         Update access
       </button>
@@ -62,6 +73,7 @@ export class PreviewAccess {
   readonly fields = form(this.model, (p) =>
     pattern(p.number, /^[1-9]\d{0,9}$/, { message: 'Enter a pull or merge request number.' }),
   );
+  readonly message = message;
   readonly id = fieldId('pr');
   readonly number = computed(() => this.preview() ?? (Number(this.model().number) || 0));
   readonly path = computed(() => ({ p: this.name(), n: this.number() }));

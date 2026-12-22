@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
@@ -50,6 +51,9 @@ func (a *API) tlsInventory(r *request) (any, error) {
 	out := apitypes.TLSInventory{}
 	if a.TLS != nil {
 		out = a.TLS.Inventory()
+	}
+	if name := r.URL.Query().Get("hostname"); name != "" {
+		out.Certificates = slices.DeleteFunc(slices.Clone(out.Certificates), func(c apitypes.TLSStatus) bool { return c.Hostname != name })
 	}
 	if out.Certificates == nil {
 		out.Certificates = []apitypes.TLSStatus{}

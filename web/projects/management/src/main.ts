@@ -60,7 +60,6 @@ bootstrapApplication(App, {
         new QueryClient({
           defaultOptions: {
             queries: { retry: false, staleTime: 0, refetchOnWindowFocus: true },
-            mutations: { retry: false, gcTime: 0 },
           },
         }),
     ),

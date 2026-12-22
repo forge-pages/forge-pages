@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/forge-pages/forge-pages/libs/wire"
 
@@ -19,6 +20,11 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/tokenscope"
 )
+
+// inNamespace reports whether the namespace ns passes a filter: it is the one asked for or nested in it.
+func inNamespace(filter, ns string) bool {
+	return filter == "" || ns == filter || strings.HasPrefix(ns, filter+"/")
+}
 
 // projectExtras are the per-project facts a project view shows besides the project row.
 type projectExtras struct {
@@ -135,7 +141,7 @@ func (a *API) listProjects(r *request) (any, error) {
 		readable++
 		// Only what the filters, search and sort keys need (see pageFields).
 		v := apitypes.Project{Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: store.Time(p.CreatedAt), UpdatedAt: store.Time(p.UpdatedAt)}
-		if q.Get("forge") != "" && q.Get("forge") != v.Forge || q.Get("namespace") != "" && q.Get("namespace") != v.Namespace {
+		if q.Get("forge") != "" && q.Get("forge") != v.Forge || !inNamespace(q.Get("namespace"), v.Namespace) {
 			continue
 		}
 		if mode := q.Get("access"); mode != "" {

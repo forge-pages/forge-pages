@@ -200,6 +200,22 @@ func TestVarietyFixture(t *testing.T) {
 	if want := 3 + varietyDemoProjects + 2; ps.Total != want {
 		t.Fatalf("alice sees %d projects, want %d", ps.Total, want)
 	}
+	// A namespace filter includes nested groups; one certificate is found by its exact name.
+	for ns, want := range map[string]int{"gitlab.example/acme": 2, "gitlab.example/acme/web%20team/ops": 1, "gitlab.example/ac": 0} {
+		var nested page[apitypes.Project]
+		e.must(e.call(http.MethodGet, "/api/v1/projects?namespace="+ns, alice, nil, &nested))
+		if nested.Total != want {
+			t.Errorf("%d projects in %s, want %d", nested.Total, ns, want)
+		}
+	}
+	var cert page[apitypes.TLSStatus]
+	e.must(e.call(http.MethodGet, apitypes.TLSPath+"?hostname=docs.example.org", alice, nil, &cert))
+	if cert.Total != 1 || cert.Items[0].Hostname != "docs.example.org" {
+		t.Fatalf("certificate %+v", cert)
+	}
+	if info.DefaultAccess != (apitypes.DefaultAccess{Production: apitypes.AccessPublic, Previews: apitypes.AccessPublic}) {
+		t.Fatalf("default access %+v", info.DefaultAccess)
+	}
 	forges := map[string]bool{}
 	for _, p := range ps.Items {
 		forges[p.Forge] = true

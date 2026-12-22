@@ -46,10 +46,23 @@ function sameList(a: readonly unknown[], b: readonly unknown[]) {
   const params = (key: readonly unknown[]) => typeof key.at(-1) === 'object';
   return params(a) && params(b) && hashKey(a.slice(0, -1)) === hashKey(b.slice(0, -1));
 }
+// Why signing in or linking failed. The server only sends the code back (?error=), so nothing from the URL is shown.
+const loginErrors: Record<string, string> = {
+  invite_invalid: 'Invalid, expired or already used invite. Ask an admin for a new code.',
+  not_invited: 'This forge identity has no account here. Enter an invite code to create one.',
+  identity_linked: 'This forge identity is already linked to another account. Unlink it there first.',
+  login_disabled: 'This server has no login configured for that forge. Ask the operator.',
+  login_busy: 'Too many sign-ins at once. Try again in a moment.',
+};
+export function loginError(code: string) {
+  return loginErrors[code] ?? 'The forge login was cancelled, failed or expired. Try again.';
+}
+// The server is unreachable or failing: what was loaded before is still the best answer, unlike after a refusal.
+export function temporary(e: unknown) {
+  return e instanceof HttpErrorResponse && (e.status === 0 || e.status >= 500);
+}
 export function message(e: unknown) {
   const detail = e instanceof HttpErrorResponse ? e.error?.error : undefined;
-  if (detail?.code?.includes('invite'))
-    return 'Invalid, expired or already used invite. Ask an administrator for a new code.';
   return detail?.message
     ? [detail.message, detail.hint].filter(Boolean).join(' ')
     : 'Could not reach the server. Check your connection.';
@@ -73,7 +86,7 @@ export class State {
   readonly invite = signal(readInvite());
   readonly secrets = signal<[string, string][]>([]);
   readonly confirmation = signal<
-    { title: string; detail: string; name: string; resolve: (ok: boolean) => void } | undefined
+    { title: string; detail: string; name: string; danger: boolean; resolve: (ok: boolean) => void } | undefined
   >(undefined);
   readonly info = injectQuery(() => ({
     queryKey: ['server'],
@@ -83,7 +96,7 @@ export class State {
     queryKey: ['forges'],
     queryFn: () => firstValueFrom(this.api.get('/api/v1/forges')),
   }));
-  readonly providers = computed(() => this.forges.data()?.filter((f) => f.login) ?? []);
+  readonly loginForges = computed(() => this.forges.data()?.filter((f) => f.login) ?? []);
   readonly command = computed(() => 'git pages login --server ' + (this.info.data()?.public_url ?? location.origin));
   readonly me = this.query(
     ['me'],
@@ -145,9 +158,12 @@ export class State {
       };
     });
   }
-  confirm(title: string, detail: string, name = '') {
+  // With `name`, the person has to type it. `danger` marks what can't be undone.
+  confirm(title: string, detail: string, options: { name?: string; danger?: boolean } = {}) {
+    const name = options.name ?? '';
+    const danger = options.danger ?? !!name;
     this.opener = document.activeElement;
-    return new Promise<boolean>((resolve) => this.confirmation.set({ title, detail, name, resolve }));
+    return new Promise<boolean>((resolve) => this.confirmation.set({ title, detail, name, danger, resolve }));
   }
   answer(ok: boolean) {
     if (!ok) this.opener = null;
@@ -185,8 +201,12 @@ export class State {
   }
   // Secret-bearing requests bypass the mutation cache entirely, including mutation variables.
   // `toFields` attaches a validation error to form fields (core/forms.ts) and reports whether it did.
-  // `success` may return what to say instead of "Saved."
-  async write<T>(request: Observable<T>, success?: (data: T) => string | void, toFields?: (e: unknown) => boolean) {
+  // `success` may return what to say instead of "Saved.", or false to say nothing.
+  async write<T>(
+    request: Observable<T>,
+    success?: (data: T) => string | false | void,
+    toFields?: (e: unknown) => boolean,
+  ) {
     if (this.pending()) return;
     const opener = this.opener ?? document.activeElement;
     const session = this.session();
@@ -196,7 +216,8 @@ export class State {
     try {
       const data = await firstValueFrom(request);
       if (this.session()?.csrf_token !== session?.csrf_token) return;
-      this.succeed(success?.(data) || 'Saved.');
+      const text = success?.(data) ?? 'Saved.';
+      if (text) this.succeed(text);
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 403) await this.init();
       if (toFields?.(e)) {
@@ -220,8 +241,14 @@ export class State {
     }
   }
   login(forge: string, link = false) {
+    // Come back to this page, without the reason an earlier attempt failed. After a failed sign-in, Login knows
+    // the page through `return_to`; the server checks it.
+    const query = new URLSearchParams(location.search);
+    query.delete('error');
     const route =
-      location.pathname === '/login' || location.pathname === '/' ? '/projects' : location.pathname + location.search;
+      location.pathname === '/login' || location.pathname === '/'
+        ? (query.get('return_to') ?? '/projects')
+        : location.pathname + (query.size ? '?' + query : '');
     const invite = link ? undefined : this.invite()?.trim() || undefined;
     return this.write(
       this.api.post('/api/v1/auth/browser', {
@@ -230,10 +257,14 @@ export class State {
       (result) => {
         this.invite.set(''); // kept until now, so a failed start doesn't lose the code
         location.assign(result.authorization_url);
+        return false;
       },
     );
   }
   logout() {
-    return this.write(this.api.post('/api/v1/auth/logout'), () => this.end(true));
+    return this.write(this.api.post('/api/v1/auth/logout'), () => {
+      this.end(true);
+      return false;
+    });
   }
 }

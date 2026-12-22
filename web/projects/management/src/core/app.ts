@@ -46,7 +46,7 @@ import { HlmToasterImports } from '@spartan-ng/helm/sonner';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { toast } from '@spartan-ng/brain/sonner';
 import { Logo } from '@shared/branding/logo';
-import { ENDED, State } from './state';
+import { ENDED, loginError, State } from './state';
 import { Alert, Empty, PageHeader, initials } from './ui';
 
 @Component({
@@ -70,7 +70,7 @@ import { Alert, Empty, PageHeader, initials } from './ui';
     </div>
   `,
 })
-export class Help {
+export class About {
   readonly s = inject(State);
 }
 
@@ -113,7 +113,7 @@ export function breadcrumbs(path: string) {
 
 @Component({
   selector: 'fp-help',
-  imports: [Help, HlmCardImports, HlmKbdImports, PageHeader],
+  imports: [About, HlmCardImports, HlmKbdImports, PageHeader],
   template: `
     <div class="grid gap-5">
       <fp-page-header title="Help"
@@ -168,7 +168,7 @@ export class HelpPage {
 }
 
 @Component({
-  imports: [Help, HlmCardImports, PageHeader],
+  imports: [About, HlmCardImports, PageHeader],
   template: `<div class="grid gap-5">
     <fp-page-header title="About" />
     <section hlmCard>
@@ -193,7 +193,7 @@ export class AboutPage {}
 export class NotFound {}
 
 @Component({
-  imports: [Logo, HlmButton, HlmInput, Help, HlmCardImports, HlmLabelImports, Alert],
+  imports: [Logo, HlmButton, HlmInput, About, HlmCardImports, HlmLabelImports, Alert],
   template: `
     <main class="bg-muted/40 flex min-h-svh items-start justify-center px-4 py-[8vh]">
       <section hlmCard class="w-full max-w-md border-t-[3px] border-t-(--brand-accent)">
@@ -205,14 +205,10 @@ export class NotFound {}
         </div>
         <div hlmCardContent class="grid gap-4">
           @if (s.info.data()?.unclaimed) {
-            <fp-alert>This instance is unclaimed. The first person to sign in becomes its administrator.</fp-alert>
+            <fp-alert>This instance is unclaimed. The first person to sign in becomes its admin.</fp-alert>
           }
           @if (error) {
-            <fp-alert tone="error">{{
-              error.includes('invite')
-                ? 'Invalid, expired or already used invite. Ask an administrator for a new code.'
-                : 'Sign-in failed or expired. Try again.'
-            }}</fp-alert>
+            <fp-alert tone="error">{{ loginError(error) }}</fp-alert>
           }
           @if (ended) {
             <fp-alert tone="info" role="status"
@@ -235,16 +231,16 @@ export class NotFound {}
               />
             </div>
           }
-          @for (f of s.providers(); track f.host) {
+          @for (f of s.loginForges(); track f.host) {
             <button class="w-full" hlmBtn size="lg" [disabled]="s.pending()" (click)="s.login(f.host)">
               Continue with {{ f.host }}
             </button>
           } @empty {
             @if (!s.forges.isPending()) {
-              <fp-alert>No login provider available. Ask the operator to configure forge OAuth.</fp-alert>
+              <fp-alert>No forge has login configured. Ask the operator to set up forge OAuth.</fp-alert>
             }
           }
-          @if (!inviting() && !s.info.data()?.unclaimed && s.providers().length) {
+          @if (!inviting() && !s.info.data()?.unclaimed && s.loginForges().length) {
             <button hlmBtn variant="link" size="sm" class="justify-self-center" (click)="invited.set(true)">
               I have an invite
             </button>
@@ -257,6 +253,7 @@ export class NotFound {}
 })
 export class Login {
   readonly s = inject(State);
+  readonly loginError = loginError;
   readonly error = new URLSearchParams(location.search).get('error');
   readonly ended = sessionStorage.getItem(ENDED) === '1';
   // Only new accounts need an invite: the field appears for an invite link, a rejected code or on request.
@@ -371,12 +368,12 @@ export class App {
   readonly fetching = injectIsFetching();
   readonly searching = signal(false);
   readonly projects = this.s.query(
-    () => ['switch', this.filter()],
+    () => ['switch', { q: this.filter() }],
     () => this.s.api.get('/api/v1/projects', { params: { query: { q: this.filter(), page_size: 8 } } }),
     () => this.searching(),
   );
   readonly namespaces = this.s.query(
-    () => ['switch-ns', this.filter()],
+    () => ['switch-ns', { q: this.filter() }],
     () => this.s.api.get('/api/v1/namespaces', { params: { query: { q: this.filter(), page_size: 8 } } }),
     () => this.searching(),
   );

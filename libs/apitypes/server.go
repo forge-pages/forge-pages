@@ -9,6 +9,9 @@ import (
 // server encodes today.
 type ServerInfo = wire.ServerInfo
 
+// DefaultAccess holds the server's default modes, which projects follow with AccessInherit.
+type DefaultAccess = wire.DefaultAccess
+
 // Forge is a forge configured on the server, as GET ForgesPath lists it.
 type Forge = wire.Forge
 

@@ -65,6 +65,17 @@ func TestManagementBrowser(t *testing.T) {
 	var start wire.BrowserStart
 	call("POST", "auth/browser", body, "https://other.pages.localhost", "", "", 403, nil)
 	call("POST", "auth/browser", strings.Replace(body, "/projects", "//example.org", 1), e.url, "", "", 400, nil)
+	// Denying the login at the forge keeps where it was going, so trying again leads there.
+	call("POST", "auth/browser", strings.Replace(body, "/projects", "/projects/docs?page=2", 1), e.url, "", "", 200, &start)
+	denied, _ := url.Parse(start.AuthorizationUrl)
+	back, err := c.Get(e.url + "/auth/fakeforge/callback?error=access_denied&state=" + url.QueryEscape(denied.Query().Get("state")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	back.Body.Close()
+	if got := back.Header.Get("Location"); got != "/login?error=login_failed&return_to=%2Fprojects%2Fdocs%3Fpage%3D2" {
+		t.Fatalf("denied login: %q", got)
+	}
 	call("POST", "auth/browser", body, e.url, "", "", 200, &start)
 	origin, _ := url.Parse(e.url)
 	binding := jar.Cookies(origin)

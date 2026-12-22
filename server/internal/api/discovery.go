@@ -199,7 +199,7 @@ func (a *API) listRepositories(r *request) (any, error) {
 	out := []wire.Repository{}
 	for k, repo := range repos {
 		v := wire.Repository{Forge: k.host, Repo: k.host + "/" + repo.Path, RepoId: k.id, Namespace: k.host + "/" + repo.NamespacePath}
-		if ns := q.Get("namespace"); ns != "" && ns != v.Namespace && ns != repo.NamespacePath {
+		if ns := q.Get("namespace"); !inNamespace(ns, v.Namespace) && !inNamespace(ns, repo.NamespacePath) {
 			continue
 		}
 		if !strings.Contains(store.Fold(v.Repo), store.Fold(q.Get("q"))) {

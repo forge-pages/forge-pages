@@ -54,15 +54,15 @@ func (s *Service) FinishManagement(ctx context.Context, host, state, binding, co
 		return "", "", err
 	}
 	if code == "" {
-		return "", "", apierr.Forbidden("login_failed", "login denied")
+		return "", row.ReturnTo, apierr.Forbidden("login_failed", "login denied")
 	}
 	f, err := s.loginForge(host)
 	if err != nil {
-		return "", "", err
+		return "", row.ReturnTo, err
 	}
 	tok, err := f.OAuthConfig(s.Cfg.OAuthCallbackURL(host)).Exchange(s.Creds.OAuthContext(ctx), code, oauth2.VerifierOption(row.Verifier))
 	if err != nil {
-		return "", "", apierr.BadGateway("forge_error", "code exchange failed")
+		return "", row.ReturnTo, apierr.BadGateway("forge_error", "code exchange failed")
 	}
 	req := db.LoginRequest{InviteHash: row.InviteHash}
 	session, err := s.completeLogin(ctx, req, f, tok, &row, userAgent)

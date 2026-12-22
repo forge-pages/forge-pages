@@ -1,5 +1,15 @@
-import { Component, computed, effect, inject, linkedSignal, signal, untracked, viewChild } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  LOCALE_ID,
+  linkedSignal,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { DatePipe, formatDate, NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormField, form } from '@angular/forms/signals';
@@ -23,12 +33,18 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { Wire } from '@shared/api/client';
 import { applyServerErrors, branchName, Fields, fieldId } from '../core/forms';
 import { listing, ListImports } from '../core/list';
-import { State, message } from '../core/state';
-import { Alert, Empty, Facts, Loading, PageHeader, RouteTabs, Status, short, size } from '../core/ui';
+import { State, message, temporary } from '../core/state';
+import { RouteTabs } from '../core/route-tabs';
+import { Alert, Empty, Facts, Loading, PageHeader, Status, short, size } from '../core/ui';
 import { Access, consequences, credentials, passwordFields, sessionsNote } from './access';
 import { deploySnippet } from './ci-snippets';
 import { PreviewAccess } from './preview-access';
 import { Tokens } from './tokens';
+
+// A certificate that is being requested, or failed and has another attempt scheduled.
+function waiting(tls: Wire['TLSStatus'] | undefined) {
+  return tls?.state === 'pending' || (tls?.state === 'failed' && !!tls.next_attempt);
+}
 
 // One project's pages: overview, deployments, previews, domains, tokens and settings (SimUI detail page).
 @Component({
@@ -43,6 +59,7 @@ import { Tokens } from './tokens';
     HlmInputGroupImports,
     HlmTooltipImports,
     DatePipe,
+    NgTemplateOutlet,
     ListImports,
     Access,
     PreviewAccess,
@@ -73,6 +90,7 @@ import { Tokens } from './tokens';
 })
 export class Project {
   readonly s = inject(State);
+  private readonly locale = inject(LOCALE_ID);
   readonly route = inject(ActivatedRoute);
   readonly params = toSignal(this.route.params, { initialValue: this.route.snapshot.params });
   readonly name = computed<string>(() => this.params()['project']);
@@ -85,13 +103,14 @@ export class Project {
     () => true,
     (p) =>
       !p.active_deployment ||
-      (this.section !== 'domains' && p.domains?.some((d) => !d.verified || d.tls?.state === 'pending') === true),
+      [p.production_tls, p.preview_tls].some(waiting) ||
+      (this.section !== 'domains' && !!p.domains?.some((d) => !d.verified || waiting(d.tls))),
   );
   readonly dns = this.s.query(
     () => ['domain', this.name()],
     () => this.s.api.get('/api/v1/projects/{p}/domain', { params: { path: this.path() } }),
     () => this.section === 'domains',
-    (v) => v.domains?.some((d) => !d.verified || d.tls?.state === 'pending'),
+    (v) => v.domains.some((d) => !d.verified || waiting(d.tls)),
   );
   readonly tabs = computed(() =>
     [
@@ -113,6 +132,7 @@ export class Project {
     () => ['deployments', this.name(), this.dl.query()],
     () => this.s.api.get('/api/v1/projects/{p}/deployments', { params: { path: this.path(), query: this.dl.query() } }),
     () => (this.section === 'deployments' && !this.id()) || this.section === 'overview',
+    () => !this.project.data()?.active_deployment, // until the first deployment, like the project itself
   );
   readonly detail = this.s.query(
     () => ['detail', this.name(), this.id()],
@@ -151,10 +171,8 @@ export class Project {
   // The preview whose access is being edited: a number, or 'any' to enter one.
   readonly protecting = signal<number | 'any' | undefined>(undefined);
   // Edits last until the project or its saved branch changes, not until the next refetch.
-  readonly settingsModel = linkedSignal({
-    source: () => this.project.data()?.production_branch ?? '',
-    computation: (branch) => ({ branch }),
-  });
+  private readonly savedBranch = computed(() => this.project.data()?.production_branch ?? '');
+  readonly settingsModel = linkedSignal(() => ({ branch: this.savedBranch() }));
   readonly settingsFields = form(this.settingsModel, (p) => branchName(p.branch));
   readonly ids = { branch: fieldId('branch') };
   readonly resetOnProject = effect(() => {
@@ -162,6 +180,7 @@ export class Project {
     untracked(() => this.protecting.set(undefined));
   });
   readonly message = message;
+  readonly temporary = temporary;
   readonly snippet = computed(() =>
     deploySnippet(
       this.s.forges.data()?.find((f) => f.host === this.project.data()?.forge)?.type,
@@ -173,16 +192,18 @@ export class Project {
   }
   // Compares what production serves with the chosen deployment.
   async rollback(d: Wire['Deployment']) {
-    const describe = (v: Wire['Deployment']) => '#' + v.id + (v.commit_sha ? ' ' + short(v.commit_sha) : '');
-    const current = this.active.data();
+    const describe = (v: Wire['Deployment']) =>
+      ['#' + v.id, short(v.commit_sha), formatDate(v.created_at, 'MMM d, y, HH:mm', this.locale), v.files + ' files']
+        .filter(Boolean)
+        .join(' · ');
+    const current = this.active.data(),
+      id = this.project.data()?.active_deployment;
     if (
       !(await this.s.confirm(
         'Roll back ' + this.name() + ' production?',
-        'Production serves ' +
-          (current ? describe(current) : '#' + this.project.data()?.active_deployment) +
-          ' and will serve ' +
-          describe(d) +
-          ' instead.',
+        (current ? 'Now: ' + describe(current) : id ? 'Now: #' + id : 'Production serves nothing now.') +
+          '\nThen: ' +
+          describe(d),
       ))
     )
       return;
@@ -199,7 +220,7 @@ export class Project {
       await this.s.confirm(
         'Delete project?',
         'All deployments, previews, credentials and domain bindings will be removed.',
-        this.name(),
+        { name: this.name() },
       )
     )
       this.s.write(this.s.api.delete('/api/v1/projects/{p}', { params: { path: this.path() } }), () => {
@@ -243,17 +264,28 @@ export class Project {
     if (
       await this.s.confirm(
         'Delete PR ' + n + ' preview of ' + this.name() + '?',
-        'The site and its access override will be removed.',
+        'The site, its own access setting and tokens restricted to it will be removed.',
+        { danger: true },
       )
     )
-      this.s.write(this.s.api.delete('/api/v1/projects/{p}/previews/{n}', { params: { path: { ...this.path(), n } } }));
+      this.s.write(
+        this.s.api.delete('/api/v1/projects/{p}/previews/{n}', { params: { path: { ...this.path(), n } } }),
+        () => 'Deleted the preview of PR ' + n + '.',
+      );
   }
   recheck(domain: string) {
     this.s.write(
       this.s.api.post('/api/v1/projects/{p}/domain/recheck', { params: { path: this.path() }, body: { domain } }),
+      (v) =>
+        v.domains.find((d) => d.domain === domain)?.verified
+          ? domain + ' is verified.'
+          : 'Checked ' + domain + '. Its DNS records are not complete yet.',
     );
   }
   retry(hostname: string) {
-    this.s.write(this.s.api.post('/api/v1/tls/retry', { body: { hostname } }));
+    this.s.write(
+      this.s.api.post('/api/v1/tls/retry', { body: { hostname } }),
+      () => 'Retrying the certificate for ' + hostname + '.',
+    );
   }
 }

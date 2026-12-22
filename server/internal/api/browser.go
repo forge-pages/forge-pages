@@ -82,6 +82,12 @@ func (a *API) browserSession(r *request) (any, error) {
 	return wire.BrowserSession{Account: accountViewOf(*r.principal.Account), CsrfToken: csrf(r.browserToken)}, nil
 }
 
+// localRoute reports whether dest is a dashboard page to return to after a login, never another site.
+func localRoute(dest string) bool {
+	u, err := url.ParseRequestURI(dest)
+	return err == nil && !u.IsAbs() && u.Host == "" && !strings.ContainsAny(dest, "#\\") && !strings.ContainsAny(u.Path, "\\%") && managementui.Route(u.Path)
+}
+
 func (a *API) startBrowserLogin(r *request) (any, error) {
 	if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != a.Cfg.PublicURL || r.Header.Get("Authorization") != "" {
 		return nil, apierr.Forbidden("invalid_origin", "same-origin browser required")
@@ -104,9 +110,7 @@ func (a *API) startBrowserLogin(r *request) (any, error) {
 	}
 	dest := "/projects"
 	if body.ReturnTo != nil {
-		dest = *body.ReturnTo
-		u, err := url.ParseRequestURI(dest)
-		if err != nil || u.IsAbs() || u.Host != "" || strings.ContainsAny(dest, "#\\") || strings.ContainsAny(u.Path, "\\%") || !managementui.Route(u.Path) {
+		if dest = *body.ReturnTo; !localRoute(dest) {
 			return nil, apierr.BadRequest("invalid_return", "invalid return route")
 		}
 	}
@@ -145,7 +149,11 @@ func (a *API) finishManagementLogin(w http.ResponseWriter, r *http.Request) {
 		if e, ok := apierr.As(err); ok {
 			reason = e.Code
 		}
-		http.Redirect(w, r, "/login?error="+url.QueryEscape(reason), http.StatusSeeOther)
+		back := url.Values{"error": {reason}}
+		if dest != "" && dest != "/projects" { // trying again still leads there
+			back.Set("return_to", dest)
+		}
+		http.Redirect(w, r, "/login?"+back.Encode(), http.StatusSeeOther)
 		return
 	}
 	a.setManagementCookie(w, "flow", "", -1, http.SameSiteLaxMode)

@@ -183,8 +183,8 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await server.command('deploy');
   await visit('/projects/docs/deployments');
   await button('Roll back').first().click();
-  await expect(page.getByRole('alertdialog', { name: 'Roll back docs production?' })).toContainText('will serve #');
-  const target = (await page.getByRole('alertdialog').textContent())!.match(/will serve #(\d+)/)![1];
+  await expect(page.getByRole('alertdialog', { name: 'Roll back docs production?' })).toContainText('Then: #');
+  const target = (await page.getByRole('alertdialog').textContent())!.match(/Then: #(\d+)/)![1];
   await confirm();
   await expect(toasts(page)).toContainText('Production serves #' + target);
   // Production now serves the chosen deployment.
@@ -354,15 +354,17 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await page.goto(server.url + '/admin/accounts');
     const account = page.locator('tbody tr:not([data-detail])').filter({ hasText: 'fakeforge/bob' });
     const role = account.getByRole('cell').nth(1);
-    // Actions live in a row menu; Rename edits inline, and its button follows the field while typing.
+    // Actions live in a row menu; Rename opens a dialog, and Enter saves it.
     const menu = page.getByRole('menu');
     await account.getByRole('button', { name: 'Actions for bob' }).click();
     await menu.getByRole('menuitem', { name: 'Rename' }).click();
-    await account.getByLabel('Account name').fill('');
-    await expect(account.getByRole('button', { name: 'Save name' })).toBeDisabled();
-    await account.getByLabel('Account name').fill('robert');
-    await expect(account.getByRole('button', { name: 'Save name' })).toBeEnabled();
-    await account.getByRole('button', { name: 'Save name' }).click();
+    const rename = page.getByRole('dialog', { name: 'Rename bob #2' });
+    await rename.getByLabel('Account name').fill('');
+    await expect(rename.getByRole('button', { name: 'Save name' })).toBeDisabled();
+    await rename.getByLabel('Account name').fill('robert');
+    await expect(rename.getByRole('button', { name: 'Save name' })).toBeEnabled();
+    await page.keyboard.press('Enter');
+    await expect(rename).toHaveCount(0);
     await expect(account.getByRole('cell').first()).toContainText(/robert\s*#2/);
     await expect(role).toHaveText('member');
     // The keyboard opens the menu on the first item, and Escape returns focus.
@@ -422,9 +424,9 @@ test('interleaved viewer and dashboard cookies remain independent', async ({ pag
   await expect(page.getByRole('button', { name: 'Unlink' })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Unlink' })).toBeDisabled();
   // Linking that fails returns here and says why.
-  await page.goto(server.url + '/login?error=The%20identity%20is%20already%20linked.');
+  await page.goto(server.url + '/login?error=identity_linked');
   await expect(page).toHaveURL(/\/account\/identities\?error=/);
-  await expect(page.getByRole('alert').filter({ hasText: 'The identity is already linked.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'already linked to another account' })).toBeVisible();
   await page.goto(server.url + '/auth/viewer/logout');
   await page.getByText('Sign out everywhere').click();
   await page.goto(server.url + '/account');
@@ -443,7 +445,7 @@ test.describe('DNS', () => {
     // A certificate can only be requested once the name points here.
     await expect(page.getByRole('button', { name: 'Retry TLS' })).toHaveCount(0);
     await server.command('verify');
-    const primary = page.locator('section').filter({ hasText: 'docs.example.org' });
+    const primary = page.locator('section[data-slot=card]').filter({ hasText: 'docs.example.org' });
     await primary.getByRole('button', { name: 'Recheck DNS' }).click();
     await expect(primary).toContainText('Verified');
     await expect(page.getByText('Awaiting verification', { exact: false })).toHaveCount(1);
@@ -614,23 +616,19 @@ test('managed certificate inventory, hostname detail and retry', async ({ page, 
   });
   await page.route(
     (url) => url.pathname === '/api/v1/tls',
-    (route) =>
-      route.fulfill({
-        json: {
-          page: 1,
-          page_size: 20,
-          total: 2,
-          items: [
-            {
-              hostname: 'docs.example.org',
-              state: 'failed',
-              last_error: 'DNS challenge failed',
-              next_attempt: '2026-01-02T00:00:00Z',
-            },
-            { hostname: 'other.example.org', state: 'valid', expires_at: '2026-03-01T00:00:00Z' },
-          ],
+    (route) => {
+      const hostname = new URL(route.request().url()).searchParams.get('hostname');
+      const items = [
+        {
+          hostname: 'docs.example.org',
+          state: 'failed',
+          last_error: 'DNS challenge failed',
+          next_attempt: '2026-01-02T00:00:00Z',
         },
-      }),
+        { hostname: 'other.example.org', state: 'valid', expires_at: '2026-03-01T00:00:00Z' },
+      ].filter((c) => !hostname || c.hostname === hostname);
+      return route.fulfill({ json: { page: 1, page_size: 20, total: items.length, items } });
+    },
   );
   await page.route('**/api/v1/tls/retry', async (route) => {
     retried.push(route.request().postDataJSON());
@@ -804,7 +802,7 @@ test.describe('variety', () => {
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Roll back' })).toHaveCount(0);
     await tabs.getByText('Settings').click();
-    await expect(page.getByText('Ask a project administrator to change settings.', { exact: false })).toBeVisible();
+    await expect(page.getByText('Ask someone who administers the repository to change them.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
     await expect(accounts).toHaveCount(0);
     await signOut();
@@ -814,7 +812,7 @@ test.describe('variety', () => {
     await expect(tabs).toHaveText(['Overview', 'Deployments', 'Previews', 'Domains', 'Settings']);
     await expect(page.getByRole('button', { name: 'Roll back' })).not.toHaveCount(0);
     await tabs.getByText('Settings').click();
-    await expect(page.getByText('Ask a project administrator to change settings.', { exact: false })).toBeVisible();
+    await expect(page.getByText('Ask someone who administers the repository to change them.')).toBeVisible();
     await page.goto(server.url + '/projects/spa/settings');
     await expect(tabs).toHaveText(['Overview', 'Deployments', 'Previews', 'Domains', 'Tokens', 'Settings']);
     await expect(page.getByRole('button', { name: 'Save settings' })).toBeVisible();
@@ -826,6 +824,13 @@ test.describe('variety', () => {
     await expect(tabs).toHaveText(['Overview', 'Deployments', 'Previews', 'Domains', 'Tokens', 'Settings']);
     await expect(page.getByRole('button', { name: 'Delete project' })).toBeVisible();
     await expect(accounts).toBeVisible();
+    // On a phone a selector takes the place of the tabs.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(tabs).toHaveCount(0);
+    await choose(page, 'Project sections', 'Previews');
+    await expect(page).toHaveURL(server.url + '/projects/docs/previews');
+    await expect(page.getByRole('combobox', { name: 'Project sections' })).toHaveText('Previews');
+    await expectAccessible(page);
   });
 
   test('resets edits per project and shows server validation at the field', async ({ page, server }) => {
@@ -838,6 +843,22 @@ test.describe('variety', () => {
     await page.getByRole('button', { name: 'Refresh' }).click();
     await expect(page.locator('[data-busy=true]')).toHaveCount(0);
     await expect(branch).toHaveValue('half-edited');
+    // So does a change someone else makes to another part of the project.
+    await page.route('**/api/v1/projects/docs', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), updated_at: '2026-01-02T00:00:00Z' } });
+    });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.locator('[data-busy=true]')).toHaveCount(0);
+    await expect(branch).toHaveValue('half-edited');
+    // While the server is unreachable the page and the edit stay, next to the error.
+    await page.route('**/api/v1/projects/docs', (route) => route.fulfill({ status: 503, json: {} }));
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(branch).toHaveValue('half-edited');
+    await page.unroute('**/api/v1/projects/docs');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
     await choose(page, 'Production access', 'Public');
     // The same page for another project starts from that project's values.
     await navigate(page, '/projects/spa/settings');

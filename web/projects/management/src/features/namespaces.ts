@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -131,10 +131,12 @@ class Namespaces {
       /></a>
       <ng-container actions>
         @if (current(); as n) {
-          @if (!n.member) {
-            <button hlmBtn (click)="joining.set(true)">Join</button>
-          } @else if (n.kind !== 'user') {
+          <!-- A personal namespace only ever has its own identity as a member. -->
+          @if (n.member && n.kind !== 'user') {
             <button hlmBtn variant="outline" (click)="leave()">Leave</button>
+          }
+          @if (!n.member && (n.kind !== 'user' || !n.member_count)) {
+            <button hlmBtn (click)="joining.set(true)">Join</button>
           }
         }
       </ng-container>
@@ -305,7 +307,7 @@ class Namespace {
       .join('/'),
   );
   readonly list = listing(['identity', 'joined_at']);
-  readonly joining = signal(false);
+  readonly joining = linkedSignal({ source: this.name, computation: () => false });
   readonly members = this.s.query(
     () => ['members', this.name(), this.list.query()],
     () =>
@@ -315,7 +317,8 @@ class Namespace {
     () => ['namespace', this.name()],
     () => this.s.api.get('/api/v1/namespaces/{ns}', { params: { path: { ns: this.name() } } }),
   );
-  readonly affectedOpen = signal(false);
+  // The route reuses this page for another namespace, which starts afresh.
+  readonly affectedOpen = linkedSignal({ source: this.name, computation: () => false });
   readonly statuses: Record<string, string> = {
     owner: 'Verified owner',
     not_owner: 'No longer owner',
@@ -323,7 +326,7 @@ class Namespace {
   };
   // A failed refetch keeps the previous data; a namespace that was just disabled must not look enabled.
   readonly current = computed(() => (this.info.isError() ? undefined : this.info.data()));
-  readonly page = signal<Paging>({ page: 1 });
+  readonly page = linkedSignal<string, Paging>({ source: this.name, computation: () => ({ page: 1 }) });
   readonly impact = this.s.query(
     () => ['namespace-impact', this.name(), this.page()],
     () => this.s.api.get('/api/v1/namespace-impact', { params: { query: { ...this.page(), namespace: this.name() } } }),
@@ -351,7 +354,7 @@ class Namespace {
         cascade
           ? 'This permanently removes its sites, including nested groups. If some deletions fail, review it again.'
           : 'Existing sites stay online. New deployments stop.',
-        cascade ? this.name() : '',
+        { name: cascade ? this.name() : '' },
       ))
     )
       return;

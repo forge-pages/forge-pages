@@ -85,13 +85,18 @@ export class Register {
     const repo = this.model().repo.trim(),
       name = this.model().name.trim(),
       branch = this.model().branch.trim();
-    const access = [...consequences(this.prod()), ...consequences(this.preview())];
+    const access = [this.prod(), this.preview()].flatMap((editor) => {
+      const inherited = editor.inherited();
+      return editor.value()
+        ? consequences(editor)
+        : [editor.label() + ': ' + editor.parent() + (inherited ? ' (' + inherited + ')' : '') + '.'];
+    });
     if (
       !(await this.s.confirm(
         'Register ' + repo + '?',
         [
           'Its site will be ' + (name || this.suggested()) + '.' + this.s.info.data()?.base_domain + '.',
-          ...(access.length ? access : ['Access follows the server default.']),
+          ...access,
         ].join('\n'),
       ))
     )

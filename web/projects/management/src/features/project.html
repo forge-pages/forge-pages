@@ -1,5 +1,8 @@
 @if (project.error()) {
   <fp-alert tone="error">{{ message(project.error()) }}</fp-alert>
+}
+<!-- While the server is unreachable the page and unsaved edits stay; after a refusal they go. -->
+@if (project.error() && !temporary(project.error())) {
 } @else if (project.data(); as p) {
   <!-- Recreate edit state per project; the route reuses this component across :project. -->
   @for (key of [name()]; track key) {
@@ -11,7 +14,7 @@
         /></a>
       }
     </fp-page-header>
-    <fp-route-tabs label="Project sections" [tabs]="tabs()" />
+    <fp-route-tabs compact label="Project sections" [tabs]="tabs()" />
     @if (!p.namespace_enabled) {
       <fp-alert
         >Its namespace isn't enabled, so new deployments are blocked.
@@ -59,13 +62,14 @@
               </dd>
               <dt>Access</dt>
               <dd class="flex flex-wrap items-center gap-2">
-                <fp-status [value]="p.production_access?.effective" />
-                @if (p.production_access?.configured === 'inherit') {
-                  <span class="text-muted-foreground">server default</span>
-                }
+                <ng-container *ngTemplateOutlet="mode; context: { $implicit: p.production_access }" />
                 @if (p.capabilities?.update) {
                   <a [routerLink]="url('settings')">Change</a>
                 }
+              </dd>
+              <dt>Preview access</dt>
+              <dd class="flex flex-wrap items-center gap-2">
+                <ng-container *ngTemplateOutlet="mode; context: { $implicit: p.preview_access }" />
               </dd>
               <dt>Active deployment</dt>
               <dd>
@@ -113,15 +117,15 @@
                 </li>
                 <li>
                   Publish the output directory:
-                  <div class="relative mt-2">
-                    <pre class="bg-muted overflow-x-auto p-3 pe-12" tabindex="0" aria-label="CI example">{{
+                  <div class="bg-muted mt-2 flex items-start gap-1 pe-1.5">
+                    <pre class="min-w-0 flex-1 overflow-x-auto p-3" tabindex="0" aria-label="CI example">{{
                       snippet()
                     }}</pre>
                     <button
                       hlmBtn
                       variant="ghost"
                       size="icon-sm"
-                      class="bg-muted absolute end-1.5 top-1.5"
+                      class="mt-1.5"
                       aria-label="Copy CI example"
                       (click)="s.copy(snippet())"
                     >
@@ -324,11 +328,14 @@
       }
       @case ('settings') {
         @if (p.capabilities?.update) {
-          <section hlmCard>
+          <form hlmCard novalidate (submit)="$event.preventDefault(); save()">
             <div hlmCardHeader>
               <h2 hlmCardTitle>Project settings</h2>
             </div>
             <div hlmCardContent>
+              @if (access.error()) {
+                <fp-alert tone="error" class="mb-5">{{ message(access.error()) }}</fp-alert>
+              }
               <div hlmFieldGroup class="grid gap-5 sm:grid-cols-2">
                 <div hlmField>
                   <label hlmFieldLabel [for]="ids.branch + '-input'">Production branch</label>
@@ -344,36 +351,55 @@
                   <fp-error [field]="settingsFields.branch" [id]="ids.branch" />
                 </div>
                 <div class="hidden sm:block"></div>
-                <fp-access #prod label="Production" [current]="p.production_access" />
-                <fp-access #preview label="Preview" [current]="p.preview_access" />
+                <fp-access
+                  #prod
+                  label="Production"
+                  [current]="p.production_access"
+                  [parentMode]="s.info.data()?.default_access?.production"
+                />
+                <fp-access
+                  #preview
+                  label="Preview"
+                  [current]="p.preview_access"
+                  [parentMode]="s.info.data()?.default_access?.previews"
+                />
               </div>
             </div>
             <div hlmCardFooter class="justify-end">
               <button
                 hlmBtn
+                type="submit"
                 [disabled]="
+                  !access.isSuccess() ||
                   settingsFields().invalid() ||
                   !!prod.error() ||
                   !!preview.error() ||
                   (settingsModel().branch.trim() === p.production_branch && !prod.value() && !preview.value())
                 "
-                (click)="save()"
               >
                 Save settings
               </button>
             </div>
-          </section>
+          </form>
         } @else {
           <section hlmCard>
             <div hlmCardHeader>
               <h2 hlmCardTitle>Project settings</h2>
-              <p hlmCardDescription>Ask a project administrator to change settings.</p>
+              <p hlmCardDescription>Ask someone who administers the repository to change them.</p>
             </div>
             <div hlmCardContent>
               <dl fpFacts>
                 <dt>Production branch</dt>
                 <dd>
                   <code translate="no">{{ p.production_branch }}</code>
+                </dd>
+                <dt>Production access</dt>
+                <dd class="flex flex-wrap items-center gap-2">
+                  <ng-container *ngTemplateOutlet="mode; context: { $implicit: p.production_access }" />
+                </dd>
+                <dt>Preview access</dt>
+                <dd class="flex flex-wrap items-center gap-2">
+                  <ng-container *ngTemplateOutlet="mode; context: { $implicit: p.preview_access }" />
                 </dd>
               </dl>
             </div>
@@ -452,7 +478,7 @@
                               Edit access
                             </button>
                           }
-                          @if (v.capabilities?.delete && v.deployment_id) {
+                          @if (v.capabilities?.delete) {
                             <button hlmBtn variant="destructive" size="sm" (click)="deletePreview(v.number)">
                               Delete
                             </button>
@@ -626,6 +652,12 @@
       }
     }
   }
-} @else {
+} @else if (!project.error()) {
   <fp-loading label="Loading project…" />
 }
+<ng-template #mode let-access>
+  <fp-status [value]="access?.effective" />
+  <span class="text-muted-foreground">{{
+    access?.configured === 'inherit' ? 'server default' : 'set for this project'
+  }}</span>
+</ng-template>

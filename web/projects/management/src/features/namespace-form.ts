@@ -18,6 +18,7 @@ import { FormDialog } from '../core/ui';
       description="People who can write to its repositories may deploy sites here. Joining only vouches that you own the namespace; it grants no project rights."
       [pending]="s.pending()"
       (closed)="closed.emit()"
+      (submitted)="save()"
     >
       @if (!namespace()) {
         <div hlmField>
@@ -43,7 +44,7 @@ import { FormDialog } from '../core/ui';
           Joining as <span translate="no">{{ identities()[0] }}</span>.
         </p>
       }
-      <button actions hlmBtn [disabled]="fields().invalid()" (click)="save()">{{ verb() }}</button>
+      <button actions hlmBtn type="submit" [disabled]="fields().invalid()">{{ verb() }}</button>
     </fp-dialog>
   `,
 })

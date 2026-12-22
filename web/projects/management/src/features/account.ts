@@ -3,9 +3,10 @@ import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Wire } from '@shared/api/client';
-import { State } from '../core/state';
+import { loginError, message, State } from '../core/state';
 import { listing, ListImports } from '../core/list';
-import { Alert, Facts, PageHeader, RouteTabs, Status, initials } from '../core/ui';
+import { RouteTabs } from '../core/route-tabs';
+import { Alert, Facts, Loading, PageHeader, Status, initials } from '../core/ui';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
@@ -24,6 +25,7 @@ import { lucideUserPlus } from '@ng-icons/lucide';
     DatePipe,
     ListImports,
     Alert,
+    Loading,
     PageHeader,
     RouteTabs,
     Facts,
@@ -36,17 +38,22 @@ import { lucideUserPlus } from '@ng-icons/lucide';
       <p description>Your profile, the forge identities linked to it and where you are signed in.</p>
     </fp-page-header>
     <fp-route-tabs label="Account sections" [tabs]="tabs" />
+    @if (s.me.error()) {
+      <fp-alert tone="error">{{ message(s.me.error()) }}</fp-alert>
+    } @else if (!s.me.data()) {
+      <fp-loading />
+    }
     @if (s.me.data(); as me) {
       @switch (section) {
         @case ('identities') {
           @if (linkError) {
-            <fp-alert tone="error" title="Identity not linked">{{ linkError }}</fp-alert>
+            <fp-alert tone="error" title="Identity not linked">{{ loginError(linkError) }}</fp-alert>
           }
           <section hlmCard>
             <div hlmCardHeader>
               <h2 hlmCardTitle>Linked identities</h2>
               <p hlmCardDescription>
-                Forge accounts that can sign in to this account.
+                Forge identities that can sign in to this account.
                 @if (me.identities.length <= 1) {
                   Link another one before you unlink this one.
                 }
@@ -92,11 +99,11 @@ import { lucideUserPlus } from '@ng-icons/lucide';
             <div hlmCardHeader>
               <h2 hlmCardTitle>Link an identity</h2>
               <p hlmCardDescription>
-                Link each forge account you use so its namespaces and repositories are available here.
+                Link each identity you use so its namespaces and repositories are available here.
               </p>
             </div>
             <div hlmCardContent class="flex flex-wrap gap-2">
-              @for (f of s.providers(); track f.host) {
+              @for (f of s.loginForges(); track f.host) {
                 <button hlmBtn variant="outline" (click)="s.login(f.host, true)">
                   <ng-icon name="lucideUserPlus" aria-hidden="true" />Link with {{ f.host }}
                 </button>
@@ -199,6 +206,8 @@ class Account {
     active: (this.section ?? '') === path,
   }));
   // Linking comes back here with the reason when it fails (main.ts).
+  readonly loginError = loginError;
+  readonly message = message;
   readonly linkError = inject(ActivatedRoute).snapshot.queryParamMap.get('error');
   readonly initials = initials;
   readonly list = listing(['created_at', 'last_used_at', 'expires_at']);

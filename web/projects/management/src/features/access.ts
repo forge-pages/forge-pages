@@ -36,7 +36,7 @@ export function consequences(
   const update = editor.value();
   if (!update) return [];
   const from = editor.current()?.effective,
-    parent = editor.parentMode(),
+    parent = editor.inherited(),
     to = update.mode === 'inherit' ? parent : update.mode;
   const lines = [
     update.mode === 'password' && from === 'password'
@@ -147,6 +147,9 @@ export class Access {
   readonly parent = input('server default');
   readonly parentMode = input<string>();
   readonly configured = computed(() => this.current()?.configured || 'inherit');
+  readonly inherited = computed(
+    () => this.parentMode() ?? (this.configured() === 'inherit' ? this.current()?.effective : undefined),
+  );
   // Starts from what is configured; a refetch that changes nothing keeps edits.
   readonly model = linkedSignal(() => ({
     mode: this.configured(),
@@ -183,7 +186,7 @@ export class Access {
   ]);
   readonly hint = computed(() => {
     const { mode } = this.model();
-    const known = this.parentMode() ?? (this.configured() === 'inherit' ? this.current()?.effective : undefined);
+    const known = this.inherited();
     if (mode === 'inherit') return 'Follows the ' + this.parent() + (known ? ', currently ' + known : '') + '.';
     if (mode === 'public') return 'Anyone can read the site.';
     if (mode === 'private') return 'Only people with explicit read access to the repository.';

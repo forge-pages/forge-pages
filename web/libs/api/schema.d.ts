@@ -962,6 +962,12 @@ export interface components {
       version: string;
       web_enabled: boolean;
       managed_tls: boolean;
+      default_access: components['schemas']['DefaultAccess'];
+    };
+    /** @description The server's default modes, which projects follow with `inherit`. */
+    DefaultAccess: {
+      production: string;
+      previews: string;
     };
     Forge: {
       host: string;
@@ -1909,6 +1915,7 @@ export interface operations {
         sort?: 'name' | 'created_at' | 'updated_at' | 'repo' | 'forge';
         order?: 'asc' | 'desc';
         forge?: string;
+        /** @description A namespace as <host>/<path>. Includes its nested GitLab groups. */
         namespace?: string;
         access?: string;
       };
@@ -2728,6 +2735,8 @@ export interface operations {
   tlsInventory: {
     parameters: {
       query?: {
+        /** @description Only the certificate with exactly this name. */
+        hostname?: string;
         page?: number;
         page_size?: number;
         q?: string;
@@ -3247,6 +3256,7 @@ export interface operations {
         sort?: 'repo' | 'forge';
         order?: 'asc' | 'desc';
         forge?: string;
+        /** @description A namespace as <host>/<path>. Includes its nested GitLab groups. */
         namespace?: string;
         eligible?: boolean;
       };

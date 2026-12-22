@@ -22,6 +22,7 @@ import { Empty, FormDialog, PageHeader, Status } from '../core/ui';
       description="The code works once and is shown once. Share it privately."
       [pending]="s.pending()"
       (closed)="closed.emit()"
+      (submitted)="create()"
     >
       <div hlmField>
         <label hlmFieldLabel [for]="ids.expires + '-input'">Expires in</label>
@@ -42,9 +43,9 @@ import { Empty, FormDialog, PageHeader, Status } from '../core/ui';
           [checked]="model().admin"
           (checkedChange)="fields.admin().value.set($event)"
         />
-        <label hlmFieldLabel for="invite-admin">Grant administrator access</label>
+        <label hlmFieldLabel for="invite-admin">Make them an admin</label>
       </div>
-      <button actions hlmBtn [disabled]="fields().invalid()" (click)="create()">Create invite</button>
+      <button actions hlmBtn type="submit" [disabled]="fields().invalid()">Create invite</button>
     </fp-dialog>
   `,
 })
@@ -55,7 +56,10 @@ class InviteForm {
   readonly fields = form(this.model, (p) => required(p.expires, { message: 'Enter a duration such as 7d.' }));
   readonly ids = { expires: fieldId('invite-expires') };
   async create() {
-    if (this.model().admin && !(await this.s.confirm('Invite an administrator?', 'This grants full instance access.')))
+    if (
+      this.model().admin &&
+      !(await this.s.confirm('Invite an admin?', 'Admins manage every account, invite and project on this server.'))
+    )
       return;
     void this.s.write(
       this.s.api.post('/api/v1/invites', { body: this.model() }),
@@ -154,7 +158,7 @@ export class Invites {
     () => this.s.api.get('/api/v1/invites', { params: { query: this.list.query() } }),
   );
   async revoke(id: number) {
-    if (await this.s.confirm('Revoke invite #' + id + '?', 'This code will stop working.'))
+    if (await this.s.confirm('Revoke invite #' + id + '?', 'This code will stop working.', { danger: true }))
       void this.s.write(
         this.s.api.delete('/api/v1/invites/{id}', { params: { path: { id } } }),
         () => 'Revoked invite #' + id + '.',

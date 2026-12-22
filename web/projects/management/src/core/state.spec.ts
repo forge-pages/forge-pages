@@ -4,7 +4,7 @@ import { provideHttpClientTesting, HttpTestingController } from '@angular/common
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
 import { provideRouter } from '@angular/router';
 import { firstValueFrom, of, throwError } from 'rxjs';
-import { inviteFragment, management, State } from './state';
+import { inviteFragment, loginError, management, State, temporary } from './state';
 import { flag, normalize, oneOf, text } from './list';
 import { Access, consequences, passwordLengthError } from '../features/access';
 import { breadcrumbs } from './app';
@@ -131,6 +131,24 @@ describe('Management', () => {
     await login;
     expect(s.invite()).toBe('abc');
     expect(s.notice()?.tone).toBe('error');
+  });
+  it.each([
+    ['identity_linked', /already linked to another account/],
+    ['access_denied', /./],
+    ['something_new', /./],
+  ])('explains the sign-in error %s without showing the code', (code, sentence) => {
+    expect(loginError(code)).toMatch(sentence);
+    expect(loginError(code)).not.toContain(code);
+  });
+  it.each([
+    [0, true],
+    [502, true],
+    [503, true],
+    [401, false],
+    [403, false],
+    [404, false],
+  ])('treats status %i as temporary: %s', (status, expected) => {
+    expect(temporary(new HttpErrorResponse({ status }))).toBe(expected);
   });
   it('keeps CSRF in memory, scopes the query and never retries a failed write', async () => {
     TestBed.configureTestingModule({

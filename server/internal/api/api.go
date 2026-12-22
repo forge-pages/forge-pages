@@ -338,5 +338,6 @@ func (a *API) serverInfo(r *request) (any, error) {
 	return apitypes.ServerInfo{
 		WebEnabled: a.Cfg.Web.Enabled, ManagedTLS: a.TLS != nil, PublicURL: a.Cfg.PublicURL, BaseDomain: a.Cfg.BaseDomain, Audience: a.Cfg.OIDC.Audience,
 		Version: version.Get().Version, Unclaimed: unclaimed,
+		DefaultAccess: apitypes.DefaultAccess{Production: a.Cfg.Access.Production.Default, Previews: a.Cfg.Access.Previews.Default},
 	}, nil
 }
