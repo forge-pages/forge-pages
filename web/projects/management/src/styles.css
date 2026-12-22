@@ -2,6 +2,9 @@
 @custom-variant dark (&:where(.dark, .dark *));
 :root {
   color-scheme: light;
+  /* Primary actions use the brand ring color in both themes (white on #b43613 is about 6:1). */
+  --primary: #b43613;
+  --primary-foreground: #fff;
   --link: #9f3215;
   --border: #dddeda;
   --rail: #f7f7f5;
@@ -62,17 +65,39 @@ dialog nav {
   display: grid;
   gap: 0.3rem;
 }
-nav a,
-.tabs a {
+aside nav a,
+dialog nav a {
   padding: 0.45rem 0.65rem;
   color: inherit;
 }
-nav a:hover,
-.tabs a:hover,
-nav a.current,
-.tabs a.current {
+aside nav a:hover,
+aside nav a.current,
+dialog nav a:hover {
   background: var(--muted);
   box-shadow: inset 3px 0 var(--brand-accent);
+}
+/* Horizontal tabs mark the current page with a bottom indicator. */
+.tabs {
+  gap: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+.tabs a {
+  padding: 0.6rem 0.85rem;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.tabs a:hover {
+  color: var(--foreground);
+  text-decoration: none;
+  border-bottom-color: var(--border);
+}
+.tabs a.current {
+  color: var(--foreground);
+  border-bottom-color: var(--brand-accent);
 }
 main {
   padding: 1.8rem clamp(1.25rem, 4vw, 4rem);
@@ -92,6 +117,7 @@ small,
 }
 .crumbs ol {
   display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
   gap: 0.4rem;
   margin: 0;
@@ -152,6 +178,7 @@ h3 {
   line-height: 1.2;
   letter-spacing: -0.025em;
   margin: 0.9rem 0;
+  text-wrap: balance;
 }
 h1 {
   font-size: 1.8rem;
@@ -164,27 +191,19 @@ h3 {
 }
 section,
 article,
-.row,
 dialog {
   padding: 1.3rem;
   border: 1px solid var(--border);
   margin: 1rem 0;
   background: var(--card);
 }
-.row {
-  margin: 0;
-  border-bottom: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
-  gap: 1rem;
-  align-items: center;
+section > :first-child,
+dialog > :first-child {
+  margin-top: 0;
 }
-.row:last-of-type {
-  border-bottom: 1px solid var(--border);
-}
-.row small,
-.row strong {
-  display: block;
+section > :last-child,
+dialog > :last-child {
+  margin-bottom: 0;
 }
 p,
 pre,
@@ -192,6 +211,12 @@ pre,
 .filters,
 .tabs {
   margin: 1rem 0;
+}
+.pager {
+  font-variant-numeric: tabular-nums;
+}
+.pager > button:first-of-type {
+  margin-left: auto;
 }
 pre,
 code {
@@ -227,6 +252,12 @@ input[type='checkbox'] {
 .filters > * {
   flex: 1 1 125px;
 }
+.filters label.line {
+  margin: 0;
+  min-height: 36px;
+  gap: 0.5rem;
+  font-weight: 400;
+}
 .filters input[type='search'] {
   flex: 2 1 200px;
 }
@@ -250,11 +281,18 @@ button:disabled {
   outline-offset: 3px;
 }
 .warning,
-.danger,
 [role='alert'] {
   padding: 0.8rem;
   border-left: 3px solid var(--brand-accent);
   background: var(--rail);
+}
+/* Same content inset as the cards above it: the 3px edge replaces 1px of border. */
+section.danger {
+  border-left: 3px solid var(--destructive);
+  padding-left: calc(1.3rem - 2px);
+}
+section.danger .line > p {
+  margin: 0;
 }
 .login {
   max-width: 510px;
@@ -270,6 +308,8 @@ button:disabled {
 }
 fp-about {
   display: block;
+}
+.login fp-about {
   margin-top: 2rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
@@ -301,9 +341,250 @@ dialog::backdrop {
 .notice button {
   color: var(--foreground);
 }
+/* Sidebar account details line up with the nav link text. */
+aside nav > strong,
+aside nav > small {
+  padding: 0 0.65rem;
+}
+/* The label text lines up with the links; the select's own padding already does. */
+aside nav > label {
+  text-indent: 0.65rem;
+}
+aside nav > label select {
+  text-indent: 0;
+}
+aside nav > small {
+  margin-top: -0.3rem;
+  margin-bottom: 0.4rem;
+}
+/* Page and card headers: title left, actions right, on one baseline. */
+.page-head,
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+}
+.page-head {
+  margin: 0.9rem 0 1.2rem;
+}
+.page-head h1,
+.card-head h2,
+.card-head h3 {
+  margin: 0;
+}
+.page-head .subtitle {
+  flex-basis: 100%;
+  order: 3;
+  margin: -0.2rem 0 0;
+}
+.head-actions {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.card-head {
+  margin-bottom: 1rem;
+}
+.card-head .badge {
+  align-self: center;
+}
+/* Key facts as a definition grid. */
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.65rem 1.5rem;
+  margin: 0;
+}
+.facts dt {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.facts dd {
+  margin: 0;
+  min-width: 0;
+}
+.facts dd small {
+  margin-left: 0.35rem;
+}
+/* Record lists: data tables on wide screens, stacked cards on narrow ones. */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-variant-numeric: tabular-nums;
+}
+section .table {
+  border-left: 0;
+  border-right: 0;
+}
+.table th {
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.table td {
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  min-width: 0;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.table td small {
+  display: block;
+}
+.table td.date {
+  white-space: nowrap;
+}
+.table .num {
+  text-align: right;
+}
+.table .actions {
+  text-align: right;
+}
+.table .actions > .line {
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.table tr.detail td {
+  background: var(--rail);
+}
+.table .detail h3:first-child {
+  margin-top: 0;
+}
+.error-text {
+  color: var(--destructive);
+}
+/* Small status badges; color only for values that need attention. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.badge.warn {
+  border-color: color-mix(in oklab, var(--warning) 45%, transparent);
+  background: color-mix(in oklab, var(--warning) 12%, transparent);
+  color: var(--warning);
+}
+.badge.bad {
+  border-color: color-mix(in oklab, var(--destructive) 45%, transparent);
+  background: color-mix(in oklab, var(--destructive) 10%, transparent);
+  color: var(--destructive);
+}
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+/* One empty state for lists and sections. */
+fp-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
+  padding: 2.5rem 1.5rem;
+  border: 1px dashed var(--border);
+  background: var(--card);
+  text-align: center;
+  margin: 1rem 0;
+}
+section fp-empty {
+  margin: 0;
+  border: 0;
+  padding: 1.5rem 1rem;
+}
+fp-empty ng-icon {
+  color: var(--muted-foreground);
+  margin-bottom: 0.4rem;
+}
+fp-empty p {
+  margin: 0;
+  max-width: 46ch;
+}
+.empty-title {
+  font-weight: 600;
+  font-size: 15px;
+  text-wrap: balance;
+}
+.empty-text {
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+.empty-actions:not(:empty) {
+  margin-top: 0.9rem;
+}
+.empty-links:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem 1rem;
+  margin-top: 0.6rem;
+  font-size: 13px;
+}
+/* Forms keep readable line lengths; access editors sit side by side when there is room. */
+.form > label:not(.line),
+fp-access label:not(.line) {
+  max-width: 34rem;
+}
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 0 2rem;
+}
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+.form-row > label:not(.line) {
+  flex: 1 1 14rem;
+  max-width: 28rem;
+  margin: 0;
+}
+.form-row > label.line {
+  margin: 0;
+  min-height: 36px;
+}
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1.2rem;
+}
+.steps {
+  margin: 0;
+  padding-left: 1.3rem;
+  list-style: decimal;
+  display: grid;
+  gap: 0.8rem;
+}
+.steps pre {
+  margin: 0.5rem 0 0;
+}
+.dialog-actions {
+  justify-content: flex-end;
+  margin-top: 1.2rem;
+}
 @media (min-width: 761px) {
-  .compact aside,
-  label.mobile {
+  .compact aside {
     display: none;
   }
   .compact {
@@ -318,8 +599,7 @@ dialog::backdrop {
   .brand {
     font-size: 14px;
   }
-  kbd,
-  .tabs {
+  kbd {
     display: none;
   }
   .layout {
@@ -336,10 +616,6 @@ dialog::backdrop {
     z-index: 4;
     overflow: auto;
   }
-  .row {
-    grid-template-columns: 1fr;
-    gap: 0.6rem;
-  }
   .line button {
     max-width: 100%;
     white-space: normal;
@@ -350,12 +626,86 @@ dialog::backdrop {
     padding: 1rem;
   }
   section,
-  article,
-  .row {
+  article {
     padding: 1rem;
+  }
+  section.danger {
+    padding-left: calc(1rem - 2px);
   }
   .filters > * {
     flex-basis: 100%;
+  }
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+  }
+  .table {
+    border: 0;
+    background: none;
+  }
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .table tbody tr {
+    border: 1px solid var(--border);
+    background: var(--card);
+    padding: 0.4rem 0;
+  }
+  .table tbody tr + tr {
+    border-top: 0;
+  }
+  section .table tbody tr {
+    border-left: 0;
+    border-right: 0;
+  }
+  .table td {
+    position: relative;
+    padding: 0.35rem 1rem;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  /* Each value keeps its own flow; the column name sits in a fixed gutter to its left. */
+  .table td[data-label] {
+    padding-left: 9rem;
+    min-height: 2rem;
+  }
+  .table td[data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 1rem;
+    top: 0.5rem;
+    width: 7.5rem;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+  }
+  .table td.actions {
+    padding-top: 0.6rem;
+  }
+  .table td.actions:empty,
+  .table td.actions:has(> .line:empty) {
+    display: none;
+  }
+  .table td.num {
+    text-align: left;
+  }
+  .table .actions > .line {
+    justify-content: flex-start;
+  }
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+  .facts dd + dt {
+    margin-top: 0.55rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -366,9 +716,11 @@ dialog::backdrop {
 }
 :root {
   --destructive: #a22d1d;
+  --warning: #855400;
 }
 :root.dark {
   --destructive: #ffb6a8;
+  --warning: #f2c46d;
 }
 fp-error {
   display: contents;
@@ -380,4 +732,53 @@ fp-error {
 }
 .field-error::before {
   content: '⚠ ';
+}
+.scopes {
+  border: 0;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+.scopes legend {
+  font-weight: 500;
+  margin-bottom: 0.4rem;
+}
+.scopes .line {
+  gap: 1.2rem;
+}
+.scopes label.line {
+  margin: 0.2rem 0;
+  gap: 0.45rem;
+  font-weight: 400;
+}
+.scope-group {
+  width: 6rem;
+  color: var(--muted-foreground);
+}
+.command code {
+  flex: 1 1 16rem;
+  padding: 0.45rem 0.65rem;
+  background: var(--rail);
+  border: 1px solid var(--border);
+}
+.facts.tls {
+  margin-top: 1.2rem;
+}
+.block {
+  display: block;
+}
+fp-owner:empty {
+  display: none;
+}
+fp-owner {
+  display: block;
+  flex: 0 1 18rem;
+  min-width: 0;
+}
+fp-owner label,
+.form-row fp-owner label {
+  margin: 0;
+}
+.table fp-owner label {
+  font-size: 12px;
+  gap: 0.2rem;
 }

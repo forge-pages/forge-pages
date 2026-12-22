@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { message } from './state';
+import { Empty } from './ui';
 
 type Page = { page: number; page_size: number; total: number };
 export function normalize<S extends string>(raw: Record<string, string>, sorts: readonly S[]) {
@@ -30,11 +31,19 @@ export function listing<const S extends string>(...sorts: S[]) {
       queryParams: { page: null, [key]: value || null },
     });
   }
-  return { sorts, query, params, change };
+  // Search and filters narrow a list; paging and ordering don't.
+  const filtered = computed(() =>
+    Object.entries(params()).some(([key, value]) => !['page', 'sort', 'order'].includes(key) && !!value),
+  );
+  function clear() {
+    const { sort, order } = query();
+    void router.navigate([], { relativeTo: route, queryParams: { sort, order } });
+  }
+  return { sorts, query, params, change, filtered, clear };
 }
 @Component({
   selector: 'fp-list',
-  imports: [HlmButton, HlmInput],
+  imports: [HlmButton, HlmInput, Empty],
   template: `
     <div class="line filters">
       <input
@@ -69,26 +78,35 @@ export function listing<const S extends string>(...sorts: S[]) {
     @if (error()) {
       <p role="alert">{{ message(error()) }}</p>
     } @else if (page(); as data) {
-      <ng-content />
-      <div class="line pager">
-        <small
-          >{{ data.total ? 1 + (data.page - 1) * data.page_size : 0 }}–{{
-            min(data.page * data.page_size, data.total)
-          }}
-          of {{ data.total }}</small
-        >
-        <button hlmBtn variant="outline" [disabled]="data.page <= 1" (click)="list().change('page', data.page - 1)">
-          Previous
-        </button>
-        <button
-          hlmBtn
-          variant="outline"
-          [disabled]="data.page * data.page_size >= data.total"
-          (click)="list().change('page', data.page + 1)"
-        >
-          Next
-        </button>
-      </div>
+      @if (!data.total && list().filtered()) {
+        <fp-empty icon="lucideSearchX" title="No matches"
+          >Nothing matches this search and these filters.
+          <button actions hlmBtn variant="outline" (click)="list().clear()">Clear filters</button>
+        </fp-empty>
+      } @else {
+        <ng-content />
+      }
+      @if (data.total > 0) {
+        <div class="line pager">
+          <small
+            >{{ 1 + (data.page - 1) * data.page_size }}–{{ min(data.page * data.page_size, data.total) }} of
+            {{ data.total }}</small
+          >
+          @if (data.page > 1 || data.total > data.page_size) {
+            <button hlmBtn variant="outline" [disabled]="data.page <= 1" (click)="list().change('page', data.page - 1)">
+              Previous
+            </button>
+            <button
+              hlmBtn
+              variant="outline"
+              [disabled]="data.page * data.page_size >= data.total"
+              (click)="list().change('page', data.page + 1)"
+            >
+              Next
+            </button>
+          }
+        </div>
+      }
     } @else {
       <p role="status">Loading…</p>
     }

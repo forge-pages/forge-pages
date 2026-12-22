@@ -5,15 +5,16 @@
       #toggle
       hlmBtn
       variant="ghost"
+      size="icon-lg"
       aria-label="Toggle navigation"
       [attr.aria-expanded]="narrow.matches ? drawer() : !compact()"
       aria-controls="sidebar"
       (click)="toggleNavigation()"
     >
-      ☰
+      <ng-icon name="lucideMenu" size="18" aria-hidden="true" />
     </button>
     <a routerLink="/projects" class="brand"><fp-logo />forge-pages</a>
-    <button hlmBtn variant="outline" class="push" (click)="open()">Search <kbd>⌘ K</kbd></button>
+    <button hlmBtn variant="outline" class="push" (click)="open()">Search <kbd>⌘&nbsp;K</kbd></button>
     <button hlmBtn variant="ghost" (click)="s.cache.invalidateQueries()">Refresh</button>
   </header>
   <div class="layout" [class.compact]="compact()" [class.open]="drawer()">
@@ -93,7 +94,9 @@
       <a [routerLink]="'/namespaces/' + n.namespace">Namespace · {{ n.namespace }}</a>
     }
   </nav>
-  <button hlmBtn variant="outline" (click)="palette.close()">Close</button>
+  <div class="line dialog-actions">
+    <button hlmBtn variant="outline" (click)="palette.close()">Close</button>
+  </div>
 </dialog>
 <dialog
   #confirm
@@ -108,7 +111,7 @@
     @if (c.name) {
       <label>Type {{ c.name }} to confirm<input hlmInput (input)="typed.set($event.target.value)" /></label>
     }
-    <div class="line">
+    <div class="line dialog-actions">
       <button autofocus hlmBtn variant="outline" (click)="s.answer(false)">Cancel</button
       ><button hlmBtn [disabled]="typed() !== c.name" (click)="s.answer(true)">Confirm</button>
     </div>
@@ -144,5 +147,7 @@
     ><input type="checkbox" [checked]="ack()" (change)="ack.set($event.target.checked)" />I saved these
     credentials</label
   >
-  <button hlmBtn [disabled]="!ack()" (click)="s.secrets.set([])">Done</button>
+  <div class="line dialog-actions">
+    <button hlmBtn [disabled]="!ack()" (click)="s.secrets.set([])">Done</button>
+  </div>
 </dialog>

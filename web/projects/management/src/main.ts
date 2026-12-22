@@ -5,6 +5,7 @@ import { provideRouter, Routes } from '@angular/router';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
 import { provideTheme, withThemeStorage } from 'dfx-theme';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
+import { provideBrnButtonConfig } from '@spartan-ng/helm/button';
 import { App, Login, HelpPage, AboutPage, NotFound } from './core/app';
 import { State, management } from './core/state';
 
@@ -39,6 +40,8 @@ bootstrapApplication(App, {
     provideHttpClient(withNoXsrfProtection(), withInterceptors([management])),
     provideTheme(withThemeStorage()),
     provideSpartanHlm(),
+    // Buttons match the 36px inputs they sit next to; compact table actions opt into size="sm".
+    provideBrnButtonConfig({ size: 'lg' }),
     provideTanStackQuery(
       () =>
         new QueryClient({

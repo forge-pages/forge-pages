@@ -2,10 +2,13 @@ import { afterRenderEffect, Component, computed, effect, ElementRef, inject, sig
 import { Title } from '@angular/platform-browser';
 import { RouterLink, RouterLinkActive, RouterOutlet, NavigationEnd } from '@angular/router';
 import { ThemeService } from 'dfx-theme';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideMenu } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { Logo } from '@shared/branding/logo';
 import { ENDED, State } from './state';
+import { Empty } from './ui';
 
 @Component({
   selector: 'fp-about',
@@ -13,7 +16,8 @@ import { ENDED, State } from './state';
   template: `
     <h2>forge-pages · {{ s.info.data()?.version }}</h2>
     <p>Host static sites and pull request previews from your Git repositories.</p>
-    <div class="line">
+    <p class="muted">Sign in from the terminal</p>
+    <div class="line command">
       <code>{{ s.command() }}</code><button hlmBtn variant="outline" (click)="s.copy(s.command())">Copy command</button>
     </div>
   `,
@@ -106,10 +110,13 @@ export class HelpPage {}
 export class AboutPage {}
 
 @Component({
-  imports: [RouterLink],
+  imports: [RouterLink, HlmButton, Empty],
   template: `
     <h1>Page not found</h1>
-    <p>This page does not exist or is no longer available. <a routerLink="/projects">Open projects</a></p>
+    <fp-empty icon="lucideMapPinOff" title="Nothing at this address"
+      >This page doesn't exist or is no longer available.
+      <a actions hlmBtn routerLink="/projects">Open projects</a>
+    </fp-empty>
   `,
 })
 export class NotFound {}
@@ -172,7 +179,8 @@ export class Login {
 
 @Component({
   selector: 'fp-root',
-  imports: [Logo, RouterLink, RouterLinkActive, RouterOutlet, HlmButton, HlmInput],
+  imports: [Logo, RouterLink, RouterLinkActive, RouterOutlet, HlmButton, HlmInput, NgIcon],
+  providers: [provideIcons({ lucideMenu })],
   templateUrl: 'app.html',
   host: {
     '(window:keydown)': 'shortcut($event)',
