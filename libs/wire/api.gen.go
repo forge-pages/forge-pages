@@ -480,10 +480,13 @@ type Namespace struct {
 	Forge         string        `json:"forge"`
 	Id            string        `json:"id"`
 	Kind          string        `json:"kind"`
-	MemberCount   int           `json:"member_count"`
-	Namespace     string        `json:"namespace"`
-	Path          string        `json:"path"`
-	Result        *string       `json:"result,omitempty"`
+
+	// Member One of the caller's identities is a member. Reported for a single namespace, not in lists.
+	Member      bool    `json:"member,omitempty"`
+	MemberCount int     `json:"member_count"`
+	Namespace   string  `json:"namespace"`
+	Path        string  `json:"path"`
+	Result      *string `json:"result,omitempty"`
 }
 
 // NamespaceDisabled defines model for NamespaceDisabled.

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -70,7 +71,7 @@ func (a *API) unlinkIdentity(r *request) (any, error) {
 func namespaceViewOf(n db.Namespace, names map[int64]string, memberCount int, canDisable bool) apitypes.Namespace {
 	v := apitypes.Namespace{
 		Namespace: n.Forge + "/" + n.Path, Forge: n.Forge, Path: n.Path, ID: n.ForgeNamespaceID, Kind: n.Kind,
-		EnabledBy: n.EnabledBy, EnabledAt: store.Time(n.EnabledAt), MemberCount: memberCount, Members: []apitypes.NamespaceMember{},
+		EnabledBy: n.EnabledBy, EnabledAt: store.Time(n.EnabledAt), MemberCount: memberCount,
 	}
 	if n.EnabledBy != nil {
 		v.EnabledByName = names[*n.EnabledBy]
@@ -111,7 +112,9 @@ func (a *API) namespaceView(r *request, n db.Namespace) (apitypes.Namespace, err
 	if err != nil {
 		return apitypes.Namespace{}, err
 	}
-	return namespaceViewOf(n, names, len(members), a.Namespaces.CanDisable(r.ctx(), *r.principal.Account, n)), nil
+	v := namespaceViewOf(n, names, len(members), a.Namespaces.CanDisable(r.ctx(), *r.principal.Account, n))
+	v.Member = slices.ContainsFunc(members, func(m db.ListNamespaceMembersOfRow) bool { return m.AccountID == r.principal.Account.ID })
+	return v, nil
 }
 
 // GET /api/v1/namespaces: every enabled namespace (spec 2.3), paged in the database.

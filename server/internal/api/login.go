@@ -88,10 +88,13 @@ func (a *API) logout(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := a.Accounts.Logout(r.ctx(), *p.Session); err != nil {
+		return nil, err // keep the cookie: the session is still valid
+	}
 	if r.browserToken != "" {
 		a.setManagementCookie(r.w, "management", "", -1, http.SameSiteStrictMode)
 	}
-	return nil, a.Accounts.Logout(r.ctx(), *p.Session)
+	return nil, nil
 }
 
 var resultPage = template.Must(template.New("r").Parse(`<!doctype html>
@@ -144,7 +147,7 @@ func (a *API) browserCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	if strings.HasPrefix(q.Get("state"), accounts.ManagementState) {
-		a.finishBrowserLogin(w, r)
+		a.finishManagementLogin(w, r)
 		return
 	}
 	confirmation, err := a.Accounts.BrowserCallback(r.Context(), r.PathValue("forge"), q.Get("state"), q.Get("code"), q.Get("error"))

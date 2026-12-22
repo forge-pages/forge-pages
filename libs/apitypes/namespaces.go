@@ -36,11 +36,12 @@ type Namespace struct {
 	Kind         string            `json:"kind"` // NamespaceUser | NamespaceOrg
 	// EnabledBy is the first account that enabled it (for display only); EnabledByName is empty
 	// when that account was removed since.
-	EnabledBy     *int64            `json:"enabled_by,omitempty"`
-	EnabledByName string            `json:"enabled_by_name,omitempty"`
-	EnabledAt     time.Time         `json:"enabled_at"`
-	MemberCount   int               `json:"member_count"`
-	Members       []NamespaceMember `json:"-"`
+	EnabledBy     *int64    `json:"enabled_by,omitempty"`
+	EnabledByName string    `json:"enabled_by_name,omitempty"`
+	EnabledAt     time.Time `json:"enabled_at"`
+	MemberCount   int       `json:"member_count"`
+	// Member tells whether one of the caller's identities is a member. Lists leave it out.
+	Member bool `json:"member,omitempty"`
 	// Result is set by POST: enabled, joined or already_member.
 	Result string `json:"result,omitempty"`
 }

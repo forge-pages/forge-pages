@@ -14,8 +14,6 @@ func TestPaths(t *testing.T) {
 		NamespacePath("/gitlab.com/acme/web team/", false): "/api/v1/namespaces/gitlab.com/acme/web%20team",
 		NamespacePath("github.com/acme", true):             "/api/v1/namespaces/github.com/acme?delete_projects=true",
 		MemberPath("github.com/acme", "github.com/bob"):    "/api/v1/memberships/github.com/acme?identity=github.com%2Fbob",
-		TokenPath(3):      "/api/v1/tokens/3",
-		MeIdentityPath(2): "/api/v1/me/identities/2",
 	} {
 		if got != want {
 			t.Errorf("got %s, want %s", got, want)

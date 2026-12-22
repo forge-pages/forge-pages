@@ -1089,6 +1089,8 @@ export interface components {
       result?: string;
       capabilities?: components['schemas']['Capabilities'];
       member_count: number;
+      /** @description One of the caller's identities is a member. Reported for a single namespace, not in lists. */
+      member?: boolean;
     };
     NamespaceMember: {
       identity: string;

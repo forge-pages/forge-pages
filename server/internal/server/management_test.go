@@ -144,6 +144,15 @@ func TestManagementBrowser(t *testing.T) {
 	if sessions.Total != 2 || sessions.Items[0].Current == sessions.Items[1].Current {
 		t.Fatalf("sessions %+v", sessions)
 	}
+	// A sign-out that fails keeps the session and its cookie, so it can be tried again.
+	if _, err := e.srv.Store.DB.Exec("CREATE TRIGGER keep_sessions BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'busy'); END"); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", "auth/logout", "", e.url, session.CsrfToken, "", 500, nil)
+	call("GET", "auth/session", "", "", "", "", 200, nil)
+	if _, err := e.srv.Store.DB.Exec("DROP TRIGGER keep_sessions"); err != nil {
+		t.Fatal(err)
+	}
 	call("POST", "auth/logout", "", e.url, session.CsrfToken, "", 204, nil)
 	call("GET", "auth/session", "", "", "", "", 401, nil)
 	e.must(e.call("GET", apitypes.MePath, cli, nil, nil))

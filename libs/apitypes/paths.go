@@ -37,9 +37,6 @@ const CurrentRepoProject = "_"
 // GET: Project; PATCH ProjectPatch: ProjectWriteResult; DELETE: 204.
 func ProjectPath(ref string) string { return ProjectsPath + "/" + url.PathEscape(ref) }
 
-// ProjectDeploymentsPath lists a project's retained deployments. GET: Page[Deployment].
-func ProjectDeploymentsPath(ref string) string { return ProjectPath(ref) + "/deployments" }
-
 // ProjectRollbackPath reactivates a production deployment. POST RollbackRequest: RollbackResult.
 func ProjectRollbackPath(ref string) string { return ProjectPath(ref) + "/rollback" }
 
@@ -71,9 +68,6 @@ func ProjectPreviewAccessPath(ref string, number int64) string {
 // DeployToken (with Token).
 func ProjectTokensPath(ref string) string { return ProjectPath(ref) + "/tokens" }
 
-// TokenPath is one project token. DELETE: 204.
-func TokenPath(id int64) string { return "/api/v1/tokens/" + strconv.FormatInt(id, 10) }
-
 // ProjectDomainPath is a project's custom domain. GET: DomainStatus.
 func ProjectDomainPath(ref string) string { return ProjectPath(ref) + "/domain" }
 
@@ -99,14 +93,8 @@ func MemberPath(ns, identity string) string {
 	return MembershipPath(ns) + "?identity=" + url.QueryEscape(identity)
 }
 
-// InvitePath is one invite. DELETE: 204.
-func InvitePath(id int64) string { return InvitesPath + "/" + strconv.FormatInt(id, 10) }
-
 // UserPath is one account. PATCH UserPatch: Account; DELETE: 204.
 func UserPath(id int64) string { return UsersPath + "/" + strconv.FormatInt(id, 10) }
-
-// MeIdentityPath is one of your own forge identities. DELETE: Identity.
-func MeIdentityPath(id int64) string { return MePath + "/identities/" + strconv.FormatInt(id, 10) }
 
 // EscapeSegments escapes each segment of a slash-separated path such as a namespace, keeping
 // the slashes; leading and trailing slashes are dropped.

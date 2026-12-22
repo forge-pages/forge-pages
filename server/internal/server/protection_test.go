@@ -863,3 +863,26 @@ func TestViewerCodeLifetime(t *testing.T) {
 		t.Fatalf("code from expired transaction: %d", p.status)
 	}
 }
+
+// Changing access warns right away when it publishes a private repository's site.
+func TestAccessChangeWarnsAboutPrivateRepository(t *testing.T) {
+	e, alice := protectedSetup(t)
+	e.ff.UpdateState(func(st *fakeforge.State) {
+		for i := range st.Repos {
+			if st.Repos[i].Owner == "acme" && st.Repos[i].Name == "docs" {
+				st.Repos[i].Private = true
+			}
+		}
+	})
+	res := e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "public"})
+	if len(res.Access.Warnings) != 1 || !strings.Contains(res.Access.Warnings[0], "production is public, but fakeforge/acme/docs is private") {
+		t.Fatalf("warnings %q", res.Access.Warnings)
+	}
+	res = e.putAccess(alice, apitypes.ProjectPreviewAccessPath("docs", 7), apitypes.AccessUpdate{Mode: "public"})
+	if len(res.Access.Warnings) != 1 || !strings.Contains(res.Access.Warnings[0], "preview 7 is public") {
+		t.Fatalf("preview warnings %q", res.Access.Warnings)
+	}
+	if res = e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"}); len(res.Access.Warnings) != 0 {
+		t.Fatalf("warnings for private access %q", res.Access.Warnings)
+	}
+}

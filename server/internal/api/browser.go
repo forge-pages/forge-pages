@@ -122,7 +122,7 @@ func (a *API) startBrowserLogin(r *request) (any, error) {
 	return wire.BrowserStart{AuthorizationUrl: target}, nil
 }
 
-func (a *API) finishBrowserLogin(w http.ResponseWriter, r *http.Request) {
+func (a *API) finishManagementLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !a.Cfg.Web.Enabled {
 		http.NotFound(w, r)

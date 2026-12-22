@@ -57,6 +57,18 @@ func warnAccess(v *apitypes.EnvironmentAccess, what string, p db.Project, privat
 	}
 }
 
+// environmentIs starts a target's warning (warnAccess).
+func environmentIs(t access.Target) string {
+	switch t.Kind {
+	case access.TargetProduction:
+		return "production is"
+	case access.TargetPreviews:
+		return "previews are"
+	default:
+		return fmt.Sprintf("preview %d is", t.Preview)
+	}
+}
+
 // GET /api/v1/projects/{p}/access
 func (a *API) getAccess(r *request) (any, error) {
 	p, err := a.project(r, forge.Read)
@@ -68,8 +80,8 @@ func (a *API) getAccess(r *request) (any, error) {
 		return nil, err
 	}
 	private := a.repoPrivate(r.ctx(), p)
-	warnAccess(&prod, "production is", p, private)
-	warnAccess(&previews, "previews are", p, private)
+	warnAccess(&prod, environmentIs(access.Target{Kind: access.TargetProduction}), p, private)
+	warnAccess(&previews, environmentIs(access.Target{Kind: access.TargetPreviews}), p, private)
 	out := apitypes.ProjectAccess{Project: p.Name, RepoPrivate: private, Production: prod, Previews: previews}
 	for _, row := range rows {
 		if row.Target == access.TargetPreview && (row.PendingUntil == nil || *row.PendingUntil > a.Now().Unix()) {
@@ -112,7 +124,11 @@ func (a *API) putAccess(r *request, need forge.Permission, target func() (access
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.AccessResult{Access: a.Access.View(rows, t), GeneratedPassword: u.Generated}, nil
+	view := a.Access.View(rows, t)
+	if view.Effective == access.Public {
+		warnAccess(&view, environmentIs(t), p, a.repoPrivate(r.ctx(), p))
+	}
+	return apitypes.AccessResult{Access: view, GeneratedPassword: u.Generated}, nil
 }
 
 func accountRef(acc *db.Account) string { return fmt.Sprintf("account %d", acc.ID) }

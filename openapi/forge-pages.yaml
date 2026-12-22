@@ -2903,6 +2903,10 @@ components:
           "$ref": "#/components/schemas/Capabilities"
         member_count:
           type: integer
+        member:
+          type: boolean
+          description: One of the caller's identities is a member. Reported for a single namespace, not in lists.
+          x-go-type-skip-optional-pointer: true
       required:
         - namespace
         - forge
