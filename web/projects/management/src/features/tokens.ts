@@ -106,7 +106,7 @@ import { lucideBan, lucidePlus, lucideRepeat } from '@ng-icons/lucide';
         </p>
       </div>
       <div hlmCardContent>
-        <div hlmFieldGroup class="grid max-w-3xl gap-5 sm:grid-cols-2">
+        <div hlmFieldGroup class="grid gap-5 sm:grid-cols-2">
           <div hlmField class="sm:col-span-2">
             <label hlmFieldLabel for="token-description">Description</label>
             <input hlmInput id="token-description" autocomplete="off" [formField]="fields.description" />
