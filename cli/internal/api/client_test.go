@@ -22,7 +22,7 @@ func TestClient(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(apitypes.ErrorResponse{Error: &apierr.Error{Code: "not_found", Message: "nope", Hint: "try again"}})
+			_ = json.NewEncoder(w).Encode(apitypes.ErrorResponse{Error: apierr.Error{Code: "not_found", Message: "nope", Hint: "try again"}})
 		}
 	}))
 	defer srv.Close()
@@ -35,7 +35,7 @@ func TestClient(t *testing.T) {
 	if err := c.Anonymous().RevokeToken(ctx, 3); err != nil {
 		t.Fatal(err)
 	}
-	_, err := c.Projects(ctx)
+	_, err := c.Projects(ctx, ListOptions{})
 	if e, ok := apierr.As(err); !ok || e.Status != http.StatusNotFound || e.Code != "not_found" || e.Hint != "try again" {
 		t.Fatalf("error: %#v", err)
 	}

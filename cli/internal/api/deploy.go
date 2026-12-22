@@ -7,8 +7,9 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
-	"net/http"
 	"net/textproto"
+
+	"github.com/forge-pages/forge-pages/libs/wire"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -47,12 +48,12 @@ func (c *Client) Deploy(ctx context.Context, meta apitypes.DeployRequest, writeA
 		_ = pw.CloseWithError(err)
 	}()
 	var res apitypes.DeployResult
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.server+apitypes.DeploymentsPath, pr)
+	req, err := wire.NewCreateDeploymentRequestWithBody(c.base(), mw.FormDataContentType(), pr)
 	if err != nil {
 		_ = pr.CloseWithError(err) // stops the writer
 		return res, err
 	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req = req.WithContext(ctx)
 	// Servers that don't stream ignore the first type and answer with JSON.
 	req.Header.Set("Accept", apitypes.DeployStreamType+", application/json")
 	resp, err := c.roundTrip(c.httpClient(0), req)

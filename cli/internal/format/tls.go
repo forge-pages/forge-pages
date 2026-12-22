@@ -1,8 +1,6 @@
 package format
 
 import (
-	"cmp"
-	"slices"
 	"strings"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -73,27 +71,6 @@ func TLSRetryMessage(s apitypes.TLSStatus) string {
 		return "Nothing to retry: " + s.Hostname + " is " + TLSSummary(s) + "."
 	}
 	return "Retrying " + s.Hostname + ": " + TLSSummary(s) + "."
-}
-
-// SortTLS returns the certificates with those needing attention first: failed, provisioning,
-// failing renewal, then the rest, each by name.
-func SortTLS(cs []apitypes.TLSStatus) []apitypes.TLSStatus {
-	rank := func(s apitypes.TLSStatus) int {
-		switch {
-		case s.State == apitypes.TLSFailed:
-			return 0
-		case s.State == apitypes.TLSPending:
-			return 1
-		case TLSProblem(s) != "":
-			return 2
-		}
-		return 3
-	}
-	out := slices.Clone(cs)
-	slices.SortFunc(out, func(a, b apitypes.TLSStatus) int {
-		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a.Hostname, b.Hostname))
-	})
-	return out
 }
 
 // clause puts an error on one line without a final period, to fit in a table cell or a sentence.

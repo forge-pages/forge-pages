@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -25,21 +24,23 @@ func TestNamespaceMembership(t *testing.T) {
 		session[u] = e.mustLogin(u, inv.Code)
 	}
 	carol, dave := session["carol"], session["dave"]
-	acme := func(token string) apitypes.Namespace {
+	acme := func(token string) memberedNamespace {
 		t.Helper()
-		var nss []apitypes.Namespace
+		var nss []memberedNamespace
 		e.must(e.call("GET", apitypes.NamespacesPath, token, nil, &nss))
 		for _, n := range nss {
-			if n.Namespace == "fakeforge/acme" {
+			if n.Namespace.Namespace == "fakeforge/acme" {
+				e.must(e.call("GET", "/api/v1/memberships?namespace=fakeforge%2Facme", token, nil, &n.Members))
 				return n
 			}
 		}
-		return apitypes.Namespace{}
+		return memberedNamespace{}
 	}
-	enable := func(token, want string) apitypes.Namespace {
+	enable := func(token, want string) memberedNamespace {
 		t.Helper()
-		var n apitypes.Namespace
+		var n memberedNamespace
 		e.must(e.call("POST", apitypes.NamespacesPath, token, map[string]string{"namespace": "fakeforge/acme"}, &n))
+		e.must(e.call("GET", "/api/v1/memberships?namespace=fakeforge%2Facme", token, nil, &n.Members))
 		if n.Result != want {
 			t.Fatalf("enable result %q, want %q", n.Result, want)
 		}
@@ -60,6 +61,15 @@ func TestNamespaceMembership(t *testing.T) {
 	e.clock.Advance(61 * time.Second)
 	if got := members(acme(carol)); got != "alice fakeforge/alice owner, dave fakeforge/dave not_owner" {
 		t.Fatalf("members %q", got)
+	}
+
+	// One namespace says whether you are a member yourself.
+	for token, want := range map[string]bool{dave: true, carol: false} {
+		var one apitypes.Namespace
+		e.must(e.call("GET", "/api/v1/namespaces/fakeforge/acme", token, nil, &one))
+		if one.Member != want {
+			t.Fatalf("member = %v, want %v", one.Member, want)
+		}
 	}
 
 	// Members leave; only admins remove other members.
@@ -109,7 +119,7 @@ func TestNamespaceMembership(t *testing.T) {
 
 	// The CLI shows members and what leaving did.
 	vars := e.loggedInVars(alice)
-	if out, errOut, err := e.runCLI(vars, "namespace", "list"); err != nil || !strings.Contains(out, "alice (fakeforge/alice)") {
+	if out, errOut, err := e.runCLI(vars, "namespace", "list"); err != nil || !strings.Contains(out, "1 member") {
 		t.Fatalf("namespace list: %v\n%s%s", err, out, errOut)
 	}
 	if out, errOut, err := e.runCLI(vars, "namespace", "leave", "fakeforge/acme"); err != nil || !strings.Contains(out, "no members left") {
@@ -156,16 +166,26 @@ func TestNamespaceDisableStopsAtVerifiedOwner(t *testing.T) {
 	if len(me.Identities) != 2 || me.Identities[0].Username != "carol" || me.Identities[1].Username != "dave" {
 		t.Fatalf("expected Carol and Dave's identities, got %+v", me.Identities)
 	}
-	if err := e.srv.Store.UpdateIdentityTokens(context.Background(), db.UpdateIdentityTokensParams{
-		ID: me.Identities[0].ID, AccessToken: e.srv.Accounts.Box.Seal("revoked-fake-forge-token"),
-	}); err != nil {
+	stored, err := e.srv.Store.GetIdentityByID(t.Context(), me.Identities[0].ID)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if n, err := e.srv.Store.UpdateIdentityTokens(t.Context(), db.UpdateIdentityTokensParams{
+		ID: stored.ID, AccessToken: e.srv.Accounts.Box.Seal("revoked-fake-forge-token"), RefreshedFrom: stored.AccessToken,
+	}); err != nil || n != 1 {
+		t.Fatalf("stored %d tokens: %v", n, err)
 	}
 	e.must(e.call("DELETE", "/api/v1/namespaces/fakeforge/acme", carol, nil, nil))
 }
 
+// memberedNamespace is a namespace with its members, which the API lists apart.
+type memberedNamespace struct {
+	apitypes.Namespace
+	Members []apitypes.NamespaceMember `json:"-"`
+}
+
 // members summarizes a namespace's members as "<account> <identity> <status>, …".
-func members(n apitypes.Namespace) string {
+func members(n memberedNamespace) string {
 	out := make([]string, len(n.Members))
 	for i, m := range n.Members {
 		out[i] = m.AccountName + " " + m.Identity + " " + m.Status

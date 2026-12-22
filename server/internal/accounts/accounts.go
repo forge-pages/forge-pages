@@ -3,18 +3,19 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
 	"github.com/forge-pages/forge-pages/server/internal/config"
 	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
@@ -25,8 +26,9 @@ import (
 
 // Token prefixes.
 const (
-	SessionPrefix = "fps_"
-	InvitePrefix  = "fpi_"
+	SessionPrefix        = "fps_" // CLI sessions, sent as a bearer token
+	BrowserSessionPrefix = "fpw_" // dashboard sessions, sent only as a cookie
+	InvitePrefix         = "fpi_"
 )
 
 // Roles.
@@ -58,9 +60,12 @@ type Service struct {
 	// HTTPClient is used for OAuth requests the oauth2 package doesn't make (device polling).
 	HTTPClient *http.Client
 
-	loginStartMu     sync.Mutex
-	loginStartSecond int64
-	loginStarts      int
+	// Starts limits the logins one client IP starts, so a single client can't use up what all of them
+	// share: the starts per second below and the pending logins.
+	Starts *throttle.Limiter
+	// CLI logins and dashboard logins have their own start limits, so a flood of one can't
+	// block the other.
+	cliStarts, browserStarts startLimiter
 }
 
 func (s *Service) changed(accountID int64) {
@@ -83,10 +88,11 @@ func (s *Service) loginForge(host string) (forge.Forge, error) {
 
 // ---- sessions ----
 
-// Authenticate resolves a session token.
-func (s *Service) Authenticate(ctx context.Context, token string) (db.Account, db.Session, error) {
+// Authenticate resolves a session token. userAgent keeps the session's client name current, as browsers
+// and the CLI are updated while a session lasts.
+func (s *Service) Authenticate(ctx context.Context, token, userAgent string) (db.Account, db.Session, error) {
 	sess, err := s.Store.GetSessionByHash(ctx, secretbox.Hash(token))
-	if err != nil || sess.ExpiresAt < s.Now().Unix() {
+	if err != nil || sess.ExpiresAt <= s.Now().Unix() {
 		if err != nil && !store.IsNotFound(err) {
 			return db.Account{}, db.Session{}, err
 		}
@@ -97,17 +103,23 @@ func (s *Service) Authenticate(ctx context.Context, token string) (db.Account, d
 	if err != nil {
 		return db.Account{}, db.Session{}, err
 	}
-	if now := s.Now().Unix(); now-sess.LastUsedAt > 60 {
-		_ = s.Store.TouchSession(ctx, db.TouchSessionParams{LastUsedAt: now, ID: sess.ID})
+	name := cmp.Or(clientName(sess.Client, userAgent), sess.ClientName)
+	if now := s.Now().Unix(); now-sess.LastUsedAt > 60 || name != sess.ClientName {
+		_ = s.Store.TouchSession(ctx, db.TouchSessionParams{LastUsedAt: now, ClientName: name, ID: sess.ID})
 	}
 	return acc, sess, nil
 }
 
-func (s *Service) createSession(ctx context.Context, q *db.Queries, accountID int64) (string, error) {
-	tok := secretbox.NewToken(SessionPrefix)
+// createSession starts a session of a client kind (ClientCLI or ClientBrowser) and returns its token.
+func (s *Service) createSession(ctx context.Context, q *db.Queries, accountID int64, client, userAgent string) (string, error) {
+	prefix := SessionPrefix
+	if client == ClientBrowser {
+		prefix = BrowserSessionPrefix
+	}
+	tok := secretbox.NewToken(prefix)
 	now := s.Now()
 	_, err := q.CreateSession(ctx, db.CreateSessionParams{
-		TokenHash: secretbox.Hash(tok), AccountID: accountID,
+		Client: client, ClientName: clientName(client, userAgent), TokenHash: secretbox.Hash(tok), AccountID: accountID,
 		CreatedAt: now.Unix(), ExpiresAt: now.Add(s.Cfg.Sessions.TTL.D()).Unix(), LastUsedAt: now.Unix(),
 	})
 	return tok, err
@@ -117,18 +129,20 @@ func (s *Service) createSession(ctx context.Context, q *db.Queries, accountID in
 func (s *Service) Logout(ctx context.Context, sess db.Session) error {
 	defer s.changed(sess.AccountID)
 	return s.Store.Tx(ctx, func(q *db.Queries) error {
-		if err := q.DeleteSession(ctx, sess.ID); err != nil {
+		if err := q.DeleteSession(ctx, sess.TokenHash); err != nil {
 			return err
 		}
-		n, err := q.CountAccountSessions(ctx, sess.AccountID)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return q.ClearAccountForgeTokens(ctx, sess.AccountID)
-		}
-		return nil
+		return s.dropUnusedForgeTokens(ctx, q, sess.AccountID)
 	})
+}
+
+// dropUnusedForgeTokens discards an account's forge tokens once it has no session left.
+func (s *Service) dropUnusedForgeTokens(ctx context.Context, q *db.Queries, account int64) error {
+	live, err := q.CountAccountSessions(ctx, db.CountAccountSessionsParams{AccountID: account, Now: s.Now().Unix()})
+	if err != nil || live > 0 {
+		return err
+	}
+	return q.ClearAccountForgeTokens(ctx, account)
 }
 
 // ---- invites ----

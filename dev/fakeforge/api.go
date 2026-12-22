@@ -163,27 +163,39 @@ func (s *Server) apiRepoByID(w http.ResponseWriter, r *http.Request, c apiCtx) {
 	apiError(w, http.StatusNotFound, "Not Found")
 }
 
-// apiUserRepos lists the repositories the user owns or collaborates on (affiliation owner and
-// collaborator; organization membership grants aren't modelled).
+// Keep explicit collaborator checks separate from general repository discovery.
+// A public repository alone does not demonstrate a relationship to its owner.
 func (s *Server) apiUserRepos(w http.ResponseWriter, r *http.Request, c apiCtx) {
 	if c.login == "" {
 		apiError(w, http.StatusUnauthorized, "Requires authentication")
 		return
 	}
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	query := r.URL.Query()
+	page, _ := strconv.Atoi(query.Get("page"))
+	perPage, _ := strconv.Atoi(query.Get("per_page"))
+	if perPage < 1 {
+		perPage = 30
+	}
+	perPage = min(perPage, 100)
+	includeOrgs := query.Get("affiliation") == "" || strings.Contains(query.Get("affiliation"), "organization_member")
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []map[string]any{}
-	if page <= 1 {
-		for _, repo := range s.state.Repos {
-			explicit := strings.EqualFold(repo.Owner, c.login)
-			for u := range repo.Permissions {
-				explicit = explicit || strings.EqualFold(u, c.login)
-			}
-			if explicit {
-				out = append(out, s.repoJSON(repo, c.login))
-			}
+	matches := 0
+	for _, repo := range s.state.Repos {
+		explicit := strings.EqualFold(repo.Owner, c.login)
+		for u := range repo.Permissions {
+			explicit = explicit || strings.EqualFold(u, c.login)
 		}
+		orgAdmin := includeOrgs && s.permission(repo, c.login) == "admin"
+		if !explicit && !orgAdmin {
+			continue
+		}
+		if matches/perPage == max(page, 1)-1 {
+			out = append(out, s.repoJSON(repo, c.login))
+		}
+		matches++
 	}
 	writeJSON(w, http.StatusOK, out)
 }

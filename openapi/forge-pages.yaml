@@ -1,0 +1,4451 @@
+---
+openapi: 3.0.3
+info:
+  title: Forge Pages
+  version: 0.6.0
+paths:
+  "/healthz":
+    get:
+      operationId: healthz
+      security: []
+      responses:
+        "200":
+          description: Database health
+          content:
+            text/plain:
+              schema:
+                type: string
+        "503":
+          description: Database health
+          content:
+            text/plain:
+              schema:
+                type: string
+  "/api/v1/auth/device":
+    post:
+      operationId: loginStart
+      security:
+        - {}
+        - bearer: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoginStart"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/LoginStartRequest"
+  "/api/v1/auth/poll":
+    post:
+      operationId: loginPoll
+      security: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/LoginPoll"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/LoginPollRequest"
+  "/api/v1/auth/logout":
+    post:
+      operationId: logout
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "204":
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/auth/{forge}/start":
+    get:
+      operationId: browserStart
+      security: []
+      responses:
+        "302":
+          description: OAuth redirect
+        default:
+          description: Login result
+          content:
+            text/html:
+              schema:
+                type: string
+      parameters:
+        - name: forge
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: req
+          in: query
+          required: true
+          schema:
+            type: string
+  "/auth/{forge}/callback":
+    get:
+      operationId: browserCallback
+      security: []
+      responses:
+        "302":
+          description: OAuth redirect
+        default:
+          description: Login result
+          content:
+            text/html:
+              schema:
+                type: string
+        "303":
+          description: Return to the validated local route after management login
+      parameters:
+        - name: forge
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+  "/api/v1/forges":
+    get:
+      operationId: listForges
+      security: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/Forge"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/server":
+    get:
+      operationId: serverInfo
+      security: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ServerInfo"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/deployments":
+    post:
+      operationId: createDeployment
+      security:
+        - bearer: []
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DeployResult"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        "200":
+          description: Progress followed by result or error
+          content:
+            application/x-ndjson:
+              schema:
+                "$ref": "#/components/schemas/DeployEvent"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            encoding:
+              meta:
+                contentType: application/json
+              archive:
+                contentType: application/gzip
+            schema:
+              "$ref": "#/components/schemas/Upload"
+      description: Send the JSON meta part before the tar.gz archive. Request application/x-ndjson
+        in Accept to receive progress while waiting. The last line has result or error.
+  "/api/v1/projects/{p}/previews/{n}":
+    delete:
+      operationId: deletePreview
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PreviewDeleted"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: "n"
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/me":
+    get:
+      operationId: me
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Me"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/me/identities/{id}":
+    delete:
+      operationId: unlinkIdentity
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Identity"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/projects":
+    get:
+      operationId: listProjects
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProjectPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - name
+              - created_at
+              - updated_at
+              - repo
+              - forge
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+        - name: forge
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: namespace
+          description: A namespace as <host>/<path>. Includes its nested GitLab groups.
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: access
+          in: query
+          required: false
+          schema:
+            type: string
+    post:
+      operationId: createProject
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProjectWriteResult"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ProjectCreateRequest"
+  "/api/v1/projects/{p}":
+    get:
+      operationId: getProject
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Project"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+    patch:
+      operationId: patchProject
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProjectWriteResult"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ProjectPatch"
+    delete:
+      operationId: deleteProject
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "204":
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/projects/{p}/access":
+    get:
+      operationId: getAccess
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProjectAccess"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+  "/api/v1/projects/{p}/access/production":
+    put:
+      operationId: putProductionAccess
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AccessResult"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/AccessUpdate"
+  "/api/v1/projects/{p}/access/previews":
+    put:
+      operationId: putPreviewsAccess
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AccessResult"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/AccessUpdate"
+  "/api/v1/projects/{p}/previews/{n}/access":
+    get:
+      operationId: getPreviewAccess
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PreviewAccess"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: "n"
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+    put:
+      operationId: putPreviewAccess
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AccessResult"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: "n"
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/AccessUpdate"
+  "/api/v1/projects/{p}/deployments":
+    get:
+      operationId: listDeployments
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DeploymentPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - created_at
+              - id
+              - status
+              - environment
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+  "/api/v1/projects/{p}/rollback":
+    post:
+      operationId: rollback
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RollbackResult"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/RollbackRequest"
+  "/api/v1/projects/{p}/previews":
+    get:
+      operationId: listPreviews
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PreviewPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: deployed
+          in: query
+          required: false
+          description: Leaves out access overrides whose preview has not been deployed yet.
+          schema:
+            type: boolean
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - number
+              - updated_at
+              - expires_at
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+  "/api/v1/projects/{p}/tokens":
+    get:
+      operationId: listTokens
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProjectTokenPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - created_at
+              - id
+              - description
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+    post:
+      operationId: createToken
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ProjectToken"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/TokenCreateRequest"
+  "/api/v1/tokens/{id}":
+    delete:
+      operationId: revokeToken
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "204":
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/projects/{p}/domain":
+    get:
+      operationId: domainStatus
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DomainStatus"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+  "/api/v1/projects/{p}/domain/recheck":
+    post:
+      operationId: domainRecheck
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DomainStatus"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/DomainRecheckRequest"
+  "/api/v1/namespaces":
+    get:
+      operationId: listNamespaces
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/NamespacePage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - namespace
+              - enabled_at
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+    post:
+      operationId: enableNamespace
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Namespace"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Namespace"
+      parameters:
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/NamespaceEnableRequest"
+  "/api/v1/namespaces/{ns}":
+    get:
+      operationId: getNamespace
+      description: >-
+        One enabled namespace, in the same shape as a GET /api/v1/namespaces row. Every signed-in
+        person may read enabled namespaces; any other name is 404 namespace_not_found.
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Namespace"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: ns
+          in: path
+          required: true
+          description: >-
+            <forge host>/<path>, e.g. gitlab.com/acme/web for a nested GitLab group. The slashes
+            stay literal; escape each segment on its own (apitypes.NamespacePath).
+          schema:
+            type: string
+    delete:
+      operationId: disableNamespace
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/NamespaceDisabled"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: ns
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: delete_projects
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/memberships/{ns}":
+    delete:
+      operationId: endMembership
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MembershipChange"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: ns
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: identity
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/tls":
+    get:
+      operationId: tlsInventory
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/TLSStatusPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: hostname
+          in: query
+          required: false
+          description: Only the certificate with exactly this name.
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - attention
+              - hostname
+              - state
+              - kind
+              - project
+          description: >-
+            attention (the default) puts failed certificates first, then provisioning ones, then
+            those with an error or a failing renewal, then healthy ones, each by hostname.
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+  "/api/v1/tls/retry":
+    post:
+      operationId: tlsRetry
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/TLSStatus"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/TLSRetryRequest"
+  "/api/v1/invites":
+    get:
+      operationId: listInvites
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/InvitePage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - created_at
+              - id
+              - expires_at
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+    post:
+      operationId: createInvite
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Invite"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/InviteCreateRequest"
+  "/api/v1/invites/{id}":
+    delete:
+      operationId: revokeInvite
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "204":
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/users":
+    get:
+      operationId: listUsers
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/UserPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - name
+              - created_at
+              - id
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+  "/api/v1/users/{id}":
+    patch:
+      operationId: patchUser
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Account"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/UserPatch"
+    delete:
+      operationId: removeUser
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "204":
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/auth/browser":
+    post:
+      operationId: startBrowserLogin
+      security:
+        - {}
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/BrowserStart"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/BrowserStartRequest"
+  "/api/v1/auth/session":
+    get:
+      operationId: browserSession
+      security:
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/BrowserSession"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/me/sessions":
+    get:
+      operationId: listSessions
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/SessionPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - created_at
+              - last_used_at
+              - expires_at
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+    delete:
+      operationId: revokeOthers
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "204":
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: except_current
+          in: query
+          required: true
+          schema:
+            type: boolean
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/me/sessions/{id}":
+    delete:
+      operationId: revokeSession
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "204":
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/users/{id}/impact":
+    get:
+      operationId: userImpact
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ImpactPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - name
+              - kind
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+  "/api/v1/users/{id}/sessions":
+    delete:
+      operationId: revokeAll
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "204":
+          description: Success
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+  "/api/v1/repositories":
+    get:
+      operationId: listRepositories
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RepositoryPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - repo
+              - forge
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+        - name: forge
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: namespace
+          description: A namespace as <host>/<path>. Includes its nested GitLab groups.
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: eligible
+          in: query
+          required: false
+          schema:
+            type: boolean
+  "/api/v1/projects/{p}/deployments/{id}":
+    get:
+      operationId: getDeployment
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Deployment"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: p
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+  "/api/v1/memberships":
+    get:
+      operationId: listMembers
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/NamespaceMemberPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - identity
+              - joined_at
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+        - name: namespace
+          in: query
+          required: true
+          schema:
+            type: string
+  "/api/v1/namespace-impact":
+    get:
+      operationId: namespaceImpact
+      security:
+        - bearer: []
+        - management: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ImpactPage"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - name
+              - kind
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+        - name: namespace
+          in: query
+          required: true
+          schema:
+            type: string
+  "/auth/viewer/api/session":
+    get:
+      operationId: viewerSession
+      security: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ViewerSession"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+  "/auth/viewer/api/transactions/{tx}":
+    get:
+      operationId: viewerTransaction
+      security: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ViewerTransaction"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: tx
+          in: path
+          required: true
+          schema:
+            type: string
+  "/auth/viewer/api/transactions/{tx}/complete":
+    post:
+      operationId: viewerComplete
+      security:
+        - viewer: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ViewerRedirect"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: tx
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/Empty"
+  "/auth/viewer/api/transactions/{tx}/password":
+    post:
+      operationId: viewerPassword
+      security:
+        - viewer: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ViewerRedirect"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: tx
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ViewerPasswordRequest"
+  "/auth/viewer/api/transactions/{tx}/oauth":
+    post:
+      operationId: viewerOAuth
+      security:
+        - viewer: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ViewerOAuthStart"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: tx
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ViewerOAuthStartRequest"
+  "/auth/viewer/api/logout/{ticket}":
+    get:
+      operationId: viewerLogoutInfo
+      security: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ViewerLogoutInfo"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: ticket
+          in: path
+          required: true
+          schema:
+            type: string
+  "/auth/viewer/api/logout":
+    post:
+      operationId: viewerLogout
+      security:
+        - viewer: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ViewerRedirect"
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      parameters:
+        - name: X-Forge-Pages-CSRF
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Required with a session cookie. Send the session csrf_token and
+            the exact public Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ViewerLogoutRequest"
+components:
+  schemas:
+    Account:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        role:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - role
+        - created_at
+      example:
+        id: 1
+        name: alice
+        role: admin
+        created_at: "2026-01-12T09:30:00Z"
+    Identity:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        forge:
+          type: string
+        username:
+          type: string
+        user_id:
+          type: string
+        logged_in:
+          type: boolean
+      required:
+        - id
+        - forge
+        - username
+        - user_id
+        - logged_in
+      example:
+        id: 1
+        forge: github.com
+        username: alice
+        user_id: "583231"
+        logged_in: true
+    Me:
+      type: object
+      properties:
+        account:
+          "$ref": "#/components/schemas/Account"
+        admins:
+          type: integer
+        identities:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Identity"
+      required:
+        - account
+        - identities
+      example:
+        account:
+          id: 1
+          name: alice
+          role: admin
+          created_at: "2026-01-12T09:30:00Z"
+        admins: 1
+        identities:
+          - id: 1
+            forge: github.com
+            username: alice
+            user_id: "583231"
+            logged_in: true
+    User:
+      allOf:
+        - "$ref": "#/components/schemas/Account"
+        - type: object
+          properties:
+            identities:
+              type: array
+              items:
+                "$ref": "#/components/schemas/Identity"
+            personal_namespaces:
+              type: array
+              description: The enabled personal namespaces of its identities.
+              items:
+                type: string
+            capabilities:
+              "$ref": "#/components/schemas/Capabilities"
+          required:
+            - identities
+            - personal_namespaces
+            - capabilities
+      example:
+        id: 1
+        name: alice
+        role: admin
+        created_at: "2026-01-12T09:30:00Z"
+        identities:
+          - id: 1
+            forge: github.com
+            username: alice
+            user_id: "583231"
+            logged_in: true
+        personal_namespaces:
+          - github.com/alice
+        capabilities:
+          update: true
+          delete: false
+          rollback: false
+          manage_tokens: false
+          manage_access: false
+          manage_previews: false
+          deploy: false
+    UserPatch:
+      type: object
+      properties:
+        role:
+          type: string
+        name:
+          type: string
+    Invite:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        role:
+          type: string
+        status:
+          type: string
+        created_by:
+          type: integer
+          format: int64
+        created_by_name:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        redeemed_at:
+          type: string
+          format: date-time
+        redeemed_by:
+          type: integer
+          format: int64
+        redeemed_by_name:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        code:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        browser_url:
+          type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+        - id
+        - role
+        - status
+        - created_at
+        - expires_at
+      example:
+        id: 5
+        role: member
+        status: open
+        created_by: 1
+        created_by_name: alice
+        created_at: "2026-02-01T09:30:00Z"
+        expires_at: "2026-02-08T09:30:00Z"
+        code: "fpi_…"
+        browser_url: "https://pages.example.com/login#invite=fpi_…"
+    InviteCreateRequest:
+      type: object
+      properties:
+        expires:
+          type: string
+        admin:
+          type: boolean
+      required:
+        - expires
+        - admin
+    DeployRequest:
+      type: object
+      properties:
+        target:
+          type: string
+        preview:
+          type: integer
+          x-go-type-skip-optional-pointer: true
+        commit_sha:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        ref:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        config:
+          type: object
+          x-go-type: repoconfig.Repo
+          x-go-type-import:
+            path: github.com/forge-pages/forge-pages/libs/repoconfig
+      required:
+        - target
+        - config
+    DeployResult:
+      type: object
+      properties:
+        url:
+          type: string
+        project:
+          type: string
+        environment:
+          type: string
+        deployment_id:
+          type: integer
+          format: int64
+        preview:
+          type: integer
+          x-go-type-skip-optional-pointer: true
+        access:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        warnings:
+          type: array
+          items:
+            type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+        - url
+        - project
+        - environment
+        - deployment_id
+      example:
+        url: https://pr-7.docs.pages.example.com
+        project: docs
+        environment: pr-7
+        deployment_id: 43
+        preview: 7
+        access: private
+    DeployProgress:
+      type: object
+      properties:
+        stage:
+          type: string
+        message:
+          type: string
+      required:
+        - stage
+        - message
+    DeployEvent:
+      type: object
+      properties:
+        progress:
+          "$ref": "#/components/schemas/DeployProgress"
+        result:
+          "$ref": "#/components/schemas/DeployResult"
+        error:
+          "$ref": "#/components/schemas/Error"
+      example:
+        progress:
+          stage: certificate
+          message: "Waiting for the certificate of *.docs.pages.example.com"
+    ViewerIdentity:
+      type: object
+      properties:
+        forge:
+          type: string
+        forge_type:
+          type: string
+        username:
+          type: string
+      required:
+        - forge
+        - forge_type
+        - username
+    ViewerSession:
+      type: object
+      properties:
+        csrf_token:
+          type: string
+        identities:
+          type: array
+          items:
+            "$ref": "#/components/schemas/ViewerIdentity"
+      required:
+        - csrf_token
+        - identities
+      example:
+        csrf_token: b1946ac92492d234
+        identities:
+          - forge: github.com
+            forge_type: github
+            username: alice
+    ViewerForge:
+      type: object
+      properties:
+        host:
+          type: string
+        type:
+          type: string
+        name:
+          type: string
+      required:
+        - host
+        - type
+        - name
+    ViewerTransaction:
+      type: object
+      properties:
+        host:
+          type: string
+        mode:
+          type: string
+        forge:
+          "$ref": "#/components/schemas/ViewerForge"
+        login_available:
+          type: boolean
+        signed_in_as:
+          "$ref": "#/components/schemas/ViewerIdentity"
+        password_granted:
+          type: boolean
+        auto_continue:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+      required:
+        - host
+        - mode
+        - login_available
+        - password_granted
+        - auto_continue
+        - expires_at
+      example:
+        host: docs.pages.example.com
+        mode: private
+        forge:
+          host: github.com
+          type: github
+          name: GitHub
+        login_available: true
+        signed_in_as:
+          forge: github.com
+          forge_type: github
+          username: alice
+        password_granted: false
+        auto_continue: false
+        expires_at: "2026-02-03T09:40:00Z"
+    ViewerPasswordRequest:
+      type: object
+      properties:
+        password:
+          type: string
+      required:
+        - password
+    ViewerOAuthStartRequest:
+      type: object
+      properties:
+        switch_account:
+          type: boolean
+          x-go-type-skip-optional-pointer: true
+    ViewerOAuthStart:
+      type: object
+      properties:
+        authorize_url:
+          type: string
+      required:
+        - authorize_url
+      example:
+        authorize_url: "https://github.com/login/oauth/authorize?client_id=…"
+    ViewerRedirect:
+      type: object
+      properties:
+        redirect_url:
+          type: string
+      required:
+        - redirect_url
+      example:
+        redirect_url: "https://docs.pages.example.com/.forge-pages/auth?code=…"
+    ViewerLogoutInfo:
+      type: object
+      properties:
+        host:
+          type: string
+        mode:
+          type: string
+        return_url:
+          type: string
+      required:
+        - host
+        - mode
+        - return_url
+      example:
+        host: docs.pages.example.com
+        mode: private
+        return_url: https://docs.pages.example.com/
+    ViewerLogoutRequest:
+      type: object
+      properties:
+        ticket:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        scope:
+          type: string
+      required:
+        - scope
+    ServerInfo:
+      type: object
+      properties:
+        audience:
+          type: string
+        base_domain:
+          type: string
+        public_url:
+          type: string
+        unclaimed:
+          type: boolean
+        version:
+          type: string
+        web_enabled:
+          type: boolean
+        managed_tls:
+          type: boolean
+        default_access:
+          "$ref": "#/components/schemas/DefaultAccess"
+      required:
+        - audience
+        - base_domain
+        - public_url
+        - unclaimed
+        - version
+        - web_enabled
+        - managed_tls
+        - default_access
+      example:
+        audience: https://pages.example.com
+        base_domain: pages.example.com
+        public_url: https://pages.example.com
+        unclaimed: false
+        version: "0.6.0"
+        web_enabled: true
+        managed_tls: true
+        default_access:
+          production: public
+          previews: private
+    DefaultAccess:
+      type: object
+      description: The server's default modes, which projects follow with `inherit`.
+      properties:
+        production:
+          type: string
+        previews:
+          type: string
+      required:
+        - production
+        - previews
+    Forge:
+      type: object
+      properties:
+        host:
+          type: string
+        type:
+          type: string
+        login:
+          type: boolean
+        device_flow:
+          type: boolean
+        oidc:
+          type: boolean
+      required:
+        - host
+        - type
+        - login
+        - device_flow
+        - oidc
+      example:
+        host: github.com
+        type: github
+        login: true
+        device_flow: true
+        oidc: true
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          "$ref": "#/components/schemas/Error"
+      required:
+        - error
+      example:
+        error:
+          code: name_taken
+          message: 'project name "docs" is already used by github.com/acme/docs.'
+          hint: Choose another name.
+    AccessUpdate:
+      type: object
+      properties:
+        mode:
+          type: string
+        password:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        generate_password:
+          type: boolean
+          x-go-type-skip-optional-pointer: true
+      required:
+        - mode
+    EnvironmentAccess:
+      type: object
+      properties:
+        configured:
+          type: string
+        effective:
+          type: string
+        source:
+          type: string
+        pending:
+          type: boolean
+          x-go-type-skip-optional-pointer: true
+        pending_expires_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items:
+            type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+        - configured
+        - effective
+        - source
+    PreviewAccess:
+      allOf:
+        - "$ref": "#/components/schemas/EnvironmentAccess"
+        - type: object
+          properties:
+            number:
+              type: integer
+              format: int64
+          required:
+            - number
+      example:
+        number: 7
+        configured: password
+        effective: password
+        source: preview
+        updated_at: "2026-02-03T09:30:00Z"
+    ProjectAccess:
+      type: object
+      properties:
+        project:
+          type: string
+        repo_private:
+          type: boolean
+        production:
+          "$ref": "#/components/schemas/EnvironmentAccess"
+        previews:
+          "$ref": "#/components/schemas/EnvironmentAccess"
+        override_count:
+          type: integer
+      required:
+        - project
+        - production
+        - previews
+        - override_count
+      example:
+        project: docs
+        repo_private: false
+        production:
+          configured: public
+          effective: public
+          source: project
+          updated_at: "2026-02-02T09:30:00Z"
+        previews:
+          configured: inherit
+          effective: private
+          source: server
+        override_count: 1
+    AccessResult:
+      type: object
+      properties:
+        access:
+          "$ref": "#/components/schemas/EnvironmentAccess"
+        generated_password:
+          type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+        - access
+      example:
+        access:
+          configured: password
+          effective: password
+          source: preview
+          updated_at: "2026-02-03T09:30:00Z"
+        generated_password: maple-orbit-sunny
+    ProjectCreateRequest:
+      type: object
+      properties:
+        repo:
+          type: string
+        name:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        production_branch:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        production_access:
+          "$ref": "#/components/schemas/AccessUpdate"
+        preview_access:
+          "$ref": "#/components/schemas/AccessUpdate"
+      required:
+        - repo
+    ProjectWriteResult:
+      description: The project, plus the passwords generated by this request. They are shown only once.
+      allOf:
+        - "$ref": "#/components/schemas/Project"
+        - type: object
+          properties:
+            production_password:
+              type: string
+              x-go-type-skip-optional-pointer: true
+            preview_password:
+              type: string
+              x-go-type-skip-optional-pointer: true
+      example:
+        name: docs
+        forge: github.com
+        repo: acme/docs
+        repo_id: "1296269"
+        production_branch: main
+        url: https://docs.pages.example.com
+        active_deployment: 42
+        previews: 1
+        domains:
+          - domain: docs.example.com
+            primary: true
+            verified: true
+            checked_at: "2026-02-03T09:30:00Z"
+            needs_txt: false
+            needs_routing: false
+            cname_target: docs.pages.example.com
+            txt_record: "_forge-pages.docs.example.com"
+            txt_value: "forge-pages-verify=6f1c2a"
+            tls:
+              hostname: docs.example.com
+              state: ready
+              expires_at: "2026-05-04T09:30:00Z"
+              kind: domain
+              project: docs
+        permission: admin
+        production_tls:
+          hostname: "*.pages.example.com"
+          state: ready
+          expires_at: "2026-05-04T09:30:00Z"
+          kind: server
+        preview_tls:
+          hostname: "*.docs.pages.example.com"
+          state: pending
+          kind: previews
+          project: docs
+        namespace: github.com/acme
+        namespace_enabled: true
+        production_access:
+          configured: password
+          effective: password
+          source: project
+          updated_at: "2026-02-03T09:30:00Z"
+        preview_access:
+          configured: inherit
+          effective: private
+          source: server
+        created_at: "2026-01-12T09:30:00Z"
+        updated_at: "2026-02-03T09:30:00Z"
+        capabilities:
+          update: true
+          delete: true
+          rollback: true
+          manage_tokens: true
+          manage_access: true
+          manage_previews: true
+          deploy: true
+        production_password: maple-orbit-sunny
+    TLSStatus:
+      type: object
+      properties:
+        hostname:
+          type: string
+        state:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        last_error:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        renewal_error:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        next_attempt:
+          type: string
+          format: date-time
+        kind:
+          type: string
+          description: >-
+            Why the server needs the certificate: server (the API host, the base domain and
+            production sites), previews (a project's preview wildcard) or domain (a verified custom
+            domain). Empty for a name the server doesn't manage.
+          x-go-type-skip-optional-pointer: true
+        project:
+          type: string
+          description: >-
+            The project a previews or domain certificate is for. Only set where the caller may
+            see the project.
+          x-go-type-skip-optional-pointer: true
+      required:
+        - hostname
+        - state
+      example:
+        hostname: "*.pages.example.com"
+        state: ready
+        expires_at: "2026-05-04T09:30:00Z"
+        kind: server
+    TLSRetryRequest:
+      type: object
+      properties:
+        hostname:
+          type: string
+      required:
+        - hostname
+    Namespace:
+      type: object
+      properties:
+        namespace:
+          type: string
+        forge:
+          type: string
+        path:
+          type: string
+        id:
+          type: string
+        kind:
+          type: string
+        enabled_by:
+          type: integer
+          format: int64
+        enabled_by_name:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        enabled_at:
+          type: string
+          format: date-time
+        result:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        capabilities:
+          "$ref": "#/components/schemas/Capabilities"
+        member_count:
+          type: integer
+        member:
+          type: boolean
+          description: One of the caller's identities is a member. Reported for a single namespace, not in lists.
+          x-go-type-skip-optional-pointer: true
+      required:
+        - namespace
+        - forge
+        - path
+        - id
+        - kind
+        - enabled_at
+        - member_count
+        - capabilities
+      example:
+        namespace: github.com/acme
+        forge: github.com
+        path: acme
+        id: "9919"
+        kind: org
+        enabled_by: 1
+        enabled_by_name: alice
+        enabled_at: "2026-01-12T09:30:00Z"
+        capabilities:
+          update: false
+          delete: true
+          rollback: false
+          manage_tokens: false
+          manage_access: false
+          manage_previews: false
+          deploy: false
+        member_count: 2
+        member: true
+        result: enabled
+    NamespaceMember:
+      type: object
+      properties:
+        identity:
+          type: string
+        account_id:
+          type: integer
+          format: int64
+        account_name:
+          type: string
+        status:
+          type: string
+        joined_at:
+          type: string
+          format: date-time
+        capabilities:
+          "$ref": "#/components/schemas/MemberCapabilities"
+      required:
+        - identity
+        - account_id
+        - account_name
+        - status
+        - joined_at
+        - capabilities
+    MemberCapabilities:
+      type: object
+      description: What the caller may do with this member. Leaving (ending your own memberships) is a separate action.
+      properties:
+        remove:
+          type: boolean
+          description: "DELETE /api/v1/memberships/{namespace}?identity={identity} is allowed: server admins only."
+      required:
+        - remove
+    MembershipChange:
+      type: object
+      properties:
+        namespace:
+          type: string
+        members:
+          type: integer
+        orphaned:
+          type: boolean
+        disabled:
+          type: boolean
+      required:
+        - namespace
+        - members
+        - orphaned
+        - disabled
+      example:
+        namespace: github.com/acme
+        members: 1
+        orphaned: false
+        disabled: false
+    NamespaceEnableRequest:
+      type: object
+      properties:
+        identity:
+          type: string
+          description: Select one linked owner identity as host/username. Omit to join with all eligible identities.
+          x-go-type-skip-optional-pointer: true
+        namespace:
+          type: string
+      required:
+        - namespace
+    NamespaceDisabled:
+      type: object
+      properties:
+        deleted_projects:
+          type: integer
+        disabled:
+          type: string
+      required:
+        - deleted_projects
+        - disabled
+      example:
+        deleted_projects: 0
+        disabled: github.com/acme
+    Project:
+      type: object
+      properties:
+        name:
+          type: string
+        forge:
+          type: string
+        repo:
+          type: string
+        repo_id:
+          type: string
+        production_branch:
+          type: string
+        url:
+          type: string
+        active_deployment:
+          type: integer
+          format: int64
+        previews:
+          type: integer
+        domains:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Domain"
+          x-go-type-skip-optional-pointer: true
+        permission:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        production_tls:
+          "$ref": "#/components/schemas/TLSStatus"
+        preview_tls:
+          "$ref": "#/components/schemas/TLSStatus"
+        namespace:
+          type: string
+        namespace_enabled:
+          type: boolean
+        production_access:
+          "$ref": "#/components/schemas/EnvironmentAccess"
+        preview_access:
+          "$ref": "#/components/schemas/EnvironmentAccess"
+        repo_private:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        capabilities:
+          "$ref": "#/components/schemas/Capabilities"
+      required:
+        - name
+        - forge
+        - repo
+        - repo_id
+        - production_branch
+        - url
+        - previews
+        - namespace
+        - namespace_enabled
+        - created_at
+        - updated_at
+        - capabilities
+      example:
+        name: docs
+        forge: github.com
+        repo: acme/docs
+        repo_id: "1296269"
+        production_branch: main
+        url: https://docs.pages.example.com
+        active_deployment: 42
+        previews: 1
+        domains:
+          - domain: docs.example.com
+            primary: true
+            verified: true
+            checked_at: "2026-02-03T09:30:00Z"
+            needs_txt: false
+            needs_routing: false
+            cname_target: docs.pages.example.com
+            txt_record: "_forge-pages.docs.example.com"
+            txt_value: "forge-pages-verify=6f1c2a"
+            tls:
+              hostname: docs.example.com
+              state: ready
+              expires_at: "2026-05-04T09:30:00Z"
+              kind: domain
+              project: docs
+        permission: admin
+        production_tls:
+          hostname: "*.pages.example.com"
+          state: ready
+          expires_at: "2026-05-04T09:30:00Z"
+          kind: server
+        preview_tls:
+          hostname: "*.docs.pages.example.com"
+          state: pending
+          kind: previews
+          project: docs
+        namespace: github.com/acme
+        namespace_enabled: true
+        production_access:
+          configured: public
+          effective: public
+          source: project
+          updated_at: "2026-02-02T09:30:00Z"
+        preview_access:
+          configured: inherit
+          effective: private
+          source: server
+        created_at: "2026-01-12T09:30:00Z"
+        updated_at: "2026-02-03T09:30:00Z"
+        capabilities:
+          update: true
+          delete: true
+          rollback: true
+          manage_tokens: true
+          manage_access: true
+          manage_previews: true
+          deploy: true
+    Domain:
+      type: object
+      properties:
+        domain:
+          type: string
+        primary:
+          type: boolean
+        verified:
+          type: boolean
+        checked_at:
+          type: string
+          format: date-time
+        last_error:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        needs_txt:
+          type: boolean
+        needs_routing:
+          type: boolean
+        failing_since:
+          type: string
+          format: date-time
+        cname_target:
+          type: string
+        txt_record:
+          type: string
+        txt_value:
+          type: string
+        tls:
+          "$ref": "#/components/schemas/TLSStatus"
+      required:
+        - domain
+        - primary
+        - verified
+        - needs_txt
+        - needs_routing
+        - cname_target
+        - txt_record
+        - txt_value
+    DomainStatus:
+      type: object
+      properties:
+        domains:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Domain"
+        project:
+          type: string
+        server_addresses:
+          type: array
+          items:
+            type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+        - domains
+        - project
+      example:
+        domains:
+          - domain: docs.example.com
+            primary: true
+            verified: true
+            checked_at: "2026-02-03T09:30:00Z"
+            needs_txt: false
+            needs_routing: false
+            cname_target: docs.pages.example.com
+            txt_record: "_forge-pages.docs.example.com"
+            txt_value: "forge-pages-verify=6f1c2a"
+            tls:
+              hostname: docs.example.com
+              state: ready
+              expires_at: "2026-05-04T09:30:00Z"
+              kind: domain
+              project: docs
+        project: docs
+        server_addresses:
+          - "203.0.113.10"
+    DomainRecheckRequest:
+      type: object
+      properties:
+        domain:
+          type: string
+          x-go-type-skip-optional-pointer: true
+    ProjectPatch:
+      type: object
+      properties:
+        production_branch:
+          type: string
+        production_access:
+          "$ref": "#/components/schemas/AccessUpdate"
+        preview_access:
+          "$ref": "#/components/schemas/AccessUpdate"
+    Deployment:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        environment:
+          type: string
+        status:
+          type: string
+        commit_sha:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        ref:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        files:
+          type: integer
+          format: int64
+        bytes:
+          type: integer
+          format: int64
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        capabilities:
+          "$ref": "#/components/schemas/Capabilities"
+      required:
+        - id
+        - environment
+        - status
+        - files
+        - bytes
+        - created_by
+        - created_at
+        - capabilities
+      example:
+        id: 41
+        environment: production
+        status: inactive
+        commit_sha: "9fceb02d0ae598e95dc970b74767f19372d61af8"
+        ref: refs/heads/main
+        files: 128
+        bytes: 2457600
+        created_by: oidc:repo:acme/docs:ref:refs/heads/main
+        created_at: "2026-02-02T09:30:00Z"
+        capabilities:
+          update: false
+          delete: false
+          rollback: true
+          manage_tokens: false
+          manage_access: false
+          manage_previews: false
+          deploy: false
+    RollbackRequest:
+      type: object
+      properties:
+        deployment_id:
+          type: integer
+          format: int64
+          x-go-type-skip-optional-pointer: true
+    RollbackResult:
+      type: object
+      properties:
+        deployment:
+          "$ref": "#/components/schemas/Deployment"
+        project:
+          type: string
+        url:
+          type: string
+      required:
+        - deployment
+        - project
+        - url
+      example:
+        deployment:
+          id: 41
+          environment: production
+          status: active
+          commit_sha: "9fceb02d0ae598e95dc970b74767f19372d61af8"
+          ref: refs/heads/main
+          files: 128
+          bytes: 2457600
+          created_by: oidc:repo:acme/docs:ref:refs/heads/main
+          created_at: "2026-02-02T09:30:00Z"
+          capabilities:
+            update: false
+            delete: false
+            rollback: false
+            manage_tokens: false
+            manage_access: false
+            manage_previews: false
+            deploy: false
+        project: docs
+        url: https://docs.pages.example.com
+    Preview:
+      type: object
+      properties:
+        number:
+          type: integer
+          format: int64
+        url:
+          type: string
+        deployment_id:
+          type: integer
+          format: int64
+        updated_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        access:
+          "$ref": "#/components/schemas/EnvironmentAccess"
+        capabilities:
+          "$ref": "#/components/schemas/Capabilities"
+      required:
+        - number
+        - url
+        - updated_at
+        - expires_at
+        - capabilities
+    PreviewDeleted:
+      type: object
+      properties:
+        deleted:
+          type: boolean
+        environment:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        project:
+          type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+        - deleted
+      example:
+        deleted: true
+        environment: pr-7
+        project: docs
+    ProjectToken:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        repo:
+          type: string
+        description:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        scopes:
+          type: array
+          items:
+            type: string
+        preview:
+          type: integer
+          format: int64
+        created_by:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+        token:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        capabilities:
+          "$ref": "#/components/schemas/Capabilities"
+      required:
+        - id
+        - repo
+        - scopes
+        - created_by
+        - created_at
+        - capabilities
+      example:
+        id: 3
+        repo: github.com/acme/docs
+        description: Nightly build
+        scopes:
+          - preview:deploy
+        preview: 7
+        created_by: 1
+        created_at: "2026-02-01T09:30:00Z"
+        expires_at: "2026-05-01T09:30:00Z"
+        capabilities:
+          update: false
+          delete: true
+          rollback: false
+          manage_tokens: false
+          manage_access: false
+          manage_previews: false
+          deploy: false
+        token: "fp_…"
+    TokenCreateRequest:
+      type: object
+      properties:
+        scopes:
+          type: array
+          items:
+            type: string
+          x-go-type-skip-optional-pointer: true
+        preview:
+          type: integer
+          format: int64
+          x-go-type-skip-optional-pointer: true
+        expires:
+          type: string
+        description:
+          type: string
+      required:
+        - expires
+        - description
+    LoginStartRequest:
+      type: object
+      properties:
+        forge:
+          type: string
+        invite:
+          type: string
+        mode:
+          type: string
+      required:
+        - forge
+        - invite
+        - mode
+    LoginStart:
+      type: object
+      properties:
+        request_id:
+          type: string
+        mode:
+          type: string
+        verification_uri:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        verification_uri_complete:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        user_code:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        browser_url:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        interval:
+          type: integer
+        expires_in:
+          type: integer
+      required:
+        - request_id
+        - mode
+        - interval
+        - expires_in
+      example:
+        request_id: "5d41402abc4b2a76b9719d911017c592"
+        mode: device
+        verification_uri: https://github.com/login/device
+        user_code: WDJB-MJHT
+        interval: 5
+        expires_in: 900
+    LoginPollRequest:
+      type: object
+      properties:
+        request_id:
+          type: string
+        confirmation_code:
+          type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+        - request_id
+    LoginPoll:
+      type: object
+      properties:
+        account:
+          "$ref": "#/components/schemas/Account"
+        linked:
+          type: boolean
+          x-go-type-skip-optional-pointer: true
+        session_token:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        status:
+          type: string
+      required:
+        - status
+      example:
+        account:
+          id: 1
+          name: alice
+          role: admin
+          created_at: "2026-01-12T09:30:00Z"
+        session_token: "fps_…"
+        status: done
+    Error:
+      x-go-type: apierr.Error
+      x-go-type-import:
+        path: github.com/forge-pages/forge-pages/libs/apierr
+      type: object
+      properties:
+        code:
+          "$ref": "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        hint:
+          type: string
+      required:
+        - code
+        - message
+    ErrorCode:
+      type: string
+      x-go-type: string
+      description: |-
+        What went wrong, for programs. `message` explains it and `hint` says what to do. New releases can add codes,
+        so treat an unknown one by its HTTP status. The statuses each code comes with:
+
+        - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
+        - 401: `forge_login_expired`, `forge_token_expired`, `forge_token_invalid`, `forge_token_missing`, `invalid_password`, `invalid_token`, `login_required`, `password_required`, `session_invalid`, `unauthenticated`
+        - 403: `access_denied`, `admin_required`, `ci_token_required`, `cross_site`, `csrf_failed`, `deploy_repo_transferred`, `deploy_repo_unverified`, `forbidden`, `invalid_csrf`, `invalid_origin`, `invite_invalid`, `login_failed`, `namespace_not_enabled`, `no_forge_identity`, `not_invited`, `not_namespace_admin`, `not_production_branch`, `preview_mismatch`, `preview_not_allowed`, `production_from_pr`, `production_not_allowed`, `scope_missing`, `session_required`, `transaction_browser_mismatch`
+        - 404: `deployment_not_found`, `identity_not_found`, `invite_not_found`, `login_expired`, `logout_ticket_not_found`, `member_not_found`, `namespace_not_found`, `no_domain`, `not_found`, `project_not_found`, `session_not_found`, `token_not_found`, `transaction_not_found`, `unknown_certificate`, `user_not_found`
+        - 409: `already_active`, `dns_conflict`, `domain_claim_changed`, `identity_linked`, `last_admin`, `last_identity`, `mode_changed`, `name_taken`, `not_member`, `nothing_to_roll_back`, `partial_deletion`, `personal_namespace`, `project_exists`, `superseded`
+        - 413: `file_too_large`, `request_too_large`, `too_large`, `too_many_files`, `upload_too_large`
+        - 429: `login_busy`, `too_many_attempts`
+        - 500: `internal`
+        - 502: `dns_unavailable`, `forge_error`, `tls_unavailable`
+        - 503: `busy`, `forge_unavailable`, `shutting_down`, `viewer_login_unavailable`
+        - 504: `tls_timeout`
+      enum:
+        - access_denied
+        - admin_required
+        - already_active
+        - busy
+        - ci_token_required
+        - conflicting_password_sources
+        - cross_site
+        - csrf_failed
+        - deploy_repo_transferred
+        - deploy_repo_unverified
+        - deployment_not_found
+        - device_flow_unsupported
+        - dns_conflict
+        - dns_unavailable
+        - domain_claim_changed
+        - file_too_large
+        - forbidden
+        - forge_error
+        - forge_login_expired
+        - forge_required
+        - forge_token_expired
+        - forge_token_invalid
+        - forge_token_missing
+        - forge_unavailable
+        - identity_linked
+        - identity_not_found
+        - internal
+        - invalid_access_mode
+        - invalid_archive
+        - invalid_branch
+        - invalid_config
+        - invalid_csrf
+        - invalid_entry
+        - invalid_expiry
+        - invalid_identity
+        - invalid_intent
+        - invalid_login_confirmation
+        - invalid_meta
+        - invalid_name
+        - invalid_namespace
+        - invalid_origin
+        - invalid_pagination
+        - invalid_password
+        - invalid_path
+        - invalid_preview
+        - invalid_repo
+        - invalid_request
+        - invalid_return
+        - invalid_role
+        - invalid_scope
+        - invalid_state
+        - invalid_target
+        - invalid_token
+        - invalid_token_scopes
+        - invite_invalid
+        - invite_not_found
+        - last_admin
+        - last_identity
+        - login_busy
+        - login_disabled
+        - login_expired
+        - login_failed
+        - login_required
+        - logout_ticket_not_found
+        - member_not_found
+        - mode_changed
+        - name_taken
+        - namespace_not_enabled
+        - namespace_not_found
+        - no_domain
+        - no_forge_identity
+        - not_found
+        - not_invited
+        - not_member
+        - not_namespace_admin
+        - not_production_branch
+        - nothing_to_change
+        - nothing_to_roll_back
+        - obsolete_production_flag
+        - partial_deletion
+        - password_not_allowed
+        - password_required
+        - password_too_long
+        - password_too_short
+        - path_too_long
+        - personal_namespace
+        - preview_mismatch
+        - preview_not_allowed
+        - production_from_pr
+        - production_not_allowed
+        - project_exists
+        - project_not_found
+        - request_too_large
+        - scope_missing
+        - session_invalid
+        - session_not_found
+        - session_required
+        - shutting_down
+        - superseded
+        - tls_timeout
+        - tls_unavailable
+        - token_not_found
+        - too_large
+        - too_many_attempts
+        - too_many_files
+        - transaction_browser_mismatch
+        - transaction_not_found
+        - unauthenticated
+        - unknown_certificate
+        - unknown_forge
+        - upload_too_large
+        - user_not_found
+        - viewer_login_unavailable
+    Capabilities:
+      type: object
+      properties:
+        update:
+          type: boolean
+        delete:
+          type: boolean
+        rollback:
+          type: boolean
+        manage_tokens:
+          type: boolean
+        manage_access:
+          type: boolean
+        manage_previews:
+          type: boolean
+          description: On a project. Set the access of previews and delete them.
+        deploy:
+          type: boolean
+      required:
+        - update
+        - delete
+        - rollback
+        - manage_tokens
+        - manage_access
+        - manage_previews
+        - deploy
+    BrowserStartRequest:
+      type: object
+      properties:
+        forge:
+          type: string
+        intent:
+          type: string
+        invite:
+          type: string
+        return_to:
+          type: string
+      required:
+        - forge
+        - intent
+    BrowserStart:
+      type: object
+      properties:
+        authorization_url:
+          type: string
+      required:
+        - authorization_url
+      example:
+        authorization_url: "https://github.com/login/oauth/authorize?client_id=…"
+    BrowserSession:
+      type: object
+      properties:
+        csrf_token:
+          type: string
+        account:
+          "$ref": "#/components/schemas/Account"
+      required:
+        - csrf_token
+        - account
+      example:
+        csrf_token: b1946ac92492d234
+        account:
+          id: 1
+          name: alice
+          role: admin
+          created_at: "2026-01-12T09:30:00Z"
+    Session:
+      type: object
+      properties:
+        id:
+          type: string
+        current:
+          type: boolean
+        client:
+          type: string
+          description: What the session was last used with, for example "Chrome 143 on desktop" or "forge-pages CLI v0.6.0". Taken from the User-Agent header.
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - current
+        - client
+        - created_at
+        - last_used_at
+        - expires_at
+    Repository:
+      type: object
+      properties:
+        forge:
+          type: string
+        repo:
+          type: string
+        repo_id:
+          type: string
+        namespace:
+          type: string
+        eligible:
+          type: boolean
+        reason:
+          "$ref": "#/components/schemas/RegistrationBlock"
+        can_enable:
+          type: boolean
+      required:
+        - forge
+        - repo
+        - repo_id
+        - namespace
+        - eligible
+        - can_enable
+    RegistrationBlock:
+      type: string
+      description: Why a repository can't be registered.
+      enum:
+        - admin_required
+        - already_registered
+        - namespace_disabled
+    ImpactKind:
+      type: string
+      description: What a removal affects.
+      enum:
+        - project
+        - token
+        - namespace
+    ImpactAction:
+      type: string
+      description: What a removal does to it.
+      enum:
+        - disable_deployments_or_delete
+        - revoke
+        - leave
+        - orphan
+        - disable
+    Impact:
+      type: object
+      properties:
+        kind:
+          "$ref": "#/components/schemas/ImpactKind"
+        name:
+          type: string
+        action:
+          "$ref": "#/components/schemas/ImpactAction"
+      required:
+        - kind
+        - name
+        - action
+    Empty:
+      type: object
+      properties: {}
+    Upload:
+      type: object
+      properties:
+        meta:
+          "$ref": "#/components/schemas/DeployRequest"
+        archive:
+          type: string
+          format: binary
+      required:
+        - meta
+        - archive
+    ProjectPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Project"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - name: docs
+            forge: github.com
+            repo: acme/docs
+            repo_id: "1296269"
+            production_branch: main
+            url: https://docs.pages.example.com
+            active_deployment: 42
+            previews: 1
+            domains:
+              - domain: docs.example.com
+                primary: true
+                verified: true
+                checked_at: "2026-02-03T09:30:00Z"
+                needs_txt: false
+                needs_routing: false
+                cname_target: docs.pages.example.com
+                txt_record: "_forge-pages.docs.example.com"
+                txt_value: "forge-pages-verify=6f1c2a"
+                tls:
+                  hostname: docs.example.com
+                  state: ready
+                  expires_at: "2026-05-04T09:30:00Z"
+                  kind: domain
+                  project: docs
+            permission: admin
+            production_tls:
+              hostname: "*.pages.example.com"
+              state: ready
+              expires_at: "2026-05-04T09:30:00Z"
+              kind: server
+            preview_tls:
+              hostname: "*.docs.pages.example.com"
+              state: pending
+              kind: previews
+              project: docs
+            namespace: github.com/acme
+            namespace_enabled: true
+            production_access:
+              configured: public
+              effective: public
+              source: project
+              updated_at: "2026-02-02T09:30:00Z"
+            preview_access:
+              configured: inherit
+              effective: private
+              source: server
+            created_at: "2026-01-12T09:30:00Z"
+            updated_at: "2026-02-03T09:30:00Z"
+            capabilities:
+              update: true
+              delete: true
+              rollback: true
+              manage_tokens: true
+              manage_access: true
+              manage_previews: true
+              deploy: true
+        page: 1
+        page_size: 25
+        total: 1
+    DeploymentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Deployment"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - id: 41
+            environment: production
+            status: inactive
+            commit_sha: "9fceb02d0ae598e95dc970b74767f19372d61af8"
+            ref: refs/heads/main
+            files: 128
+            bytes: 2457600
+            created_by: oidc:repo:acme/docs:ref:refs/heads/main
+            created_at: "2026-02-02T09:30:00Z"
+            capabilities:
+              update: false
+              delete: false
+              rollback: true
+              manage_tokens: false
+              manage_access: false
+              manage_previews: false
+              deploy: false
+        page: 1
+        page_size: 25
+        total: 1
+    PreviewPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Preview"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - number: 7
+            url: https://pr-7.docs.pages.example.com
+            deployment_id: 43
+            updated_at: "2026-02-03T09:30:00Z"
+            expires_at: "2026-02-17T09:30:00Z"
+            access:
+              configured: password
+              effective: password
+              source: preview
+              updated_at: "2026-02-03T09:30:00Z"
+            capabilities:
+              update: false
+              delete: true
+              rollback: false
+              manage_tokens: false
+              manage_access: true
+              manage_previews: false
+              deploy: false
+        page: 1
+        page_size: 25
+        total: 1
+    ProjectTokenPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/ProjectToken"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - id: 3
+            repo: github.com/acme/docs
+            description: Nightly build
+            scopes:
+              - preview:deploy
+            preview: 7
+            created_by: 1
+            created_at: "2026-02-01T09:30:00Z"
+            expires_at: "2026-05-01T09:30:00Z"
+            capabilities:
+              update: false
+              delete: true
+              rollback: false
+              manage_tokens: false
+              manage_access: false
+              manage_previews: false
+              deploy: false
+        page: 1
+        page_size: 25
+        total: 1
+    NamespacePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Namespace"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - namespace: github.com/acme
+            forge: github.com
+            path: acme
+            id: "9919"
+            kind: org
+            enabled_by: 1
+            enabled_by_name: alice
+            enabled_at: "2026-01-12T09:30:00Z"
+            capabilities:
+              update: false
+              delete: true
+              rollback: false
+              manage_tokens: false
+              manage_access: false
+              manage_previews: false
+              deploy: false
+            member_count: 2
+        page: 1
+        page_size: 25
+        total: 1
+    TLSStatusPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/TLSStatus"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - hostname: "*.pages.example.com"
+            state: ready
+            expires_at: "2026-05-04T09:30:00Z"
+            kind: server
+        page: 1
+        page_size: 25
+        total: 1
+    InvitePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Invite"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - id: 5
+            role: member
+            status: open
+            created_by: 1
+            created_by_name: alice
+            created_at: "2026-02-01T09:30:00Z"
+            expires_at: "2026-02-08T09:30:00Z"
+        page: 1
+        page_size: 25
+        total: 1
+    UserPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/User"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - id: 1
+            name: alice
+            role: admin
+            created_at: "2026-01-12T09:30:00Z"
+            identities:
+              - id: 1
+                forge: github.com
+                username: alice
+                user_id: "583231"
+                logged_in: true
+            personal_namespaces:
+              - github.com/alice
+            capabilities:
+              update: true
+              delete: false
+              rollback: false
+              manage_tokens: false
+              manage_access: false
+              manage_previews: false
+              deploy: false
+        page: 1
+        page_size: 25
+        total: 1
+    SessionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Session"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - id: "6c1f0e8b"
+            current: true
+            client: Chrome 143 on desktop
+            created_at: "2026-02-01T09:30:00Z"
+            last_used_at: "2026-02-03T09:30:00Z"
+            expires_at: "2026-03-03T09:30:00Z"
+        page: 1
+        page_size: 25
+        total: 1
+    ImpactPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Impact"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - kind: project
+            name: docs
+            action: disable_deployments_or_delete
+        page: 1
+        page_size: 25
+        total: 1
+    RepositoryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Repository"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+        failures:
+          type: array
+          items:
+            type: string
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - forge: github.com
+            repo: acme/website
+            repo_id: "1300192"
+            namespace: github.com/acme
+            eligible: false
+            reason: namespace_disabled
+            can_enable: true
+        page: 1
+        page_size: 25
+        total: 1
+        failures:
+          - gitlab.com
+    NamespaceMemberPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/NamespaceMember"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+      required:
+        - items
+        - page
+        - page_size
+        - total
+      example:
+        items:
+          - identity: github.com/alice
+            account_id: 1
+            account_name: alice
+            status: owner
+            joined_at: "2026-01-12T09:30:00Z"
+            capabilities:
+              remove: true
+        page: 1
+        page_size: 25
+        total: 1
+  securitySchemes:
+    viewer:
+      type: apiKey
+      name: __Host-fp_viewer
+      in: cookie
+    bearer:
+      type: http
+      scheme: bearer
+    management:
+      type: apiKey
+      name: __Host-fp-management
+      in: cookie

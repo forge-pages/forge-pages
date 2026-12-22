@@ -63,3 +63,21 @@ WHERE n.kind = 'user' ORDER BY n.forge, n.path;
 -- name: DeleteMemberlessPersonalNamespaces :execrows
 DELETE FROM namespaces
 WHERE kind = 'user' AND NOT EXISTS (SELECT 1 FROM namespace_members m WHERE m.namespace_id = namespaces.id);
+
+-- name: CountNamespacesPage :one
+SELECT COUNT(*) FROM namespaces n
+WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(fp_fold(n.forge || '/' || n.path || ' ' || n.kind), CAST(sqlc.arg(search) AS TEXT)) > 0;
+
+-- name: ListNamespacesPage :many
+SELECT n.*, (SELECT COUNT(*) FROM namespace_members m WHERE m.namespace_id = n.id) AS member_count
+FROM namespaces n
+CROSS JOIN (SELECT CAST(sqlc.arg(sort) AS TEXT) AS sort_by, CAST(sqlc.arg(descending) AS INTEGER) AS descending) o
+WHERE CAST(sqlc.arg(search) AS TEXT) = '' OR instr(fp_fold(n.forge || '/' || n.path || ' ' || n.kind), CAST(sqlc.arg(search) AS TEXT)) > 0
+ORDER BY
+    CASE WHEN o.descending = 0 AND o.sort_by = 'namespace' THEN n.forge || '/' || n.path END ASC,
+    CASE WHEN o.descending = 1 AND o.sort_by = 'namespace' THEN n.forge || '/' || n.path END DESC,
+    CASE WHEN o.descending = 0 AND o.sort_by = 'enabled_at' THEN n.enabled_at END ASC,
+    CASE WHEN o.descending = 1 AND o.sort_by = 'enabled_at' THEN n.enabled_at END DESC,
+    CASE WHEN o.descending = 0 THEN n.id END ASC,
+    CASE WHEN o.descending = 1 THEN n.id END DESC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);

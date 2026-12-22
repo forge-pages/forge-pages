@@ -11,16 +11,16 @@ Core principle: **forge-pages accounts decide which namespaces may use this serv
 
 ### Bootstrap: first management login wins
 
-If the server has no accounts, the first successful `git pages login` creates an **admin** account ([ADR-0008](../adr/0008-first-login-becomes-admin.md)).
+If the server has no accounts, the first successful dashboard or CLI management login creates an **admin** account ([ADR-0008](../adr/0008-first-login-becomes-admin.md)).
 
 - Until that happens, the server logs a prominent warning on startup and every 10 minutes: `server is unclaimed: the next login becomes admin`.
 - Operators are advised to claim the server before exposing it publicly.
 
 ### Invites
 
-- Admins create invites with `git pages invite create [--expires 7d] [--admin]`. The server returns a code, which the admin hands over out-of-band (chat, email by hand…). The server sends no email.
+- Admins create invites with `git pages invite create [--expires 7d] [--admin]`. The server returns a code, which the admin hands over out-of-band (chat, email by hand…). The server sends no email. With the dashboard enabled, the invite also carries a `browser_url` (`<public URL>/login#invite=<code>`), and the CLI and TUI show it next to the login command.
 - Invites are single-use and expire (default 7 days). Admins can list and revoke them.
-- A new person redeems an invite with `git pages login --invite <code>`. Login without a valid invite fails for unknown forge identities.
+- A new person redeems an invite through a browser invite link or `git pages login --invite <code>`. Login without a valid invite fails for unknown forge identities.
 - An existing account links another forge identity with `git pages link [--forge <host>]` (or `git pages login` while logged in). Linking keeps the current session. To link a second user of the same forge, sign in to the forge as that user when the browser opens (sign out there first, or use a private window).
 - `git pages unlink <host>/<username>` unlinks one of your own identities: you can no longer log in with it, it no longer counts for your permissions, its personal namespace is disabled, and its memberships end, which can orphan an org (2.3). The last identity can't be unlinked (`last_identity`). Admins can't unlink other people's identities; they remove the account instead.
 
@@ -30,6 +30,12 @@ If the server has no accounts, the first successful `git pages login` creates an
 - Removing an account unlinks its forge identities, revokes its sessions and **revokes every project token it created**. As with unlinking, its identities' personal namespaces are disabled and their memberships end. Orgs it enabled **stay enabled**, possibly orphaned (see 2.3).
 - The last admin cannot be demoted or removed.
 
+### Management sessions
+
+CLI and browser logins issue independent sessions with the same absolute `sessions.ttl`. Linking an identity preserves the current session. Activity updates last use without extending expiry. Keep one session across browser tabs. The TUI uses the CLI credential. Logout revokes only the current session. Signing out of or revoking the last session discards the account's forge tokens (2.2), also when a refresh of them is in progress. Expiry keeps them, because project tokens of private repositories and the path checks of private GitLab groups still need them.
+
+Account holders can list and revoke their own sessions or sign out everywhere else. Admins may revoke all sessions of another account without seeing its session list. Revoking sessions leaves project tokens intact, but once no session is left those of private repositories stop working until their creator signs in again. Before removal, show a read-only impact preview with authorized details and aggregate effects. Recheck permissions and last-admin protection at execution.
+
 ## 2.2 Login (human CLI)
 
 `git pages login --server https://pages.example.com [--forge github.com] [--invite CODE]`
@@ -37,8 +43,8 @@ If the server has no accounts, the first successful `git pages login` creates an
 - If the forge supports it, the server uses the **OAuth 2.0 device authorization grant**: the CLI prints a code and URL, and the user approves on the forge. Supported by GitHub (device flow must be enabled in the OAuth app) and GitLab ≥ 17.1.
 - Otherwise (Forgejo, Gitea, older GitLab) it uses **browser login** with OAuth authorization code and PKCE. The browser shows a one-time confirmation code after forge authorization. Paste it into the terminal that started the login to create the session or link the identity. The browser URL and the CLI polling credential are separate.
 - The server then issues its own **session token** (opaque, revocable, default lifetime 90 days). The CLI stores it in `~/.config/forge-pages/credentials.json` (mode 0600), keyed by server URL.
-- The server stores the user's **forge OAuth token** (and refresh token), encrypted at rest, per identity. It uses it only for live permission checks and namespace verification, never to write to the forge. Logging out of an account's last session discards the tokens of all its identities; each identity gets a token back when you log in (or link) with it again. When an identity without a token might have granted an action, the action fails with `forge_token_missing` instead of `forbidden`.
-- OAuth scopes are minimal and read-only where the forge allows: user identity, org/group membership, repository permission lookup.
+- The server stores the user's **forge OAuth token** (and refresh token), encrypted at rest, per identity. It uses these credentials for repository discovery, live permission checks and namespace verification. It never writes to the forge. Logging out of an account's last session, or revoking it, discards the tokens of all its identities; each identity gets a token back when you log in (or link) with it again. When an identity without a token might have granted an action, the action fails with `forge_token_missing` instead of `forbidden`.
+- OAuth scopes are minimal and read-only where the forge allows: user identity, org/group membership, repository discovery and permission lookup.
 
 ## 2.3 Namespaces
 
@@ -51,9 +57,9 @@ A namespace is a forge user or organization/group, stored as `(forge host, immut
 
 ### Members
 
-- `namespace enable` on a namespace that's already enabled **joins** it, after the same owner/admin check. Each of your identities on that forge that passes the check becomes a member. There's no admin override: nobody, the operator included, enables or joins an org without proving ownership on the forge.
+- `namespace enable` on a namespace that's already enabled **joins** it, after the same owner/admin check. Each of your identities on that forge that passes the check becomes a member, or only the one named with `--identity <host>/<username>`. There's no admin override: nobody, the operator included, enables or joins an org without proving ownership on the forge.
 - Membership grants **no power over projects**. Those are authorized per repo by the forge (2.4). Members are who can vouch for the namespace on this server, and their tokens are used for background checks such as the daily GitLab path check.
-- Every namespace list shows the members by account name and identity, e.g. `alice (github.com/alice-work)`. A member that no longer verifies as owner/admin on the forge is flagged `⚠ no longer owner` (live check, cached 60 seconds). A member whose token is missing, or whose check failed, is flagged `⚠ unverified`.
+- Namespace lists show each namespace's member count. `git pages namespace member list <ns>` (and the member views of the TUI and dashboard) shows the members by account name and identity, e.g. `alice (github.com/alice-work)`. A member that no longer verifies as owner/admin on the forge is flagged `⚠ no longer owner` (live check, cached 60 seconds). A member whose token is missing, or whose check failed, is flagged `⚠ unverified`.
 - `git pages namespace leave <ns>` ends your identities' memberships (`not_member` if none of them is one). Personal namespaces can't be left (`personal_namespace`); disable them instead. Admins can remove any member: `git pages namespace member remove <ns> <host>/<username>`.
 - `enabled_by` records the first account that enabled the namespace, for display only. Joining doesn't change it.
 
@@ -64,7 +70,7 @@ A namespace is a forge user or organization/group, stored as `(forge host, immut
 
 ### Disabling
 
-- An admin, or any account that is _currently_ an owner/admin of the namespace on the forge, can run `git pages namespace disable <ns>`. Disabling blocks new deploys. Existing sites keep serving until deleted (`--delete-projects` removes those whose repo is currently in the namespace, see 2.4).
+- An admin, or any account that is _currently_ an owner/admin of the namespace on the forge, can run `git pages namespace disable <ns>`. Disabling blocks new deploys. Existing sites keep serving until deleted (`--delete-projects` removes those whose repo is currently in the namespace, see 2.4). The server looks each repository up on the forge with your identities, for the impact preview and again before deleting. A project whose repository moved away stays, and so does one whose repository an owner can't find there. A server admin may not see every repository, so for them the last known namespace counts where the forge gives no answer.
 - **GitLab subgroups**: enabling a group covers its subgroups by matching the `namespace_path` prefix. If the forge can no longer verify the parent group's path, deployments from that exact namespace still match by immutable ID. A group owner can re-enable (join) the namespace to restore verification for subgroups. See the rename caveat in [Security](08-security.md).
 
 ## 2.4 Projects and permissions

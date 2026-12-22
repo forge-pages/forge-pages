@@ -160,3 +160,29 @@ func TestDeviceFlow(t *testing.T) {
 		t.Fatalf("/api/v3/user = %+v, %v", user, err)
 	}
 }
+
+func TestDiscoveryPagesAndAffiliation(t *testing.T) {
+	s, _ := newTestServer(t)
+	for _, tc := range []struct{ query, want string }{
+		{"?per_page=1", "acme/docs"},
+		{"?per_page=1&page=2", "alice/blog"},
+		{"?per_page=1&page=3", "acme/spa"},
+		{"?per_page=1&page=4", ""},
+		{"?affiliation=owner,collaborator", "alice/blog"},
+	} {
+		w := httptest.NewRecorder()
+		s.apiUserRepos(w, httptest.NewRequest(http.MethodGet, "/user/repos"+tc.query, nil), apiCtx{login: "alice"})
+		var repos []struct {
+			FullName string `json:"full_name"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &repos); err != nil {
+			t.Fatal(err)
+		}
+		if tc.want == "" && len(repos) == 0 {
+			continue
+		}
+		if len(repos) != 1 || repos[0].FullName != tc.want {
+			t.Errorf("%s: got %v, want %q", tc.query, repos, tc.want)
+		}
+	}
+}

@@ -16,10 +16,11 @@ import (
 
 func userCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "user", Short: "Manage accounts (admins)", Aliases: []string{"users"}}
+	userAccessCmds(g, cmd)
 	cmd.AddCommand(listCmd(g, list[apitypes.User]{
 		use: "list", short: "List accounts and their forge identities",
-		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]apitypes.User, error) {
-			return c.Users(ctx)
+		fetch: func(ctx context.Context, c *api.Client, _ []string, opts api.ListOptions) (api.List[apitypes.User], error) {
+			return c.Users(ctx, opts)
 		},
 		header: "ID\tNAME\tROLE\tIDENTITIES\tPERSONAL NAMESPACES",
 		row: func(u apitypes.User) []string {
@@ -104,8 +105,14 @@ func userCmd(g *Globals) *cobra.Command {
 				return err
 			}
 			name := accountName(cmd, c, id)
-			if err := g.confirm(yes, fmt.Sprintf("Remove %s?", name)); err != nil {
-				return err
+			if !yes {
+				impact, err := c.UserImpact(cmd.Context(), id, api.ListOptions{})
+				if err != nil {
+					return err
+				}
+				if err := g.confirm(false, fmt.Sprintf("Remove %s? %s", name, format.Impact(impact.Items))); err != nil {
+					return err
+				}
 			}
 			if err := c.RemoveUser(cmd.Context(), id); err != nil {
 				return err

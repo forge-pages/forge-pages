@@ -7,6 +7,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/viewer"
@@ -38,7 +39,12 @@ func (a *API) loginStart(r *request) (any, error) {
 	if r.principal != nil && r.principal.IsHuman() {
 		link = r.principal.Account
 	}
-	return a.Accounts.StartLogin(r.ctx(), body.Forge, body.Invite, link, body.Mode)
+	return a.Accounts.StartLogin(r.ctx(), a.clientIP(r), body.Forge, body.Invite, link, body.Mode)
+}
+
+// clientIP is the address login limits count.
+func (a *API) clientIP(r *request) string {
+	return throttle.ClientIP(r.Request, a.Cfg.TrustedProxies())
 }
 
 // loginForges lists the forges that have an OAuth app configured.
@@ -59,7 +65,7 @@ func (a *API) loginPoll(r *request) (any, error) {
 	if err := r.decode(&body); err != nil {
 		return nil, err
 	}
-	res, err := a.Accounts.Poll(r.ctx(), body.RequestID, body.ConfirmationCode)
+	res, err := a.Accounts.Poll(r.ctx(), body.RequestID, body.ConfirmationCode, r.UserAgent())
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +80,7 @@ func (a *API) loginPoll(r *request) (any, error) {
 		account := accountViewOf(acc)
 		return apitypes.LoginPoll{Status: res.Status, Linked: true, Account: &account}, nil
 	}
-	acc, _, err := a.Accounts.Authenticate(r.ctx(), res.SessionToken)
+	acc, _, err := a.Accounts.Authenticate(r.ctx(), res.SessionToken, r.UserAgent())
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +94,13 @@ func (a *API) logout(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nil, a.Accounts.Logout(r.ctx(), *p.Session)
+	if err := a.Accounts.Logout(r.ctx(), *p.Session); err != nil {
+		return nil, err // keep the cookie: the session is still valid
+	}
+	if r.browserToken != "" {
+		a.setManagementCookie(r.w, "management", "", -1, http.SameSiteStrictMode)
+	}
+	return nil, nil
 }
 
 var resultPage = template.Must(template.New("r").Parse(`<!doctype html>
@@ -140,6 +152,10 @@ func (a *API) browserCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if strings.HasPrefix(q.Get("state"), accounts.ManagementStatePrefix) {
+		a.finishManagementLogin(w, r)
+		return
+	}
 	confirmation, err := a.Accounts.BrowserCallback(r.Context(), r.PathValue("forge"), q.Get("state"), q.Get("code"), q.Get("error"))
 	if err != nil {
 		a.renderError(w, r, err)

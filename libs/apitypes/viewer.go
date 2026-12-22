@@ -1,6 +1,6 @@
 package apitypes
 
-import "time"
+import "github.com/forge-pages/forge-pages/libs/wire"
 
 // The viewer sign-in endpoints live on the public_url host, beside the viewer UI (spec 11.4). They
 // use a host-only cookie, never a management session.
@@ -47,69 +47,32 @@ func ViewerOAuthPath(tx string) string { return ViewerTransactionPath(tx) + "/oa
 func ViewerLogoutTicketPath(ticket string) string { return ViewerLogoutPath + "/" + ticket }
 
 // ViewerIdentity is a forge account the browser is signed in with.
-type ViewerIdentity struct {
-	Forge     string `json:"forge"`
-	ForgeType string `json:"forge_type"`
-	Username  string `json:"username"`
-}
+type ViewerIdentity = wire.ViewerIdentity
 
 // ViewerSession is the browser's central viewer state.
-type ViewerSession struct {
-	CSRFToken  string           `json:"csrf_token"`
-	Identities []ViewerIdentity `json:"identities"`
-}
+type ViewerSession = wire.ViewerSession
 
 // ViewerForge is the forge a private site signs in with.
-type ViewerForge struct {
-	Host string `json:"host"`
-	Type string `json:"type"`
-	Name string `json:"name"` // display name, e.g. "GitHub"
-}
+type ViewerForge = wire.ViewerForge
 
 // ViewerTransaction describes a pending sign-in. It never names the repository or its owner.
-type ViewerTransaction struct {
-	Host           string          `json:"host"`
-	Mode           string          `json:"mode"` // AccessPassword, AccessPrivate, or AccessPublic (complete redirects)
-	Forge          *ViewerForge    `json:"forge,omitempty"`
-	LoginAvailable bool            `json:"login_available"`
-	SignedInAs     *ViewerIdentity `json:"signed_in_as,omitempty"`
-	// PasswordGranted is set when the browser already holds a grant for this exact policy.
-	PasswordGranted bool `json:"password_granted"`
-	// AutoContinue asks the UI to call complete right away.
-	AutoContinue bool      `json:"auto_continue"`
-	ExpiresAt    time.Time `json:"expires_at"`
-}
+type ViewerTransaction = wire.ViewerTransaction
 
 // ViewerPasswordRequest submits a policy's password.
-type ViewerPasswordRequest struct {
-	Password string `json:"password"`
-}
+type ViewerPasswordRequest = wire.ViewerPasswordRequest
 
 // ViewerOAuthStartRequest starts the forge sign-in. SwitchAccount forgets the browser's current
 // login on that forge first.
-type ViewerOAuthStartRequest struct {
-	SwitchAccount bool `json:"switch_account,omitempty"`
-}
+type ViewerOAuthStartRequest = wire.ViewerOAuthStartRequest
 
 // ViewerOAuthStart is where the browser goes next.
-type ViewerOAuthStart struct {
-	AuthorizeURL string `json:"authorize_url"`
-}
+type ViewerOAuthStart = wire.ViewerOAuthStart
 
 // ViewerRedirect is where the browser goes next. RedirectURL may be empty after a logout.
-type ViewerRedirect struct {
-	RedirectURL string `json:"redirect_url"`
-}
+type ViewerRedirect = wire.ViewerRedirect
 
 // ViewerLogoutInfo describes a logout ticket.
-type ViewerLogoutInfo struct {
-	Host      string `json:"host"`
-	Mode      string `json:"mode"`
-	ReturnURL string `json:"return_url"`
-}
+type ViewerLogoutInfo = wire.ViewerLogoutInfo
 
 // ViewerLogoutRequest ends viewer sessions. Ticket is required for ViewerLogoutPolicy.
-type ViewerLogoutRequest struct {
-	Ticket string `json:"ticket,omitempty"`
-	Scope  string `json:"scope"`
-}
+type ViewerLogoutRequest = wire.ViewerLogoutRequest

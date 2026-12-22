@@ -102,8 +102,7 @@ func (s *Service) IdentityToken(ctx context.Context, ident db.ForgeIdentity) (Cr
 		return Cred{}, err
 	}
 	if access == "" {
-		return Cred{}, apierr.Unauthorized("forge_token_missing", "no stored token for %s", who).
-			WithHint("Log in again with: git pages login --forge %s", forgeHost)
+		return Cred{}, tokenMissing(ident)
 	}
 	tok := &oauth2.Token{AccessToken: access}
 	if ident.TokenExpiry != nil {
@@ -122,26 +121,47 @@ func (s *Service) IdentityToken(ctx context.Context, ident db.ForgeIdentity) (Cr
 		return Cred{}, err
 	}
 	tok.RefreshToken = refresh
-	tok.Expiry = s.Now().Add(-time.Second) // force refresh
+	tok.Expiry = time.Unix(1, 0) // force a refresh; the library compares with its own clock
 	newTok, err := f.OAuthConfig(s.Cfg.OAuthCallbackURL(forgeHost)).TokenSource(s.OAuthContext(ctx), tok).Token()
 	if err != nil {
 		return Cred{}, apierr.Unauthorized("forge_token_expired", "refreshing the token for %s failed: %v", who, err).
 			WithHint("Log in again with: git pages login --forge %s", forgeHost)
 	}
-	if err := s.Store.UpdateIdentityTokens(ctx, s.TokenParams(ident.ID, newTok)); err != nil {
+	p := db.UpdateIdentityTokensParams{
+		AccessToken: s.Box.Seal(newTok.AccessToken), RefreshToken: s.Box.Seal(newTok.RefreshToken),
+		UpdatedAt: s.Now().Unix(), ID: ident.ID, RefreshedFrom: ident.AccessToken,
+	}
+	if !newTok.Expiry.IsZero() {
+		p.TokenExpiry = store.Ptr(newTok.Expiry.Unix())
+	}
+	stored, err := s.Store.UpdateIdentityTokens(ctx, p)
+	if err != nil {
 		return Cred{}, err
+	}
+	if stored == 0 {
+		return s.replacedToken(ctx, ident)
 	}
 	return Cred{Token: newTok.AccessToken, User: user, IdentityID: ident.ID}, nil
 }
 
-// TokenParams seals an OAuth token for storage on an identity.
-func (s *Service) TokenParams(identID int64, t *oauth2.Token) db.UpdateIdentityTokensParams {
-	p := db.UpdateIdentityTokensParams{
-		AccessToken: s.Box.Seal(t.AccessToken), RefreshToken: s.Box.Seal(t.RefreshToken),
-		UpdatedAt: s.Now().Unix(), ID: identID,
+// replacedToken returns the token that another login or refresh stored while ident's was refreshed. There
+// is none when the account signed out everywhere meanwhile.
+func (s *Service) replacedToken(ctx context.Context, ident db.ForgeIdentity) (Cred, error) {
+	now, err := s.Store.GetIdentityByID(ctx, ident.ID)
+	if err != nil && !store.IsNotFound(err) {
+		return Cred{}, err
 	}
-	if !t.Expiry.IsZero() {
-		p.TokenExpiry = store.Ptr(t.Expiry.Unix())
+	access, err := s.Box.Open(now.AccessToken)
+	if err != nil {
+		return Cred{}, err
 	}
-	return p
+	if access == "" {
+		return Cred{}, tokenMissing(ident)
+	}
+	return Cred{Token: access, User: forge.User{ID: now.ForgeUserID, Username: now.Username}, IdentityID: now.ID}, nil
+}
+
+func tokenMissing(ident db.ForgeIdentity) error {
+	return apierr.Unauthorized("forge_token_missing", "no stored token for %s/%s", ident.Forge, ident.Username).
+		WithHint("Log in again with: git pages login --forge %s", ident.Forge)
 }

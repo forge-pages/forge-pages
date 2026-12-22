@@ -1,0 +1,101 @@
+<fp-page-header title="Register project">
+  <p description>Choose a repository you administer, or enter its path below. Registration uploads nothing.</p>
+</fp-page-header>
+<fp-list [list]="list" [page]="repos.data()" [error]="repos.error()" placeholder="Search repositories…">
+  <fp-forge-filter filters [value]="list.query().forge" (changed)="list.change('forge', $event)" />
+  <fp-namespace-filter filters [value]="list.query().namespace" (changed)="list.change('namespace', $event)" />
+  <div filters hlmField orientation="horizontal" class="h-8 w-auto flex-none items-center">
+    <hlm-checkbox
+      inputId="eligible-only"
+      [checked]="!!list.query().eligible"
+      (checkedChange)="list.change('eligible', $event ? 'true' : '')"
+    />
+    <label hlmFieldLabel for="eligible-only">Eligible only</label>
+  </div>
+  @for (f of repos.data()?.failures; track f) {
+    <fp-alert>{{ f }} didn't answer, so its repositories are missing. You can enter a path below.</fp-alert>
+  }
+  @if (repos.data()?.items?.length) {
+    <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
+      <table hlmTable>
+        <thead hlmTHead>
+          <tr hlmTr>
+            <th hlmTh fpSort="repo" [list]="list" class="ps-3">Repository</th>
+            <th hlmTh scope="col">Status</th>
+            <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody hlmTBody>
+          @for (r of repos.data()?.items; track r.forge + r.repo_id) {
+            <tr hlmTr [attr.data-state]="model().repo === path(r) ? 'selected' : null">
+              <td hlmTd class="min-w-48 ps-3 font-medium whitespace-normal" translate="no">{{ r.repo }}</td>
+              <td hlmTd data-label="Status">
+                @if (r.eligible) {
+                  <fp-status value="Available" />
+                } @else {
+                  <span class="text-muted-foreground">{{ r.reason && reasons[r.reason] }}</span>
+                }
+              </td>
+              <td hlmTd class="pe-3 text-end">
+                @if (r.can_enable) {
+                  <button hlmBtn variant="outline" size="sm" (click)="enabling.set(r)">Enable namespace</button>
+                }
+                @if (r.eligible) {
+                  <button hlmBtn variant="outline" size="sm" (click)="select(r)">
+                    @if (model().repo === path(r)) {
+                      <ng-icon name="lucideCheck" aria-hidden="true" />Chosen
+                    } @else {
+                      Choose
+                    }
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <fp-empty icon="lucideFolderGit2" title="No repositories found"
+      >Repositories you administer on linked forges appear here. You can also enter a path below.
+      <a links routerLink="/account/identities">Link an identity</a>
+    </fp-empty>
+  }
+</fp-list>
+<form hlmCard #details class="scroll-mt-4" novalidate (submit)="$event.preventDefault(); register()">
+  <div hlmCardHeader>
+    <h2 hlmCardTitle>Project details</h2>
+  </div>
+  <div hlmCardContent>
+    <div hlmFieldGroup class="grid gap-5 sm:grid-cols-2">
+      <fp-text-field
+        class="sm:col-span-2"
+        label="Repository"
+        placeholder="host/owner/repository"
+        [field]="fields.repo"
+      />
+      <fp-text-field label="Project name (optional)" [placeholder]="suggested()[0] ?? ''" #name [field]="fields.name">
+        @if (model().name.trim() || suggested()[0]; as site) {
+          <p hlmFieldDescription>
+            Served at <code translate="no">{{ site }}.{{ server.info.data()?.base_domain }}</code
+            >.
+            @if (!model().name.trim() && suggested()[1]; as other) {
+              If that is taken, the server uses {{ other }}.
+            }
+          </p>
+        }
+      </fp-text-field>
+      <fp-text-field label="Production branch" [field]="fields.branch" />
+      <fp-access #prod label="Production" [parentMode]="server.info.data()?.default_access?.production" />
+      <fp-access #preview label="Preview" [parentMode]="server.info.data()?.default_access?.previews" />
+    </div>
+  </div>
+  <div hlmCardFooter class="justify-end gap-2">
+    <button hlmBtn type="submit" [disabled]="fields().invalid() || !!prod.error() || !!preview.error()">
+      <ng-icon name="lucidePlus" aria-hidden="true" />Register project
+    </button>
+  </div>
+</form>
+@if (enabling(); as r) {
+  <fp-namespace-form verb="Enable" [namespace]="r.namespace" (saved)="select(r)" (closed)="enabling.set(undefined)" />
+}

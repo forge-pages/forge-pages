@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,11 +229,11 @@ var threeWords = regexp.MustCompile(`^[a-z]+-[a-z]+-[a-z]+$`)
 func TestProtectionPassword(t *testing.T) {
 	e, alice := protectedSetup(t)
 	var acc apitypes.ProjectAccess
-	e.must(e.call("GET", apitypes.ProjectAccessPath("docs"), alice, nil, &acc))
+	e.must(e.call("GET", projectAccessPath("docs"), alice, nil, &acc))
 	if acc.Production.Effective != "public" || acc.Production.Source != "server" || acc.Production.Configured != "inherit" {
 		t.Fatalf("default production access: %+v", acc.Production)
 	}
-	res := e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", GeneratePassword: true})
+	res := e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", GeneratePassword: true})
 	pw := res.GeneratedPassword
 	if !threeWords.MatchString(pw) || res.Access.Effective != "password" || res.Access.Source != "project" {
 		t.Fatalf("generated: %q %+v", pw, res.Access)
@@ -317,7 +318,7 @@ func TestProtectionPassword(t *testing.T) {
 	}
 
 	// Rotation revokes every grant of the old password.
-	pw2 := e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", GeneratePassword: true}).GeneratedPassword
+	pw2 := e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", GeneratePassword: true}).GeneratedPassword
 	if pw2 == pw {
 		t.Fatal("rotation kept the password")
 	}
@@ -329,7 +330,7 @@ func TestProtectionPassword(t *testing.T) {
 	}
 
 	// Switching to public serves everyone again, with the public cache headers.
-	e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "inherit"})
+	e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "inherit"})
 	if p := e.browser().open(e.siteURL(docs) + "/"); p.status != 200 || p.header.Get("Cache-Control") != "public, max-age=600" {
 		t.Fatalf("public again: %d %v", p.status, p.header)
 	}
@@ -337,7 +338,7 @@ func TestProtectionPassword(t *testing.T) {
 
 func TestProtectionPasswordThrottle(t *testing.T) {
 	e, alice := protectedSetup(t)
-	e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "correct horse"})
+	e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "correct horse"})
 	b := e.browser()
 	tx := b.startLogin(docs, "/")
 	for range 5 {
@@ -356,7 +357,7 @@ func TestProtectionPasswordThrottle(t *testing.T) {
 // client can't start sign-ins without bound.
 func TestProtectionSignInStarts(t *testing.T) {
 	e, alice := protectedSetup(t)
-	e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "correct horse"})
+	e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "correct horse"})
 	b := e.browser()
 	var txs []string
 	for range 6 {
@@ -383,7 +384,7 @@ func TestProtectionPrivate(t *testing.T) {
 	var users []map[string]any
 	e.must(e.call("GET", "/api/v1/users", alice, nil, &users))
 	accounts := len(users)
-	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
+	e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
 
 	// carol has explicit read access on acme/docs.
 	carol := e.browser()
@@ -502,7 +503,7 @@ func TestProtectionPrivate(t *testing.T) {
 
 func TestProtectionLogout(t *testing.T) {
 	e, alice := protectedSetup(t)
-	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
+	e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
 	b := e.browser()
 	tx := b.startLogin("pr-3."+docs, "/")
 	b.forgeSignIn(tx, "carol", false)
@@ -544,8 +545,8 @@ func TestProtectionLogout(t *testing.T) {
 
 func TestProtectionBearer(t *testing.T) {
 	e, alice := protectedSetup(t)
-	e.putAccess(alice, apitypes.ProjectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
-	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "previews only"})
+	e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
+	e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "previews only"})
 	token := func(body map[string]any) string {
 		var tok apitypes.ProjectToken
 		e.must(e.call("POST", "/api/v1/projects/docs/tokens", alice, body, &tok))
@@ -638,11 +639,11 @@ func TestAccessAPI(t *testing.T) {
 		e.must(e.call("POST", "/api/v1/invites", alice, map[string]any{}, &inv))
 		session[u] = e.mustLogin(u, inv.Code)
 	}
-	prodPath := apitypes.ProjectProductionAccessPath("docs")
-	e.must(e.call("GET", apitypes.ProjectAccessPath("docs"), session["carol"], nil, nil))
+	prodPath := projectProductionAccessPath("docs")
+	e.must(e.call("GET", projectAccessPath("docs"), session["carol"], nil, nil))
 	e.wantErr(e.call("PUT", prodPath, session["carol"], apitypes.AccessUpdate{Mode: "private"}, nil), 403, "forbidden")
 	e.wantErr(e.call("PUT", prodPath, session["bob"], apitypes.AccessUpdate{Mode: "private"}, nil), 403, "forbidden")
-	e.wantErr(e.call("PUT", apitypes.ProjectPreviewAccessPath("docs", 3), session["carol"], apitypes.AccessUpdate{Mode: "private"}, nil), 403, "forbidden")
+	e.wantErr(e.call("PUT", projectPreviewAccessPath("docs", 3), session["carol"], apitypes.AccessUpdate{Mode: "private"}, nil), 403, "forbidden")
 	e.wantErr(e.call("PUT", prodPath, e.mint("acme/docs", main), apitypes.AccessUpdate{Mode: "private"}, nil), 403, "session_required")
 	for _, tt := range []struct {
 		u    apitypes.AccessUpdate
@@ -659,7 +660,7 @@ func TestAccessAPI(t *testing.T) {
 
 	// Writers can protect a PR before it deploys: the override is pending until the first deploy.
 	var res apitypes.AccessResult
-	e.must(e.call("PUT", apitypes.ProjectPreviewAccessPath("docs", 7), session["bob"], apitypes.AccessUpdate{Mode: "private"}, &res))
+	e.must(e.call("PUT", projectPreviewAccessPath("docs", 7), session["bob"], apitypes.AccessUpdate{Mode: "private"}, &res))
 	if !res.Access.Pending || res.Access.Source != "preview" || res.Access.Effective != "private" {
 		t.Fatalf("pending override: %+v", res.Access)
 	}
@@ -668,7 +669,7 @@ func TestAccessAPI(t *testing.T) {
 		t.Fatalf("deploy result access %q", deployed.Access)
 	}
 	var pa apitypes.PreviewAccess
-	e.must(e.call("GET", apitypes.ProjectPreviewAccessPath("docs", 7), session["carol"], nil, &pa))
+	e.must(e.call("GET", projectPreviewAccessPath("docs", 7), session["carol"], nil, &pa))
 	if pa.Pending || pa.Effective != "private" || pa.Number != 7 {
 		t.Fatalf("after deploy: %+v", pa)
 	}
@@ -684,19 +685,20 @@ func TestAccessAPI(t *testing.T) {
 	}
 
 	// A pending override expires with the preview TTL unless the PR deploys.
-	e.must(e.call("PUT", apitypes.ProjectPreviewAccessPath("docs", 8), session["bob"], apitypes.AccessUpdate{Mode: "password", GeneratePassword: true}, nil))
+	e.must(e.call("PUT", projectPreviewAccessPath("docs", 8), session["bob"], apitypes.AccessUpdate{Mode: "password", GeneratePassword: true}, nil))
 	e.clock.Advance(e.cfg.Previews.TTL.D() + time.Hour)
 	e.srv.Access.GC(context.Background())
 	var acc apitypes.ProjectAccess
-	e.must(e.call("GET", apitypes.ProjectAccessPath("docs"), alice, nil, &acc))
-	for _, o := range acc.Overrides {
+	e.must(e.call("GET", projectAccessPath("docs"), alice, nil, &acc))
+	e.must(e.call("GET", "/api/v1/projects/docs/previews", alice, nil, &previews))
+	for _, o := range previews {
 		if o.Number == 8 {
 			t.Fatalf("expired pending override kept: %+v", o)
 		}
 	}
 	// Deleting a preview deletes its override.
 	e.must(e.call("DELETE", "/api/v1/projects/docs/previews/7", alice, nil, nil))
-	e.must(e.call("GET", apitypes.ProjectPreviewAccessPath("docs", 7), alice, nil, &pa))
+	e.must(e.call("GET", projectPreviewAccessPath("docs", 7), alice, nil, &pa))
 	if pa.Configured != "inherit" {
 		t.Fatalf("override survived deletion: %+v", pa)
 	}
@@ -736,7 +738,7 @@ func TestRegisterProject(t *testing.T) {
 func TestProtectionSiblingPreviews(t *testing.T) {
 	e, alice := protectedSetup(t)
 	e.mustDeploy(e.mint("acme/docs", pr(5)), apitypes.DeployRequest{}, site{"index.html": "pr5"})
-	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "shared secret"})
+	e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "shared secret"})
 	b := e.browser()
 	if p := b.passwordSignIn("pr-3."+docs, "/", "shared secret"); p.status != 200 || p.body != "pr3" {
 		t.Fatalf("pr-3: %d %q", p.status, p.body)
@@ -750,7 +752,7 @@ func TestProtectionSiblingPreviews(t *testing.T) {
 	status := func(n int) int { return b.open(e.siteURL(fmt.Sprintf("pr-%d.%s", n, docs)) + "/").status }
 
 	// PR 3 gets its own policy: pr-3 needs signing in again, pr-4 keeps its session.
-	e.putAccess(alice, apitypes.ProjectPreviewAccessPath("docs", 3), apitypes.AccessUpdate{Mode: "password", Password: "pr3 secret"})
+	e.putAccess(alice, projectPreviewAccessPath("docs", 3), apitypes.AccessUpdate{Mode: "password", Password: "pr3 secret"})
 	if got := status(3); got != 302 {
 		t.Fatalf("pr-3 after its own override: %d", got)
 	}
@@ -772,7 +774,7 @@ func TestProtectionSiblingPreviews(t *testing.T) {
 	if p := b.passwordSignIn("pr-3."+docs, "/", "pr3 secret"); p.status != 200 {
 		t.Fatalf("pr-3 with its own password: %d", p.status)
 	}
-	e.putAccess(alice, apitypes.ProjectPreviewAccessPath("docs", 3), apitypes.AccessUpdate{Mode: "inherit"})
+	e.putAccess(alice, projectPreviewAccessPath("docs", 3), apitypes.AccessUpdate{Mode: "inherit"})
 	if got := status(3); got != 302 {
 		t.Fatalf("pr-3 after reset: %d", got)
 	}
@@ -786,7 +788,7 @@ func TestProtectionSiblingPreviews(t *testing.T) {
 	}
 
 	// Rotating the shared policy ends every inheriting preview's sessions and the shared grant.
-	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "rotated secret"})
+	e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "rotated secret"})
 	for _, n := range []int{4, 5} {
 		if got := status(n); got != 302 {
 			t.Fatalf("pr-%d after rotation: %d", n, got)
@@ -801,10 +803,10 @@ func TestProtectionSiblingPreviews(t *testing.T) {
 
 func TestExpiredOverrideAtFirstDeploy(t *testing.T) {
 	e, alice := protectedSetup(t)
-	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
-	e.putAccess(alice, apitypes.ProjectPreviewAccessPath("docs", 7), apitypes.AccessUpdate{Mode: "public"})
+	e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"})
+	e.putAccess(alice, projectPreviewAccessPath("docs", 7), apitypes.AccessUpdate{Mode: "public"})
 	var tok apitypes.ProjectToken
-	e.must(e.call("POST", apitypes.ProjectTokensPath("docs"), alice, apitypes.TokenCreateRequest{Preview: 7, Scopes: []string{"preview:read"}}, &tok))
+	e.must(e.call("POST", projectTokensPath("docs"), alice, apitypes.TokenCreateRequest{Preview: 7, Scopes: []string{"preview:read"}}, &tok))
 	e.clock.Advance(e.cfg.Previews.TTL.D())
 	d := e.mustDeploy(e.mint("acme/docs", pr(7)), apitypes.DeployRequest{}, site{"index.html": "pr7"})
 	if d.Access != "private" {
@@ -822,7 +824,7 @@ func TestDeleteBeforeRegistration(t *testing.T) {
 	e := newEnv(t, "")
 	alice := e.mustLogin("alice", "")
 	e.enable(alice, "fakeforge/acme")
-	path := apitypes.ProjectTokensPath("fakeforge/acme/docs")
+	path := projectTokensPath("fakeforge/acme/docs")
 	for _, n := range []int64{42, 43} {
 		e.must(e.call("POST", path, alice, apitypes.TokenCreateRequest{Preview: n}, nil))
 	}
@@ -832,12 +834,12 @@ func TestDeleteBeforeRegistration(t *testing.T) {
 	if len(tokens) != 1 || tokens[0].Preview == nil || *tokens[0].Preview != 43 {
 		t.Fatal("expected only the PR 43 token to remain")
 	}
-	e.wantErr(e.call("GET", apitypes.ProjectPath("docs"), alice, nil, nil), 404, "project_not_found")
+	e.wantErr(e.call("GET", projectPath("docs"), alice, nil, nil), 404, "project_not_found")
 }
 
 func TestViewerCodeLifetime(t *testing.T) {
 	e, alice := protectedSetup(t)
-	e.putAccess(alice, apitypes.ProjectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "shared secret"})
+	e.putAccess(alice, projectPreviewDefaultAccessPath("docs"), apitypes.AccessUpdate{Mode: "password", Password: "shared secret"})
 	b := e.browser()
 	b.passwordSignIn("pr-4."+docs, "/", "shared secret")
 	tx := b.startLogin("pr-3."+docs, "/")
@@ -860,5 +862,36 @@ func TestViewerCodeLifetime(t *testing.T) {
 	e.clock.Advance(10 * time.Second)
 	if p := b.open(r.RedirectURL); p.status != 400 {
 		t.Fatalf("code from expired transaction: %d", p.status)
+	}
+}
+
+// Changing access warns right away when it publishes a private repository's site.
+func TestAccessChangeWarnsAboutPrivateRepository(t *testing.T) {
+	e, alice := protectedSetup(t)
+	e.ff.UpdateState(func(st *fakeforge.State) {
+		for i := range st.Repos {
+			if st.Repos[i].Owner == "acme" && st.Repos[i].Name == "docs" {
+				st.Repos[i].Private = true
+			}
+		}
+	})
+	res := e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "public"})
+	if len(res.Access.Warnings) != 1 || !strings.Contains(res.Access.Warnings[0], "production is public, but fakeforge/acme/docs is private") {
+		t.Fatalf("warnings %q", res.Access.Warnings)
+	}
+	res = e.putAccess(alice, projectPreviewAccessPath("docs", 7), apitypes.AccessUpdate{Mode: "public"})
+	if len(res.Access.Warnings) != 1 || !strings.Contains(res.Access.Warnings[0], "preview 7 is public") {
+		t.Fatalf("preview warnings %q", res.Access.Warnings)
+	}
+	// Reading a preview's access repeats its warning.
+	var one apitypes.PreviewAccess
+	e.must(e.call("GET", projectPreviewAccessPath("docs", 7), alice, nil, &one))
+	var all apitypes.Page[apitypes.Preview]
+	e.must(e.call("GET", "/api/v1/projects/docs/previews", alice, nil, &all))
+	if i := slices.IndexFunc(all.Items, func(v apitypes.Preview) bool { return v.Number == 7 }); len(one.Warnings) != 1 || i < 0 || len(all.Items[i].Access.Warnings) != 1 {
+		t.Fatalf("warnings %q, previews %+v", one.Warnings, all.Items)
+	}
+	if res = e.putAccess(alice, projectProductionAccessPath("docs"), apitypes.AccessUpdate{Mode: "private"}); len(res.Access.Warnings) != 0 {
+		t.Fatalf("warnings for private access %q", res.Access.Warnings)
 	}
 }

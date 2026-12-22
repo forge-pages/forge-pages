@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -57,6 +58,31 @@ func warnAccess(v *apitypes.EnvironmentAccess, what string, p db.Project, privat
 	}
 }
 
+// accessViewer returns what shows one target's access with that warning. It asks the forge at most once, and
+// only for a public target.
+func (a *API) accessViewer(ctx context.Context, p db.Project, rows []db.AccessPolicy) func(access.Target) apitypes.EnvironmentAccess {
+	private := sync.OnceValue(func() *bool { return a.repoPrivate(ctx, p) })
+	return func(t access.Target) apitypes.EnvironmentAccess {
+		view := a.Access.View(rows, t)
+		if view.Effective == access.Public {
+			warnAccess(&view, environmentIs(t), p, private())
+		}
+		return view
+	}
+}
+
+// environmentIs starts a target's warning (warnAccess).
+func environmentIs(t access.Target) string {
+	switch t.Kind {
+	case access.TargetProduction:
+		return "production is"
+	case access.TargetPreviews:
+		return "previews are"
+	default:
+		return fmt.Sprintf("preview %d is", t.Preview)
+	}
+}
+
 // GET /api/v1/projects/{p}/access
 func (a *API) getAccess(r *request) (any, error) {
 	p, err := a.project(r, forge.Read)
@@ -68,14 +94,12 @@ func (a *API) getAccess(r *request) (any, error) {
 		return nil, err
 	}
 	private := a.repoPrivate(r.ctx(), p)
-	warnAccess(&prod, "production is", p, private)
-	warnAccess(&previews, "previews are", p, private)
-	out := apitypes.ProjectAccess{Project: p.Name, RepoPrivate: private, Production: prod, Previews: previews, Overrides: []apitypes.PreviewAccess{}}
+	warnAccess(&prod, environmentIs(access.Target{Kind: access.TargetProduction}), p, private)
+	warnAccess(&previews, environmentIs(access.Target{Kind: access.TargetPreviews}), p, private)
+	out := apitypes.ProjectAccess{Project: p.Name, RepoPrivate: private, Production: prod, Previews: previews}
 	for _, row := range rows {
-		if row.Target == access.TargetPreview {
-			out.Overrides = append(out.Overrides, apitypes.PreviewAccess{
-				Number: row.PreviewNumber, EnvironmentAccess: a.Access.View(rows, access.Target{Kind: access.TargetPreview, Preview: int(row.PreviewNumber)}),
-			})
+		if row.Target == access.TargetPreview && (row.PendingUntil == nil || *row.PendingUntil > a.Now().Unix()) {
+			out.OverrideCount++
 		}
 	}
 	return out, nil
@@ -114,7 +138,7 @@ func (a *API) putAccess(r *request, need forge.Permission, target func() (access
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.AccessResult{Access: a.Access.View(rows, t), GeneratedPassword: u.Generated}, nil
+	return apitypes.AccessResult{Access: a.accessViewer(r.ctx(), p, rows)(t), GeneratedPassword: u.Generated}, nil
 }
 
 func accountRef(acc *db.Account) string { return fmt.Sprintf("account %d", acc.ID) }
@@ -163,7 +187,7 @@ func (a *API) getPreviewAccess(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.PreviewAccess{Number: int64(t.Preview), EnvironmentAccess: a.Access.View(rows, t)}, nil
+	return apitypes.PreviewAccess{Number: int64(t.Preview), EnvironmentAccess: a.accessViewer(r.ctx(), p, rows)(t)}, nil
 }
 
 // preparedAccess is the access part of a project write, hashed before its transaction.
@@ -252,6 +276,9 @@ func (a *API) createProject(r *request) (any, error) {
 		return a.applyAccess(r.ctx(), q, p, u, by)
 	})
 	if err != nil {
+		if e, ok := apierr.As(err); ok && e.Code == "name_taken" {
+			return nil, apierr.Conflict("name_taken", "project name is unavailable").WithHint("Choose another name.")
+		}
 		return nil, err
 	}
 	a.Log.Info("project registered", "project", p.Name, "repo", p.Forge+"/"+p.RepoPath, "by", pr.Account.ID)

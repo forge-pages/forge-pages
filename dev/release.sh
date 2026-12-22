@@ -62,7 +62,8 @@ if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
 fi
 
 # Docs and examples that pin the GitLab CI/CD component; they follow stable releases only.
-component_docs=(README.md docs/spec/07-ci-integrations.md cli/ci/gitlab/README.md examples/workflows/gitlab-ci.yml)
+component_docs=(README.md docs/spec/07-ci-integrations.md cli/ci/gitlab/README.md examples/workflows/gitlab-ci.yml
+  cli/internal/tui/management.go web/projects/management/src/features/ci-snippets.ts)
 [[ $channel == stable ]] || component_docs=()
 
 # ${arr[@]+…}: an empty array under `set -u` breaks bash 3.2 (macOS).

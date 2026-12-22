@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 )
@@ -17,11 +18,16 @@ const (
 	kindDomain               // a verified custom domain
 )
 
+// names are the kinds as the API reports them.
+var kindNames = map[kind]string{kindServer: apitypes.TLSKindServer, kindPreviews: apitypes.TLSKindPreviews, kindDomain: apitypes.TLSKindDomain}
+
 // want is why the server needs a certificate.
 type want struct {
 	name  string // certificate name
 	kind  kind
 	label string // project name or reserved name, for kindPreviews
+	// project is the name of the project the certificate is for, for kindPreviews and kindDomain.
+	project string
 	// owner is the project's stable ID, the reservation's token or the domain claim's challenge.
 	owner     string
 	candidate bool // label is reserved for a rename
@@ -42,7 +48,7 @@ func (m *Manager) intent(ctx context.Context) (map[string]want, error) {
 	}
 	wants := make(map[string]want, len(rows)+len(m.names))
 	for _, r := range rows {
-		w := want{name: r.Name, kind: kindDomain, owner: r.Owner, checked: r.NamesChecked == 1}
+		w := want{name: r.Name, kind: kindDomain, owner: r.Owner, checked: r.NamesChecked == 1, project: r.Project}
 		if r.Kind != store.CertificateDomain {
 			w.name, w.kind, w.label, w.candidate = m.wildcard(r.Name), kindPreviews, r.Name, r.Kind == store.CertificateCandidate
 		}

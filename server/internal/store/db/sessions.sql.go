@@ -9,6 +9,39 @@ import (
 	"context"
 )
 
+const accountTokenImpact = `-- name: AccountTokenImpact :many
+SELECT id, forge, repo_path FROM deploy_tokens WHERE created_by = ? ORDER BY id
+`
+
+type AccountTokenImpactRow struct {
+	ID       int64
+	Forge    string
+	RepoPath string
+}
+
+func (q *Queries) AccountTokenImpact(ctx context.Context, createdBy int64) ([]AccountTokenImpactRow, error) {
+	rows, err := q.db.QueryContext(ctx, accountTokenImpact, createdBy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AccountTokenImpactRow{}
+	for rows.Next() {
+		var i AccountTokenImpactRow
+		if err := rows.Scan(&i.ID, &i.Forge, &i.RepoPath); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimDevicePoll = `-- name: ClaimDevicePoll :execrows
 UPDATE login_requests SET next_poll_at = ?1 + poll_interval
 WHERE id = ?2 AND kind = 'device' AND status = 'pending' AND expires_at > ?1
@@ -90,15 +123,82 @@ func (q *Queries) ConsumeBrowserLogin(ctx context.Context, arg ConsumeBrowserLog
 	return i, err
 }
 
-const countAccountSessions = `-- name: CountAccountSessions :one
-SELECT COUNT(*) FROM sessions WHERE account_id = ?
+const consumeManagementLogin = `-- name: ConsumeManagementLogin :one
+DELETE FROM browser_logins WHERE state_hash = ? AND binding_hash = ? AND forge = ? AND expires_at > ?4 RETURNING state_hash, binding_hash, forge, verifier, invite_hash, link_session, return_to, expires_at
 `
 
-func (q *Queries) CountAccountSessions(ctx context.Context, accountID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countAccountSessions, accountID)
+type ConsumeManagementLoginParams struct {
+	StateHash   string
+	BindingHash string
+	Forge       string
+	Now         int64
+}
+
+func (q *Queries) ConsumeManagementLogin(ctx context.Context, arg ConsumeManagementLoginParams) (BrowserLogin, error) {
+	row := q.db.QueryRowContext(ctx, consumeManagementLogin,
+		arg.StateHash,
+		arg.BindingHash,
+		arg.Forge,
+		arg.Now,
+	)
+	var i BrowserLogin
+	err := row.Scan(
+		&i.StateHash,
+		&i.BindingHash,
+		&i.Forge,
+		&i.Verifier,
+		&i.InviteHash,
+		&i.LinkSession,
+		&i.ReturnTo,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const countAccountSessions = `-- name: CountAccountSessions :one
+SELECT COUNT(*) FROM sessions WHERE account_id = ? AND expires_at > ?2
+`
+
+type CountAccountSessionsParams struct {
+	AccountID int64
+	Now       int64
+}
+
+func (q *Queries) CountAccountSessions(ctx context.Context, arg CountAccountSessionsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAccountSessions, arg.AccountID, arg.Now)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createBrowserLogin = `-- name: CreateBrowserLogin :exec
+INSERT INTO browser_logins(state_hash,binding_hash,forge,verifier,invite_hash,link_session,return_to,expires_at)
+VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+`
+
+type CreateBrowserLoginParams struct {
+	StateHash   string
+	BindingHash string
+	Forge       string
+	Verifier    string
+	InviteHash  *string
+	LinkSession *string
+	ReturnTo    string
+	ExpiresAt   int64
+}
+
+func (q *Queries) CreateBrowserLogin(ctx context.Context, arg CreateBrowserLoginParams) error {
+	_, err := q.db.ExecContext(ctx, createBrowserLogin,
+		arg.StateHash,
+		arg.BindingHash,
+		arg.Forge,
+		arg.Verifier,
+		arg.InviteHash,
+		arg.LinkSession,
+		arg.ReturnTo,
+		arg.ExpiresAt,
+	)
+	return err
 }
 
 const createLoginRequest = `-- name: CreateLoginRequest :execrows
@@ -141,7 +241,7 @@ func (q *Queries) CreateLoginRequest(ctx context.Context, arg CreateLoginRequest
 }
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (token_hash, account_id, created_at, expires_at, last_used_at) VALUES (?, ?, ?, ?, ?) RETURNING id, token_hash, account_id, created_at, expires_at, last_used_at
+INSERT INTO sessions (token_hash, account_id, created_at, expires_at, last_used_at, client, client_name) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, token_hash, account_id, created_at, expires_at, last_used_at, client, client_name
 `
 
 type CreateSessionParams struct {
@@ -150,6 +250,8 @@ type CreateSessionParams struct {
 	CreatedAt  int64
 	ExpiresAt  int64
 	LastUsedAt int64
+	Client     string
+	ClientName string
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
@@ -159,6 +261,8 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		arg.CreatedAt,
 		arg.ExpiresAt,
 		arg.LastUsedAt,
+		arg.Client,
+		arg.ClientName,
 	)
 	var i Session
 	err := row.Scan(
@@ -168,8 +272,19 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
+		&i.Client,
+		&i.ClientName,
 	)
 	return i, err
+}
+
+const deleteExpiredBrowserLogins = `-- name: DeleteExpiredBrowserLogins :exec
+DELETE FROM browser_logins WHERE expires_at <= ?
+`
+
+func (q *Queries) DeleteExpiredBrowserLogins(ctx context.Context, expiresAt int64) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredBrowserLogins, expiresAt)
+	return err
 }
 
 const deleteExpiredLoginRequests = `-- name: DeleteExpiredLoginRequests :execrows
@@ -185,7 +300,7 @@ func (q *Queries) DeleteExpiredLoginRequests(ctx context.Context, expiresAt int6
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
-DELETE FROM sessions WHERE expires_at < ?
+DELETE FROM sessions WHERE expires_at <= ?
 `
 
 func (q *Queries) DeleteExpiredSessions(ctx context.Context, expiresAt int64) (int64, error) {
@@ -205,12 +320,26 @@ func (q *Queries) DeleteLoginRequest(ctx context.Context, id string) error {
 	return err
 }
 
-const deleteSession = `-- name: DeleteSession :exec
-DELETE FROM sessions WHERE id = ?
+const deleteOtherSessions = `-- name: DeleteOtherSessions :exec
+DELETE FROM sessions WHERE account_id = ? AND id != ?2
 `
 
-func (q *Queries) DeleteSession(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteSession, id)
+type DeleteOtherSessionsParams struct {
+	AccountID int64
+	KeepID    int64
+}
+
+func (q *Queries) DeleteOtherSessions(ctx context.Context, arg DeleteOtherSessionsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOtherSessions, arg.AccountID, arg.KeepID)
+	return err
+}
+
+const deleteSession = `-- name: DeleteSession :exec
+DELETE FROM sessions WHERE token_hash = ?
+`
+
+func (q *Queries) DeleteSession(ctx context.Context, tokenHash string) error {
+	_, err := q.db.ExecContext(ctx, deleteSession, tokenHash)
 	return err
 }
 
@@ -321,7 +450,7 @@ func (q *Queries) GetLoginRequestByState(ctx context.Context, oauthState *string
 }
 
 const getSessionByHash = `-- name: GetSessionByHash :one
-SELECT id, token_hash, account_id, created_at, expires_at, last_used_at FROM sessions WHERE token_hash = ?
+SELECT id, token_hash, account_id, created_at, expires_at, last_used_at, client, client_name FROM sessions WHERE token_hash = ?
 `
 
 func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash string) (Session, error) {
@@ -334,8 +463,51 @@ func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash string) (Sessi
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
+		&i.Client,
+		&i.ClientName,
 	)
 	return i, err
+}
+
+const listSessions = `-- name: ListSessions :many
+SELECT id, token_hash, account_id, created_at, expires_at, last_used_at, client, client_name FROM sessions WHERE account_id = ? AND expires_at > ?2 ORDER BY id
+`
+
+type ListSessionsParams struct {
+	AccountID int64
+	Now       int64
+}
+
+func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listSessions, arg.AccountID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenHash,
+			&i.AccountID,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LastUsedAt,
+			&i.Client,
+			&i.ClientName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setLoginRequestDevice = `-- name: SetLoginRequestDevice :exec
@@ -393,15 +565,35 @@ func (q *Queries) SetLoginRequestPoll(ctx context.Context, arg SetLoginRequestPo
 }
 
 const touchSession = `-- name: TouchSession :exec
-UPDATE sessions SET last_used_at = ? WHERE id = ?
+UPDATE sessions SET last_used_at = ?, client_name = ? WHERE id = ?
 `
 
 type TouchSessionParams struct {
 	LastUsedAt int64
+	ClientName string
 	ID         int64
 }
 
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
-	_, err := q.db.ExecContext(ctx, touchSession, arg.LastUsedAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, touchSession, arg.LastUsedAt, arg.ClientName, arg.ID)
+	return err
+}
+
+const trimBrowserLogins = `-- name: TrimBrowserLogins :exec
+DELETE FROM browser_logins WHERE browser_logins.expires_at <= ?1 OR browser_logins.state_hash IN (
+    SELECT pending.state_hash FROM browser_logins AS pending
+    ORDER BY pending.expires_at DESC, pending.rowid DESC LIMIT -1 OFFSET ?2
+)
+`
+
+type TrimBrowserLoginsParams struct {
+	Now        int64
+	MaxPending int64
+}
+
+// Drops expired logins and, beyond max_pending, the oldest pending ones: a flood of starts
+// displaces earlier logins instead of refusing new ones.
+func (q *Queries) TrimBrowserLogins(ctx context.Context, arg TrimBrowserLoginsParams) error {
+	_, err := q.db.ExecContext(ctx, trimBrowserLogins, arg.Now, arg.MaxPending)
 	return err
 }

@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
@@ -44,6 +46,7 @@ const (
 	loginTTL           = 15 * time.Minute
 	maxPendingLogins   = 512
 	maxStartsPerSecond = 30
+	maxStartsPerIP     = 30 // per minute
 	loginIDLength      = 32 // 16 random bytes, hex encoded
 )
 
@@ -59,8 +62,9 @@ type PollResult struct {
 	LinkedTo *int64
 }
 
-// StartLogin begins a login on a forge. linkTo is set when a logged-in account links another identity.
-func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, linkTo *db.Account, mode string) (*LoginStart, error) {
+// StartLogin begins a login on a forge for a client IP. linkTo is set when a logged-in account links another
+// identity.
+func (s *Service) StartLogin(ctx context.Context, ip, forgeHost, invite string, linkTo *db.Account, mode string) (*LoginStart, error) {
 	f, err := s.loginForge(forgeHost)
 	if err != nil {
 		return nil, err
@@ -72,8 +76,8 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 	if mode == LoginDevice && !useDevice {
 		return nil, apierr.BadRequest("device_flow_unsupported", "%s doesn't support the device flow on this server", f.Host())
 	}
-	if !s.allowLoginStart() {
-		return nil, loginBusy()
+	if err := s.allowStart(ip, "cli", &s.cliStarts); err != nil {
+		return nil, err
 	}
 	id := secretbox.RandomID(loginIDLength / 2)
 	now := s.Now()
@@ -131,17 +135,40 @@ func (s *Service) StartLogin(ctx context.Context, forgeHost, invite string, link
 	}, nil
 }
 
-func (s *Service) allowLoginStart() bool {
-	second := s.Now().Unix()
-	s.loginStartMu.Lock()
-	defer s.loginStartMu.Unlock()
-	if second != s.loginStartSecond {
-		s.loginStartSecond, s.loginStarts = second, 0
+// NewStartLimiter returns the limiter of Service.Starts. Dashboard and CLI logins count separately.
+func NewStartLimiter(now func() time.Time) *throttle.Limiter {
+	return throttle.New(maxStartsPerIP, 2*maxStartsPerIP, now)
+}
+
+// allowStart counts a login start against the client's limit and then against the shared one.
+func (s *Service) allowStart(ip, kind string, all *startLimiter) error {
+	if wait, ok := s.Starts.Hit(ip, kind); !ok {
+		return apierr.TooManyRequests("login_busy", "too many logins were started from your network, try again in %s", wait).WithRetryAfter(wait)
 	}
-	if s.loginStarts >= maxStartsPerSecond {
+	if !all.allow(s.Now()) {
+		return loginBusy()
+	}
+	return nil
+}
+
+// startLimiter allows maxStartsPerSecond login starts per second.
+type startLimiter struct {
+	mu     sync.Mutex
+	second int64
+	starts int
+}
+
+func (l *startLimiter) allow(now time.Time) bool {
+	second := now.Unix()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if second != l.second {
+		l.second, l.starts = second, 0
+	}
+	if l.starts >= maxStartsPerSecond {
 		return false
 	}
-	s.loginStarts++
+	l.starts++
 	return true
 }
 
@@ -151,7 +178,7 @@ func loginBusy() *apierr.Error {
 
 // Poll advances a login request. For device logins it asks the forge at most once per interval.
 // For browser logins it requires the confirmation shown after OAuth before creating a session.
-func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResult, error) {
+func (s *Service) Poll(ctx context.Context, id, confirmation, userAgent string) (*PollResult, error) {
 	if len(id) != loginIDLength {
 		return nil, expiredLogin()
 	}
@@ -165,7 +192,7 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 	}
 	switch req.Status {
 	case loginDone:
-		return s.finishBrowserLogin(ctx, req.ID, confirmation)
+		return s.finishBrowserLogin(ctx, req.ID, confirmation, userAgent)
 	case loginFailed:
 		_ = s.Store.DeleteLoginRequest(ctx, id)
 		e := &apierr.Error{Status: http.StatusForbidden, Code: deref(req.ErrorCode), Message: deref(req.ErrorMessage)}
@@ -204,7 +231,7 @@ func (s *Service) Poll(ctx context.Context, id, confirmation string) (*PollResul
 		_ = s.Store.DeleteLoginRequest(ctx, id)
 		return nil, apierr.Forbidden("login_failed", "%s rejected the login: %s", f.Host(), oerr)
 	}
-	session, err := s.completeLogin(ctx, req, f, tok)
+	session, err := s.completeLogin(ctx, req, f, tok, nil, userAgent)
 	if err != nil {
 		_ = s.Store.DeleteLoginRequest(ctx, id)
 		return nil, err
@@ -217,7 +244,7 @@ func expiredLogin() *apierr.Error {
 	return apierr.NotFound("login_expired", "login request not found or expired").WithHint("Start again with: git pages login")
 }
 
-func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation string) (*PollResult, error) {
+func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation, userAgent string) (*PollResult, error) {
 	if confirmation == "" {
 		return &PollResult{Status: PollConfirmationRequired}, nil
 	}
@@ -245,7 +272,7 @@ func (s *Service) finishBrowserLogin(ctx context.Context, id, confirmation strin
 	if err := json.Unmarshal([]byte(raw), &tok); err != nil {
 		return nil, err
 	}
-	session, err := s.completeLogin(ctx, req, f, &tok)
+	session, err := s.completeLogin(ctx, req, f, &tok, nil, userAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +410,7 @@ func (s *Service) BrowserCallback(ctx context.Context, forgeHost, state, code, o
 
 // completeLogin maps the forge user to an account (existing identity, link, first-login admin, or invite)
 // and creates a session, except when linking: the account is logged in already.
-func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forge.Forge, tok *oauth2.Token) (string, error) {
+func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forge.Forge, tok *oauth2.Token, browser *db.BrowserLogin, userAgent string) (string, error) {
 	user, err := f.CurrentUser(ctx, tok.AccessToken)
 	if err != nil {
 		return "", apierr.BadGateway("forge_error", "reading your %s user failed: %v", f.Host(), err)
@@ -397,6 +424,13 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 	var session string
 	var accountID, identityID int64
 	err = s.Store.Tx(ctx, func(q *db.Queries) error {
+		if browser != nil && browser.LinkSession != nil {
+			sess, e := q.GetSessionByHash(ctx, *browser.LinkSession)
+			if e != nil || sess.Client != ClientBrowser || sess.ExpiresAt <= s.Now().Unix() {
+				return expiredLogin()
+			}
+			req.LinkAccountID = &sess.AccountID
+		}
 		ident, found, err := s.resolveAccount(ctx, q, req, f, user)
 		if err != nil {
 			return err
@@ -422,7 +456,11 @@ func (s *Service) completeLogin(ctx context.Context, req db.LoginRequest, f forg
 		if req.LinkAccountID != nil {
 			return nil
 		}
-		session, err = s.createSession(ctx, q, accountID)
+		client := ClientCLI
+		if browser != nil {
+			client = ClientBrowser
+		}
+		session, err = s.createSession(ctx, q, accountID, client, userAgent)
 		return err
 	})
 	if err != nil {

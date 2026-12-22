@@ -4,7 +4,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -53,6 +52,10 @@ func New(server string, opts ...Option) *Client {
 	return c
 }
 
+// base is the server's URL for the generated request builders. They resolve paths relative to it, so
+// without the slash they would drop the last segment of a server behind a path prefix.
+func (c *Client) base() string { return strings.TrimSuffix(c.server, "/") + "/" }
+
 // Server is the server's URL.
 func (c *Client) Server() string { return c.server }
 
@@ -78,27 +81,6 @@ func (c *Client) WithTimeout(d time.Duration) *Client {
 
 func (c *Client) httpClient(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: c.transport}
-}
-
-// Do sends in as JSON (when not nil) and decodes the JSON response into out (when not nil).
-// Error responses become *apierr.Error with the HTTP status.
-func (c *Client) Do(ctx context.Context, method, path string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.server+path, body)
-	if err != nil {
-		return err
-	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	return c.send(c.httpClient(c.timeout), req, out)
 }
 
 func (c *Client) send(hc *http.Client, req *http.Request, out any) error {
@@ -132,9 +114,9 @@ func (c *Client) decode(req *http.Request, resp *http.Response, out any) error {
 	}
 	if resp.StatusCode >= 400 {
 		var e apitypes.ErrorResponse
-		if json.Unmarshal(raw, &e) == nil && e.Error != nil {
+		if json.Unmarshal(raw, &e) == nil && e.Error.Code != "" {
 			e.Error.Status = resp.StatusCode
-			return e.Error
+			return &e.Error
 		}
 		return fmt.Errorf("%s %s: HTTP %d: %s", req.Method, req.URL.Path, resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
@@ -146,18 +128,11 @@ func (c *Client) decode(req *http.Request, resp *http.Response, out any) error {
 	return nil
 }
 
-// get fetches path into a T.
-func get[T any](ctx context.Context, c *Client, path string) (T, error) {
-	var out T
-	err := c.Do(ctx, http.MethodGet, path, nil, &out)
-	return out, err
-}
-
-// call sends in and decodes the response into a T.
-func call[T any](ctx context.Context, c *Client, method, path string, in any) (T, error) {
-	var out T
-	err := c.Do(ctx, method, path, in, &out)
-	return out, err
+func (c *Client) sendEmpty(ctx context.Context, req *http.Request, buildErr error) error {
+	if buildErr != nil {
+		return buildErr
+	}
+	return c.send(c.httpClient(c.timeout), req.WithContext(ctx), nil)
 }
 
 // Defaults the CLI and the TUI send for lifetimes (the server's own defaults may differ).
@@ -165,3 +140,13 @@ const (
 	DefaultTokenExpiry  = "365d"
 	DefaultInviteExpiry = "7d"
 )
+
+// execute keeps the CLI's transport, response limits and error mapping around generated requests.
+func execute[T any](ctx context.Context, c *Client, req *http.Request, buildErr error) (T, error) {
+	var out T
+	if buildErr != nil {
+		return out, buildErr
+	}
+	err := c.send(c.httpClient(c.timeout), req.WithContext(ctx), &out)
+	return out, err
+}

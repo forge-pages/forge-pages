@@ -7,8 +7,12 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -35,14 +39,26 @@ type Service struct {
 	Log      *slog.Logger
 	Now      func() time.Time
 
-	statuses *ttlcache.Cache[memberKey, string]
+	statuses  *ttlcache.Cache[memberKey, string]
+	disablers *ttlcache.Cache[disableKey, bool]
+	repos     *ttlcache.Cache[repoKey, creds.RepoLookup]
 }
+
+// repoKey caches where an account's identities found a repository.
+type repoKey struct {
+	account     int64
+	forge, repo string
+}
+
+// disableKey caches whether an account may disable a namespace.
+type disableKey struct{ namespace, account int64 }
 
 // New returns the namespace service.
 func New(a *Allowlist, c *creds.Service, projects ProjectDeleter, log *slog.Logger, now func() time.Time) *Service {
 	return &Service{
 		Allowlist: a, Creds: c, Projects: projects, Log: log, Now: now,
-		statuses: ttlcache.New[memberKey, string](memberTTL, now),
+		statuses: ttlcache.New[memberKey, string](memberTTL, now), disablers: ttlcache.New[disableKey, bool](memberTTL, now),
+		repos: ttlcache.New[repoKey, creds.RepoLookup](memberTTL, now),
 	}
 }
 
@@ -88,8 +104,8 @@ type EnableResult struct {
 
 // Enable enables an org/group (or the caller's own user namespace) after a live forge check, or
 // joins it when it's enabled already. Every one of the caller's identities on the forge that is an
-// owner/admin of it becomes a member (ADR-0009).
-func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (EnableResult, error) {
+// owner/admin of it becomes a member (ADR-0009), or only identity (<host>/<username>) when given.
+func (s *Service) Enable(ctx context.Context, acc db.Account, ref, identity string) (EnableResult, error) {
 	host, path, err := ParseRef(ref)
 	if err != nil {
 		return EnableResult{}, err
@@ -110,6 +126,22 @@ func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (Enabl
 	if len(admins) == 0 {
 		return EnableResult{}, apierr.Forbidden("not_namespace_admin", "you must be an owner/admin of %s/%s on %s to enable it", host, ns.Path, host).
 			WithHint("%s", adminHint(s.Forges[host].Type()))
+	}
+	if identity != "" {
+		ids, err := s.Store.ListAccountIdentities(ctx, acc.ID)
+		if err != nil {
+			return EnableResult{}, err
+		}
+		var selected []int64
+		for _, i := range ids {
+			if strings.EqualFold(i.Forge+"/"+i.Username, identity) && slices.Contains(admins, i.ID) {
+				selected = append(selected, i.ID)
+			}
+		}
+		if len(selected) != 1 {
+			return EnableResult{}, apierr.Forbidden("not_namespace_admin", "select one linked owner of %s", ref)
+		}
+		admins = selected
 	}
 	var res EnableResult
 	err = s.Store.Tx(ctx, func(q *db.Queries) error {
@@ -143,6 +175,11 @@ func (s *Service) Enable(ctx context.Context, acc db.Account, ref string) (Enabl
 		return nil
 	})
 	return res, err
+}
+
+// Enabled returns an enabled namespace by "<host>/<path>", or 404 namespace_not_found.
+func (s *Service) Enabled(ctx context.Context, ref string) (db.Namespace, error) {
+	return s.enabled(ctx, ref)
 }
 
 // enabled returns an enabled namespace by "<host>/<path>".
@@ -196,10 +233,14 @@ func (s *Service) Leave(ctx context.Context, acc db.Account, ref string) (Member
 	return res, err
 }
 
+// MayRemoveMember tells whether acc may remove other identities from a namespace (RemoveMember):
+// server admins only, whatever the namespace. Members end their own memberships with Leave.
+func MayRemoveMember(acc db.Account) bool { return acc.Role == accounts.RoleAdmin }
+
 // RemoveMember removes one member identity ("<host>/<username>") from a namespace. Admins only.
 // A personal namespace that loses its member is disabled; an org may be orphaned.
 func (s *Service) RemoveMember(ctx context.Context, acc db.Account, ref, identity string) (MembershipChange, error) {
-	if acc.Role != accounts.RoleAdmin {
+	if !MayRemoveMember(acc) {
 		return MembershipChange{}, apierr.Forbidden("forbidden", "only server admins can remove namespace members").
 			WithHint("To end your own memberships, run: git pages namespace leave %s", ref)
 	}
@@ -265,27 +306,6 @@ type Member struct {
 }
 
 type memberKey struct{ namespace, identity int64 }
-
-// Members returns every namespace's members by namespace row ID, each checked live on the forge.
-func (s *Service) Members(ctx context.Context) (map[int64][]Member, error) {
-	nss, err := s.Store.ListNamespaces(ctx)
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[int64]db.Namespace, len(nss))
-	for _, ns := range nss {
-		byID[ns.ID] = ns
-	}
-	rows, err := s.Store.ListNamespaceMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := map[int64][]Member{}
-	for _, r := range rows {
-		out[r.NamespaceID] = append(out[r.NamespaceID], s.member(ctx, byID[r.NamespaceID], db.ListNamespaceMembersOfRow(r)))
-	}
-	return out, nil
-}
 
 // MembersOf returns one namespace's members, each checked live on the forge.
 func (s *Service) MembersOf(ctx context.Context, ns db.Namespace) ([]Member, error) {
@@ -353,26 +373,13 @@ func adminHint(forgeType string) string {
 
 // Disable disables a namespace. Allowed for server admins and current forge owners/admins.
 func (s *Service) Disable(ctx context.Context, acc db.Account, ref string, deleteProjects bool) (int, error) {
-	ns, err := s.enabled(ctx, ref)
+	ns, err := s.AuthorizeDisable(ctx, acc, ref)
 	if err != nil {
 		return 0, err
 	}
-	if acc.Role != accounts.RoleAdmin {
-		if _, ok := s.Forges[ns.Forge]; !ok {
-			return 0, apierr.Forbidden("forbidden", "only server admins can disable namespaces of unconfigured forges")
-		}
-		isAdmin, err := s.Creds.HasNamespaceAdmin(ctx, acc.ID, ns.Forge, ref,
-			forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
-		if err != nil {
-			return 0, err
-		}
-		if !isAdmin {
-			return 0, apierr.Forbidden("not_namespace_admin", "only server admins and current owners/admins of %s can disable it", ref)
-		}
-	}
 	deleted := 0
 	if deleteProjects {
-		projects, err := s.ProjectsIn(ctx, ns)
+		projects, err := s.projectsNow(ctx, acc, ns, true)
 		if err != nil {
 			return 0, err
 		}
@@ -386,26 +393,100 @@ func (s *Service) Disable(ctx context.Context, acc db.Account, ref string, delet
 	return deleted, s.Store.DeleteNamespace(ctx, ns.ID)
 }
 
+// Affected previews which projects Disable deletes with deleteProjects.
+func (s *Service) Affected(ctx context.Context, acc db.Account, ns db.Namespace) ([]db.Project, error) {
+	return s.projectsNow(ctx, acc, ns, false)
+}
+
+// projectsNow lists the projects whose repository is in a namespace that acc may disable. ProjectsIn goes
+// by what the last deploy or lookup stored, and a repository may have moved away since. Owners see every
+// repository of their namespace, so one they can't find isn't in it. A server admin may not see them all;
+// what is stored counts where the forge doesn't answer them. fresh skips lookups made within memberTTL.
+func (s *Service) projectsNow(ctx context.Context, acc db.Account, ns db.Namespace, fresh bool) ([]db.Project, error) {
+	stored, err := s.ProjectsIn(ctx, ns)
+	if err != nil {
+		return nil, err
+	}
+	// Refreshes an expired token once. The lookups below would each do it, and a refresh token works once.
+	if len(stored) > 0 {
+		_, _ = s.Creds.ForgeTokens(ctx, acc.ID, ns.Forge)
+	}
+	in := make([]bool, len(stored))
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(8)
+	for i, p := range stored {
+		g.Go(func() error {
+			look, err := s.findRepo(ctx, acc.ID, p, fresh)
+			switch {
+			case err == nil && look.Found:
+				in[i] = s.covers(ns, look.Repo.NamespaceID, look.Repo.NamespacePath)
+			case acc.Role == accounts.RoleAdmin:
+				in[i] = true
+			default:
+				return err
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	var out []db.Project
+	for i, p := range stored {
+		if in[i] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// findRepo looks a project's repository up with an account's identities. An identity that can't be asked
+// is only an error when no other one finds it.
+func (s *Service) findRepo(ctx context.Context, account int64, p db.Project, fresh bool) (creds.RepoLookup, error) {
+	k := repoKey{account, p.Forge, p.ForgeRepoID}
+	if look, ok := s.repos.Get(k); ok && !fresh {
+		return look, nil
+	}
+	look, err := s.Creds.BestRepo(ctx, account, p.Forge, func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error) {
+		return f.RepoByID(ctx, token, p.ForgeRepoID)
+	})
+	if err != nil {
+		return look, err
+	}
+	if !look.Found && look.Err != nil {
+		return look, look.Err
+	}
+	s.repos.Set(k, look)
+	return look, nil
+}
+
 // Allowlist answers whether a repository's namespace is enabled.
 type Allowlist struct {
 	Store  *store.Store
 	Forges forge.Registry
 }
 
-// ProjectsIn lists the projects belonging to a namespace (including GitLab subgroups).
+// ProjectsIn lists the projects stored as belonging to a namespace (including GitLab subgroups).
 func (s *Allowlist) ProjectsIn(ctx context.Context, ns db.Namespace) ([]db.Project, error) {
 	all, err := s.Store.ListForgeProjects(ctx, ns.Forge)
 	if err != nil {
 		return nil, err
 	}
-	gitlab := s.isGitLab(ns.Forge)
 	var out []db.Project
 	for _, p := range all {
-		if (gitlab && oidc.MatchesGitLabNamespace(p.NamespacePath, ns.Path)) || (!gitlab && p.NamespaceID == ns.ForgeNamespaceID) {
+		if s.covers(ns, p.NamespaceID, p.NamespacePath) {
 			out = append(out, p)
 		}
 	}
 	return out, nil
+}
+
+// covers reports whether a repository in the namespace nsID at nsPath belongs to ns.
+func (s *Allowlist) covers(ns db.Namespace, nsID, nsPath string) bool {
+	if s.isGitLab(ns.Forge) {
+		return oidc.MatchesGitLabNamespace(nsPath, ns.Path)
+	}
+	return nsID == ns.ForgeNamespaceID
 }
 
 func (s *Allowlist) isGitLab(host string) bool {
@@ -493,4 +574,53 @@ func (s *Service) RefreshGitLab(ctx context.Context) {
 			_ = s.Store.SetNamespaceChecked(ctx, db.SetNamespaceCheckedParams{Path: ns.Path, CheckedAt: store.Ptr(s.Now().Unix()), ID: ns.ID})
 		}
 	}
+}
+
+func (s *Service) AuthorizeDisable(ctx context.Context, acc db.Account, ref string) (db.Namespace, error) {
+	ns, err := s.enabled(ctx, ref)
+	if err != nil {
+		return ns, err
+	}
+	return ns, s.mayDisable(ctx, acc, ns)
+}
+
+// mayDisable is AuthorizeDisable's check of an enabled namespace: server admins, and accounts with
+// an identity that is a current owner/admin of the namespace on the forge, whether or not that
+// identity is a member.
+func (s *Service) mayDisable(ctx context.Context, acc db.Account, ns db.Namespace) error {
+	if acc.Role == accounts.RoleAdmin {
+		return nil
+	}
+	ref := ns.Forge + "/" + ns.Path
+	if _, ok := s.Forges[ns.Forge]; !ok {
+		return apierr.Forbidden("forbidden", "only server admins can disable namespaces of unconfigured forges")
+	}
+	isAdmin, err := s.Creds.HasNamespaceAdmin(ctx, acc.ID, ns.Forge, ref,
+		forge.Namespace{ID: ns.ForgeNamespaceID, Path: ns.Path, Kind: ns.Kind})
+	if err != nil {
+		return err
+	}
+	if !isAdmin {
+		return apierr.Forbidden("not_namespace_admin", "only server admins and current owners/admins of %s can disable it", ref)
+	}
+	return nil
+}
+
+// CanDisable reports whether AuthorizeDisable would let the account disable the enabled namespace.
+// The answer is cached like a member's status; a failed check answers no and isn't cached.
+func (s *Service) CanDisable(ctx context.Context, acc db.Account, ns db.Namespace) bool {
+	if acc.Role == accounts.RoleAdmin {
+		return true
+	}
+	k := disableKey{ns.ID, acc.ID}
+	if ok, cached := s.disablers.Get(k); cached {
+		return ok
+	}
+	err := s.mayDisable(ctx, acc, ns)
+	var e *apierr.Error
+	if err != nil && (!errors.As(err, &e) || e.Status != http.StatusForbidden) {
+		return false // the forge couldn't be asked; the action reports why
+	}
+	s.disablers.Set(k, err == nil)
+	return err == nil
 }

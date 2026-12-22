@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/store"
+	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/tlsprovider"
 )
 
@@ -111,5 +113,48 @@ func TestRetryDeadlineAndRenewal(t *testing.T) {
 	}
 	if _, ok := m.nextAttempt(e, tlsprovider.Status{Managed: true}); ok {
 		t.Fatal("expired managed certificate acquired a second retry owner")
+	}
+}
+
+func TestInventoryNamesTheAssociatedProject(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	p, err := st.CreateProject(ctx, db.CreateProjectParams{
+		Forge: "forge.example", ForgeRepoID: "1", RepoPath: "acme/docs", NamespaceID: "1", NamespacePath: "acme",
+		Name: "docs", ProductionBranch: "main", CreatedAt: 1, UpdatedAt: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RequirePreviewWildcard(ctx, p.StableID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ClaimDomain(ctx, db.ClaimDomainParams{ProjectID: p.ID, Domain: "docs.example.org", CreatedAt: 1, Challenge: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MarkDomainOK(ctx, db.MarkDomainOKParams{VerifiedAt: new(int64(1)), LastCheckedAt: new(int64(1)), Challenge: "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	m := New(Options{Store: st, BaseDomain: "pages.test", Names: []string{"*.pages.test"}, DNS: offlineDNS{}, Certificates: &testIssuer{}, Now: time.Now, Log: slog.Default()})
+	if err := m.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, c := range m.Inventory().Certificates {
+		got = append(got, c.Hostname+" "+c.Kind+" "+c.Project)
+	}
+	want := []string{"*.pages.test server ", "*.docs.pages.test previews docs", "docs.example.org domain docs"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("inventory %q, want %q", got, want)
+	}
+	if s := m.Status("docs.example.org"); s.Kind != apitypes.TLSKindDomain || s.Project != "docs" {
+		t.Fatalf("status %+v", s)
+	}
+	if s := m.Status("unknown.example.org"); s.Kind != "" || s.Project != "" {
+		t.Fatalf("an unmanaged name has an owner: %+v", s)
 	}
 }

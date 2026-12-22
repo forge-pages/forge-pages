@@ -32,6 +32,9 @@ func TestParseDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !c.Web.Enabled {
+		t.Fatal("management dashboard should be enabled by default")
+	}
 	if c.PublicURL != "https://pages.example.com" || c.BaseDomain != "pages.example.com" {
 		t.Fatalf("normalisation: %q %q", c.PublicURL, c.BaseDomain)
 	}
@@ -164,9 +167,13 @@ func TestLoadEnv(t *testing.T) {
 	t.Setenv("FORGE_PAGES_PREVIEWS_TTL", "7d")
 	t.Setenv("FORGE_PAGES_LIMITS_MAX_UPLOAD_SIZE", "1GiB")
 	t.Setenv("FORGE_PAGES_DOMAINS_SERVER_ADDRESSES", "203.0.113.1, 2001:db8::1")
+	t.Setenv("FORGE_PAGES_WEB_ENABLED", "false")
 	c, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if c.Web.Enabled {
+		t.Fatal("FORGE_PAGES_WEB_ENABLED=false should disable management")
 	}
 	f, _ := forgeByHost(c, "github.com")
 	if f.OAuth.ClientID != "Iv1.abc" || f.OAuth.ClientSecret != "fallback" {
@@ -255,4 +262,21 @@ func forgeByHost(c *Server, host string) (Forge, bool) {
 		}
 	}
 	return Forge{}, false
+}
+
+// Browsers send a lower-case origin without the default port, whatever public_url says.
+func TestPublicOrigin(t *testing.T) {
+	for public, want := range map[string]string{
+		"https://pages.example.com":         "https://pages.example.com",
+		"https://Pages.Example.com:443":     "https://pages.example.com",
+		"https://pages.example.com:8443/":   "https://pages.example.com:8443",
+		"http://pages.localhost:8080":       "http://pages.localhost:8080",
+		"http://pages.localhost:80/control": "http://pages.localhost",
+	} {
+		c := &Server{PublicURL: public}
+		c.normalize()
+		if got := c.PublicOrigin(); got != want {
+			t.Errorf("%s: origin %q, want %q", public, got, want)
+		}
+	}
 }

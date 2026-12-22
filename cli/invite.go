@@ -31,6 +31,9 @@ func inviteCmd(g *Globals) *cobra.Command {
 			g.emitResult(inv, inv.Code, func(w io.Writer) {
 				fmt.Fprintf(w, "Invite %d (%s, expires %s). Send this to the new person:\n\n    %s\n",
 					inv.ID, inv.Role, format.Date(inv.ExpiresAt), inviteCommand(c.Server(), inv.Code))
+				if inv.BrowserURL != "" {
+					fmt.Fprintf(w, "\nOr they open this link to join in a browser:\n\n    %s\n", inv.BrowserURL)
+				}
 			})
 			return nil
 		},
@@ -40,8 +43,8 @@ func inviteCmd(g *Globals) *cobra.Command {
 	cmd.AddCommand(create)
 	cmd.AddCommand(listCmd(g, list[apitypes.Invite]{
 		use: "list", short: "List invites",
-		fetch: func(ctx context.Context, c *api.Client, _ []string) ([]apitypes.Invite, error) {
-			return c.Invites(ctx)
+		fetch: func(ctx context.Context, c *api.Client, _ []string, opts api.ListOptions) (api.List[apitypes.Invite], error) {
+			return c.Invites(ctx, opts)
 		},
 		header: "ID\tROLE\tSTATUS\tEXPIRES\tCREATED BY\tREDEEMED BY",
 		row: func(i apitypes.Invite) []string {

@@ -28,6 +28,18 @@ func (q *Queries) AddNamespaceMember(ctx context.Context, arg AddNamespaceMember
 	return result.RowsAffected()
 }
 
+const countNamespacesPage = `-- name: CountNamespacesPage :one
+SELECT COUNT(*) FROM namespaces n
+WHERE CAST(?1 AS TEXT) = '' OR instr(fp_fold(n.forge || '/' || n.path || ' ' || n.kind), CAST(?1 AS TEXT)) > 0
+`
+
+func (q *Queries) CountNamespacesPage(ctx context.Context, search string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countNamespacesPage, search)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteAccountNamespaceMembers = `-- name: DeleteAccountNamespaceMembers :execrows
 DELETE FROM namespace_members
 WHERE namespace_id = ? AND identity_id IN (SELECT id FROM forge_identities WHERE account_id = ?)
@@ -332,6 +344,80 @@ func (q *Queries) ListNamespaces(ctx context.Context) ([]Namespace, error) {
 			&i.EnabledBy,
 			&i.EnabledAt,
 			&i.CheckedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNamespacesPage = `-- name: ListNamespacesPage :many
+SELECT n.id, n.forge, n.forge_namespace_id, n.path, n.kind, n.enabled_by, n.enabled_at, n.checked_at, (SELECT COUNT(*) FROM namespace_members m WHERE m.namespace_id = n.id) AS member_count
+FROM namespaces n
+CROSS JOIN (SELECT CAST(?1 AS TEXT) AS sort_by, CAST(?2 AS INTEGER) AS descending) o
+WHERE CAST(?3 AS TEXT) = '' OR instr(fp_fold(n.forge || '/' || n.path || ' ' || n.kind), CAST(?3 AS TEXT)) > 0
+ORDER BY
+    CASE WHEN o.descending = 0 AND o.sort_by = 'namespace' THEN n.forge || '/' || n.path END ASC,
+    CASE WHEN o.descending = 1 AND o.sort_by = 'namespace' THEN n.forge || '/' || n.path END DESC,
+    CASE WHEN o.descending = 0 AND o.sort_by = 'enabled_at' THEN n.enabled_at END ASC,
+    CASE WHEN o.descending = 1 AND o.sort_by = 'enabled_at' THEN n.enabled_at END DESC,
+    CASE WHEN o.descending = 0 THEN n.id END ASC,
+    CASE WHEN o.descending = 1 THEN n.id END DESC
+LIMIT ?5 OFFSET ?4
+`
+
+type ListNamespacesPageParams struct {
+	Sort       string
+	Descending int64
+	Search     string
+	PageOffset int64
+	PageLimit  int64
+}
+
+type ListNamespacesPageRow struct {
+	ID               int64
+	Forge            string
+	ForgeNamespaceID string
+	Path             string
+	Kind             string
+	EnabledBy        *int64
+	EnabledAt        int64
+	CheckedAt        *int64
+	MemberCount      int64
+}
+
+func (q *Queries) ListNamespacesPage(ctx context.Context, arg ListNamespacesPageParams) ([]ListNamespacesPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNamespacesPage,
+		arg.Sort,
+		arg.Descending,
+		arg.Search,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNamespacesPageRow{}
+	for rows.Next() {
+		var i ListNamespacesPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Forge,
+			&i.ForgeNamespaceID,
+			&i.Path,
+			&i.Kind,
+			&i.EnabledBy,
+			&i.EnabledAt,
+			&i.CheckedAt,
+			&i.MemberCount,
 		); err != nil {
 			return nil, err
 		}

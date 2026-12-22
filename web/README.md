@@ -1,32 +1,58 @@
-# Viewer sign-in UI
+# Web applications
 
-The pages visitors of [protected sites](../docs/guides/protection.md) see under `/auth/viewer/` on the server's public URL: password entry, **Continue with <forge>**, account switching, denial, retry and sign-out. Client-rendered Angular with standalone components, Spartan NG (Helm components in `src/libs/ui`) and Tailwind CSS. It follows the system light/dark theme and shows only forge-pages branding.
+The Angular CLI workspace builds two applications into the Go server. Management starts at `/` on the public URL. Viewer authentication at `/auth/viewer/` controls access to protected sites independently of management. Go owns authentication, OAuth callbacks, credentials, authorization and session changes.
 
-The Go server owns everything that matters for security: transactions, passwords, OAuth, authorization and sessions (`/auth/viewer/api/…`, contract in `libs/apitypes/viewer.go`). This app only calls those endpoints with Angular's `HttpClient` and the `X-Forge-Pages-CSRF` header, and keeps nothing in browser storage.
+## Local development
 
-## Build and embedding
-
-```sh
-make web                      # pnpm install --frozen-lockfile && pnpm --filter web build
-```
-
-The production build goes to `server/internal/viewerui/dist/app` (git-ignored) with base href `/auth/viewer/`, and `go:embed` compiles it into `forge-pages-server`. `make build-server`, `make test`, `make e2e`, the Dockerfile and GoReleaser build it first. A server compiled without it still works, but answers the sign-in page with 503; `forge-pages-server version` then says `[no viewer UI]`.
-
-Routes (`src/app/app.routes.ts`) must match `viewerui.Routes` in Go; only those paths fall back to `index.html`, and a Go test checks both lists agree. The page's Content-Security-Policy allows same-origin scripts only, so the build must not inline scripts (critical CSS inlining is off).
-
-## Development
+Run from the repository root. Start the server and each live-reload application in separate terminals.
 
 ```sh
-make run          # the Go server on :8080 (dev config)
-make web-dev      # pnpm --filter web start: http://localhost:4200/auth/viewer/ with live reload
+make dev-deps
+make run
+make web-dev          # management on :4200
+make web-dev-viewer   # viewer on :4201
 ```
 
-The dev server proxies `/auth/viewer/api` (and everything below it) to `:8080` (`proxy.conf.json`), with the Host header of `public_url`, so the Go server sees the same requests as from the embedded UI. Cookies don't depend on the port, so a sign-in started at a protected `*.pages.localhost:8080` site can be continued by replacing `localhost:8080` with `localhost:4200` in the `/auth/viewer/?tx=…` address. Forge sign-in always returns to `public_url`, so after the forge the flow continues in the embedded build on `:8080`.
+Use the embedded build on `http://localhost:8080` to test full OAuth round trips. Both clients use the configured public callback. Keep browser-management and viewer credentials separate. Verify new deep links against the Go route allowlists. Avoid inline scripts so the production content security policy remains effective.
 
-## Tests
+For a separate local dataset run `dev/dashboard-fixtures.sh` and follow the printed commands instead of starting the default dependencies. This uses the same ports. Sign in as Alice (instance admin), Bob (writer), Carol (co-owner of acme, so admin of its projects) or Dave (no longer an owner of globex). The generated configuration under `.data/dashboard/` includes 105 empty projects, private repositories, pending preview overrides, an expiring session and an orphaned namespace. Rerunning the script replaces only its generated configuration. The Go seed code requires the `devseed` build tag.
+
+## Contracts and builds
+
+Change the [OpenAPI contract](../openapi/forge-pages.yaml) first. Use `make generate`, commit both generated clients and run `make check-generated`. Use the [management specification](../docs/spec/12-web-management.md) for shared component, theme and query conventions.
+
+Management pages live in `projects/management/src/features`, one lazy route each, and own their queries. `core` holds what they share: `Server` reads and writes the API, `Session` knows who is signed in, and there is one service each for confirmations, notices, one-time secrets and focus. Every write names the queries it `changes`, by the start of their keys. Use `fp-text-field` for form inputs (Login and the confirmation dialog use a plain `hlmInput`, which keeps Signal Forms out of the initial bundle) and `[fpCopy]` for copy buttons. Colors for both applications belong in `libs/theme`.
+
+`make web` installs the locked workspace and checks both entry points in `server/internal/{managementui,viewerui}/dist/app`. Build before compiling with Go so both bundles are embedded. `make build-server`, Docker source builds and GoReleaser handle this automatically.
+
+## Verification
 
 ```sh
-make test-web     # pnpm --filter web test (Vitest, jsdom)
+make test-web
+pnpm --filter web exec playwright install chromium
+make e2e-web
+make build-server
+dev/check-web-release.sh
 ```
 
-Unit tests cover every view of the sign-in and sign-out pages against a fake API. The Go handler tests in `server/internal/viewerui` check the embedded build, caching and headers.
+Playwright runs the critical journeys against the embedded build with fakeforge, including axe WCAG 2.2 AA checks, keyboard and focus behavior, reduced motion and the disabled dashboard. The playwright config forbids `test.only` in CI and the CI job uploads `web/test-results` when it fails. Screenshot comparisons cover login, projects, a confirmation dialog, project overview and settings, and accounts at desktop and mobile widths in light and dark themes. Screens with one-time credentials are never captured. Baselines live in `e2e/baselines/<platform>`. `accessibility.spec.ts` visits every dashboard page at 1400 and 320 pixels in both themes. Add new pages to its list. A table cell needs a `data-label` with its column, which stacked rows show on narrow screens.
+
+Tools can't judge how a page sounds. Before a release with larger interface changes, go through these with VoiceOver or NVDA: sign in, find a project with the search and the quick navigation, sort and page a list, change access including a rejected password, create a token and save the credentials, and delete a project. Listen for the page title after each navigation, for the result or error of every action, and for the column of each table value on a narrow screen.
+
+Each test starts its own server from `server/internal/server` (`TestPlaywright`); `test.use({ mode })` picks the data. `enabled` is an unclaimed instance and `disabled` has the dashboard off. `password`, `private` and `domains` add a protected or custom-domain docs site. `variety` (`varietySetup` in `fixture_test.go`) is a lived-in dashboard for permission, warning and list journeys. Everyone signs in through fakeforge:
+
+- alice: instance admin and member of fakeforge/acme. bob: writes docs and administers spa. carol: owns acme and globex on the forge (so she administers docs too) and is a member of both. dave: reads the public docs repository and joined fakeforge/globex as an owner, but has since lost the role (⚠ no longer owner).
+- Namespaces: fakeforge/acme has two members, so an admin can remove one; fakeforge/initech is orphaned. gitlab.example/acme, `acme/web team` and `acme/web team/ops` are display-only nested groups whose projects, handbook and runbook, only admins see.
+- Projects: docs has a production password (`correct horse battery`), private previews, two production deployments, previews 3 and 4, a pending override for preview 7 and one token. spa is private, blog public, and demo-001 to demo-060 have no deployments.
+- 30 open invites, an alice CLI session that expires within the hour, and managed TLS with four certificates: a failed docs preview wildcard, a pending custom domain, a custom domain with a renewal error and a ready base wildcard.
+
+CI runs the suite in the pinned Playwright image. Regenerate Linux baselines in the same image (Docker on any host, emulated amd64 on Apple silicon) after an intended visual change, review the images and commit them. Fonts differ between hosts, so on Linux outside that image compare with `e2e:linux` rather than `make e2e-web`. Update the macOS baselines locally the same way.
+
+```sh
+pnpm --filter web e2e:linux --update-snapshots   # web/e2e/baselines/linux
+pnpm --filter web exec playwright test --update-snapshots   # after make web; web/e2e/baselines/darwin
+```
+
+`pnpm --filter web e2e:dev` checks the live-reload OAuth round trip. It starts fakeforge, a devseed server and `ng serve` on the `make run` and `make web-dev` ports with a separate data directory under `test-results/`, so stop those first.
+
+The release smoke test uses a throwaway data directory and two loopback ports starting at `WEB_CHECK_PORT` (default 18480). It checks the dashboard and deep links with default settings, then disables management and verifies that viewer sign-in remains available.

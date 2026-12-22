@@ -194,7 +194,7 @@ func New(ctx context.Context, cfg *config.Server, log *slog.Logger, opts Options
 	s.Namespaces = namespaces.New(allowlist, credentials, s.Deploy, log, now)
 	s.Accounts = &accounts.Service{
 		Store: st, Creds: credentials, Box: box, Cfg: cfg, Namespaces: s.Namespaces, OnChange: s.Perms.Invalidate,
-		Log: log, Now: now, HTTPClient: client,
+		Log: log, Now: now, HTTPClient: client, Starts: accounts.NewStartLimiter(now),
 	}
 	s.Verifier = oidc.NewVerifier(cfg, client, now)
 
@@ -247,10 +247,13 @@ func (s *Server) gc(ctx context.Context) {
 	s.Access.GC(ctx)
 	s.Viewer.GC(ctx)
 	now := s.now().Unix()
+	// Expiry keeps the account's forge credentials (spec 2.1): project tokens of private repositories and
+	// the path checks of private GitLab groups still need them.
 	if n, err := s.Store.DeleteExpiredSessions(ctx, now); err == nil && n > 0 {
 		s.Log.Info("gc: expired sessions removed", "count", n)
 	}
 	_, _ = s.Store.DeleteExpiredLoginRequests(ctx, now)
+	_ = s.Store.DeleteExpiredBrowserLogins(ctx, now)
 	_, _ = s.Store.DeleteStaleInvites(ctx, now-30*24*3600)
 }
 

@@ -44,9 +44,9 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           bin=$(find dist -path '*linux_amd64*' -name forge-pages-server -type f | head -1)
-          "$bin" version --json | tee /dev/stderr | jq -e '.devseed == false'
-          docker run --rm --platform linux/amd64 "ghcr.io/forge-pages/forge-pages:${version}" version --json | jq -e '.devseed == false'
-          "$bin" version --json | jq -e '.viewer_ui == true'
+          "$bin" version --json | tee /dev/stderr | jq -e '.devseed == false and .viewer_ui == true and .management_ui == true'
+          docker run --rm --platform linux/amd64 "ghcr.io/forge-pages/forge-pages:${version}" version --json | jq -e '.devseed == false and .viewer_ui == true and .management_ui == true'
+          dev/check-web-release.sh "$bin"
       - name: release image starts on a fresh volume
         run: |
           set -euo pipefail

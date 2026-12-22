@@ -1,6 +1,6 @@
 package apitypes
 
-import "time"
+import "github.com/forge-pages/forge-pages/libs/wire"
 
 // States of a managed certificate (TLSStatus.State).
 const (
@@ -10,18 +10,16 @@ const (
 	TLSNotRequested = "not_requested" // nothing needs the certificate yet, e.g. a project without previews
 )
 
+// Why the server needs a certificate (TLSStatus.Kind).
+const (
+	TLSKindServer   = "server"   // the API host, the base domain and production sites
+	TLSKindPreviews = "previews" // a project's preview wildcard, see TLSStatus.Project
+	TLSKindDomain   = "domain"   // a verified custom domain, see TLSStatus.Project
+)
+
 // TLSStatus is the coverage of one certificate name, e.g. "*.docs.pages.example.com". The errors
 // are safe to show: they never contain credentials or raw ACME payloads.
-type TLSStatus struct {
-	Hostname  string     `json:"hostname"`
-	State     string     `json:"state"` // TLSReady | TLSPending | TLSFailed | TLSNotRequested
-	ExpiresAt *time.Time `json:"expires_at,omitempty"`
-	// LastError is the last provisioning failure, including DNS conflicts.
-	LastError string `json:"last_error,omitempty"`
-	// RenewalError is set when renewing fails, even while the current certificate is still valid.
-	RenewalError string     `json:"renewal_error,omitempty"`
-	NextAttempt  *time.Time `json:"next_attempt,omitempty"`
-}
+type TLSStatus = wire.TLSStatus
 
 // TLSInventory lists the certificates the server needs (GET TLSPath). It's empty on a server that
 // serves local HTTP and manages no certificates.
@@ -30,6 +28,18 @@ type TLSInventory struct {
 }
 
 // TLSRetryRequest names the certificate to reconcile now (POST TLSRetryPath).
-type TLSRetryRequest struct {
-	Hostname string `json:"hostname"`
+type TLSRetryRequest = wire.TLSRetryRequest
+
+// TLSAttention ranks a certificate by how much it needs attention, lowest first: failed,
+// provisioning, with an error or failing renewal, then healthy. GET TLSPath sorts by it by default.
+func TLSAttention(s TLSStatus) int {
+	switch {
+	case s.State == TLSFailed:
+		return 0
+	case s.State == TLSPending:
+		return 1
+	case s.LastError != "" || s.RenewalError != "":
+		return 2
+	}
+	return 3
 }

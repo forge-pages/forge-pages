@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"slices"
@@ -116,13 +117,22 @@ func TestTLSRetry(t *testing.T) {
 	e := newTLSEnv(t, true)
 	expires := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	e.tls.certs = []apitypes.TLSStatus{
-		{Hostname: "*." + docs, State: apitypes.TLSFailed, LastError: "DNS provider unavailable"},
-		{Hostname: "*." + e.cfg.BaseDomain, State: apitypes.TLSReady, ExpiresAt: &expires, RenewalError: "rate limited"},
+		{Hostname: "*." + docs, State: apitypes.TLSFailed, LastError: "DNS provider unavailable", Kind: apitypes.TLSKindPreviews, Project: "docs"},
+		{Hostname: "*." + e.cfg.BaseDomain, State: apitypes.TLSReady, ExpiresAt: &expires, RenewalError: "rate limited", Kind: apitypes.TLSKindServer},
 	}
-	var inv apitypes.TLSInventory
+	var inv []apitypes.TLSStatus
 	e.must(e.call("GET", apitypes.TLSPath, e.dave, nil, &inv))
-	if len(inv.Certificates) != 2 || inv.Certificates[0].LastError == "" || inv.Certificates[1].RenewalError != "rate limited" || !inv.Certificates[1].ExpiresAt.Equal(expires) {
+	if len(inv) != 2 || inv[0].LastError == "" || inv[1].RenewalError != "rate limited" || !inv[1].ExpiresAt.Equal(expires) {
 		t.Fatalf("inventory %+v", inv)
+	}
+	if inv[0].Kind != apitypes.TLSKindPreviews || inv[0].Project != "docs" || inv[1].Kind != apitypes.TLSKindServer || inv[1].Project != "" {
+		t.Fatalf("associated resources %+v", inv)
+	}
+	// The kind and project can be searched and sorted on.
+	var found apitypes.Page[apitypes.TLSStatus]
+	e.must(e.call("GET", apitypes.TLSPath+"?q=previews&sort=project&order=desc", e.dave, nil, &found))
+	if found.Total != 1 || found.Items[0].Project != "docs" {
+		t.Fatalf("search by kind %+v", found)
 	}
 
 	var st apitypes.TLSStatus
@@ -205,7 +215,7 @@ func TestTLSOnLocalHTTP(t *testing.T) {
 	e := newTLSEnv(t, false)
 	var raw map[string]any
 	e.must(e.call("GET", apitypes.TLSPath, e.dave, nil, &raw))
-	if cs, ok := raw["certificates"].([]any); !ok || len(cs) != 0 {
+	if cs, ok := raw["items"].([]any); !ok || len(cs) != 0 {
 		t.Fatalf("want an empty list, got %v", raw)
 	}
 	e.wantErr(e.call("POST", apitypes.TLSRetryPath, e.dave, apitypes.TLSRetryRequest{Hostname: docs}, nil), 404, "unknown_certificate")
@@ -231,7 +241,7 @@ func TestCLITLS(t *testing.T) {
 	e.tls.certs = []apitypes.TLSStatus{
 		{Hostname: base, State: apitypes.TLSReady, ExpiresAt: &expires},
 		{Hostname: e.cfg.BaseDomain, State: apitypes.TLSPending},
-		{Hostname: "*." + docs, State: apitypes.TLSFailed, LastError: "MX record blocks the CNAME", NextAttempt: &next},
+		{Hostname: "*." + docs, State: apitypes.TLSFailed, LastError: "MX record blocks the CNAME", NextAttempt: &next, Kind: apitypes.TLSKindPreviews, Project: "docs"},
 	}
 	admin := e.loggedInVars(e.dave)
 
@@ -239,12 +249,12 @@ func TestCLITLS(t *testing.T) {
 	out, _, err := e.runCLI(admin, "tls", "status")
 	ls := strings.Split(strings.TrimSpace(out), "\n")
 	if err != nil || len(ls) != 4 || !strings.HasPrefix(ls[0], "HOSTNAME") || !strings.HasPrefix(ls[1], "*."+docs+" ") ||
-		!strings.Contains(ls[1], "failed") || !strings.Contains(ls[1], "MX record blocks the CNAME") || !strings.Contains(ls[2], "provisioning") || !strings.HasPrefix(ls[3], base+" ") {
+		!strings.Contains(ls[0], "PROJECT") || !strings.Contains(ls[1], " docs ") || !strings.Contains(ls[1], "failed") || !strings.Contains(ls[1], "MX record blocks the CNAME") || !strings.Contains(ls[2], "provisioning") || !strings.HasPrefix(ls[3], base+" ") {
 		t.Fatalf("tls status: %v\n%s", err, out)
 	}
 	out, _, err = e.runCLI(admin, "tls", "status", "--json")
 	var inv apitypes.TLSInventory
-	if err != nil || json.Unmarshal([]byte(out), &inv) != nil || len(inv.Certificates) != 3 || !inv.Certificates[2].NextAttempt.Equal(next) {
+	if err != nil || json.Unmarshal([]byte(out), &inv) != nil || len(inv.Certificates) != 3 || !inv.Certificates[0].NextAttempt.Equal(next) {
 		t.Fatalf("tls status --json: %v\n%s", err, out)
 	}
 
@@ -319,3 +329,42 @@ func TestCLITLS(t *testing.T) {
 }
 
 var errCancelled = apierr.New("cancelled", "cancelled")
+
+// The inventory puts certificates needing attention first unless another sort is asked for, across
+// pages, and the CLI keeps the server's order.
+func TestTLSAttentionOrder(t *testing.T) {
+	e := newTLSEnv(t, true)
+	e.tls.certs = []apitypes.TLSStatus{
+		{Hostname: "b", State: apitypes.TLSReady},
+		{Hostname: "a", State: apitypes.TLSReady},
+		{Hostname: "conflict", State: apitypes.TLSNotRequested, LastError: "x"},
+		{Hostname: "pending", State: apitypes.TLSPending},
+		{Hostname: "renewal", State: apitypes.TLSReady, RenewalError: "x"},
+		{Hostname: "failed", State: apitypes.TLSFailed},
+	}
+	names := func(query string) []string {
+		t.Helper()
+		var out []string
+		for page := 1; ; page++ {
+			var p apitypes.Page[apitypes.TLSStatus]
+			e.must(e.call("GET", fmt.Sprintf("%s?page_size=4&page=%d%s", apitypes.TLSPath, page, query), e.dave, nil, &p))
+			for _, c := range p.Items {
+				out = append(out, c.Hostname)
+			}
+			if page*4 >= p.Total {
+				return out
+			}
+		}
+	}
+	if got, want := names(""), []string{"failed", "pending", "conflict", "renewal", "a", "b"}; !slices.Equal(got, want) {
+		t.Errorf("default order %v, want %v", got, want)
+	}
+	if got, want := names("&sort=hostname"), []string{"a", "b", "conflict", "failed", "pending", "renewal"}; !slices.Equal(got, want) {
+		t.Errorf("by hostname %v, want %v", got, want)
+	}
+	out, _, err := e.runCLI(e.loggedInVars(e.dave), "tls", "status", "--sort", "hostname", "--order", "desc")
+	ls := strings.Split(strings.TrimSpace(out), "\n")
+	if err != nil || len(ls) != 7 || !strings.HasPrefix(ls[1], "renewal ") || !strings.HasPrefix(ls[6], "a ") {
+		t.Fatalf("tls status --sort hostname --order desc: %v\n%s", err, out)
+	}
+}

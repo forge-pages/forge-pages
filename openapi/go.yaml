@@ -1,0 +1,12 @@
+package: wire
+generate:
+  models: true
+  client: true
+  std-http-server: true
+compatibility:
+  always-prefix-enum-values: true
+  # allOf embeds the schema it extends, so its fields and methods are shared.
+  old-merge-schemas: true
+output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
+  additional-initialisms: [CNAME, CSRF, OIDC, SHA, TXT]

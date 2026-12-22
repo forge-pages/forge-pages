@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 
@@ -13,21 +14,28 @@ import (
 
 func tlsCmd(g *Globals) *cobra.Command {
 	cmd := &cobra.Command{Use: "tls", Short: "Inspect and retry the server's TLS certificates (admins)"}
-	cmd.AddCommand(&cobra.Command{
+	var opts api.ListOptions
+	status := &cobra.Command{
 		Use: "status", Short: "List the server's certificates, their expiry and any problems", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := g.client(true)
 			if err != nil {
 				return err
 			}
-			inv, err := c.TLS(cmd.Context())
+			if err := validateList(cmd, opts); err != nil {
+				return err
+			}
+			certs, err := c.TLS(cmd.Context(), opts)
 			if err != nil {
 				return err
 			}
+			inv := apitypes.TLSInventory{Certificates: certs.Items}
 			g.emit(inv, func(w io.Writer) { printTLS(w, inv) })
 			return nil
 		},
-	})
+	}
+	listFlags(status, &opts)
+	cmd.AddCommand(status)
 	cmd.AddCommand(&cobra.Command{
 		Use: "retry [hostname]", Short: "Try to provision a certificate now",
 		Long: `Try to provision a certificate now, without waiting for the server's next attempt. The limits and
@@ -62,10 +70,10 @@ func printTLS(w io.Writer, inv apitypes.TLSInventory) {
 		return
 	}
 	var rows [][]string
-	for _, s := range format.SortTLS(inv.Certificates) {
-		rows = append(rows, []string{s.Hostname, format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s)})
+	for _, s := range inv.Certificates { // in the server's order: those needing attention first by default
+		rows = append(rows, []string{s.Hostname, cmp.Or(s.Project, "-"), format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s)})
 	}
-	table(w, "HOSTNAME\tSTATE\tEXPIRES\tNEXT ATTEMPT\tPROBLEM", rows)
+	table(w, "HOSTNAME\tPROJECT\tSTATE\tEXPIRES\tNEXT ATTEMPT\tPROBLEM", rows)
 }
 
 // certificateArg picks a certificate name, those needing attention first.
@@ -74,9 +82,9 @@ func certificateArg() argPick {
 		Name: "hostname",
 		Hint: "List the names with: git pages tls status (quote wildcards in shells)",
 		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
-			inv, err := c.TLS(cmd.Context())
+			certs, err := c.TLS(cmd.Context(), api.ListOptions{})
 			var out []Choice
-			for _, s := range format.SortTLS(inv.Certificates) {
+			for _, s := range certs.Items {
 				out = append(out, Choice{Value: s.Hostname, Label: format.TLSSummary(s)})
 			}
 			return out, err

@@ -20,15 +20,15 @@ SELECT * FROM domains WHERE challenge = ?;
 -- name: ListDesiredCertificates :many
 -- Every certificate the database asks for. The base domain, its wildcard and the API host come from
 -- the config. name is a project label whose preview wildcard is required (preview, candidate) or a
--- custom domain (domain).
-SELECT 'preview' AS kind, p.name, p.stable_id AS owner, p.id AS project_id, p.names_checked
+-- custom domain (domain). project is the name of the project the certificate is for.
+SELECT 'preview' AS kind, p.name, p.stable_id AS owner, p.id AS project_id, p.names_checked, p.name AS project
 FROM projects p WHERE p.preview_wildcard = 1
 UNION ALL
-SELECT 'candidate' AS kind, r.name, r.token AS owner, r.project_id, r.names_checked
+SELECT 'candidate' AS kind, r.name, r.token AS owner, r.project_id, r.names_checked, p.name AS project
 FROM name_reservations r JOIN projects p ON p.id = r.project_id WHERE p.preview_wildcard = 1
 UNION ALL
-SELECT 'domain' AS kind, d.domain AS name, d.challenge AS owner, d.project_id, 1 AS names_checked
-FROM domains d WHERE d.verified = 1
+SELECT 'domain' AS kind, d.domain AS name, d.challenge AS owner, d.project_id, 1 AS names_checked, p.name AS project
+FROM domains d JOIN projects p ON p.id = d.project_id WHERE d.verified = 1
 ORDER BY kind, name;
 
 -- name: ListPrimaryCandidates :many

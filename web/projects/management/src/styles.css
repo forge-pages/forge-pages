@@ -1,0 +1,116 @@
+@import '../../../libs/theme/base.css';
+/* Tailwind scans the whole workspace; the viewer's own classes are not needed here. */
+@source not '../../viewer';
+/* Only this app has a sidebar. */
+:root {
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.141 0 0);
+  --sidebar-primary: oklch(0.21 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.967 0 0);
+  --sidebar-accent-foreground: oklch(0.21 0 0);
+  --sidebar-border: oklch(0.92 0 0);
+  --sidebar-ring: oklch(0.705 0 0);
+}
+:root.dark {
+  --sidebar: oklch(0.21 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.985 0 0);
+  --sidebar-primary-foreground: oklch(0.21 0 0);
+  --sidebar-accent: oklch(0.274 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.48 0 0);
+}
+/* Font and the few element defaults Tailwind's preflight removes: inline links, code and long values. */
+@layer base {
+  body {
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  a:not([data-slot]) {
+    color: var(--link);
+    font-weight: 500;
+    text-underline-offset: 3px;
+  }
+  /* A table's first column links every row; color there would shout. */
+  td a:not([data-slot]) {
+    color: inherit;
+  }
+  a:not([data-slot]):hover {
+    text-decoration: underline;
+  }
+  code,
+  pre {
+    font-family: var(--font-mono);
+    font-size: 0.95em;
+  }
+}
+
+/* On narrow screens a table's rows become stacked cards: the first cell is the title, the others show their
+   column in front (data-label), and the header keeps only its sort buttons. Unlayered, to win over the
+   utilities of the table components. */
+@media (width < 48rem) {
+  [data-slot='table'] {
+    &,
+    & > thead,
+    & > tbody,
+    & > tbody > tr,
+    & > tbody > tr > td {
+      display: block;
+    }
+    /* Headers without a sort button stay for assistive technology only. */
+    & > thead:not(:has(button)),
+    & > thead th:not(:has(button)) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    & > thead > tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0 1rem;
+      padding: 0.25rem 1rem;
+      &::before {
+        content: 'Sort by';
+        content: 'Sort by' / '';
+        color: var(--muted-foreground);
+      }
+    }
+    & > thead th {
+      height: auto;
+      padding: 0;
+    }
+    & > tbody > tr {
+      padding-block: 0.5rem;
+    }
+    & > tbody > tr > td {
+      position: relative;
+      padding: 0.25rem 1rem;
+      text-align: start;
+      white-space: normal;
+      &[data-label] {
+        min-height: 1.75rem;
+        padding-inline-start: 8rem;
+        &::before {
+          content: attr(data-label);
+          content: attr(data-label) / '';
+          position: absolute;
+          inset-inline-start: 1rem;
+          color: var(--muted-foreground);
+        }
+      }
+      & > .justify-end {
+        justify-content: flex-start;
+      }
+      /* A row without actions. */
+      &:empty {
+        display: none;
+      }
+    }
+  }
+}

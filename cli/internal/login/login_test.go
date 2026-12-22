@@ -23,7 +23,7 @@ func fakeServer(t *testing.T, statuses ...string) (*httptest.Server, *[]apitypes
 		case apitypes.LoginStartPath:
 			if r.Header.Get("Authorization") == "Bearer stale" {
 				w.WriteHeader(http.StatusUnauthorized)
-				_ = json.NewEncoder(w).Encode(apitypes.ErrorResponse{Error: &apierr.Error{Code: "unauthenticated", Message: "stale"}})
+				_ = json.NewEncoder(w).Encode(apitypes.ErrorResponse{Error: apierr.Error{Code: "unauthenticated", Message: "stale"}})
 				return
 			}
 			_ = json.NewEncoder(w).Encode(apitypes.LoginStart{RequestID: "r1", Mode: apitypes.LoginModeBrowser, BrowserURL: "https://pages.test/auth", ExpiresIn: 60})

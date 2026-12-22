@@ -15,6 +15,7 @@ import (
 	"github.com/forge-pages/forge-pages/cli/internal/login"
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
 func (m *model) api() *api.Client { return m.opts.Client }
@@ -24,13 +25,34 @@ func (m *model) isAdmin() bool { return m.me.Account.Role == apitypes.RoleAdmin 
 func (m *model) rootGroup() *group {
 	screens := []*screen{m.projectsScreen(), m.namespacesScreen()}
 	if m.isAdmin() {
-		screens = append(screens, m.invitesScreen(), m.usersScreen(), m.tlsScreen())
+		screens = append(screens, m.invitesScreen(), m.usersScreen())
+		if m.info.ManagedTLS {
+			screens = append(screens, m.tlsScreen())
+		}
 	}
-	screens = append(screens, m.accountScreen())
+	screens = append(screens, m.accountScreen(), m.sessionsScreen(), m.repositoriesScreen())
 	return newGroup("forge-pages", screens...)
 }
 
 func id(n int64) string { return strconv.FormatInt(n, 10) }
+
+// deploymentSummary identifies a deployment for a comparison.
+func deploymentSummary(d apitypes.Deployment) string {
+	return fmt.Sprintf("%d, commit %s, %s files, created %s", d.ID, cmp.Or(format.ShortSHA(d.CommitSHA), "-"), id(d.Files), format.Date(d.CreatedAt))
+}
+
+// typedPrompt asks to type a name to confirm a deletion that can't be undone (spec 12.4).
+func typedPrompt(question, name string) string {
+	return question + "\n\nType " + name + " to confirm:"
+}
+
+// matchName checks the name typed into a typedPrompt.
+func matchName(typed, name string) error {
+	if strings.TrimSpace(typed) != name {
+		return errors.New("the name doesn't match: nothing was deleted")
+	}
+	return nil
+}
 
 // fieldRows shows key/value pairs as rows that all carry data.
 func fieldRows(kv [][2]string, url string, data any) []row {
@@ -45,21 +67,21 @@ func fieldRows(kv [][2]string, url string, data any) []row {
 
 func (m *model) projectsScreen() *screen {
 	return &screen{
-		title: "Projects",
+		title: "Projects", actions: []action{m.registerAction()},
 		columns: []col{
 			{title: "NAME", width: 18, flex: true},
 			{title: "REPOSITORY", width: 24, flex: true},
-			{title: "BRANCH", width: 10},
-			{title: "PREVIEWS", width: 8},
-			{title: "ROLE", width: 5},
+			{title: "BRANCH", width: 10, drop: 1},
+			{title: "PREVIEWS", width: 8, drop: 2},
+			{title: "ROLE", width: 5, drop: 3},
 			{title: "ACCESS PROD/PR", width: 14},
-			{title: "URL", width: 24, flex: true},
+			{title: "URL", width: 24, flex: true, drop: 4},
 		},
-		empty: "No projects you can read. Projects appear after a repository's first deploy.",
-		load: func(ctx context.Context) ([]row, error) {
-			ps, err := m.api().Projects(ctx)
-			rows := make([]row, 0, len(ps))
-			for _, p := range ps {
+		empty: "No projects you can read. Press n to register or browse Repositories.",
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ps, err := m.api().Projects(ctx, opts)
+			rows := make([]row, 0, len(ps.Items))
+			for _, p := range ps.Items {
 				repo := p.RepoRef()
 				if !p.NamespaceEnabled && p.Namespace != "" {
 					repo = "⚠ " + repo + " (namespace not enabled)" // flagged up front: it survives truncation
@@ -69,7 +91,7 @@ func (m *model) projectsScreen() *screen {
 					effective(p.ProductionAccess) + "/" + effective(p.PreviewAccess), p.URL,
 				}})
 			}
-			return rows, err
+			return pageOf(ps, rows), err
 		},
 		enter: func(r row) *group { return m.projectGroup(r.key) },
 	}
@@ -81,13 +103,22 @@ func (m *model) projectGroup(name string) *group {
 }
 
 func (m *model) overviewScreen(name string) *screen {
+	change := func(target func(context.Context, string) (accessTarget, error)) func(context.Context, row, string) (result, error) {
+		return func(ctx context.Context, _ row, _ string) (result, error) {
+			t, err := target(ctx, name)
+			if err != nil {
+				return result{}, err
+			}
+			return changeAccess(t)
+		}
+	}
 	return &screen{
 		title:   "Overview",
 		columns: []col{{title: "FIELD", width: 18}, {title: "VALUE", width: 30, flex: true}},
-		load: func(ctx context.Context) ([]row, error) {
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			p, err := m.api().Project(ctx, name)
 			if err != nil {
-				return nil, err
+				return rowPage{}, err
 			}
 			kv := [][2]string{
 				{"Name", p.Name},
@@ -122,7 +153,7 @@ func (m *model) overviewScreen(name string) *screen {
 			for i, domain := range p.Domains {
 				rows[domainStart+i].key = domain.Domain
 			}
-			return rows, nil
+			return rowPage{rows: rows}, nil
 		},
 		actions: []action{
 			{
@@ -144,34 +175,21 @@ func (m *model) overviewScreen(name string) *screen {
 			},
 			{
 				key: "a", help: "production access",
-				input: func(r row) (string, string) {
-					p, _ := payload[apitypes.Project](r)
-					return accessPrompt("production of "+name, p.ProductionAccess)
-				},
-				run: func(ctx context.Context, _ row, mode string) (result, error) {
-					return accessFlow(ctx, "Production of "+name, mode, func(ctx context.Context, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
-						return m.api().SetProductionAccess(ctx, name, u)
-					})
-				},
+				run: change(m.productionTarget),
 			},
 			{
 				key: "v", help: "preview access",
-				input: func(r row) (string, string) {
-					p, _ := payload[apitypes.Project](r)
-					return accessPrompt("the previews of "+name, p.PreviewAccess)
-				},
-				run: func(ctx context.Context, _ row, mode string) (result, error) {
-					return accessFlow(ctx, "Previews of "+name, mode, func(ctx context.Context, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
-						return m.api().SetPreviewDefaultAccess(ctx, name, u)
-					})
-				},
+				run: change(m.previewsTarget),
 			},
 			{
 				key: "D", help: "delete project",
-				confirm: func(row, string) string {
-					return fmt.Sprintf("Delete project %s with all its deployments, previews and project tokens?\nThe site stops serving immediately.", name)
+				input: func(row) (string, string) {
+					return typedPrompt(fmt.Sprintf("Delete project %s with all its deployments, previews and project tokens?\nThe site stops serving immediately.", name), name), ""
 				},
-				run: func(ctx context.Context, _ row, _ string) (result, error) {
+				run: func(ctx context.Context, _ row, typed string) (result, error) {
+					if err := matchName(typed, name); err != nil {
+						return result{}, err
+					}
 					if err := m.api().DeleteProject(ctx, name); err != nil {
 						return result{}, err
 					}
@@ -192,51 +210,78 @@ func (m *model) deploymentsScreen(name string) *screen {
 		columns: []col{
 			{title: "ID", width: 6},
 			{title: "ENVIRONMENT", width: 11},
-			{title: "STATUS", width: 8},
+			{title: "STATUS", width: 10},
 			{title: "COMMIT", width: format.SHALength},
-			{title: "FILES", width: 6},
+			{title: "FILES", width: 6, drop: 1},
 			{title: "SIZE", width: 9},
 			{title: "CREATED", width: 16, flex: true},
 		},
 		empty: "No deployments retained.",
-		load: func(ctx context.Context) ([]row, error) {
-			ds, err := m.api().Deployments(ctx, name)
-			rows := make([]row, 0, len(ds))
-			for _, d := range ds {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ds, err := m.api().Deployments(ctx, name, opts)
+			rows := make([]row, 0, len(ds.Items))
+			for _, d := range ds.Items {
 				rows = append(rows, row{key: id(d.ID), data: d, cells: []string{
 					id(d.ID), d.Environment, d.Status, format.ShortSHA(d.CommitSHA),
 					id(d.Files), format.Bytes(d.Bytes), format.Date(d.CreatedAt),
 				}})
 			}
-			return rows, err
+			return pageOf(ds, rows), err
 		},
 		actions: []action{{
-			key: "R", help: "make live (rollback)", needRow: true,
-			confirm: func(r row, _ string) string {
-				if !isProduction(r) {
-					return ""
-				}
-				return fmt.Sprintf("Serve deployment %s as production of %s?", r.key, name)
-			},
+			key: "R", help: "roll back to it", needRow: true,
+			// Compares the active and the selected deployment before asking (spec 12.3).
 			run: func(ctx context.Context, r row, _ string) (result, error) {
 				d, _ := payload[apitypes.Deployment](r)
 				if !isProduction(r) {
-					return result{}, errors.New("only production deployments can be made live")
+					return result{}, errors.New("only production deployments can be rolled back to")
 				}
-				if _, err := m.api().Rollback(ctx, name, d.ID); err != nil {
+				p, err := m.api().Project(ctx, name)
+				if err != nil {
 					return result{}, err
 				}
-				return result{status: fmt.Sprintf("Production of %s now serves deployment %d.", name, d.ID)}, nil
+				if p.ActiveDeployment != nil && *p.ActiveDeployment == d.ID {
+					return result{}, fmt.Errorf("production already serves deployment %d", d.ID)
+				}
+				current := "Production serves nothing now."
+				if p.ActiveDeployment != nil {
+					active, err := m.api().Deployment(ctx, name, *p.ActiveDeployment)
+					if err != nil {
+						return result{}, err
+					}
+					current = "Active:    " + deploymentSummary(active)
+				}
+				question := fmt.Sprintf("Serve deployment %d as production of %s?\n\n%s\nSelected:  %s", d.ID, name, current, deploymentSummary(d))
+				return result{prompt: &action{
+					confirm: func(row, string) string { return question },
+					run: func(ctx context.Context, _ row, _ string) (result, error) {
+						if _, err := m.api().Rollback(ctx, name, d.ID); err != nil {
+							return result{}, err
+						}
+						return result{status: fmt.Sprintf("Production of %s now serves deployment %d.", name, d.ID)}, nil
+					},
+				}}, nil
 			},
 		}},
 	}
 }
 
 func (m *model) previewsScreen(name string) *screen {
-	setPreview := func(n int64) setAccess {
-		return func(ctx context.Context, u apitypes.AccessUpdate) (apitypes.AccessResult, error) {
-			return m.api().SetPreviewAccess(ctx, name, n, u)
+	changePreview := func(ctx context.Context, n int64) (result, error) {
+		t, err := m.previewTarget(ctx, name, n)
+		if err != nil {
+			return result{}, err
 		}
+		return changeAccess(t)
+	}
+	const byNumber = "Pull/merge request number (it doesn't need to be deployed yet):"
+	var changeNumber func(ctx context.Context, input string) (result, error)
+	changeNumber = func(ctx context.Context, input string) (result, error) {
+		n, err := parsePreview(input)
+		if err != nil {
+			return promptStep(withProblem(errText(err), byNumber), input, changeNumber)
+		}
+		return changePreview(ctx, n)
 	}
 	return &screen{
 		title: "Previews",
@@ -244,50 +289,32 @@ func (m *model) previewsScreen(name string) *screen {
 			{title: "PREVIEW", width: 8},
 			{title: "ACCESS", width: 18},
 			{title: "URL", width: 30, flex: true},
-			{title: "UPDATED", width: 16},
+			{title: "UPDATED", width: 16, drop: 1},
 			{title: "EXPIRES", width: 16},
 		},
 		empty: "No previews. Pull/merge requests get one when their pipeline deploys; A sets one's access before that.",
-		load: func(ctx context.Context) ([]row, error) {
-			ps, err := m.api().Previews(ctx, name)
-			rows := make([]row, 0, len(ps))
-			for _, p := range ps {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ps, err := m.api().Previews(ctx, name, opts)
+			rows := make([]row, 0, len(ps.Items))
+			for _, p := range ps.Items {
 				rows = append(rows, row{key: format.PreviewName(p.Number), url: p.URL, data: p, cells: []string{
 					format.PreviewName(p.Number), format.Access(p.Access), p.URL, format.Date(p.UpdatedAt), format.Date(p.ExpiresAt),
 				}})
 			}
-			return rows, err
+			return pageOf(ps, rows), err
 		},
 		actions: []action{
 			{
 				key: "a", help: "access", needRow: true,
-				input: func(r row) (string, string) {
+				run: func(ctx context.Context, r row, _ string) (result, error) {
 					p, _ := payload[apitypes.Preview](r)
-					return accessPrompt(r.key+" of "+name, p.Access)
-				},
-				run: func(ctx context.Context, r row, mode string) (result, error) {
-					p, _ := payload[apitypes.Preview](r)
-					return accessFlow(ctx, r.key+" of "+name, mode, setPreview(p.Number))
+					return changePreview(ctx, p.Number)
 				},
 			},
 			{
 				key: "A", help: "access by PR number",
-				input: func(row) (string, string) {
-					return "Pull/merge request number (it doesn't need to be deployed yet):", ""
-				},
-				run: func(_ context.Context, _ row, input string) (result, error) {
-					n, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(input), "pr-"), 10, 64)
-					if err != nil || n <= 0 {
-						return result{}, apierr.New("invalid_preview", "%q is not a pull/merge request number", input)
-					}
-					target := format.PreviewName(n) + " of " + name
-					return result{prompt: &action{
-						input: func(row) (string, string) { return accessPrompt(target, nil) },
-						run: func(ctx context.Context, _ row, mode string) (result, error) {
-							return accessFlow(ctx, target, mode, setPreview(n))
-						},
-					}}, nil
-				},
+				input: func(row) (string, string) { return byNumber, "" },
+				run:   func(ctx context.Context, _ row, input string) (result, error) { return changeNumber(ctx, input) },
 			},
 			{
 				key: "d", help: "delete preview", needRow: true,
@@ -314,7 +341,6 @@ func effective(a *apitypes.EnvironmentAccess) string {
 
 func (m *model) tokensScreen(name string) *screen {
 	create := func(ctx context.Context, req apitypes.TokenCreateRequest) (result, error) {
-		req.Expires = api.DefaultTokenExpiry
 		t, err := m.api().CreateToken(ctx, name, req)
 		if err != nil {
 			return result{}, err
@@ -331,20 +357,20 @@ func (m *model) tokensScreen(name string) *screen {
 			{title: "ID", width: 5},
 			{title: "SCOPES", width: 24},
 			{title: "DESCRIPTION", width: 14, flex: true},
-			{title: "CREATED", width: 16},
+			{title: "CREATED", width: 16, drop: 2},
 			{title: "EXPIRES", width: 16},
-			{title: "LAST USED", width: 16},
+			{title: "LAST USED", width: 16, drop: 1},
 		},
 		empty: "No project tokens. CI with identity tokens needs none to deploy; jobs reading protected sites do.",
-		load: func(ctx context.Context) ([]row, error) {
-			ts, err := m.api().Tokens(ctx, name)
-			rows := make([]row, 0, len(ts))
-			for _, t := range ts {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ts, err := m.api().Tokens(ctx, name, opts)
+			rows := make([]row, 0, len(ts.Items))
+			for _, t := range ts.Items {
 				rows = append(rows, row{key: id(t.ID), data: t, cells: []string{
 					id(t.ID), format.TokenScopes(t), t.Description, format.Date(t.CreatedAt), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt),
 				}})
 			}
-			return rows, err
+			return pageOf(ts, rows), err
 		},
 		actions: []action{
 			tokenFlow(create),
@@ -410,9 +436,9 @@ func (m *model) domainScreen(name string) *screen {
 		title:   "Domains",
 		columns: []col{{title: "DOMAIN", width: 24}, {title: "DNS STATUS / RECORDS NEEDED / TLS", width: 30, flex: true}},
 		empty:   "No custom domain. Set `domains:` in forge-pages.yml and deploy production.",
-		load: func(ctx context.Context) ([]row, error) {
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			st, err := m.api().Domain(ctx, name)
-			return domainRows(st), err
+			return rowPage{rows: domainRows(st)}, err
 		},
 		enter:   func(r row) *group { return newGroup(r.key, m.domainDetailsScreen(name, r.key)) },
 		actions: m.domainActions(name),
@@ -423,7 +449,7 @@ func (m *model) domainScreen(name string) *screen {
 // domain in the row's data.
 func (m *model) domainActions(name string) []action {
 	as := []action{{
-		key: "c", help: "check DNS now",
+		key: "c", help: "check DNS now", needRow: true,
 		run: func(ctx context.Context, r row, _ string) (result, error) {
 			d, _ := payload[apitypes.Domain](r)
 			st, err := m.api().RecheckDomain(ctx, name, d.Domain)
@@ -457,10 +483,10 @@ func (m *model) domainDetailsScreen(name, domain string) *screen {
 		title:   "Domain",
 		columns: detailColumns(),
 		empty:   domain + " is no longer a custom domain of " + name + ".",
-		load: func(ctx context.Context) ([]row, error) {
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			st, err := m.api().Domain(ctx, name)
 			if err != nil {
-				return nil, err
+				return rowPage{}, err
 			}
 			for _, d := range st.Domains {
 				if d.Domain != domain {
@@ -483,9 +509,9 @@ func (m *model) domainDetailsScreen(name, domain string) *screen {
 				default:
 					kv = append(kv, tlsFields(*d.TLS)...)
 				}
-				return fieldRows(wrapFields(kv), "https://"+d.Domain, d), nil
+				return rowPage{rows: fieldRows(wrapFields(kv), "https://"+d.Domain, d)}, nil
 			}
-			return nil, nil
+			return rowPage{}, nil
 		},
 		actions: m.domainActions(name),
 	}
@@ -561,20 +587,20 @@ func (m *model) tlsScreen() *screen {
 		columns: []col{
 			{title: "HOSTNAME", width: 24, flex: true},
 			{title: "STATE", width: 13},
-			{title: "EXPIRES", width: 16},
-			{title: "NEXT ATTEMPT", width: 16},
+			{title: "EXPIRES", width: 16, drop: 1},
+			{title: "NEXT ATTEMPT", width: 16, drop: 2},
 			{title: "PROBLEM", width: 10, flex: true},
 		},
 		empty: "This server manages no certificates.",
-		load: func(ctx context.Context) ([]row, error) {
-			inv, err := m.api().TLS(ctx)
-			rows := make([]row, 0, len(inv.Certificates))
-			for _, s := range format.SortTLS(inv.Certificates) {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			certs, err := m.api().TLS(ctx, opts)
+			rows := make([]row, 0, len(certs.Items))
+			for _, s := range certs.Items { // the server puts those needing attention first
 				rows = append(rows, row{key: s.Hostname, url: certificateURL(s), data: s, cells: []string{
 					s.Hostname, format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s),
 				}})
 			}
-			return rows, err
+			return pageOf(certs, rows), err
 		},
 		enter:   func(r row) *group { return newGroup(r.key, m.certificateScreen(r.key)) },
 		actions: []action{m.retryCertificate()},
@@ -594,21 +620,34 @@ func (m *model) certificateScreen(hostname string) *screen {
 		title:   "Certificate",
 		columns: detailColumns(),
 		empty:   "The server no longer needs a certificate for " + hostname + ".",
-		load: func(ctx context.Context) ([]row, error) {
-			inv, err := m.api().TLS(ctx)
-			for _, s := range inv.Certificates {
-				if s.Hostname == hostname {
-					kv := append([][2]string{{"Hostname", s.Hostname}}, tlsFields(s)...)
-					return fieldRows(wrapFields(kv), certificateURL(s), s), nil
-				}
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
+			certs, err := m.api().TLS(ctx, api.ListOptions{Hostname: hostname})
+			if err != nil || len(certs.Items) == 0 {
+				return rowPage{}, err
 			}
-			return nil, err
+			s := certs.Items[0]
+			kv := [][2]string{{"Hostname", s.Hostname}}
+			if s.Project != "" {
+				kv = append(kv, [2]string{"Project", s.Project})
+			}
+			return rowPage{rows: fieldRows(wrapFields(append(kv, tlsFields(s)...)), certificateURL(s), s)}, nil
 		},
 		actions: []action{m.retryCertificate()},
 	}
 }
 
 // ---- namespaces ----
+
+// impactPage is how much of an impact a question about it names.
+var impactPage = api.ListOptions{Size: 100}
+
+// andMore counts the rows of an impact that impactPage left out.
+func andMore(l api.List[wire.Impact]) string {
+	if n := l.Total - len(l.Items); n > 0 {
+		return fmt.Sprintf(" and %d more", n)
+	}
+	return ""
+}
 
 func (m *model) namespacesScreen() *screen {
 	disable := func(deleteProjects bool) func(context.Context, row, string) (result, error) {
@@ -618,7 +657,7 @@ func (m *model) namespacesScreen() *screen {
 				return result{}, err
 			}
 			if deleteProjects {
-				return result{status: fmt.Sprintf("Disabled %s and deleted %d project(s).", r.key, res.DeletedProjects)}, nil
+				return result{status: fmt.Sprintf("Disabled %s and deleted its projects (%d).", r.key, res.DeletedProjects)}, nil
 			}
 			return result{status: "Disabled " + r.key + ". Its sites keep serving."}, nil
 		}
@@ -627,22 +666,22 @@ func (m *model) namespacesScreen() *screen {
 		title: "Namespaces",
 		columns: []col{
 			{title: "NAMESPACE", width: 22, flex: true},
-			{title: "KIND", width: 5},
-			{title: "MEMBERS", width: 24, flex: true},
-			{title: "ENABLED BY", width: 12},
-			{title: "ENABLED", width: 16},
+			{title: "KIND", width: 5, drop: 2},
+			{title: "MEMBERS", width: 12},
+			{title: "ENABLED BY", width: 12, flex: true, drop: 1},
+			{title: "ENABLED", width: 16, drop: 3},
 		},
 		empty:  "No enabled namespaces. Personal namespaces are enabled at login; press n to enable an org.",
 		forges: true,
-		load: func(ctx context.Context) ([]row, error) {
-			ns, err := m.api().Namespaces(ctx)
-			rows := make([]row, 0, len(ns))
-			for _, n := range ns {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			ns, err := m.api().Namespaces(ctx, opts)
+			rows := make([]row, 0, len(ns.Items))
+			for _, n := range ns.Items {
 				rows = append(rows, row{key: n.Namespace, data: n, cells: []string{
-					n.Namespace, n.Kind, format.MembersSummary(n), format.AccountLabel(n.EnabledBy, n.EnabledByName), format.Date(n.EnabledAt),
+					n.Namespace, n.Kind, format.Members(n), format.AccountLabel(n.EnabledBy, n.EnabledByName), format.Date(n.EnabledAt),
 				}})
 			}
-			return rows, err
+			return pageOf(ns, rows), err
 		},
 		enter: func(r row) *group { return newGroup(r.key, m.membersScreen(r.key)) },
 		actions: []action{
@@ -659,11 +698,7 @@ func (m *model) namespacesScreen() *screen {
 					if ns == "" || strings.HasSuffix(ns, "/") {
 						return result{status: "Nothing enabled."}, nil
 					}
-					n, err := m.api().EnableNamespace(ctx, ns)
-					if err != nil {
-						return result{}, err
-					}
-					return result{status: format.EnableMessage(n)}, nil
+					return m.enableNamespace(ctx, ns)
 				},
 			},
 			{
@@ -686,13 +721,72 @@ func (m *model) namespacesScreen() *screen {
 				},
 			},
 			{
-				key: "D", help: "disable + delete projects", needRow: true, run: disable(true),
-				confirm: func(r row, _ string) string {
-					return fmt.Sprintf("Disable %s and DELETE all its projects?\nTheir sites, previews and deployments are removed. This can't be undone.", r.key)
+				key: "D", help: "disable + delete projects", needRow: true,
+				run: func(ctx context.Context, r row, _ string) (result, error) {
+					impact, err := m.api().NamespaceImpact(ctx, r.key, impactPage)
+					if err != nil {
+						return result{}, err
+					}
+					var names []string
+					for _, i := range impact.Items {
+						names = append(names, i.Name)
+					}
+					affected := "It has no projects."
+					if len(names) > 0 {
+						affected = fmt.Sprintf("Projects: %s%s.", strings.Join(names, ", "), andMore(impact))
+					}
+					question := fmt.Sprintf("Disable %s and DELETE all its projects?\n%s\nTheir sites, previews and deployments are removed. This can't be undone.", r.key, affected)
+					return result{prompt: &action{
+						input: func(row) (string, string) { return typedPrompt(question, r.key), "" },
+						run: func(ctx context.Context, _ row, typed string) (result, error) {
+							if err := matchName(typed, r.key); err != nil {
+								return result{}, err
+							}
+							return disable(true)(ctx, r, "")
+						},
+					}}, nil
 				},
 			},
 		},
 	}
+}
+
+// everyIdentity is the choice that joins a namespace with each identity that owns it.
+const everyIdentity = "all"
+
+// enableNamespace enables or joins a namespace. With several identities on its forge it asks which
+// one joins (spec 12.5).
+func (m *model) enableNamespace(ctx context.Context, ns string) (result, error) {
+	me, err := m.api().Me(ctx) // identities may have been linked since the start
+	if err != nil {
+		return result{}, err
+	}
+	host, _, _ := strings.Cut(ns, "/")
+	identities := []option{{value: everyIdentity, hint: "Every identity that owns it"}}
+	for _, i := range me.Identities {
+		if i.Forge == host {
+			identities = append(identities, option{value: i.Ref()})
+		}
+	}
+	enable := func(ctx context.Context, _ row, identity string) (result, error) {
+		if identity == everyIdentity {
+			identity = ""
+		}
+		n, err := m.api().EnableNamespace(ctx, ns, identity)
+		if err != nil {
+			return result{}, err
+		}
+		return result{status: format.EnableMessage(n)}, nil
+	}
+	if len(identities) <= 2 {
+		return enable(ctx, row{}, "")
+	}
+	return result{prompt: &action{
+		choose: func(row) choices {
+			return choices{prompt: "Join " + ns + " with", options: identities, initial: []string{everyIdentity}}
+		},
+		run: enable,
+	}}, nil
 }
 
 // membersScreen lists a namespace's members; admins can remove them.
@@ -701,24 +795,19 @@ func (m *model) membersScreen(ns string) *screen {
 		title: "Members",
 		columns: []col{
 			{title: "IDENTITY", width: 20, flex: true},
-			{title: "ACCOUNT", width: 14, flex: true},
+			{title: "ACCOUNT", width: 14, flex: true, drop: 1},
 			{title: "STATUS", width: 18},
-			{title: "JOINED", width: 16},
+			{title: "JOINED", width: 16, drop: 2},
 		},
 		empty: "No members: nobody here vouches for " + ns + " until an owner joins it (n on the Namespaces tab).",
-		load: func(ctx context.Context) ([]row, error) {
-			nss, err := m.api().Namespaces(ctx)
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			members, err := m.api().Members(ctx, ns, opts)
 			var rows []row
-			for _, n := range nss {
-				if n.Namespace != ns {
-					continue
-				}
-				for _, mem := range n.Members {
-					status := cmp.Or(format.MemberFlag(mem), mem.Status)
-					rows = append(rows, row{key: mem.Identity, data: mem, cells: []string{mem.Identity, mem.AccountName, status, format.Date(mem.JoinedAt)}})
-				}
+			for _, mem := range members.Items {
+				status := cmp.Or(format.MemberFlag(mem), mem.Status)
+				rows = append(rows, row{key: mem.Identity, data: mem, cells: []string{mem.Identity, mem.AccountName, status, format.Date(mem.JoinedAt)}})
 			}
-			return rows, err
+			return pageOf(members, rows), err
 		},
 	}
 	if m.isAdmin() {
@@ -742,17 +831,9 @@ func (m *model) membersScreen(ns string) *screen {
 // ---- invites & users (admins) ----
 
 func (m *model) invitesScreen() *screen {
-	create := func(admin bool) func(context.Context, row, string) (result, error) {
-		return func(ctx context.Context, _ row, _ string) (result, error) {
-			inv, err := m.api().CreateInvite(ctx, apitypes.InviteCreateRequest{Expires: api.DefaultInviteExpiry, Admin: admin})
-			if err != nil {
-				return result{}, err
-			}
-			return result{
-				status:      fmt.Sprintf("Created invite %d.", inv.ID),
-				revealTitle: fmt.Sprintf("Invite %d (%s, expires %s)", inv.ID, inv.Role, format.Date(inv.ExpiresAt)),
-				reveal:      "Send this to the new person:\n\n  git pages login --server " + m.api().Server() + " --invite " + inv.Code,
-			}, nil
+	invite := func(admin bool) func(context.Context, row, string) (result, error) {
+		return func(context.Context, row, string) (result, error) {
+			return m.askInviteExpiry(apitypes.InviteCreateRequest{Expires: api.DefaultInviteExpiry, Admin: admin}, "")
 		}
 	}
 	return &screen{
@@ -762,25 +843,25 @@ func (m *model) invitesScreen() *screen {
 			{title: "ROLE", width: 7},
 			{title: "STATUS", width: 9},
 			{title: "EXPIRES", width: 16},
-			{title: "CREATED BY", width: 16},
+			{title: "CREATED BY", width: 16, drop: 1},
 			{title: "REDEEMED BY", width: 16, flex: true},
 		},
 		empty: "No invites. Press n to invite someone.",
-		load: func(ctx context.Context) ([]row, error) {
-			is, err := m.api().Invites(ctx)
-			rows := make([]row, 0, len(is))
-			for _, i := range is {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			is, err := m.api().Invites(ctx, opts)
+			rows := make([]row, 0, len(is.Items))
+			for _, i := range is.Items {
 				rows = append(rows, row{key: id(i.ID), data: i, cells: []string{
 					id(i.ID), i.Role, i.Status, format.Date(i.ExpiresAt),
 					format.AccountLabel(i.CreatedBy, i.CreatedByName), format.AccountLabel(i.RedeemedBy, i.RedeemedByName),
 				}})
 			}
-			return rows, err
+			return pageOf(is, rows), err
 		},
 		actions: []action{
-			{key: "n", help: "invite member", run: create(false)},
+			{key: "n", help: "invite member", run: invite(false)},
 			{
-				key: "A", help: "invite admin", run: create(true),
+				key: "A", help: "invite admin", run: invite(true),
 				confirm: func(row, string) string { return "Create an invite that makes the new account a server admin?" },
 			},
 			{
@@ -798,8 +879,33 @@ func (m *model) invitesScreen() *screen {
 	}
 }
 
+// askInviteExpiry asks how long an invite is valid, then creates it. problem is why it asks again.
+func (m *model) askInviteExpiry(req apitypes.InviteCreateRequest, problem string) (result, error) {
+	return promptStep(withProblem(problem, "Expires after (e.g. 7d or 12h):"), req.Expires, func(ctx context.Context, expires string) (result, error) {
+		req.Expires = cmp.Or(expires, api.DefaultInviteExpiry)
+		inv, err := m.api().CreateInvite(ctx, req)
+		if e, ok := apierr.As(err); ok && e.Code == "invalid_expiry" {
+			return m.askInviteExpiry(req, errText(err))
+		}
+		if err != nil {
+			return result{}, err
+		}
+		reveal := "Send this to the new person:\n\n  git pages login --server " + m.api().Server() + " --invite " + inv.Code
+		if inv.BrowserURL != "" {
+			reveal += "\n\nOr they open this link to join in a browser:\n\n  " + inv.BrowserURL
+		}
+		return result{
+			status:      fmt.Sprintf("Created invite %d.", inv.ID),
+			revealTitle: fmt.Sprintf("Invite %d (%s, expires %s)", inv.ID, inv.Role, format.Date(inv.ExpiresAt)),
+			reveal:      reveal,
+		}, nil
+	})
+}
+
 func (m *model) usersScreen() *screen {
 	user := func(r row) apitypes.User { u, _ := payload[apitypes.User](r); return u }
+	// Names can repeat, so questions about an account carry its id.
+	account := func(r row) string { return fmt.Sprintf("%s (account %d)", user(r).Name, user(r).ID) }
 	setRole := func(role string) func(context.Context, row, string) (result, error) {
 		return func(ctx context.Context, r row, _ string) (result, error) {
 			u := user(r)
@@ -810,36 +916,43 @@ func (m *model) usersScreen() *screen {
 		}
 	}
 	return &screen{
-		title: "Users",
+		title: "Users", enter: func(r row) *group { u := user(r); return newGroup(u.Name, m.impactScreen(u)) },
 		columns: []col{
 			{title: "ID", width: 5},
 			{title: "NAME", width: 16},
 			{title: "ROLE", width: 7},
 			{title: "IDENTITIES", width: 20, flex: true},
-			{title: "PERSONAL NAMESPACES", width: 20, flex: true},
+			{title: "PERSONAL NAMESPACES", width: 20, flex: true, drop: 1},
 		},
-		load: func(ctx context.Context) ([]row, error) {
-			us, err := m.api().Users(ctx)
-			rows := make([]row, 0, len(us))
-			for _, u := range us {
+		load: func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+			us, err := m.api().Users(ctx, opts)
+			rows := make([]row, 0, len(us.Items))
+			for _, u := range us.Items {
 				rows = append(rows, row{key: id(u.ID), data: u, cells: []string{
 					id(u.ID), u.Name, u.Role, format.Identities(u.Identities), strings.Join(u.PersonalNamespaces, ", "),
 				}})
 			}
-			return rows, err
+			return pageOf(us, rows), err
 		},
 		actions: []action{
 			{
+				key: "x", help: "revoke sessions", needRow: true, confirm: func(r row, _ string) string {
+					return "Revoke all sessions of " + account(r) + "?\nThey have to log in again everywhere."
+				}, run: func(ctx context.Context, r row, _ string) (result, error) {
+					return result{status: "Sessions revoked."}, m.api().RevokeAll(ctx, user(r).ID)
+				},
+			},
+			{
 				key: "p", help: "promote to admin", needRow: true, run: setRole(apitypes.RoleAdmin),
-				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a server admin?", user(r).Name) },
+				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a server admin?", account(r)) },
 			},
 			{
 				key: "m", help: "demote to member", needRow: true, run: setRole(apitypes.RoleMember),
-				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a regular member?", user(r).Name) },
+				confirm: func(r row, _ string) string { return fmt.Sprintf("Make %s a regular member?", account(r)) },
 			},
 			{
 				key: "e", help: "rename", needRow: true,
-				input: func(r row) (string, string) { return "New name for " + user(r).Name, user(r).Name },
+				input: func(r row) (string, string) { return "New name for " + account(r), user(r).Name },
 				run: func(ctx context.Context, r row, name string) (result, error) {
 					u := user(r)
 					acc, err := m.api().PatchUser(ctx, u.ID, apitypes.UserPatch{Name: &name})
@@ -851,15 +964,28 @@ func (m *model) usersScreen() *screen {
 			},
 			{
 				key: "D", help: "remove account", needRow: true,
-				confirm: func(r row, _ string) string {
-					return fmt.Sprintf("Remove %s?\nTheir sessions and the project tokens they created are revoked, their personal namespaces disabled.", user(r).Name)
-				},
 				run: func(ctx context.Context, r row, _ string) (result, error) {
 					u := user(r)
-					if err := m.api().RemoveUser(ctx, u.ID); err != nil {
+					impact, err := m.api().UserImpact(ctx, u.ID, impactPage)
+					if err != nil {
 						return result{}, err
 					}
-					return result{status: "Removed " + u.Name + "."}, nil
+					question := fmt.Sprintf("Remove %s?\nAll their sessions end. %s", account(r), format.Impact(impact.Items))
+					if more := andMore(impact); more != "" {
+						question += "\nNot everything is listed (" + strings.TrimSpace(more) + "). Press enter on the account to see everything."
+					}
+					return result{prompt: &action{
+						input: func(row) (string, string) { return typedPrompt(question, u.Name), "" },
+						run: func(ctx context.Context, _ row, typed string) (result, error) {
+							if err := matchName(typed, u.Name); err != nil {
+								return result{}, err
+							}
+							if err := m.api().RemoveUser(ctx, u.ID); err != nil {
+								return result{}, err
+							}
+							return result{status: "Removed " + u.Name + "."}, nil
+						},
+					}}, nil
 				},
 			},
 		},
@@ -872,10 +998,10 @@ func (m *model) accountScreen() *screen {
 	identity := func(r row) apitypes.Identity { i, _ := payload[apitypes.Identity](r); return i }
 	return &screen{
 		title:   "Account",
-		columns: []col{{title: "FORGE", width: 16, flex: true}, {title: "USERNAME", width: 16, flex: true}, {title: "USER ID", width: 10}, {title: "TOKEN", width: 24, flex: true}},
+		columns: []col{{title: "FORGE", width: 16, flex: true}, {title: "USERNAME", width: 16, flex: true}, {title: "USER ID", width: 10, drop: 1}, {title: "TOKEN", width: 24, flex: true}},
 		empty:   "No linked forge identities. Press n to link one.",
 		forges:  true,
-		load: func(ctx context.Context) ([]row, error) {
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			me, err := m.api().Me(ctx)
 			rows := make([]row, 0, len(me.Identities))
 			for _, i := range me.Identities {
@@ -885,26 +1011,30 @@ func (m *model) accountScreen() *screen {
 				}
 				rows = append(rows, row{key: i.Ref(), data: i, cells: []string{i.Forge, i.Username, i.UserID, tok}})
 			}
-			return rows, err
+			return rowPage{rows: rows}, err
 		},
 		actions: []action{
 			{
 				key: "n", help: "link identity",
-				input: func(row) (string, string) {
+				choose: func(row) choices {
 					switch len(m.forges) {
 					case 0:
-						return "", "" // the server picks its only login forge, or explains
+						return choices{} // the server picks its only login forge, or explains
 					case 1:
-						return "", m.forges[0]
+						return choices{initial: m.forges}
 					}
-					return "Forge to link (" + strings.Join(m.forges, ", ") + ")", m.forges[0]
+					c := choices{prompt: "Link an identity on", initial: m.forges[:1]}
+					for _, host := range m.forges {
+						c.options = append(c.options, option{value: host})
+					}
+					return c
 				},
 				run: m.link,
 			},
 			{
 				key: "d", help: "unlink", needRow: true,
 				confirm: func(r row, _ string) string {
-					return fmt.Sprintf("Unlink %s from your account?\nYou can no longer log in with it, and it no longer counts for your permissions.", r.key)
+					return fmt.Sprintf("Unlink %s from your account?\nYou can no longer log in with it, and it no longer counts for your permissions. It leaves its namespaces: its personal one is disabled, and others may be left without members.", r.key)
 				},
 				run: func(ctx context.Context, r row, _ string) (result, error) {
 					if _, err := m.api().UnlinkIdentity(ctx, identity(r).ID); err != nil {

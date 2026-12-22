@@ -2,17 +2,26 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // dialog is shown over the current screen and gets every key until it closes itself (by
 // setting m.dialog to nil).
 type dialog interface {
 	update(m *model, k tea.KeyMsg) tea.Cmd
-	view(m *model) string
+	view(m *model) frame
+}
+
+// frame is a dialog's content.
+type frame struct {
+	body string // scrolls when it doesn't fit
+	foot string // always in sight: the input and the keys
+	line int    // the body line to keep in sight; -1: the arrow keys scroll
 }
 
 // confirmDialog asks y/N before an action runs.
@@ -33,8 +42,8 @@ func (d *confirmDialog) update(m *model, k tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (d *confirmDialog) view(*model) string {
-	return d.text + "\n\n" + sKey.Render("y") + " yes   " + sKey.Render("n") + " no"
+func (d *confirmDialog) view(*model) frame {
+	return frame{body: d.text, foot: sKey.Render("y") + " yes   " + sKey.Render("n") + " no", line: -1}
 }
 
 // inputDialog asks for an action's input.
@@ -70,20 +79,137 @@ func (d *inputDialog) update(m *model, k tea.KeyMsg) tea.Cmd {
 	return cmd
 }
 
-func (d *inputDialog) view(*model) string {
-	return d.prompt + "\n\n" + d.input.View() + "\n\n" + sDim.Render("enter to continue, esc to cancel")
+func (d *inputDialog) view(m *model) frame {
+	d.input.Width = max(m.dialogWidth()-lipgloss.Width(d.input.Prompt)-1, 1) // long values scroll sideways
+	return frame{body: d.prompt, foot: d.input.View() + "\n\n" + sDim.Render("enter to continue, esc to cancel"), line: -1}
 }
 
-// revealDialog shows a secret once (a new token, an invite command).
-type revealDialog struct{ title, body string }
+// option is one entry of a choice.
+type option struct{ value, hint string }
 
-func (d *revealDialog) update(m *model, k tea.KeyMsg) tea.Cmd {
-	closeOnDismiss(m, k)
+// choices asks to pick one of the options, or any number of them with many. initial are the options
+// chosen at first.
+type choices struct {
+	prompt  string
+	options []option
+	many    bool
+	initial []string
+}
+
+// choiceDialog picks an action's input from a list. Several values are joined with commas.
+type choiceDialog struct {
+	choices
+	p      *pending
+	cursor int
+	picked []string
+}
+
+func newChoiceDialog(p *pending, c choices) *choiceDialog {
+	d := &choiceDialog{choices: c, p: p, picked: slices.Clone(c.initial)}
+	d.cursor = max(0, slices.IndexFunc(c.options, func(o option) bool { return slices.Contains(c.initial, o.value) }))
+	return d
+}
+
+func (d *choiceDialog) update(m *model, k tea.KeyMsg) tea.Cmd {
+	switch k.String() {
+	case "up", "k", "shift+tab":
+		d.cursor = (d.cursor - 1 + len(d.options)) % len(d.options)
+	case "down", "j", "tab":
+		d.cursor = (d.cursor + 1) % len(d.options)
+	case " ", "x":
+		if d.many {
+			d.toggle(d.options[d.cursor].value)
+		}
+	case "enter":
+		if !d.many {
+			d.picked = []string{d.options[d.cursor].value}
+		}
+		if len(d.picked) == 0 {
+			return nil // at least one: the dialog says how to choose it
+		}
+		m.dialog = nil
+		d.p.input = strings.Join(d.picked, ",")
+		return m.proceed(d.p)
+	case "esc", "q":
+		m.dialog = nil
+		m.setStatus("Cancelled.", false)
+	}
 	return nil
 }
 
-func (d *revealDialog) view(*model) string {
-	return sTitle.Render(d.title) + "\n\n" + d.body + "\n\n" + sDim.Render("This is shown only once. enter to close")
+// toggle adds or removes a value, keeping the options' order.
+func (d *choiceDialog) toggle(value string) {
+	var picked []string
+	for _, o := range d.options {
+		if slices.Contains(d.picked, o.value) != (o.value == value) {
+			picked = append(picked, o.value)
+		}
+	}
+	d.picked = picked
+}
+
+func (d *choiceDialog) view(m *model) frame {
+	width := 0
+	for _, o := range d.options {
+		width = max(width, len(o.value))
+	}
+	lines := []string{d.prompt, ""}
+	line := 0
+	for i, o := range d.options {
+		cursor, value := "  ", o.value
+		if i == d.cursor {
+			line = len(wrapLines(strings.Join(lines, "\n"), m.dialogWidth()))
+			cursor, value = sKey.Render("› "), sKey.Render(o.value)
+		}
+		if d.many {
+			mark := "[ ] "
+			if slices.Contains(d.picked, o.value) {
+				mark = "[x] "
+			}
+			cursor += mark
+		}
+		line := cursor + value
+		if o.hint != "" {
+			line += strings.Repeat(" ", width-len(o.value)+2) + sDim.Render(o.hint)
+		}
+		lines = append(lines, line)
+	}
+	help := "↑/↓ to choose, enter to continue, esc to cancel"
+	if d.many {
+		help = "↑/↓ to move, space to select, enter to continue, esc to cancel"
+	}
+	return frame{body: strings.Join(lines, "\n"), foot: sDim.Render(help), line: line}
+}
+
+// revealDialog shows a secret once (a new token, an invite command), or a guide. It opens by itself when
+// an action finishes, so one key press meant for something else must not lose a secret: closing asks first.
+type revealDialog struct {
+	title, body string
+	guide       bool // nothing secret in it
+	asked       bool // whether it was saved
+}
+
+func (d *revealDialog) update(m *model, k tea.KeyMsg) tea.Cmd {
+	switch {
+	case d.guide:
+		closeOnDismiss(m, k)
+	case d.asked && k.String() == "y":
+		m.dialog = nil
+	default:
+		d.asked = isDismiss(k)
+	}
+	return nil
+}
+
+func (d *revealDialog) view(*model) frame {
+	foot := sDim.Render("This is shown only once. enter to close")
+	switch {
+	case d.guide:
+		foot = sDim.Render("enter to close")
+	case d.asked:
+		foot = sWarn.Render("Saved it? It can't be shown again.") + "  " + sKey.Render("y") + " yes, close"
+	}
+	return frame{body: sTitle.Render(d.title) + "\n\n" + d.body, foot: foot, line: -1}
 }
 
 // helpDialog lists the keys.
@@ -94,11 +220,16 @@ func (helpDialog) update(m *model, k tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (helpDialog) view(m *model) string { return helpText(m.current().def.actions) }
+func (helpDialog) view(m *model) frame {
+	return frame{body: helpText(m.current().def.actions), foot: sDim.Render("esc to close"), line: -1}
+}
+
+func isDismiss(k tea.KeyMsg) bool {
+	return slices.Contains([]string{"enter", "esc", "q", "?"}, k.String())
+}
 
 func closeOnDismiss(m *model, k tea.KeyMsg) {
-	switch k.String() {
-	case "enter", "esc", "q", "?":
+	if isDismiss(k) {
 		m.dialog = nil
 	}
 }
@@ -116,6 +247,6 @@ func (d *waitDialog) update(_ *model, k tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (d *waitDialog) view(m *model) string {
-	return sTitle.Render(d.title) + "\n\n" + d.text + "\n\n" + m.spinner.View() + sDim.Render(" waiting… esc to cancel")
+func (d *waitDialog) view(m *model) frame {
+	return frame{body: sTitle.Render(d.title) + "\n\n" + d.text, foot: m.spinner.View() + sDim.Render(" waiting… esc to cancel"), line: -1}
 }

@@ -41,6 +41,9 @@ const (
 
 // Server is the operator's server config (spec 5.1).
 type Server struct {
+	Web struct {
+		Enabled bool `yaml:"enabled"`
+	} `yaml:"web"`
 	PublicURL         string `yaml:"public_url"`
 	BaseDomain        string `yaml:"base_domain"`
 	Listen            string `yaml:"listen"`
@@ -218,6 +221,7 @@ func Defaults() *Server {
 			MaxPathLength:    1024,
 		},
 	}
+	c.Web.Enabled = true
 	c.OIDC.MaxTokenAge = Duration(10 * time.Minute)
 	c.Production.KeepDeployments = 3
 	c.Previews.TTL = Duration(14 * 24 * time.Hour)
@@ -759,6 +763,23 @@ func defaultIssuer(f Forge) string {
 		return "https://token.actions.githubusercontent.com"
 	}
 	return f.URL + forgeTypes[f.Type].issuerPath
+}
+
+// PublicOrigin is public_url's origin the way browsers send it in the Origin header: lower case,
+// without a default port or path.
+func (c *Server) PublicOrigin() string {
+	u := c.publicURL
+	if u == nil {
+		return ""
+	}
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return u.Scheme + "://" + host
 }
 
 // OAuthCallbackURL is the OAuth redirect URI for logins with a forge.

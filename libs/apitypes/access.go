@@ -2,10 +2,10 @@ package apitypes
 
 import (
 	"slices"
-	"time"
 	"unicode/utf8"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
 // MaxPreviewNumber is the largest PR number that fits a preview hostname.
@@ -58,65 +58,28 @@ func ValidAccessMode(mode string) bool { return slices.Contains(ConfiguredAccess
 // AccessUpdate sets one policy: the project's production, its preview default or one PR. Password
 // and GeneratePassword are only allowed (and one of them required) with mode password. The server
 // generates passwords; GeneratePassword returns the new one once in AccessResult.
-type AccessUpdate struct {
-	Mode             string `json:"mode"`
-	Password         string `json:"password,omitempty"`
-	GeneratePassword bool   `json:"generate_password,omitempty"`
-}
+type AccessUpdate = wire.AccessUpdate
 
 // EnvironmentAccess is how one environment (or the preview default) is protected. It never
 // contains a password or hash.
-type EnvironmentAccess struct {
-	Configured string `json:"configured"` // AccessInherit, AccessPublic, AccessPrivate or AccessPassword
-	Effective  string `json:"effective"`  // AccessPublic, AccessPrivate or AccessPassword
-	Source     string `json:"source"`     // AccessSourceServer, AccessSourceProject or AccessSourcePreview
-	// Pending marks a PR override set before the PR's first deployment; it expires at
-	// PendingExpiresAt unless the PR deploys.
-	Pending          bool       `json:"pending,omitempty"`
-	PendingExpiresAt *time.Time `json:"pending_expires_at,omitempty"`
-	UpdatedAt        *time.Time `json:"updated_at,omitempty"` // of the override; nil for inherit
-	Warnings         []string   `json:"warnings,omitempty"`
-}
+type EnvironmentAccess = wire.EnvironmentAccess
 
 // PreviewAccess is the access of one pull/merge request's preview.
-type PreviewAccess struct {
-	Number int64 `json:"number"`
-	EnvironmentAccess
-}
+type PreviewAccess = wire.PreviewAccess
 
-// ProjectAccess is returned by GET ProjectAccessPath.
-type ProjectAccess struct {
-	Project string `json:"project"`
-	// RepoPrivate tells whether the repository is not publicly readable; nil when unknown.
-	RepoPrivate *bool             `json:"repo_private,omitempty"`
-	Production  EnvironmentAccess `json:"production"`
-	Previews    EnvironmentAccess `json:"previews"` // the preview default
-	Overrides   []PreviewAccess   `json:"overrides"`
-}
+// ProjectAccess is returned by GET /projects/{p}/access.
+type ProjectAccess = wire.ProjectAccess
 
 // AccessResult is returned by every access update. GeneratedPassword is set only when the server
 // generated one, and only in this response.
-type AccessResult struct {
-	Access            EnvironmentAccess `json:"access"`
-	GeneratedPassword string            `json:"generated_password,omitempty"`
-}
+type AccessResult = wire.AccessResult
 
 // ProjectCreateRequest registers a project before its first upload (POST ProjectsPath).
-type ProjectCreateRequest struct {
-	Repo             string        `json:"repo"` // <forge host>/<owner>/<repo>
-	Name             string        `json:"name,omitempty"`
-	ProductionBranch string        `json:"production_branch,omitempty"`
-	ProductionAccess *AccessUpdate `json:"production_access,omitempty"`
-	PreviewAccess    *AccessUpdate `json:"preview_access,omitempty"` // the preview default
-}
+type ProjectCreateRequest = wire.ProjectCreateRequest
 
-// ProjectWriteResult is returned by POST ProjectsPath and PATCH ProjectPath: the project, plus the
+// ProjectWriteResult is returned by POST ProjectsPath and PATCH /projects/{p}: the project, plus the
 // passwords the server generated for this request (shown once).
-type ProjectWriteResult struct {
-	Project
-	ProductionPassword string `json:"production_password,omitempty"`
-	PreviewPassword    string `json:"preview_password,omitempty"`
-}
+type ProjectWriteResult = wire.ProjectWriteResult
 
 // Project token scopes (spec 11.5).
 const (

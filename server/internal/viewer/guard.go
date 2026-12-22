@@ -12,6 +12,7 @@ import (
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/access"
 	"github.com/forge-pages/forge-pages/server/internal/access/throttle"
+	"github.com/forge-pages/forge-pages/server/internal/httpjson"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -393,7 +394,7 @@ func (v *Service) retryLater(w http.ResponseWriter, r *http.Request, msg string)
 // retry answers status with a page that offers to retry the same page. wait 0 suggests retryAfter.
 func (v *Service) retry(w http.ResponseWriter, r *http.Request, status int, wait time.Duration, msg string) {
 	if wait > 0 {
-		w.Header().Set("Retry-After", seconds(wait))
+		w.Header().Set("Retry-After", httpjson.Seconds(wait))
 	} else {
 		w.Header().Set("Retry-After", retryAfter)
 	}

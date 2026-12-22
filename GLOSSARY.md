@@ -12,6 +12,15 @@ _Avoid_: Host, owner
 A person known to a forge-pages server. It is created by redeeming an invite, or by the first management login.
 _Avoid_: User (ambiguous with forge users), member, login
 
+**Management session**:
+One browser or CLI login belonging to an account. The TUI uses the CLI login. Revocation affects that login across its tabs or commands.
+
+**Viewer session**:
+Access to protected content. Viewing a site never grants management rights.
+
+**Capability**:
+An action the server reports as available to the caller on a resource. The server checks authorization again when the action runs.
+
 **Admin**:
 An account allowed to create invites and manage other accounts.
 _Avoid_: Superuser, root

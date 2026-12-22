@@ -1,20 +1,20 @@
 -- name: CreateSession :one
-INSERT INTO sessions (token_hash, account_id, created_at, expires_at, last_used_at) VALUES (?, ?, ?, ?, ?) RETURNING *;
+INSERT INTO sessions (token_hash, account_id, created_at, expires_at, last_used_at, client, client_name) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: GetSessionByHash :one
 SELECT * FROM sessions WHERE token_hash = ?;
 
 -- name: TouchSession :exec
-UPDATE sessions SET last_used_at = ? WHERE id = ?;
+UPDATE sessions SET last_used_at = ?, client_name = ? WHERE id = ?;
 
 -- name: DeleteSession :exec
-DELETE FROM sessions WHERE id = ?;
+DELETE FROM sessions WHERE token_hash = ?;
 
 -- name: CountAccountSessions :one
-SELECT COUNT(*) FROM sessions WHERE account_id = ?;
+SELECT COUNT(*) FROM sessions WHERE account_id = ? AND expires_at > sqlc.arg(now);
 
 -- name: DeleteExpiredSessions :execrows
-DELETE FROM sessions WHERE expires_at < ?;
+DELETE FROM sessions WHERE expires_at <= ?;
 
 -- name: CreateLoginRequest :execrows
 INSERT INTO login_requests (id, forge, kind, invite_hash, link_account_id, browser_handle, poll_interval, created_at, expires_at)
@@ -62,3 +62,30 @@ DELETE FROM login_requests WHERE id = ?;
 
 -- name: DeleteExpiredLoginRequests :execrows
 DELETE FROM login_requests WHERE expires_at < ?;
+
+-- name: ListSessions :many
+SELECT * FROM sessions WHERE account_id = ? AND expires_at > sqlc.arg(now) ORDER BY id;
+
+-- name: DeleteOtherSessions :exec
+DELETE FROM sessions WHERE account_id = ? AND id != sqlc.arg(keep_id);
+
+-- name: CreateBrowserLogin :exec
+INSERT INTO browser_logins(state_hash,binding_hash,forge,verifier,invite_hash,link_session,return_to,expires_at)
+VALUES (sqlc.arg(state_hash),sqlc.arg(binding_hash),sqlc.arg(forge),sqlc.arg(verifier),sqlc.narg(invite_hash),sqlc.narg(link_session),sqlc.arg(return_to),sqlc.arg(expires_at));
+
+-- name: TrimBrowserLogins :exec
+-- Drops expired logins and, beyond max_pending, the oldest pending ones: a flood of starts
+-- displaces earlier logins instead of refusing new ones.
+DELETE FROM browser_logins WHERE browser_logins.expires_at <= sqlc.arg(now) OR browser_logins.state_hash IN (
+    SELECT pending.state_hash FROM browser_logins AS pending
+    ORDER BY pending.expires_at DESC, pending.rowid DESC LIMIT -1 OFFSET sqlc.arg(max_pending)
+);
+
+-- name: ConsumeManagementLogin :one
+DELETE FROM browser_logins WHERE state_hash = ? AND binding_hash = ? AND forge = ? AND expires_at > sqlc.arg(now) RETURNING *;
+
+-- name: DeleteExpiredBrowserLogins :exec
+DELETE FROM browser_logins WHERE expires_at <= ?;
+
+-- name: AccountTokenImpact :many
+SELECT id, forge, repo_path FROM deploy_tokens WHERE created_by = ? ORDER BY id;

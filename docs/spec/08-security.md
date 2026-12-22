@@ -30,7 +30,7 @@
 
 - Operators should use a **dedicated registered domain** for pages (not their company domain).
 - For public multi-tenant servers, they should consider adding the base domain to the Public Suffix List.
-- Only the server sets viewer session cookies. Use host-only cookies with the `__Host-` prefix on HTTPS. Management endpoints accept bearer tokens only.
+- Use separate host-only viewer and management cookies with the `__Host-` prefix on HTTPS. Treat sibling origins as untrusted.
 - Previews send `X-Robots-Tag: noindex`.
 
 **Archive attacks (path traversal, symlinks, zip bombs).**
@@ -40,7 +40,7 @@
 → Repository-bound, preview deployment by default, optional PR binding and expiry, stored hashed, revocable. Prefer OIDC.
 
 **Stolen session token.**
-→ Opaque and revocable (`logout`, admin `user remove`), with a limited TTL. Stored with 0600 permissions.
+→ Store only the token hash on the server. Protect CLI credentials with mode 0600 and browser credentials with HttpOnly. Enforce expiry and independent revocation on every request.
 
 **Forge OAuth tokens at rest.**
 → Encrypted with `encryption_key_file`, used only for read operations, and refreshed or discarded on logout.
@@ -65,3 +65,13 @@ Only configured hosts, authorized projects and verified domain claims determine 
 ## Viewer boundary
 
 Apply [protection](11-protection.md) before serving untrusted files. Protect central forms and state changes against cross-site requests, bind authorization codes to the initiating browser and destination, and keep host cookies isolated even between sibling sites. Never trust a client-supplied host or return URL without checking the active binding. Reserve authentication routes ahead of uploaded content. Test hostile redirects, service workers, cookie shadowing and stale sessions on reused hostnames. A site controls its own content once access is granted. Do not send central credentials or reusable cross-site grants to that origin.
+
+## Management browser authentication
+
+[ADR-0014](../adr/0014-management-authentication.md) applies on the exact public origin. Resolve an explicit Authorization header first and reject invalid credentials without cookie fallback. Accept the management cookie only for human operations when `web.enabled` is true. Preserve bearer-only machine operations and explicit CLI linking. A human cookie can authorize preview deletion under ordinary write checks, never upload. Authenticate viewer flows independently.
+
+- Start browser OAuth with a same-origin POST. Bind expiring, single-use state and PKCE to browser, forge, intent (login or link), invite, local return path and the initiating account for linking. Validate the running session again before linking. Reject replay, external redirects and cross-flow callbacks. Use a separate short-lived browser binding that survives the forge redirect. Never put management tokens in URLs. Keep CLI confirmation and viewer grants separate. Limit the damage of unauthenticated starts: one client address may start 30 dashboard and 30 CLI logins per minute, with a cooldown that doubles while it goes on, so a single client can't use up what all of them share. Addresses count as for [passwords](11-protection.md), including `trusted_proxies`. Across all clients, beyond 512 pending dashboard logins a new start displaces the oldest, and dashboard and CLI logins have separate limits of 30 starts per second, so a flood of one can't block the other. Only a sustained flood of one kind from many addresses still refuses other logins of that kind, as do 512 pending CLI logins. Refusals are `login_busy`, with `Retry-After` when the client's own limit applies.
+- On login completion issue a fresh opaque credential in `__Host-fp-management` with Secure, HttpOnly, SameSite=Strict, Path=/ and no Domain. Limit lifetime to session expiry. For local HTTP development use a distinct host-only development cookie. Clear it on logout. Linking an identity preserves the current session. Limit Set-Cookie to intended handlers. Treat the shared viewer origin as trusted code and keep separate credentials.
+- Refuse every cookie-authenticated API request whose `Sec-Fetch-Site` header is present and is neither `same-origin` nor `none`, reads included: sibling sites are same-site, so SameSite=Strict still sends them the cookie. Bearer requests are unaffected.
+- Require the exact configured Origin and a session-bound CSRF header for cookie-authenticated mutations, including logout. Supply the CSRF value through a no-store same-origin session response. Reject missing or mismatched values. Browser bootstrap uses origin validation and a browser-bound transaction before a session exists. No credentialed cross-origin access. Never mutate via GET outside validated OAuth transitions.
+- Keep secrets out of logs, referrers, caches and telemetry. Scrub invite fragments immediately. Use restrictive CSP, same-origin scripts, no inline executable content, no framing and no-store for sensitive responses. Test hostile sibling origins, stale sessions and explicit invalid bearer headers. Recheck permissions on every operation.

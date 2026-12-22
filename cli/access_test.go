@@ -304,11 +304,14 @@ func TestProjectShowAccess(t *testing.T) {
 		},
 		"GET /api/v1/projects/docs/access": map[string]any{
 			"project": "docs", "repo_private": true, "production": publicAccess, "previews": privateAccess,
-			"overrides": []map[string]any{
-				{"number": 42, "configured": "password", "effective": "password", "source": "preview", "pending": true, "pending_expires_at": "2027-01-01T00:00:00Z"},
+			"override_count": 1,
+		},
+		"GET /api/v1/projects/docs/previews": map[string]any{
+			"page": 1, "page_size": 25, "total": 1, "items": []map[string]any{
+				{"number": 42, "access": map[string]any{"configured": "password", "effective": "password", "source": "preview", "pending": true, "pending_expires_at": "2027-01-01T00:00:00Z"}},
 			},
 		},
-		"GET /api/v1/projects": []map[string]any{{"name": "docs", "forge": "github.com", "repo": "acme/docs", "permission": "admin", "production_access": publicAccess, "preview_access": map[string]any{"configured": "inherit", "effective": "private", "source": "server"}}},
+		"GET /api/v1/projects": map[string]any{"page": 1, "page_size": 25, "total": 1, "items": []map[string]any{{"name": "docs", "forge": "github.com", "repo": "acme/docs", "permission": "admin", "production_access": publicAccess, "preview_access": map[string]any{"configured": "inherit", "effective": "private", "source": "server"}}}},
 	})
 	out, _, err := f.run(runOpts{}, "project", "show", "docs")
 	if err != nil {
@@ -327,6 +330,18 @@ func TestProjectShowAccess(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("access lacks %q:\n%s", want, out)
 		}
+	}
+	// --json keeps the per-PR overrides the human output lists.
+	out, _, err = f.run(runOpts{}, "project", "access", "docs", "--json")
+	var raw struct {
+		Project   string `json:"project"`
+		Overrides []struct {
+			Number int64  `json:"number"`
+			Mode   string `json:"configured"`
+		} `json:"overrides"`
+	}
+	if err != nil || json.Unmarshal([]byte(out), &raw) != nil || raw.Project != "docs" || len(raw.Overrides) != 1 || raw.Overrides[0].Number != 42 || raw.Overrides[0].Mode != "password" {
+		t.Fatalf("access --json: %v\n%s", err, out)
 	}
 	out, _, err = f.run(runOpts{}, "project", "list")
 	if err != nil || !strings.Contains(out, "PRODUCTION ACCESS") || !strings.Contains(out, "private (server default)") {

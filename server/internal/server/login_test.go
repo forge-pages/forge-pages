@@ -12,6 +12,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/dev/fakeforge"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
 func TestLoginsAndInvites(t *testing.T) {
@@ -313,4 +314,27 @@ func TestSeveralIdentitiesOnOneForge(t *testing.T) {
 	// bob's personal namespace went with the identity that was its member.
 	_, err = e.deploy(e.mint("bob/notes", main), apitypes.DeployRequest{}, site{"index.html": "n"})
 	e.wantErr(err, 403, "namespace_not_enabled")
+}
+
+// List searches fold case beyond ASCII, in SQL like in memory (spec 13.2).
+func TestSearchFoldsUnicodeCase(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	var me struct{ Account struct{ ID int64 } }
+	e.must(e.call("GET", apitypes.MePath, alice, nil, &me))
+	e.must(e.call("PATCH", userPath(me.Account.ID), alice, map[string]string{"name": "ÄRGER Ölmann"}, nil))
+	e.must(e.call("POST", apitypes.InvitesPath, alice, map[string]any{}, nil))
+
+	for _, q := range []string{"ärger", "ÖLMANN", "Ärger"} {
+		var users wire.UserPage
+		e.must(e.call("GET", apitypes.UsersPath+"?q="+url.QueryEscape(q), alice, nil, &users))
+		if len(users.Items) != 1 || users.Total != 1 {
+			t.Fatalf("users matching %q: %+v", q, users)
+		}
+		var invites wire.InvitePage
+		e.must(e.call("GET", apitypes.InvitesPath+"?q="+url.QueryEscape(q), alice, nil, &invites))
+		if len(invites.Items) != 1 || invites.Total != 1 {
+			t.Fatalf("invites matching %q: %+v", q, invites)
+		}
+	}
 }

@@ -9,6 +9,26 @@ import (
 	"context"
 )
 
+const countInvitesPage = `-- name: CountInvitesPage :one
+SELECT COUNT(*) FROM invites i
+LEFT JOIN accounts c ON c.id = i.created_by
+WHERE CAST(?1 AS TEXT) = '' OR instr(fp_fold(
+    CASE WHEN i.redeemed_at IS NOT NULL THEN 'redeemed' WHEN i.expires_at <= ?2 THEN 'expired' ELSE 'open' END
+    || ' ' || i.role || ' ' || i.id || ' ' || coalesce(c.name, '')), CAST(?1 AS TEXT)) > 0
+`
+
+type CountInvitesPageParams struct {
+	Search string
+	Now    int64
+}
+
+func (q *Queries) CountInvitesPage(ctx context.Context, arg CountInvitesPageParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countInvitesPage, arg.Search, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createInvite = `-- name: CreateInvite :one
 INSERT INTO invites (code_hash, role, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?) RETURNING id, code_hash, role, created_by, created_at, expires_at, redeemed_at, redeemed_by
 `
@@ -87,12 +107,39 @@ func (q *Queries) GetInviteByHash(ctx context.Context, codeHash string) (Invite,
 	return i, err
 }
 
-const listInvites = `-- name: ListInvites :many
-SELECT id, code_hash, role, created_by, created_at, expires_at, redeemed_at, redeemed_by FROM invites ORDER BY id
+const listInvitesPage = `-- name: ListInvitesPage :many
+SELECT i.id, i.code_hash, i.role, i.created_by, i.created_at, i.expires_at, i.redeemed_at, i.redeemed_by FROM invites i
+CROSS JOIN (SELECT CAST(?1 AS TEXT) AS sort_by, CAST(?2 AS INTEGER) AS descending) o
+LEFT JOIN accounts c ON c.id = i.created_by
+WHERE CAST(?3 AS TEXT) = '' OR instr(fp_fold(
+    CASE WHEN i.redeemed_at IS NOT NULL THEN 'redeemed' WHEN i.expires_at <= ?4 THEN 'expired' ELSE 'open' END
+    || ' ' || i.role || ' ' || i.id || ' ' || coalesce(c.name, '')), CAST(?3 AS TEXT)) > 0
+ORDER BY
+    CASE WHEN o.descending = 0 THEN CASE o.sort_by WHEN 'expires_at' THEN i.expires_at WHEN 'id' THEN i.id ELSE i.created_at END END ASC,
+    CASE WHEN o.descending = 1 THEN CASE o.sort_by WHEN 'expires_at' THEN i.expires_at WHEN 'id' THEN i.id ELSE i.created_at END END DESC,
+    CASE WHEN o.descending = 0 THEN i.id END ASC,
+    CASE WHEN o.descending = 1 THEN i.id END DESC
+LIMIT ?6 OFFSET ?5
 `
 
-func (q *Queries) ListInvites(ctx context.Context) ([]Invite, error) {
-	rows, err := q.db.QueryContext(ctx, listInvites)
+type ListInvitesPageParams struct {
+	Sort       string
+	Descending int64
+	Search     string
+	Now        int64
+	PageOffset int64
+	PageLimit  int64
+}
+
+func (q *Queries) ListInvitesPage(ctx context.Context, arg ListInvitesPageParams) ([]Invite, error) {
+	rows, err := q.db.QueryContext(ctx, listInvitesPage,
+		arg.Sort,
+		arg.Descending,
+		arg.Search,
+		arg.Now,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

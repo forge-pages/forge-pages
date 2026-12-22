@@ -28,7 +28,7 @@ COMPOSE_ALL := docker compose -f compose-dev.yml -f compose-server.yml
 TOOL := go tool -modfile=tools/go.mod
 FUZZTIME ?= 30s
 
-.PHONY: help dev-deps dev-deps-forgejo dev-down run run-container web-dev fakeforge deploy-example deploy-preview \
+.PHONY: help dev-deps dev-deps-forgejo dev-down run run-container web-dev web-dev-viewer e2e-web fakeforge deploy-example deploy-preview \
         test test-acme test-web e2e fuzz lint lint-go format-check fmt generate check-generated sqlc man \
         web-deps web build build-cli build-server build-fakeforge image image-server image-cli clean clean-data
 
@@ -53,8 +53,14 @@ run: web ## Run the server on the host (dev config, devseed; loads dev/forgejo.l
 run-container: ## Run dependencies + containerised server
 	$(COMPOSE_ALL) up --build
 
-web-dev: web-deps ## Serve the viewer UI with live reload on :4200, proxying the API to `make run` (:8080)
+web-dev: web-deps ## Serve management with live reload against make run
 	pnpm --filter web start
+
+web-dev-viewer: web-deps ## Serve viewer login with live reload against make run
+	pnpm --filter web start:viewer
+
+e2e-web: web ## Playwright against the embedded apps (install Chromium first)
+	pnpm --filter web e2e
 
 fakeforge: ## Run the fake forge on the host (:9000)
 	go run ./dev/fakeforge/cmd/fakeforge
@@ -67,14 +73,14 @@ deploy-preview: ## Deploy examples/spa as preview #1 (http://pr-1.docs.pages.loc
 
 # ── tests and checks ─────────────────────────────────────────────────────────────────────────────
 
-test: web ## Unit + integration tests, with and without the devseed tag (embeds a fresh viewer UI build)
+test: web ## Unit + integration tests, with and without the devseed tag (embeds both web applications)
 	VIEWERUI_REQUIRE=1 go test -race ./...
 	go test -race -tags $(DEV_TAGS) ./...
 
 test-acme: ## Certificate tests against a local ACME server and DNS (part of `make test`; ACME_REQUIRE=1 fails instead of skipping)
 	go test -race -count=1 ./server/internal/tlsprovider/...
 
-test-web: web-deps ## Viewer UI unit tests (Vitest)
+test-web: web-deps ## Angular unit tests (Vitest)
 	pnpm --filter web test
 
 e2e: web ## End-to-end tests (needs `make dev-deps-forgejo`; E2E_REQUIRE=1 fails instead of skipping)
@@ -99,9 +105,13 @@ fmt: ## Format Go (gofumpt via golangci-lint) and md/yaml/json (prettier)
 	$(TOOL) golangci-lint fmt
 	pnpm -s format
 
-generate: sqlc man ## Run all code generation
+include dev/openapi.mk
 
-check-generated: ## Fail if generated code is stale (sqlc) or the man pages don't generate
+generate: sqlc man generate-openapi-go web-deps ## Run all code generation
+	pnpm --filter web generate:api
+
+check-generated: check-openapi-go web-deps ## Verify generated Go, TypeScript, SQL and man pages
+	pnpm --filter web check:api
 	$(TOOL) sqlc diff -f server/sqlc.yaml
 	$(TOOL) sqlc vet -f server/sqlc.yaml
 	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
@@ -116,11 +126,13 @@ man: ## Generate the forge-pages(1) man pages into ./man
 
 # ── builds ───────────────────────────────────────────────────────────────────────────────────────
 
-web-deps: ## Install the pnpm workspace (viewer UI and tooling) from the lockfile
+web-deps: ## Install the pnpm workspace (Angular apps and tooling) from the lockfile
 	pnpm install --frozen-lockfile
 
-web: web-deps ## Build the viewer UI into server/internal/viewerui/dist/app (embedded by the server)
+web: web-deps ## Build and verify both Angular bundles for Go embedding
 	pnpm --filter web build
+	test -s server/internal/viewerui/dist/app/index.html
+	test -s server/internal/managementui/dist/app/index.html
 
 build: build-cli build-server ## Build release-mode binaries (no devseed) into ./dist
 
@@ -144,7 +156,7 @@ image-cli: ## Build the CLI image (CLI_IMAGE)
 	docker build --build-arg LDFLAGS="$(LDFLAGS)" -f cli/Dockerfile -t $(CLI_IMAGE) .
 
 clean: ## Remove build output (keeps the dev data in ./.data)
-	$(RM) -r dist man server/internal/viewerui/dist/app web/.angular
+	$(RM) -r dist man server/internal/viewerui/dist/app server/internal/managementui/dist/app web/.angular web/test-results web/playwright-report
 
 clean-data: ## Delete the dev data (./.data, shared by `make run` and `make run-container`)
 	$(RM) -r .data

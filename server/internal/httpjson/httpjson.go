@@ -9,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -25,9 +27,19 @@ func Write(w http.ResponseWriter, status int, v any) {
 
 // WriteError sends what the client may learn about err, unless the client is gone.
 func WriteError(log *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
-	if e := ClientError(log, r, err); e != nil {
-		Write(w, e.Status, apitypes.ErrorResponse{Error: e})
+	e := ClientError(log, r, err)
+	if e == nil {
+		return
 	}
+	if e.RetryAfter > 0 {
+		w.Header().Set("Retry-After", Seconds(e.RetryAfter))
+	}
+	Write(w, e.Status, apitypes.ErrorResponse{Error: *e})
+}
+
+// Seconds is a Retry-After value: d in whole seconds, rounded up, at least 1.
+func Seconds(d time.Duration) string {
+	return strconv.Itoa(max(1, int((d+time.Second-1)/time.Second)))
 }
 
 // ClientError is what the client learns about err, or nil if the client is gone. API errors are

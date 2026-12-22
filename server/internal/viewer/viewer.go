@@ -11,11 +11,9 @@ package viewer
 import (
 	"context"
 	"crypto/subtle"
-	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -178,34 +176,11 @@ func (v *Service) json(h handlerFunc) http.HandlerFunc {
 	}
 }
 
-// retryable carries a Retry-After value with an error.
-type retryable struct {
-	err   *apierr.Error
-	after time.Duration
-}
-
-func (e *retryable) Error() string { return e.err.Error() }
-func (e *retryable) Unwrap() error { return e.err }
-
 func (v *Service) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	var rt *retryable
-	if errors.As(err, &rt) {
-		w.Header().Set("Retry-After", seconds(rt.after))
-		err = rt.err
-	}
-	e := httpjson.ClientError(v.Log, r, err)
-	if e == nil {
-		return
-	}
-	if e.Status == http.StatusServiceUnavailable && w.Header().Get("Retry-After") == "" {
+	if e, ok := apierr.As(err); ok && e.Status == http.StatusServiceUnavailable && e.RetryAfter == 0 {
 		w.Header().Set("Retry-After", retryAfter)
 	}
-	httpjson.Write(w, e.Status, apitypes.ErrorResponse{Error: e})
-}
-
-// seconds is a Retry-After value: d in whole seconds, rounded up, at least 1.
-func seconds(d time.Duration) string {
-	return strconv.Itoa(max(1, int((d+time.Second-1)/time.Second)))
+	httpjson.WriteError(v.Log, w, r, err)
 }
 
 // decode reads a viewer request body: these are small.

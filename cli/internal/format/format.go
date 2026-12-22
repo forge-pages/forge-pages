@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/libs/wire"
 )
 
 // SHALength is how many characters of a commit SHA are shown.
@@ -191,51 +192,38 @@ func MemberFlag(m apitypes.NamespaceMember) string {
 	return ""
 }
 
-// MemberLabel shows a member as "account (host/username)", with its warning.
-func MemberLabel(m apitypes.NamespaceMember) string {
-	s := m.AccountName + " (" + m.Identity + ")"
-	if f := MemberFlag(m); f != "" {
-		s += " " + f
-	}
-	return s
-}
-
-const noMembers = "⚠ no members"
-
-// Members renders a members column: every member, or a warning when there are none.
+// Members renders a members column: how many there are, or a warning when there are none.
 func Members(n apitypes.Namespace) string {
-	if len(n.Members) == 0 {
-		return noMembers
+	switch n.MemberCount {
+	case 0:
+		return "⚠ no members"
+	case 1:
+		return "1 member"
 	}
-	labels := make([]string, len(n.Members))
-	for i, m := range n.Members {
-		labels[i] = MemberLabel(m)
-	}
-	return strings.Join(labels, ", ")
+	return fmt.Sprintf("%d members", n.MemberCount)
 }
 
-// MembersSummary is a compact members column for narrow tables: account names only, flagged
-// members first so their warnings survive truncation.
-func MembersSummary(n apitypes.Namespace) string {
-	if len(n.Members) == 0 {
-		return noMembers
+// RegistrationState says whether a discovered repository can be registered, or why not.
+func RegistrationState(r wire.Repository) string {
+	if r.Reason == nil {
+		return "available"
 	}
-	var flagged, fine []string
-	for _, m := range n.Members {
-		if f := MemberFlag(m); f != "" {
-			flagged = append(flagged, m.AccountName+" "+f)
-		} else {
-			fine = append(fine, m.AccountName)
-		}
+	switch *r.Reason {
+	case wire.RegistrationBlockAlreadyRegistered:
+		return "registered"
+	case wire.RegistrationBlockAdminRequired:
+		return "needs repository admin"
+	case wire.RegistrationBlockNamespaceDisabled:
+		return "namespace not enabled"
 	}
-	return strings.Join(append(flagged, fine...), ", ")
+	return string(*r.Reason)
 }
 
 // EnableMessage describes what enabling a namespace did.
 func EnableMessage(n apitypes.Namespace) string {
 	switch n.Result {
 	case apitypes.NamespaceJoined:
-		return fmt.Sprintf("Joined %s. Members: %s.", n.Namespace, Members(n))
+		return fmt.Sprintf("Joined %s, which has %s now.", n.Namespace, Members(n))
 	case apitypes.NamespaceAlreadyMember:
 		return fmt.Sprintf("You're already a member of %s.", n.Namespace)
 	}
@@ -361,4 +349,38 @@ func Truncate(s string, width int) string {
 		r = r[:len(r)-1]
 	}
 	return string(r) + "…"
+}
+
+// Impact summarizes what removing an account does to its project tokens and namespaces.
+func Impact(items []wire.Impact) string {
+	tokens := 0
+	byAction := map[wire.ImpactAction][]string{}
+	for _, i := range items {
+		switch i.Kind {
+		case wire.ImpactKindToken:
+			tokens++
+		case wire.ImpactKindNamespace:
+			byAction[i.Action] = append(byAction[i.Action], i.Name)
+		}
+	}
+	var parts []string
+	if tokens > 0 {
+		parts = append(parts, fmt.Sprintf("Revokes %d project token(s) they created.", tokens))
+	}
+	for _, a := range []struct {
+		action wire.ImpactAction
+		text   string
+	}{
+		{wire.ImpactActionDisable, "Disables personal namespace(s) %s."},
+		{wire.ImpactActionOrphan, "Leaves %s without members (they keep deploying)."},
+		{wire.ImpactActionLeave, "Ends their membership of %s."},
+	} {
+		if names := byAction[a.action]; len(names) > 0 {
+			parts = append(parts, fmt.Sprintf(a.text, strings.Join(names, ", ")))
+		}
+	}
+	if len(parts) == 0 {
+		return "No project tokens or namespaces are affected."
+	}
+	return strings.Join(parts, " ")
 }

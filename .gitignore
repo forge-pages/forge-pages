@@ -23,7 +23,10 @@ node_modules/
 # go fuzz corpora generated locally (committed seeds live in testdata/fuzz)
 **/testdata/fuzz/*/cache/
 
-# viewer UI build output, embedded by server/internal/viewerui (only its README is committed)
+# Embedded Angular build outputs
 /server/internal/viewerui/dist/app/
 web/.angular/
 web/.nx/
+/server/internal/managementui/dist/app/
+web/test-results/
+web/playwright-report/

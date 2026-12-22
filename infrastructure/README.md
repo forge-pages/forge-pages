@@ -80,4 +80,4 @@ This needs no Porkbun account. The server speaks plain HTTP to a local Caddy, li
 ## Security notes
 
 - Keep the diagnostics listener private. Use `./fp-infra tls status` locally to inspect coverage without public HTTPS.
-- The server never sets cookies on site hosts, and the API uses bearer tokens only.
+- Protected sites use host-only viewer cookies. Keep authorization headers intact. The planned [dashboard](../docs/spec/12-web-management.md) also uses a separate host-only management cookie on the public URL. Preserve the original origin and never log credentials.

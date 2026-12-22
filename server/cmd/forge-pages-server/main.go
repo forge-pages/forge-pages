@@ -16,6 +16,7 @@ import (
 	"github.com/forge-pages/forge-pages/libs/fpenv"
 	"github.com/forge-pages/forge-pages/libs/version"
 	"github.com/forge-pages/forge-pages/server/internal/config"
+	"github.com/forge-pages/forge-pages/server/internal/managementui"
 	"github.com/forge-pages/forge-pages/server/internal/server"
 	"github.com/forge-pages/forge-pages/server/internal/viewerui"
 )
@@ -143,8 +144,9 @@ func versionCmd(stdout io.Writer) *cobra.Command {
 				// viewer_ui tells release checks that the viewer sign-in UI is embedded.
 				return enc.Encode(struct {
 					version.Info
-					ViewerUI bool `json:"viewer_ui"`
-				}{v, viewerui.Built()})
+					ViewerUI     bool `json:"viewer_ui"`
+					ManagementUI bool `json:"management_ui"`
+				}{v, viewerui.Built(), managementui.Built()})
 			}
 			fmt.Fprintf(stdout, "forge-pages-server %s", v.Version)
 			if v.Commit != "" {
@@ -155,6 +157,9 @@ func versionCmd(stdout io.Writer) *cobra.Command {
 			}
 			if !viewerui.Built() {
 				fmt.Fprint(stdout, " [no viewer UI]")
+			}
+			if !managementui.Built() {
+				fmt.Fprint(stdout, " [no management UI]")
 			}
 			fmt.Fprintln(stdout)
 			return nil

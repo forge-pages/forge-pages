@@ -14,6 +14,7 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -26,16 +27,27 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/server"
 )
 
-// clock is a controllable time source: real time plus an offset.
+// clock is a controllable time source: real time, or the time it was frozen at, plus an offset.
 type clock struct {
 	mu     sync.Mutex
+	frozen time.Time
 	offset time.Duration
 }
 
 func (c *clock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.frozen.IsZero() {
+		return c.frozen.Add(c.offset)
+	}
 	return time.Now().Add(c.offset)
+}
+
+// Freeze stops real time from passing, so per-second limits don't depend on how fast the test runs.
+func (c *clock) Freeze() {
+	c.mu.Lock()
+	c.frozen = time.Now()
+	c.mu.Unlock()
 }
 
 func (c *clock) Advance(d time.Duration) {
@@ -114,12 +126,14 @@ type env struct {
 	ffURL string
 	// forge serves the fake forge; tests may wrap it to simulate outages.
 	forge *swap
-	srv   *server.Server
-	url   string // public_url (the API)
-	port  string
-	cfg   *config.Server
-	clock *clock
-	dns   *fakeDNS
+	// public serves the server's public handler; fixtures may route some requests elsewhere.
+	public *swap
+	srv    *server.Server
+	url    string // public_url (the API)
+	port   string
+	cfg    *config.Server
+	clock  *clock
+	dns    *fakeDNS
 }
 
 func newEnv(t *testing.T, extraYAML string) *env {
@@ -173,6 +187,7 @@ domains:
 	t.Cleanup(func() { _ = srv.Close() })
 	e.srv = srv
 	gpSwap.h = srv.Public
+	e.public = gpSwap
 	return e
 }
 
@@ -223,6 +238,17 @@ func (e *env) send(req *http.Request, out any) *apiError {
 		return w.Error
 	}
 	if out != nil {
+		if reflect.TypeOf(out).Elem().Kind() == reflect.Slice && req.URL.Path != "/api/v1/forges" {
+			var p struct {
+				Items       json.RawMessage
+				Page, Total int
+				Size        int `json:"page_size"`
+			}
+			if err := json.Unmarshal(raw, &p); err != nil || p.Page != 1 || p.Size != 25 || p.Items == nil || p.Total > p.Size {
+				e.t.Fatalf("expected one complete page for %s: %s", req.URL.Path, raw)
+			}
+			raw = p.Items
+		}
 		if err := json.Unmarshal(raw, out); err != nil {
 			e.t.Fatalf("%s %s: decoding %s: %v", req.Method, req.URL.Path, raw, err)
 		}

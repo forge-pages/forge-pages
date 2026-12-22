@@ -11,12 +11,12 @@ GitHub Pages is tied to GitHub, has no pull-request previews, and can't be self-
 3. **Forge-agnostic.** GitHub (.com + GHES), GitLab (.com + self-managed) and Forgejo/Gitea are first-class in v1.
 4. **OIDC for deployments** where the forge supports it. Repo-scoped project tokens cover forges without OIDC.
 5. **Really simple to operate.** One production server binary, one config file and one data directory.
-6. **[Access protection](11-protection.md)** for production and previews. An embedded Angular SPA handles viewer login. Management uses the CLI, TUI and API.
+6. **[Access protection](11-protection.md)** for production and previews. A dedicated embedded application handles viewer login.
+7. **[Web management](12-web-management.md)** with the same human operations as the TUI and a shared [API contract](13-api-contract.md).
 
 ## Non-goals (v1)
 
 - Building sites. CI builds; the server only stores and serves ([ADR-0001](../adr/0001-ci-builds-server-serves.md)).
-- A web dashboard. The decision is deferred; the API must allow one later.
 - Server-side code (functions, edge workers, SSR).
 - High availability / multi-node. v1 is a single node.
 - Email (invites are codes handed over out-of-band).
@@ -33,14 +33,14 @@ CI and browsers ── HTTPS ──► forge-pages-server ──► SQLite + /da
 
 ### Components
 
-| Component            | Responsibility                                                                                                                    |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `forge-pages` CLI    | CI uploads, preview comments, human commands and TUI.                                                                             |
-| `forge-pages-server` | HTTPS, API, host routing, OAuth, OIDC, activation, garbage collection and [managed TLS](10-managed-tls.md).                       |
-| SQLite               | Accounts, identities, invites, namespaces, projects, claims, deployments, tokens, sessions, TLS requirements and pending cleanup. |
-| Data directory       | Database, deployment files, upload staging and private TLS storage.                                                               |
-| CI wrappers          | GitHub/Forgejo action and GitLab component around the CLI.                                                                        |
-| Local Caddy          | Development HTTPS with a local CA. Production terminates TLS in Go ([ADR-0004](../adr/0004-managed-tls.md)).                      |
+| Component            | Responsibility                                                                                                                                           |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `forge-pages` CLI    | CI uploads, preview comments, human commands and TUI.                                                                                                    |
+| `forge-pages-server` | Embedded management and viewer applications, HTTPS, API, host routing, OAuth, OIDC, activation, garbage collection and [managed TLS](10-managed-tls.md). |
+| SQLite               | Accounts, identities, invites, namespaces, projects, claims, deployments, tokens, sessions, TLS requirements and pending cleanup.                        |
+| Data directory       | Database, deployment files, upload staging and private TLS storage.                                                                                      |
+| CI wrappers          | GitHub/Forgejo action and GitLab component around the CLI.                                                                                               |
+| Local Caddy          | Development HTTPS with a local CA. Production terminates TLS in Go ([ADR-0004](../adr/0004-managed-tls.md)).                                             |
 
 ### Lifecycle at a glance
 

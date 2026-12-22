@@ -24,6 +24,17 @@ type Account struct {
 	CreatedAt int64
 }
 
+type BrowserLogin struct {
+	StateHash   string
+	BindingHash string
+	Forge       string
+	Verifier    string
+	InviteHash  *string
+	LinkSession *string
+	ReturnTo    string
+	ExpiresAt   int64
+}
+
 type DeployToken struct {
 	ID            int64
 	TokenHash     string
@@ -183,6 +194,8 @@ type Session struct {
 	CreatedAt  int64
 	ExpiresAt  int64
 	LastUsedAt int64
+	Client     string
+	ClientName string
 }
 
 type TLSCleanup struct {

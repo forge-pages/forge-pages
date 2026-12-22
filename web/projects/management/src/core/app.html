@@ -1,0 +1,149 @@
+@if (session.account(); as account) {
+  <a
+    class="bg-background fixed top-2 left-2 z-50 -translate-y-20 border px-3 py-2 text-sm focus:translate-y-0"
+    href="#content"
+    (click)="$event.preventDefault(); skip()"
+    >Skip to main content</a
+  >
+  <div hlmSidebarWrapper>
+    <hlm-sidebar srOnlySheetTitle="Navigation" srOnlySheetDescription="Main and account navigation">
+      <hlm-sidebar-header>
+        <a
+          routerLink="/projects"
+          class="text-sidebar-foreground flex h-10 items-center gap-2 px-2 text-base font-semibold tracking-tight hover:no-underline"
+          ><fp-logo class="h-7 w-5" />forge-pages</a
+        >
+      </hlm-sidebar-header>
+      <hlm-sidebar-content>
+        <nav aria-label="Main" class="flex flex-1 flex-col">
+          @for (group of nav(); track group.label) {
+            <hlm-sidebar-group [class.mt-auto]="$last">
+              @if (group.label) {
+                <div hlmSidebarGroupLabel>{{ group.label }}</div>
+              }
+              <ul hlmSidebarMenu>
+                @for (item of group.pages; track item.url) {
+                  <li hlmSidebarMenuItem>
+                    <a
+                      hlmSidebarMenuButton
+                      class="text-sm"
+                      [routerLink]="item.url"
+                      routerLinkActive
+                      #main="routerLinkActive"
+                      [isActive]="main.isActive"
+                      [attr.aria-current]="main.isActive ? 'page' : null"
+                      ><ng-icon [name]="item.icon" aria-hidden="true" /><span>{{ item.label }}</span></a
+                    >
+                  </li>
+                }
+              </ul>
+            </hlm-sidebar-group>
+          }
+        </nav>
+      </hlm-sidebar-content>
+      <hlm-sidebar-footer class="border-t">
+        <button
+          hlmSidebarMenuButton
+          size="lg"
+          side="top"
+          align="start"
+          [closeMobileSidebarOnClick]="false"
+          [hlmDropdownMenuTrigger]="accountMenu"
+        >
+          <span hlmAvatar class="size-8" aria-hidden="true"
+            ><span hlmAvatarFallback>{{ initials(account.name) }}</span></span
+          >
+          <span class="grid min-w-0 flex-1 leading-tight">
+            <strong class="truncate text-sm">{{ account.name }}</strong>
+            <small class="text-muted-foreground text-xs">{{ account.role }}</small>
+          </span>
+          <span class="sr-only">Account menu</span>
+          <ng-icon name="lucideChevronsUpDown" class="ms-auto" aria-hidden="true" />
+        </button>
+        <ng-template #accountMenu>
+          <div hlmDropdownMenu class="min-w-56">
+            @for (item of navigation.account; track item.url) {
+              <button hlmDropdownMenuItem (triggered)="go(item.url)">
+                <ng-icon [name]="item.icon" aria-hidden="true" />{{ item.label }}
+              </button>
+            }
+            <div hlmDropdownMenuSeparator role="separator"></div>
+            <div hlmDropdownMenuGroup role="group" aria-label="Appearance">
+              <div hlmDropdownMenuLabel>Appearance</div>
+              @for (t of themes; track t.value) {
+                <button
+                  hlmDropdownMenuRadio
+                  [checked]="theme.theme() === t.value"
+                  (triggered)="theme.setTheme(t.value)"
+                >
+                  {{ t.label }}<hlm-dropdown-menu-radio-indicator />
+                </button>
+              }
+            </div>
+            <div hlmDropdownMenuSeparator role="separator"></div>
+            <button hlmDropdownMenuItem [disabled]="server.pending()" (triggered)="auth.logout()">
+              <ng-icon name="lucideLogOut" aria-hidden="true" />Sign out
+            </button>
+          </div>
+        </ng-template>
+      </hlm-sidebar-footer>
+    </hlm-sidebar>
+    <main hlmSidebarInset class="min-w-0">
+      <header class="bg-background flex h-14 items-center gap-2 border-b px-3 md:px-5">
+        <button
+          hlmBtn
+          variant="ghost"
+          size="icon-lg"
+          class="not-hover:aria-expanded:bg-transparent"
+          aria-label="Toggle navigation"
+          hlmTooltip="Toggle navigation · Ctrl/⌘ B"
+          position="bottom"
+          [attr.aria-expanded]="sidebar.isMobile() ? sidebar.openMobile() : sidebar.open()"
+          (click)="sidebar.toggleSidebar()"
+        >
+          <ng-icon name="lucidePanelLeft" aria-hidden="true" />
+        </button>
+        <fp-breadcrumbs class="min-w-0 flex-1" [crumbs]="crumbs()" />
+        <button hlmBtn variant="outline" class="max-md:size-8 max-md:px-0" (click)="palette.open()">
+          <ng-icon name="lucideSearch" aria-hidden="true" /><span class="max-md:sr-only">Search</span>
+          <kbd hlmKbd class="hidden md:inline-flex">⌘K</kbd>
+        </button>
+        <button
+          hlmBtn
+          variant="ghost"
+          size="icon"
+          aria-label="Refresh"
+          hlmTooltip="Refresh"
+          position="bottom"
+          (click)="server.refresh()"
+        >
+          <ng-icon
+            name="lucideRefreshCw"
+            aria-hidden="true"
+            class="motion-safe:data-[busy=true]:animate-spin"
+            [attr.data-busy]="fetching() > 0"
+          />
+        </button>
+      </header>
+      <!-- The page content; inert behind the mobile navigation sheet. -->
+      <div
+        id="content"
+        tabindex="-1"
+        class="mx-auto grid w-full max-w-6xl gap-5 px-4 py-6 outline-none md:px-8 md:py-8"
+        [attr.inert]="sidebar.isMobile() && sidebar.openMobile() ? '' : null"
+      >
+        <fieldset hlmFieldSet class="min-w-0 gap-0" [disabled]="server.pending()"><router-outlet /></fieldset>
+      </div>
+    </main>
+  </div>
+} @else {
+  <router-outlet />
+}
+<hlm-toaster
+  position="bottom-right"
+  [closeButton]="true"
+  [theme]="theme.resolvedTheme() === 'dark' ? 'dark' : 'light'"
+/>
+<fp-palette #palette />
+<fp-confirm-dialog />
+<fp-secrets-dialog />

@@ -8,7 +8,7 @@
 
 An admin can publish a public site with private previews, a writer can share one PR using a password, and a test job can read only that PR. A visitor never needs a management account. Existing sites and credentials keep their behavior on upgrade without manual server configuration. The CLI removes `--allow-production`.
 
-Keep the main server artifact self-contained. No dashboard, SSR, generic identity providers, login-only mode, operator mode restrictions, custom branding or persistent audit database.
+Keep the main server artifact self-contained. This release excludes SSR, generic identity providers, login-only mode, operator mode restrictions, custom branding or persistent audit database.
 
 ## 1. Domain model, configuration and storage
 
@@ -83,7 +83,7 @@ Depends on the phase 4–6 browser and API contracts.
 
 Depends on phases 2–3 and 6.
 
-- [x] Implement [command and API changes](docs/spec/06-cli-and-api.md#planned-access-management) and TUI parity. Show configured and effective modes, source and public exposure warnings in human and JSON output. Test hidden confirmation, stdin, generated output, conflicting flags and cancellation.
+- [x] Implement [command and API changes](docs/spec/06-cli-and-api.md#access-management) and TUI parity. Show configured and effective modes, source and public exposure warnings in human and JSON output. Test hidden confirmation, stdin, generated output, conflicting flags and cancellation.
 - [x] Replace the production flag with repeatable scopes and optional PR binding. Update help, man pages, examples, CI wrappers and completion tests. Preserve token prefix, environment variable and quiet mode.
 - [x] Return effective access from deployments and refresh sticky comments on each deploy. Keep URLs free of credentials. Test all three modes without disclosing repository metadata on login screens.
 

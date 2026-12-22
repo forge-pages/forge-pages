@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
+
+	"github.com/forge-pages/forge-pages/libs/wire"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
@@ -17,6 +20,11 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/tokenscope"
 )
+
+// inNamespace reports whether the namespace ns passes a filter: it is the one asked for or nested in it.
+func inNamespace(filter, ns string) bool {
+	return filter == "" || ns == filter || strings.HasPrefix(ns, filter+"/")
+}
 
 // projectExtras are the per-project facts a project view shows besides the project row.
 type projectExtras struct {
@@ -69,6 +77,9 @@ func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permissi
 	if v.NamespaceEnabled, err = a.Namespaces.Allowed(ctx, p.Forge, p.NamespaceID, p.NamespacePath); err != nil {
 		return v, err
 	}
+	admin := perm >= forge.Admin
+	writer := perm >= forge.Write
+	v.Capabilities = wire.Capabilities{Update: admin, Delete: admin, ManageTokens: admin, ManageAccess: admin, ManagePreviews: writer, Rollback: writer, Deploy: writer && v.NamespaceEnabled}
 	v.Domains = a.domainViews(ctx, p, x.domains[p.ID])
 	v.ProductionTLS, v.PreviewTLS = a.projectTLS(p)
 	if a.Access != nil {
@@ -97,7 +108,9 @@ func (a *API) domainStatusView(st domains.Status) apitypes.Domain {
 	}
 }
 
-// GET /api/v1/projects: projects the caller can read.
+// GET /api/v1/projects: projects the caller can read. Visibility is a live forge permission per
+// project, so the rows are filtered and paged in memory (spec 13.2); only the requested page is
+// rendered in full.
 func (a *API) listProjects(r *request) (any, error) {
 	pr, err := r.human()
 	if err != nil {
@@ -107,29 +120,63 @@ func (a *API) listProjects(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	type visible struct {
+		project db.Project
+		perm    forge.Permission
+	}
+	q := r.URL.Query()
+	byName := map[string]visible{}
+	rows := []apitypes.Project{}
+	var lastErr error
+	readable := 0 // before filters: a filter that matches nothing is an empty page, not an error
+	for _, p := range ps {
+		res, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
+		p = a.observed(r, p, res)
+		if res.Permission < forge.Read {
+			if err != nil {
+				lastErr = err
+			}
+			continue
+		}
+		readable++
+		// Only what the filters, search and sort keys need (see projectRows).
+		v := apitypes.Project{Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: store.Time(p.CreatedAt), UpdatedAt: store.Time(p.UpdatedAt)}
+		if q.Get("forge") != "" && q.Get("forge") != v.Forge || !inNamespace(q.Get("namespace"), v.Namespace) {
+			continue
+		}
+		if mode := q.Get("access"); mode != "" {
+			if a.Access == nil {
+				continue
+			}
+			prod, _, _, err := a.accessViews(r.ctx(), p)
+			if err != nil {
+				return nil, err
+			}
+			if prod.Effective != mode {
+				continue
+			}
+		}
+		rows = append(rows, v)
+		byName[p.Name] = visible{p, res.Permission}
+	}
+	if readable == 0 && lastErr != nil {
+		return nil, lastErr
+	}
+	result, err := page(r, rows, projectRows)
+	if err != nil || len(result.Items) == 0 {
+		return result, err
+	}
 	x, err := a.allExtras(r.ctx())
 	if err != nil {
 		return nil, err
 	}
-	out := []apitypes.Project{}
-	var lastErr error
-	for _, p := range ps {
-		res, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
-		p = a.observed(r, p, res)
-		if res.Permission >= forge.Read {
-			v, err := a.projectView(r.ctx(), p, res.Permission, x)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, v)
-		} else if err != nil {
-			lastErr = err
+	for i, v := range result.Items {
+		p := byName[v.Name]
+		if result.Items[i], err = a.projectView(r.ctx(), p.project, p.perm, x); err != nil {
+			return nil, err
 		}
 	}
-	if len(out) == 0 && lastErr != nil {
-		return nil, lastErr
-	}
-	return out, nil
+	return result, nil
 }
 
 // GET /api/v1/projects/{p}
@@ -210,7 +257,7 @@ func deploymentViewOf(d db.Deployment) apitypes.Deployment {
 
 // GET /api/v1/projects/{p}/deployments
 func (a *API) listDeployments(r *request) (any, error) {
-	p, err := a.project(r, forge.Read)
+	p, perm, err := a.projectWithPermission(r, forge.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -220,9 +267,9 @@ func (a *API) listDeployments(r *request) (any, error) {
 	}
 	out := []apitypes.Deployment{}
 	for _, d := range ds {
-		out = append(out, deploymentViewOf(d))
+		out = append(out, deploymentFor(d, perm))
 	}
-	return out, nil
+	return page(r, out, deploymentRows)
 }
 
 // POST /api/v1/projects/{p}/rollback {"deployment_id": 0}
@@ -246,9 +293,9 @@ func (a *API) rollback(r *request) (any, error) {
 	return apitypes.RollbackResult{Project: p.Name, URL: url, Deployment: deploymentViewOf(d)}, nil
 }
 
-// GET /api/v1/projects/{p}/previews
+// GET /api/v1/projects/{p}/previews; deployed=true leaves out pending overrides.
 func (a *API) listPreviews(r *request) (any, error) {
-	p, err := a.project(r, forge.Read)
+	p, perm, err := a.projectWithPermission(r, forge.Read)
 	if err != nil {
 		return nil, err
 	}
@@ -261,25 +308,44 @@ func (a *API) listPreviews(r *request) (any, error) {
 		return nil, err
 	}
 	out := []apitypes.Preview{}
+	caps := wire.Capabilities{Delete: perm >= forge.Write, ManageAccess: perm >= forge.Write}
+	accessOf := a.accessViewer(r.ctx(), p, rows)
+	deployed := map[int64]bool{}
+	for _, v := range pvs {
+		deployed[v.Number] = true
+	}
+	pending := rows
+	if r.URL.Query().Get("deployed") == "true" {
+		pending = nil
+	}
+	for _, row := range pending {
+		// A pending override is listed until its preview deploys; then the preview row shows it.
+		if row.Target == access.TargetPreview && row.PendingUntil != nil && *row.PendingUntil > a.Now().Unix() && a.Access != nil && !deployed[row.PreviewNumber] {
+			view := accessOf(access.Target{Kind: access.TargetPreview, Preview: int(row.PreviewNumber)})
+			out = append(out, apitypes.Preview{Capabilities: caps, Number: row.PreviewNumber, Access: &view, UpdatedAt: store.Time(row.UpdatedAt), ExpiresAt: store.Time(*row.PendingUntil)})
+		}
+	}
 	for _, v := range pvs {
 		pv := apitypes.Preview{
-			Number: v.Number, URL: a.Deploy.EnvironmentURL(p.Name, int(v.Number)), DeploymentID: v.ActiveDeploymentID,
+			Capabilities: caps,
+			Number:       v.Number, URL: a.Deploy.EnvironmentURL(p.Name, int(v.Number)), DeploymentID: v.ActiveDeploymentID,
 			UpdatedAt: store.Time(v.UpdatedAt), ExpiresAt: store.Time(v.UpdatedAt).Add(a.Cfg.Previews.TTL.D()),
 		}
 		if a.Access != nil {
-			view := a.Access.View(rows, access.Target{Kind: access.TargetPreview, Preview: int(v.Number)})
+			view := accessOf(access.Target{Kind: access.TargetPreview, Preview: int(v.Number)})
 			pv.Access = &view
 		}
 		out = append(out, pv)
 	}
-	return out, nil
+	return page(r, out, previewRows)
 }
 
 // ---- project tokens ----
 
 func tokenViewOf(t db.DeployToken) apitypes.ProjectToken {
 	return apitypes.ProjectToken{
-		ID: t.ID, Repo: t.Forge + "/" + t.RepoPath, Description: t.Description, Scopes: tokenscope.Of(&t), Preview: t.PreviewNumber,
+		Capabilities: wire.Capabilities{Delete: true},
+		ID:           t.ID, Repo: t.Forge + "/" + t.RepoPath, Description: t.Description, Scopes: tokenscope.Of(&t), Preview: t.PreviewNumber,
 		CreatedBy: t.CreatedBy, CreatedAt: store.Time(t.CreatedAt), ExpiresAt: store.TimePtr(t.ExpiresAt), LastUsedAt: store.TimePtr(t.LastUsedAt),
 	}
 }
@@ -298,7 +364,7 @@ func (a *API) listTokens(r *request) (any, error) {
 	for _, t := range ts {
 		out = append(out, tokenViewOf(t))
 	}
-	return out, nil
+	return page(r, out, tokenRows)
 }
 
 // POST /api/v1/projects/{p}/tokens {"scopes": ["preview:deploy"], "preview": 42, "expires": "365d", "description": ""}

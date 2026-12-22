@@ -33,12 +33,12 @@ func projectArg(keep func(apitypes.Project) bool) argPick {
 }
 
 func projectsWhere(cmd *cobra.Command, c *api.Client, keep func(apitypes.Project) bool) ([]apitypes.Project, error) {
-	ps, err := c.Projects(cmd.Context())
+	ps, err := c.Projects(cmd.Context(), api.ListOptions{})
 	if err != nil || keep == nil {
-		return ps, err
+		return ps.Items, err
 	}
 	var out []apitypes.Project
-	for _, p := range ps {
+	for _, p := range ps.Items {
 		if keep(p) {
 			out = append(out, p)
 		}
@@ -68,13 +68,52 @@ func previewArg() argPick {
 		Name: "preview",
 		Hint: "List previews with: git pages preview list <project>",
 		Choices: func(cmd *cobra.Command, c *api.Client, prev []string) ([]Choice, error) {
-			ps, err := c.Previews(cmd.Context(), prev[0])
+			ps, err := c.Previews(cmd.Context(), prev[0], api.ListOptions{})
 			var out []Choice
-			for _, p := range ps {
+			for _, p := range ps.Items {
 				out = append(out, Choice{
 					Value: strconv.FormatInt(p.Number, 10),
 					Label: fmt.Sprintf("%s  %s  updated %s", format.PreviewName(p.Number), p.URL, format.Date(p.UpdatedAt)),
 				})
+			}
+			return out, err
+		},
+	}
+}
+
+// deploymentArg picks a retained deployment of the project in prev[0].
+func deploymentArg() argPick {
+	return argPick{
+		Name: "deployment",
+		Hint: "List deployments with: git pages deployment list <project>",
+		Choices: func(cmd *cobra.Command, c *api.Client, prev []string) ([]Choice, error) {
+			ds, err := c.Deployments(cmd.Context(), prev[0], api.ListOptions{})
+			var out []Choice
+			for _, d := range ds.Items {
+				out = append(out, Choice{
+					Value: strconv.FormatInt(d.ID, 10),
+					Label: fmt.Sprintf("%s  %s  %s  %s", d.Environment, d.Status, cmp.Or(format.ShortSHA(d.CommitSHA), "-"), format.Date(d.CreatedAt)),
+				})
+			}
+			return out, err
+		},
+	}
+}
+
+// sessionArg picks one of your sessions.
+func sessionArg() argPick {
+	return argPick{
+		Name: "session",
+		Hint: "List sessions with: git pages session list",
+		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
+			ss, err := c.Sessions(cmd.Context(), api.ListOptions{})
+			var out []Choice
+			for _, s := range ss.Items {
+				label := s.Client + ", last used " + format.Date(s.LastUsedAt)
+				if s.Current {
+					label += " (this session)"
+				}
+				out = append(out, Choice{Value: s.ID, Label: label})
 			}
 			return out, err
 		},
@@ -87,9 +126,9 @@ func tokenArg() argPick {
 		Name: "token",
 		Hint: "List tokens with: git pages token list <project>",
 		Choices: func(cmd *cobra.Command, c *api.Client, prev []string) ([]Choice, error) {
-			ts, err := c.Tokens(cmd.Context(), prev[0])
+			ts, err := c.Tokens(cmd.Context(), prev[0], api.ListOptions{})
 			var out []Choice
-			for _, t := range ts {
+			for _, t := range ts.Items {
 				label := fmt.Sprintf("%s, expires %s, last used %s", format.TokenScopes(t), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt))
 				if t.Description != "" {
 					label = t.Description + "  " + label
@@ -107,9 +146,9 @@ func namespaceArg() argPick {
 		Name: "namespace",
 		Hint: "List namespaces with: git pages namespace list",
 		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
-			ns, err := c.Namespaces(cmd.Context())
+			ns, err := c.Namespaces(cmd.Context(), api.ListOptions{})
 			var out []Choice
-			for _, n := range ns {
+			for _, n := range ns.Items {
 				out = append(out, Choice{Value: n.Namespace, Label: n.Kind + ", " + format.Members(n)})
 			}
 			return out, err
@@ -123,19 +162,14 @@ func memberArg() argPick {
 		Name: "member",
 		Hint: "Pass the member identity as <forge host>/<username>; list members with: git pages namespace list",
 		Choices: func(cmd *cobra.Command, c *api.Client, prev []string) ([]Choice, error) {
-			ns, err := c.Namespaces(cmd.Context())
+			members, err := c.Members(cmd.Context(), strings.Trim(prev[0], "/"), api.ListOptions{})
 			var out []Choice
-			for _, n := range ns {
-				if !strings.EqualFold(n.Namespace, strings.Trim(prev[0], "/")) {
-					continue
+			for _, m := range members.Items {
+				label := m.AccountName
+				if f := format.MemberFlag(m); f != "" {
+					label += "  " + f
 				}
-				for _, m := range n.Members {
-					label := m.AccountName
-					if f := format.MemberFlag(m); f != "" {
-						label += "  " + f
-					}
-					out = append(out, Choice{Value: m.Identity, Label: label})
-				}
+				out = append(out, Choice{Value: m.Identity, Label: label})
 			}
 			return out, err
 		},
@@ -148,9 +182,9 @@ func inviteArg() argPick {
 		Name: "invite",
 		Hint: "List invites with: git pages invite list",
 		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
-			is, err := c.Invites(cmd.Context())
+			is, err := c.Invites(cmd.Context(), api.ListOptions{})
 			var out []Choice
-			for _, i := range is {
+			for _, i := range is.Items {
 				if i.Status == apitypes.InviteOpen {
 					out = append(out, Choice{Value: strconv.FormatInt(i.ID, 10), Label: fmt.Sprintf("%s, expires %s", i.Role, format.Date(i.ExpiresAt))})
 				}
@@ -166,9 +200,9 @@ func userArg(role string) argPick {
 		Name: "account",
 		Hint: "List accounts with: git pages user list",
 		Choices: func(cmd *cobra.Command, c *api.Client, _ []string) ([]Choice, error) {
-			us, err := c.Users(cmd.Context())
+			us, err := c.Users(cmd.Context(), api.ListOptions{})
 			var out []Choice
-			for _, u := range us {
+			for _, u := range us.Items {
 				if role == "" || u.Role == role {
 					out = append(out, Choice{Value: strconv.FormatInt(u.ID, 10), Label: fmt.Sprintf("%s (%s)  %s", u.Name, u.Role, format.Identities(u.Identities))})
 				}
@@ -204,8 +238,8 @@ func intArg(s, what string) (int64, error) {
 
 // accountName looks up an account's name for messages, falling back to "account <id>".
 func accountName(cmd *cobra.Command, c *api.Client, id int64) string {
-	us, _ := c.Users(cmd.Context())
-	for _, u := range us {
+	us, _ := c.Users(cmd.Context(), api.ListOptions{})
+	for _, u := range us.Items {
 		if u.ID == id {
 			return cmp.Or(u.Name, fmt.Sprintf("account %d", id))
 		}

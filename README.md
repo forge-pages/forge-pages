@@ -15,6 +15,10 @@ A self-hosted, forge-agnostic alternative to GitHub Pages, with **preview enviro
 
 > **Status: pre-1.0, implementation in progress.** Expect breaking changes until `1.0.0`. The spec lives in [`docs/spec/`](docs/spec/README.md).
 
+## Management
+
+Open the server URL to sign in with a forge, register a project, inspect deployments and manage access. The first management login claims an empty instance. Claim it before exposing the server publicly. Subsequent accounts need an invite. See the [management guide](docs/guides/management.md) for dashboard, CLI and TUI workflows. CI still builds and uploads sites. The [API migration](docs/spec/13-api-contract.md) requires upgrading the CLI and server together. The repository tracks implementation in `WEB_PLAN.md`.
+
 ## How it works
 
 The diagram shows the [agreed HTTPS design](docs/spec/10-managed-tls.md). The current implementation still uses Caddy in production. See the [operator upgrade procedure](docs/guides/operator.md#first-upgrade-to-managed-tls) for the transition.
@@ -95,6 +99,7 @@ spa: true
 - Guides: [operator](docs/guides/operator.md) · [forge setup](docs/guides/forges.md) · [CI](docs/guides/ci.md) · [custom domains](docs/guides/custom-domains.md) · [troubleshooting](docs/guides/troubleshooting.md)
 - [Self-hosting with docker compose](infrastructure/README.md)
 - [Specification](docs/spec/README.md)
+- [OpenAPI reference](openapi/forge-pages.yaml)
 - [Glossary](GLOSSARY.md)
 - [Architecture decision records](docs/adr/)
 - [Developer guide](.github/DEVELOPER.md) · [Contributing](.github/CONTRIBUTING.md)

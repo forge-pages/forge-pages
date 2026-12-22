@@ -54,7 +54,8 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 					acc = &existing[i]
 				}
 			}
-			if acc == nil {
+			newAccount := acc == nil
+			if newAccount {
 				created, err := q.CreateAccount(ctx, db.CreateAccountParams{Name: a.Name, Role: role, CreatedAt: now})
 				if err != nil {
 					return err
@@ -78,10 +79,19 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 				}
 				identities[strings.ToLower(id.Forge+"/"+id.Username)] = ident.ID
 			}
+			if a.ExpiringSession && newAccount {
+				// Display-only fixture. No usable credential leaves the seeder.
+				if _, err := q.CreateSession(ctx, db.CreateSessionParams{
+					AccountID: acc.ID, TokenHash: secretbox.Hash(secretbox.NewToken(accounts.SessionPrefix)), Client: accounts.ClientCLI, ClientName: "forge-pages CLI v0.5.0",
+					CreatedAt: now, LastUsedAt: now, ExpiresAt: now + 3600,
+				}); err != nil {
+					return err
+				}
+			}
 			for _, tok := range a.Sessions {
 				if _, err := q.GetSessionByHash(ctx, secretbox.Hash(tok)); store.IsNotFound(err) {
 					if _, err := q.CreateSession(ctx, db.CreateSessionParams{
-						TokenHash: secretbox.Hash(tok), AccountID: acc.ID, CreatedAt: now, ExpiresAt: far, LastUsedAt: now,
+						Client: accounts.ClientCLI, TokenHash: secretbox.Hash(tok), AccountID: acc.ID, CreatedAt: now, ExpiresAt: far, LastUsedAt: now,
 					}); err != nil {
 						return err
 					}
@@ -105,6 +115,44 @@ func apply(ctx context.Context, st *store.Store, section *yaml.Node, log *slog.L
 					return fmt.Errorf("devseed: namespace %s/%s: member %q is not a seeded identity", n.Forge, n.Path, member)
 				}
 				if _, err := q.AddNamespaceMember(ctx, db.AddNamespaceMemberParams{NamespaceID: ns.ID, IdentityID: id, JoinedAt: now}); err != nil {
+					return err
+				}
+			}
+		}
+		for _, project := range seed.Projects {
+			_, err := q.GetProjectByRepo(ctx, db.GetProjectByRepoParams{Forge: project.Forge, ForgeRepoID: project.ID})
+			if err == nil {
+				continue
+			}
+			if !store.IsNotFound(err) {
+				return err
+			}
+			row, err := q.CreateProject(ctx, db.CreateProjectParams{
+				Forge: project.Forge, ForgeRepoID: project.ID, RepoPath: project.Namespace + "/" + project.Name,
+				NamespaceID: project.NamespaceID, NamespacePath: project.Namespace, Name: project.Name,
+				ProductionBranch: "main", CreatedAt: now, UpdatedAt: now,
+			})
+			if err != nil {
+				return err
+			}
+			switch project.ProductionAccess {
+			case "", "public":
+			case "private":
+				if _, err := q.UpsertAccessPolicy(ctx, db.UpsertAccessPolicyParams{
+					ProjectID: row.ID, Target: "production", Mode: "private", Revision: secretbox.NewToken(""), CreatedAt: now, UpdatedAt: now,
+				}); err != nil {
+					return err
+				}
+			default:
+				return fmt.Errorf("devseed: project %s: production_access must be public or private, not %q", project.Name, project.ProductionAccess)
+			}
+			if project.PendingPR > 0 {
+				until := now + 86400
+				_, err = q.UpsertAccessPolicy(ctx, db.UpsertAccessPolicyParams{
+					ProjectID: row.ID, Target: "preview", PreviewNumber: project.PendingPR, Mode: "private",
+					Revision: secretbox.NewToken(""), PendingUntil: &until, CreatedAt: now, UpdatedAt: now,
+				})
+				if err != nil {
 					return err
 				}
 			}
