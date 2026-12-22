@@ -1320,13 +1320,28 @@ export interface components {
       repo_id: string;
       namespace: string;
       eligible: boolean;
-      reason?: string;
+      reason?: components['schemas']['RegistrationBlock'];
       can_enable: boolean;
     };
+    /**
+     * @description Why a repository can't be registered.
+     * @enum {string}
+     */
+    RegistrationBlock: 'admin_required' | 'already_registered' | 'namespace_disabled';
+    /**
+     * @description What a removal affects.
+     * @enum {string}
+     */
+    ImpactKind: 'project' | 'token' | 'namespace';
+    /**
+     * @description What a removal does to it.
+     * @enum {string}
+     */
+    ImpactAction: 'disable_deployments_or_delete' | 'revoke' | 'leave' | 'orphan' | 'disable';
     Impact: {
-      kind: string;
+      kind: components['schemas']['ImpactKind'];
       name: string;
-      action: string;
+      action: components['schemas']['ImpactAction'];
     };
     Empty: Record<string, never>;
     Upload: {

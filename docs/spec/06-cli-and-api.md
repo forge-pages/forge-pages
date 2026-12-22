@@ -107,7 +107,7 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
   - Domains show DNS, TLS state and expiry. `c` checks DNS, `enter` opens details and instance admins can retry TLS with `r`.
   - TLS (instance admins only) lists all certificates. `enter` shows details and `r` retries the selected name.
   - Namespaces: `n` enable or join (prefilled with the forge host when there's one; asks which identity joins when you have several on that forge), `x` leave, `d` disable, `D` disable and delete its projects (lists the projects you can see, then asks you to type the namespace). The list shows member counts and `⚠ no members`; `enter` lists the members with `⚠ no longer owner` and `⚠ unverified` flags, where admins remove one with `D`.
-  - Invites: `n` member invite, `A` admin invite, `d` revoke.
+  - Invites: `n` member invite, `A` admin invite, `d` revoke. Both invites ask how long they are valid, starting from 7 days.
   - Users: `p` promote, `m` demote, `e` rename, `x` revoke all sessions, `D` remove (shows the removal impact, then asks you to type the account name). `enter` lists the removal impact. Each account shows its personal namespaces.
   - Sessions: your sessions with client name, current marker and times. `d` revokes the selected one, `D` all others.
   - Account: `n` link an identity (shows the device code or opens the browser, then waits; `esc` cancels), `d` unlink.
