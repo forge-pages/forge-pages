@@ -117,8 +117,13 @@ export function breadcrumbs(path: string) {
   template: `
     <div class="grid gap-5">
       <fp-page-header title="Help"
-        ><p description>Shortcuts, guides and how to reach this server from the terminal.</p></fp-page-header
-      >
+        ><p description>Shortcuts, guides and how to reach this server from the terminal.</p>
+        <p actions class="text-muted-foreground text-xs">
+          @if (s.info.data(); as info) {
+            Version <span class="text-foreground font-mono break-all">{{ info.version }}</span>
+          }
+        </p>
+      </fp-page-header>
       <section hlmCard>
         <div hlmCardHeader><h2 hlmCardTitle>Keyboard</h2></div>
         <dl hlmCardContent class="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-3 text-xs">
@@ -158,7 +163,9 @@ export function breadcrumbs(path: string) {
     </div>
   `,
 })
-export class HelpPage {}
+export class HelpPage {
+  readonly s = inject(State);
+}
 
 @Component({
   imports: [Help, HlmCardImports, PageHeader],

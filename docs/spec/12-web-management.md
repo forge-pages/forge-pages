@@ -4,7 +4,7 @@
 
 ## 12.1 Entry and authentication
 
-Serve management on `public_url`. Reserve health, API, asset, OAuth and viewer routes before matching an explicit management route. Unknown paths return 404. Deep links survive reload and login. The root opens Projects for signed-in accounts and Login otherwise. Login and About both show forge-pages, the version, what the server hosts and a copyable `git pages login --server <public_url>` command.
+Serve management on `public_url`. Reserve health, API, asset, OAuth and viewer routes before matching an explicit management route. Unknown paths return 404. Deep links survive reload and login. The root opens Projects for signed-in accounts and Login otherwise. Login, Help and About show forge-pages, the version, what the server hosts and a copyable `git pages login --server <public_url>` command.
 
 When `web.enabled` is false, serve the plain-text root, disable management assets, routes, browser login and management cookie authentication. Omit browser invite links. Existing invite codes still work through the CLI. Keep viewer protection, CLI OAuth callbacks and bearer access operational. The completed release defaults to enabled. Keep incomplete development builds disabled by default.
 

@@ -533,6 +533,7 @@ test('keyboard-only navigation, dialog focus, breadcrumbs, titles, reduced motio
   await expect(toggle).toBeFocused();
   await page.goto(server.url + '/help');
   await expect(page.getByRole('heading', { name: 'Keyboard' })).toBeVisible();
+  await expect(page.getByText('Version dev', { exact: true })).toBeVisible();
   await expectAccessible(page);
 });
 
