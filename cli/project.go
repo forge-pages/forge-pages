@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -83,14 +82,22 @@ func projectCmd(g *Globals) *cobra.Command {
 	return cmd
 }
 
+// withURL adds the page a value leads to, if it has one.
+func withURL(value, url string) string {
+	if url == "" {
+		return value
+	}
+	return value + "  " + url
+}
+
 func printProject(w io.Writer, p apitypes.Project) {
 	fmt.Fprintf(w, "Name:               %s\n", p.Name)
-	fmt.Fprintf(w, "Repository:         %s\n", p.RepoRef())
+	fmt.Fprintf(w, "Repository:         %s\n", withURL(p.RepoRef(), p.Links.Repository))
 	if p.Namespace != "" {
-		fmt.Fprintf(w, "Namespace:          %s\n", format.NamespaceState(p))
+		fmt.Fprintf(w, "Namespace:          %s\n", withURL(format.NamespaceState(p), p.Links.Namespace))
 	}
 	fmt.Fprintf(w, "URL:                %s\n", p.URL)
-	fmt.Fprintf(w, "Production branch:  %s\n", p.ProductionBranch)
+	fmt.Fprintf(w, "Production branch:  %s\n", withURL(p.ProductionBranch, p.Links.ProductionBranch))
 	fmt.Fprintf(w, "Active deployment:  %s\n", format.ActiveDeployment(p))
 	fmt.Fprintf(w, "Previews:           %d\n", p.Previews)
 	if len(p.Domains) > 0 {
@@ -150,13 +157,9 @@ func deploymentCmd(g *Globals) *cobra.Command {
 				return err
 			}
 			g.emit(d, func(w io.Writer) {
-				fmt.Fprintf(w, "Deployment:   %d\n", d.ID)
-				fmt.Fprintf(w, "Environment:  %s\n", d.Environment)
-				fmt.Fprintf(w, "Status:       %s\n", d.Status)
-				fmt.Fprintf(w, "Commit:       %s\n", cmp.Or(d.CommitSHA, "-"))
-				fmt.Fprintf(w, "Ref:          %s\n", cmp.Or(d.Ref, "-"))
-				fmt.Fprintf(w, "Files:        %d (%s)\n", d.Files, format.Bytes(d.Bytes))
-				fmt.Fprintf(w, "Created:      %s by %s\n", format.Date(d.CreatedAt), cmp.Or(d.CreatedBy, "-"))
+				for _, f := range format.DeploymentFields(d) {
+					fmt.Fprintf(w, "%-14s%s\n", f.Name+":", withURL(f.Value, f.URL))
+				}
 			})
 			return nil
 		},

@@ -61,3 +61,42 @@ func TestNamespaceMessages(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRef(t *testing.T) {
+	for in, want := range map[string]string{
+		"refs/heads/main": "main", "refs/heads/feature/login": "feature/login", "refs/tags/v1.2": "v1.2",
+		"refs/pull/42/merge": "PR 42", "refs/merge-requests/7/head": "PR 7", "refs/pull/x/merge": "refs/pull/x/merge",
+		"refs/heads/": "refs/heads/", "refs/notes/x": "refs/notes/x", "main": "main", "": "",
+	} {
+		if got := Ref(in); got != want {
+			t.Errorf("Ref(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDeploymentFields(t *testing.T) {
+	if Run(nil) != "" || Run(&apitypes.DeploymentCI{}) != "" || Run(&apitypes.DeploymentCI{RunID: "555"}) != "#555" ||
+		Run(&apitypes.DeploymentCI{RunID: "555", RunNumber: "12"}) != "#12" {
+		t.Fatal("Run")
+	}
+	for _, tc := range []struct {
+		d       apitypes.Deployment
+		by, sub string
+	}{
+		{apitypes.Deployment{CreatedBy: "oidc:repo:a", CI: &apitypes.DeploymentCI{Actor: "alice", Subject: "repo:a"}}, "alice", "repo:a"},
+		{apitypes.Deployment{CreatedBy: "oidc:repo:a"}, "", "repo:a"},
+		{apitypes.Deployment{CreatedBy: "token:5"}, "project token 5", ""},
+		{apitypes.Deployment{}, "", ""},
+	} {
+		values := map[string]string{}
+		for _, f := range DeploymentFields(tc.d) {
+			if f.Value == "" {
+				t.Errorf("%+v: %s has no value", tc.d, f.Name)
+			}
+			values[f.Name] = f.Value
+		}
+		if values["Triggered by"] != tc.by || values["CI subject"] != tc.sub {
+			t.Errorf("%+v: %v", tc.d, values)
+		}
+	}
+}

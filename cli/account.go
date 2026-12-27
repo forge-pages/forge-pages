@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -105,7 +108,7 @@ func runLogin(ctx context.Context, g *Globals, o loginOpts) error {
 		fmt.Fprintf(g.Stderr, "Opening your browser to log in. If it doesn't open, visit:\n\n    %s\n\n", s.Start.BrowserURL)
 	}
 	if !o.noBrowser {
-		openBrowser(ctx, s.URL())
+		_ = openBrowser(ctx, s.URL()) // the URL is printed above
 	}
 	fmt.Fprintln(g.Stderr, "Waiting for the login to complete…")
 	res, err := s.Wait(ctx, func(context.Context) (string, error) {
@@ -153,13 +156,14 @@ func pickForge(ctx context.Context, g *Globals, c *api.Client) (string, error) {
 }
 
 // openBrowser opens u with the platform's URL handler. u comes from the server, as a single
-// argument (no shell).
+// argument (no shell). The browser outlives ctx.
 //
 //nolint:gosec // G204: fixed programs, URL passed as one argument
-func openBrowser(ctx context.Context, u string) {
-	if u == "" {
-		return
+func openBrowser(ctx context.Context, u string) error {
+	if err := checkWebURL(u); err != nil {
+		return err
 	}
+	ctx = context.WithoutCancel(ctx)
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
@@ -169,7 +173,41 @@ func openBrowser(ctx context.Context, u string) {
 	default:
 		cmd = exec.CommandContext(ctx, "xdg-open", u)
 	}
-	_ = cmd.Start()
+	return startBrowser(cmd, browserGrace)
+}
+
+// checkWebURL refuses what a URL handler would open as a file or with another program.
+func checkWebURL(u string) error {
+	p, err := url.Parse(u)
+	if err != nil {
+		return fmt.Errorf("not a web address: %w", err)
+	}
+	if p.Scheme != "http" && p.Scheme != "https" || p.Hostname() == "" {
+		return fmt.Errorf("not a web address: %q", u)
+	}
+	return nil
+}
+
+// browserGrace is how long a URL handler may take to fail. xdg-open exits with an error when it finds no
+// browser, but some handlers run until the browser is closed.
+const browserGrace = 2 * time.Second
+
+// startBrowser runs a URL handler and reports a failure within grace. One that still runs then counts as
+// opened, and is reaped when it exits.
+func startBrowser(cmd *exec.Cmd, grace time.Duration) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	select {
+	case err := <-exited:
+		if err != nil {
+			return fmt.Errorf("%s failed: %w", filepath.Base(cmd.Path), err)
+		}
+	case <-time.After(grace):
+	}
+	return nil
 }
 
 func logoutCmd(g *Globals) *cobra.Command {

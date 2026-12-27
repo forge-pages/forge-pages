@@ -2034,6 +2034,8 @@ export interface components {
       can_enable: boolean;
       /** @description The repository on the forge. */
       forge_url?: string;
+      /** @description The organization, group or user that owns the repository, on the forge. */
+      namespace_url?: string;
     };
     /**
      * @description Why a repository can't be registered.

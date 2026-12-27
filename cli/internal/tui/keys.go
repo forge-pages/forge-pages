@@ -14,10 +14,10 @@ import (
 type keyMap struct {
 	table table.KeyMap
 
-	enter, browse, refresh, filter key.Binding
-	nextTab, prevTab, tabN, back   key.Binding
-	prevPage, nextPage             key.Binding
-	help, quit, forceQuit          key.Binding
+	enter, browse, links, refresh, filter key.Binding
+	nextTab, prevTab, tabN, back          key.Binding
+	prevPage, nextPage                    key.Binding
+	help, quit, forceQuit                 key.Binding
 }
 
 var keys = keyMap{
@@ -32,7 +32,8 @@ var keys = keyMap{
 		GotoBottom:   key.NewBinding(key.WithKeys("end"), key.WithHelp("end", "last row")),
 	},
 	enter:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
-	browse:    key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open in browser")),
+	browse:    key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open link")),
+	links:     key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "links")),
 	refresh:   key.NewBinding(key.WithKeys("r", "ctrl+r"), key.WithHelp("r", "refresh")),
 	filter:    key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
 	nextTab:   key.NewBinding(key.WithKeys("tab", "right", "l"), key.WithHelp("tab →/l", "next tab")),
@@ -51,7 +52,7 @@ func (k keyMap) global() []key.Binding {
 	return []key.Binding{
 		k.table.LineUp, k.table.LineDown, k.table.PageUp, k.table.PageDown,
 		k.nextTab, k.prevTab, k.tabN, k.enter,
-		k.back, k.filter, k.browse, k.refresh,
+		k.back, k.filter, k.browse, k.links, k.refresh,
 		k.prevPage, k.nextPage, k.quit, k.forceQuit,
 	}
 }

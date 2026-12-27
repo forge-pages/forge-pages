@@ -4050,6 +4050,10 @@ components:
           type: string
           description: The repository on the forge.
           x-go-type-skip-optional-pointer: true
+        namespace_url:
+          type: string
+          description: The organization, group or user that owns the repository, on the forge.
+          x-go-type-skip-optional-pointer: true
       required:
         - forge
         - repo

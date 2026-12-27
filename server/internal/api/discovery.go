@@ -204,7 +204,11 @@ func (a *API) listRepositories(r *request) (any, error) {
 	onlyEligible := q.Get("eligible") == "true"
 	out := []wire.Repository{}
 	for k, repo := range repos {
-		v := wire.Repository{Forge: k.host, Repo: k.host + "/" + repo.Path, RepoID: k.id, Namespace: k.host + "/" + repo.NamespacePath, ForgeURL: a.Forges.Links(k.host).Repo(repo.Path)}
+		links := a.Forges.Links(k.host)
+		v := wire.Repository{
+			Forge: k.host, Repo: k.host + "/" + repo.Path, RepoID: k.id, Namespace: k.host + "/" + repo.NamespacePath,
+			ForgeURL: links.Repo(repo.Path), NamespaceURL: links.Owner(repo.NamespacePath),
+		}
 		if ns := q.Get("namespace"); !inNamespace(ns, v.Namespace) && !inNamespace(ns, repo.NamespacePath) {
 			continue
 		}

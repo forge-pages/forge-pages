@@ -78,8 +78,8 @@ func TestForgeLinks(t *testing.T) {
 	e.must(e.call(http.MethodGet, "/api/v1/memberships?namespace=fakeforge%2Facme", alice, nil, &members))
 	var repos wire.RepositoryPage
 	e.must(e.call(http.MethodGet, "/api/v1/repositories?q=acme/docs", alice, nil, &repos))
-	if me.Identities[0].ForgeURL != web+"/alice" || ns.Items[0].ForgeURL != web+"/acme" || members.Items[0].ForgeURL != web+"/alice" || repos.Items[0].ForgeURL != repo {
-		t.Errorf("identity %q, namespace %q, member %q, repository %q", me.Identities[0].ForgeURL, ns.Items[0].ForgeURL, members.Items[0].ForgeURL, repos.Items[0].ForgeURL)
+	if me.Identities[0].ForgeURL != web+"/alice" || ns.Items[0].ForgeURL != web+"/acme" || members.Items[0].ForgeURL != web+"/alice" || repos.Items[0].ForgeURL != repo || repos.Items[0].NamespaceURL != web+"/acme" {
+		t.Errorf("identity %q, namespace %q, member %q, repository %+v", me.Identities[0].ForgeURL, ns.Items[0].ForgeURL, members.Items[0].ForgeURL, repos.Items[0])
 	}
 
 	// Project tokens carry no claims, and what the caller says about the commit may be anything.

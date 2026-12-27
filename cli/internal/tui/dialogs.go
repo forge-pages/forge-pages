@@ -21,7 +21,9 @@ type dialog interface {
 type frame struct {
 	body string // scrolls when it doesn't fit
 	foot string // always in sight: the input and the keys
-	line int    // the body line to keep in sight; -1: the arrow keys scroll
+	line int    // the first body line to keep in sight; -1: the arrow keys scroll
+	last int    // the last one with it
+	fit  int    // how wide the longest URL is; see urlWidth
 }
 
 // confirmDialog asks y/N before an action runs.
@@ -93,6 +95,7 @@ type choices struct {
 	prompt  string
 	options []option
 	many    bool
+	urls    bool // the hints are URLs: below their option, to be read and copied in full
 	initial []string
 }
 
@@ -100,6 +103,7 @@ type choices struct {
 type choiceDialog struct {
 	choices
 	p      *pending
+	then   func(option) tea.Cmd // what choosing does instead of continuing p
 	cursor int
 	picked []string
 }
@@ -128,6 +132,9 @@ func (d *choiceDialog) update(m *model, k tea.KeyMsg) tea.Cmd {
 			return nil // at least one: the dialog says how to choose it
 		}
 		m.dialog = nil
+		if d.then != nil {
+			return d.then(d.options[d.cursor])
+		}
 		d.p.input = strings.Join(d.picked, ",")
 		return m.proceed(d.p)
 	case "esc", "q":
@@ -149,16 +156,21 @@ func (d *choiceDialog) toggle(value string) {
 }
 
 func (d *choiceDialog) view(m *model) frame {
-	width := 0
+	const indent = "  "
+	width, fit := 0, 0
 	for _, o := range d.options {
 		width = max(width, len(o.value))
+		if d.urls {
+			fit = max(fit, lipgloss.Width(indent+o.hint))
+		}
 	}
+	textWidth, open := m.urlWidth(fit)
 	lines := []string{d.prompt, ""}
-	line := 0
+	line, last := 0, 0
 	for i, o := range d.options {
-		cursor, value := "  ", o.value
+		cursor, value := indent, o.value
 		if i == d.cursor {
-			line = len(wrapLines(strings.Join(lines, "\n"), m.dialogWidth()))
+			line = len(wrapLines(strings.Join(lines, "\n"), textWidth))
 			cursor, value = sKey.Render("› "), sKey.Render(o.value)
 		}
 		if d.many {
@@ -168,17 +180,26 @@ func (d *choiceDialog) view(m *model) frame {
 			}
 			cursor += mark
 		}
-		line := cursor + value
-		if o.hint != "" {
-			line += strings.Repeat(" ", width-len(o.value)+2) + sDim.Render(o.hint)
+		text := cursor + value
+		switch {
+		case o.hint == "":
+		case !d.urls:
+			text += strings.Repeat(" ", width-len(o.value)+2) + sDim.Render(o.hint)
+		case open:
+			text += "\n" + urlLines(o.hint, textWidth)
+		default:
+			text += "\n" + indent + o.hint
 		}
-		lines = append(lines, line)
+		lines = append(lines, text)
+		if i == d.cursor {
+			last = len(wrapLines(strings.Join(lines, "\n"), textWidth)) - 1
+		}
 	}
 	help := "↑/↓ to choose, enter to continue, esc to cancel"
 	if d.many {
 		help = "↑/↓ to move, space to select, enter to continue, esc to cancel"
 	}
-	return frame{body: strings.Join(lines, "\n"), foot: sDim.Render(help), line: line}
+	return frame{body: strings.Join(lines, "\n"), foot: sDim.Render(help), line: line, last: last, fit: fit}
 }
 
 // revealDialog shows a secret once (a new token, an invite command), or a guide. It opens by itself when
@@ -210,6 +231,24 @@ func (d *revealDialog) view(*model) frame {
 		foot = sWarn.Render("Saved it? It can't be shown again.") + "  " + sKey.Render("y") + " yes, close"
 	}
 	return frame{body: sTitle.Render(d.title) + "\n\n" + d.body, foot: foot, line: -1}
+}
+
+// urlDialog shows a URL that couldn't be opened.
+type urlDialog struct {
+	url string
+	err error
+}
+
+func (d *urlDialog) update(m *model, k tea.KeyMsg) tea.Cmd {
+	closeOnDismiss(m, k)
+	return nil
+}
+
+func (d *urlDialog) view(m *model) frame {
+	fit := lipgloss.Width(d.url)
+	width, _ := m.urlWidth(fit)
+	body := sTitle.Render("No browser opened. Open this page yourself:") + "\n\n" + urlLines(d.url, width) + "\n\n" + sDim.Render(d.err.Error())
+	return frame{body: body, foot: sDim.Render("enter to close"), line: -1, fit: fit}
 }
 
 // helpDialog lists the keys.

@@ -784,6 +784,9 @@ type Repository struct {
 	ForgeURL  string `json:"forge_url,omitempty"`
 	Namespace string `json:"namespace"`
 
+	// NamespaceURL The organization, group or user that owns the repository, on the forge.
+	NamespaceURL string `json:"namespace_url,omitempty"`
+
 	// Reason Why a repository can't be registered.
 	Reason *RegistrationBlock `json:"reason,omitempty"`
 	Repo   string             `json:"repo"`

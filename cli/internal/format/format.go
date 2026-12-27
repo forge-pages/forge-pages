@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -322,6 +323,92 @@ func DomainStatus(d apitypes.Domain) string {
 		s = "primary, " + s
 	}
 	return s
+}
+
+// ---- deployments ----
+
+// Ref shows a full Git ref by its short name: "main", "v1.2" or "PR 42". Any other stays as it is.
+func Ref(ref string) string {
+	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {
+		if name, ok := strings.CutPrefix(ref, prefix); ok && name != "" {
+			return name
+		}
+	}
+	for _, prefix := range []string{"refs/pull/", "refs/merge-requests/"} {
+		if name, ok := strings.CutPrefix(ref, prefix); ok {
+			number, _, _ := strings.Cut(name, "/")
+			if n, err := strconv.ParseUint(number, 10, 64); err == nil {
+				return PullRequest(n)
+			}
+		}
+	}
+	return ref
+}
+
+// PullRequest is how a pull/merge request is shown: "PR 42". Its preview is PreviewName.
+func PullRequest[N int | uint64](n N) string { return fmt.Sprintf("PR %d", n) }
+
+// Run labels a CI run by its number, or by its ID on forges without one (GitLab); "" without either.
+func Run(ci *apitypes.DeploymentCI) string {
+	if ci == nil {
+		return ""
+	}
+	if n := cmp.Or(ci.RunNumber, ci.RunID); n != "" {
+		return "#" + n
+	}
+	return ""
+}
+
+// TriggeredBy is who or what started a deployment: the actor of its CI run or a project token. "" when
+// only a CI identity is known.
+func TriggeredBy(d apitypes.Deployment) string {
+	if d.CI != nil && d.CI.Actor != "" {
+		return d.CI.Actor
+	}
+	if id, ok := strings.CutPrefix(d.CreatedBy, "token:"); ok {
+		return "project token " + id
+	}
+	if strings.HasPrefix(d.CreatedBy, oidcCreator) {
+		return ""
+	}
+	return d.CreatedBy
+}
+
+// oidcCreator starts a deployment's creator when CI deployed with an identity token; its subject follows.
+const oidcCreator = "oidc:"
+
+// Field is a line of a detail view. URL is the page its value leads to; "" for plain text.
+type Field struct{ Name, Value, URL string }
+
+// DeploymentFields are a deployment's details, without those that have no value.
+func DeploymentFields(d apitypes.Deployment) []Field {
+	ci := apitypes.DeploymentCI{}
+	if d.CI != nil {
+		ci = *d.CI
+	}
+	if subject, ok := strings.CutPrefix(d.CreatedBy, oidcCreator); ok && ci.Subject == "" {
+		ci.Subject = subject // all that is known of a deployment from before the server recorded the run
+	}
+	pr := ""
+	if n, ok := apitypes.ParsePreviewEnvironment(d.Environment); ok {
+		pr = PullRequest(n)
+	}
+	return slices.DeleteFunc([]Field{
+		{Name: "Deployment", Value: strconv.FormatInt(d.ID, 10)},
+		{Name: "Environment", Value: d.Environment},
+		{Name: "Status", Value: d.Status},
+		{Name: "Pull request", Value: pr, URL: d.Links.PullRequest},
+		{Name: "Commit", Value: d.CommitSHA, URL: d.Links.Commit},
+		{Name: "Ref", Value: Ref(d.Ref), URL: d.Links.Ref},
+		{Name: "CI run", Value: Run(d.CI), URL: d.Links.Run},
+		{Name: "Workflow", Value: ci.Workflow, URL: d.Links.Workflow},
+		{Name: "Triggered by", Value: TriggeredBy(d), URL: d.Links.Actor},
+		{Name: "CI issuer", Value: ci.Issuer},
+		{Name: "CI subject", Value: ci.Subject},
+		{Name: "CI event", Value: ci.Event},
+		{Name: "Files", Value: fmt.Sprintf("%d (%s)", d.Files, Bytes(d.Bytes))},
+		{Name: "Created", Value: Date(d.CreatedAt)},
+	}, func(f Field) bool { return f.Value == "" })
 }
 
 // ---- text ----
