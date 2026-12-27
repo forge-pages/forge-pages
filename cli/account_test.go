@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,9 @@ func TestCheckWebURL(t *testing.T) {
 
 // openBrowser runs the platform's URL handler, reports that it failed, and never runs it for other URLs.
 func TestOpenBrowser(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses Unix shell tools")
+	}
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	handler := func(exit string) {
@@ -59,6 +63,9 @@ func TestOpenBrowser(t *testing.T) {
 
 // A handler that runs until the browser is closed counts as opened, and leaves no zombie.
 func TestStartBrowserInForeground(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses Unix shell tools")
+	}
 	cmd := exec.CommandContext(context.Background(), "sleep", "1")
 	start := time.Now()
 	if err := startBrowser(cmd, 10*time.Millisecond); err != nil || time.Since(start) > 900*time.Millisecond {

@@ -19,13 +19,19 @@ func TestLinks(t *testing.T) {
 		want [7]string
 	}{
 		{"github", config.Forge{Host: "github.com", Type: config.ForgeGitHub, URL: "https://github.com"}, "acme/docs", [7]string{
-			"https://github.com/acme/docs/commit/" + linkSHA, "https://github.com/acme/docs/tree/feature/log%20in%23", "https://github.com/acme/docs/tree/v1.2",
+			"https://github.com/acme/docs/commit/" + linkSHA, "https://github.com/acme/docs/tree/refs/heads/feature/log%20in%23", "https://github.com/acme/docs/tree/refs/tags/v1.2",
 			"https://github.com/acme/docs/pull/42", "https://github.com/acme/docs/actions/runs/9001/attempts/2",
 			"https://github.com/acme/docs/actions/workflows/pages%20site.yml", "https://github.com/alice",
 		}},
+		{"github.com behind a proxy", config.Forge{Host: "github.com", Type: config.ForgeGitHub, URL: "https://proxy.example/git"}, "acme/docs", [7]string{
+			"https://proxy.example/git/acme/docs/commit/" + linkSHA, "https://proxy.example/git/acme/docs/tree/refs/heads/feature/log%20in%23",
+			"https://proxy.example/git/acme/docs/tree/refs/tags/v1.2", "https://proxy.example/git/acme/docs/pull/42",
+			"https://proxy.example/git/acme/docs/actions/runs/9001/attempts/2", "https://proxy.example/git/acme/docs/actions/workflows/pages%20site.yml",
+			"https://proxy.example/git/alice",
+		}},
 		{"gitlab in nested groups below a path", config.Forge{Host: "code.example", Type: config.ForgeGitLab, URL: "https://code.example/gitlab"}, "acme/web/docs", [7]string{
-			"https://code.example/gitlab/acme/web/docs/-/commit/" + linkSHA, "https://code.example/gitlab/acme/web/docs/-/tree/feature/log%20in%23",
-			"https://code.example/gitlab/acme/web/docs/-/tree/v1.2", "https://code.example/gitlab/acme/web/docs/-/merge_requests/42",
+			"https://code.example/gitlab/acme/web/docs/-/commit/" + linkSHA, "https://code.example/gitlab/acme/web/docs/-/tree/feature/log%20in%23?ref_type=heads",
+			"https://code.example/gitlab/acme/web/docs/-/tree/v1.2?ref_type=tags", "https://code.example/gitlab/acme/web/docs/-/merge_requests/42",
 			"https://code.example/gitlab/acme/web/docs/-/pipelines/9001", "https://code.example/gitlab/acme/web/docs/-/blob/" + linkSHA + "/.x/workflows/pages%20site.yml",
 			"https://code.example/gitlab/alice",
 		}},

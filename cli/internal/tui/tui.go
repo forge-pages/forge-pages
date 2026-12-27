@@ -150,6 +150,7 @@ type screen struct {
 	title   string
 	columns []col
 	load    func(ctx context.Context, opts api.ListOptions) (rowPage, error)
+	details bool // its rows are fields whose long values wrap: see wrapDetails
 	forges  bool // its dialogs use the login forges: load them along with the rows
 	actions []action
 	enter   func(r row) *group // drill down
@@ -176,6 +177,7 @@ type screenState struct {
 	failures                []string
 	def                     *screen
 	table                   table.Model
+	fields                  []row // of a details screen: the rows before they were wrapped
 	rows                    []row
 	shown                   []row
 	page, total, generation int
@@ -225,6 +227,21 @@ func (s *screenState) reselect(key string) {
 	}
 }
 
+// setRows shows newly loaded rows.
+func (s *screenState) setRows(rows []row) {
+	if s.def.details {
+		s.fields, s.rows = rows, wrapDetails(rows, s.width)
+	} else {
+		for _, r := range rows {
+			for i, c := range r.cells {
+				r.cells[i] = format.Printable(c)
+			}
+		}
+		s.rows = rows
+	}
+	s.applyFilter()
+}
+
 func (s *screenState) applyFilter() {
 	s.shown = s.shown[:0]
 	for _, r := range s.rows {
@@ -247,7 +264,13 @@ func (s *screenState) applyFilter() {
 // their content, if narrower), grow towards their widest cell in turn, and whatever is left goes to
 // the last flex column.
 func (s *screenState) layout(width, height int) {
+	resized := width != s.width
 	s.width, s.height = width, height
+	if resized && s.def.details {
+		sel, _ := s.selected()
+		s.setRows(s.fields)
+		s.reselect(sel.key)
+	}
 	cols := s.def.columns
 	widths := make([]int, len(cols))
 	want := make([]int, len(cols))
@@ -481,13 +504,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		st.loading, st.loaded, st.err = false, true, msg.err
 		if msg.err == nil {
 			sel, _ := st.selected()
-			st.rows = msg.loaded.rows
-			for _, r := range st.rows {
-				for i, c := range r.cells {
-					r.cells[i] = format.Printable(c)
-				}
-			}
-			st.applyFilter()
+			st.setRows(msg.loaded.rows)
 			st.reselect(sel.key)
 			if turned {
 				st.table.GotoTop()

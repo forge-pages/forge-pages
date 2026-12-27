@@ -29,14 +29,19 @@ type Links struct {
 
 // routes is what differs between forge types, below a repository's page.
 type routes struct {
-	commit, branch, tag, pull string
-	run                       func(Run) string
-	workflow                  func(Run) string
+	commit, pull string
+	branch, tag  refRoute // a branch and a tag may have the same name
+	run          func(Run) string
+	workflow     func(Run) string
 }
+
+// refRoute is what comes before and after the name of a branch or tag.
+type refRoute struct{ before, after string }
 
 var (
 	gitHubRoutes = &routes{
-		commit: "/commit/", branch: "/tree/", tag: "/tree/", pull: "/pull/",
+		commit: "/commit/", pull: "/pull/",
+		branch: refRoute{before: "/tree/refs/heads/"}, tag: refRoute{before: "/tree/refs/tags/"},
 		run: func(r Run) string {
 			if !isNumber(r.ID) {
 				return ""
@@ -49,7 +54,8 @@ var (
 		workflow: func(r Run) string { return "/actions/workflows/" + url.PathEscape(path.Base(r.File)) },
 	}
 	gitLabRoutes = &routes{
-		commit: "/-/commit/", branch: "/-/tree/", tag: "/-/tree/", pull: "/-/merge_requests/",
+		commit: "/-/commit/", pull: "/-/merge_requests/",
+		branch: refRoute{"/-/tree/", "?ref_type=heads"}, tag: refRoute{"/-/tree/", "?ref_type=tags"},
 		run: func(r Run) string { return numbered("/-/pipelines/", r.ID) },
 		workflow: func(r Run) string {
 			file := escapePath(r.File)
@@ -66,7 +72,8 @@ var (
 
 func giteaLike(run func(Run) string) *routes {
 	return &routes{
-		commit: "/commit/", branch: "/src/branch/", tag: "/src/tag/", pull: "/pulls/",
+		commit: "/commit/", pull: "/pulls/",
+		branch: refRoute{before: "/src/branch/"}, tag: refRoute{before: "/src/tag/"},
 		run:      run,
 		workflow: func(r Run) string { return "/actions?workflow=" + url.QueryEscape(path.Base(r.File)) },
 	}
@@ -148,7 +155,7 @@ func (l Links) Branch(repo, name string) string {
 	if l.routes == nil || name == "" {
 		return ""
 	}
-	return l.below(repo, l.routes.branch+name)
+	return l.below(repo, l.routes.branch.before+name+l.routes.branch.after)
 }
 
 // Ref is the page of a full ref: a branch, a tag or the pull request it belongs to. A short name
@@ -165,7 +172,7 @@ func (l Links) Ref(repo, ref string) string {
 		if l.routes == nil || name == "" {
 			return ""
 		}
-		return l.below(repo, l.routes.tag+name)
+		return l.below(repo, l.routes.tag.before+name+l.routes.tag.after)
 	}
 	if m := pullRefRe.FindStringSubmatch(ref); m != nil {
 		return l.Pull(repo, m[1]+m[2])
@@ -197,7 +204,7 @@ func (l Links) Workflow(repo string, r Run) string {
 	return l.below(repo, l.routes.workflow(r))
 }
 
-func (g *github) Links() Links { return Links{g.web(), gitHubRoutes} }
+func (g *github) Links() Links { return Links{g.cfg.URL, gitHubRoutes} }
 func (g *gitlab) Links() Links { return Links{g.cfg.URL, gitLabRoutes} }
 
 func (f *forgejo) Links() Links {

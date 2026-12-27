@@ -28,7 +28,7 @@ func TestForgeLinks(t *testing.T) {
 
 	var p apitypes.Project
 	e.must(e.call(http.MethodGet, "/api/v1/projects/docs", alice, nil, &p))
-	if want := (apitypes.ProjectLinks{Repository: repo, Namespace: web + "/acme", ProductionBranch: repo + "/tree/main"}); p.Links != want {
+	if want := (apitypes.ProjectLinks{Repository: repo, Namespace: web + "/acme", ProductionBranch: repo + "/tree/refs/heads/main"}); p.Links != want {
 		t.Errorf("project links %+v, want %+v", p.Links, want)
 	}
 
@@ -43,7 +43,7 @@ func TestForgeLinks(t *testing.T) {
 		t.Fatalf("CI run %+v", d.CI)
 	}
 	if want := (apitypes.DeploymentLinks{
-		Commit: repo + "/commit/" + sha, Ref: repo + "/tree/main", Run: repo + "/actions/runs/" + d.CI.RunID + "/attempts/1",
+		Commit: repo + "/commit/" + sha, Ref: repo + "/tree/refs/heads/main", Run: repo + "/actions/runs/" + d.CI.RunID + "/attempts/1",
 		Workflow: repo + "/actions/workflows/pages.yml", Actor: web + "/alice",
 	}); d.Links != want {
 		t.Errorf("deployment links %+v, want %+v", d.Links, want)

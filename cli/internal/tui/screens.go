@@ -245,10 +245,10 @@ func (m *model) deploymentsScreen(name string) *screen {
 
 // deploymentScreen shows everything about one deployment. Each row leads to its own page only.
 func (m *model) deploymentScreen(name string, deployment int64) *screen {
-	width := m.detailWidth()
 	return &screen{
 		title:   "Deployment",
 		columns: detailColumns(),
+		details: true,
 		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			d, err := m.api().Deployment(ctx, name, deployment)
 			if err != nil {
@@ -256,7 +256,7 @@ func (m *model) deploymentScreen(name string, deployment int64) *screen {
 			}
 			var rows []row
 			for _, f := range format.DeploymentFields(d) {
-				rows = append(rows, fieldRows(wrapFields([][2]string{{f.Name, f.Value}}, width), newLinks(link{f.Name, f.URL}), d)...)
+				rows = append(rows, fieldRows([][2]string{{f.Name, f.Value}}, newLinks(link{f.Name, f.URL}), d)...)
 			}
 			return rowPage{rows: rows}, nil
 		},
@@ -525,10 +525,10 @@ func (m *model) domainActions(name string) []action {
 
 // domainDetailsScreen shows everything about one custom domain, with long texts in full.
 func (m *model) domainDetailsScreen(name, domain string) *screen {
-	width := m.detailWidth()
 	return &screen{
 		title:   "Domain",
 		columns: detailColumns(),
+		details: true,
 		empty:   domain + " is no longer a custom domain of " + name + ".",
 		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			st, err := m.api().Domain(ctx, name)
@@ -556,7 +556,7 @@ func (m *model) domainDetailsScreen(name, domain string) *screen {
 				default:
 					kv = append(kv, tlsFields(*d.TLS)...)
 				}
-				return rowPage{rows: fieldRows(wrapFields(kv, width), siteLink(d.Domain), d)}, nil
+				return rowPage{rows: fieldRows(kv, siteLink(d.Domain), d)}, nil
 			}
 			return rowPage{}, nil
 		},
@@ -570,20 +570,22 @@ func detailColumns() []col {
 	return []col{{title: "FIELD", width: 18}, {title: "VALUE", width: 30, flex: true}}
 }
 
-// detailWidth is where details wrap long values: as wide as their column, up to 56 cells.
-func (m *model) detailWidth() int {
+// wrapDetails continues long values on rows of their own, which belong to the same field. They are as
+// wide as their column on a terminal of this width, up to 56 cells.
+func wrapDetails(rows []row, width int) []row {
 	const padding = 2
-	return min(max(m.width-detailColumns()[0].width-2*padding, 10), 56)
-}
-
-// wrapFields continues long values on rows of their own.
-func wrapFields(kv [][2]string, width int) [][2]string {
-	var out [][2]string
-	for _, f := range kv {
-		field := f[0]
-		for _, l := range strings.Split(lipgloss.NewStyle().Width(width).Render(f[1]), "\n") {
-			out = append(out, [2]string{field, strings.TrimRight(l, " ")})
-			field = ""
+	width = min(max(width-detailColumns()[0].width-2*padding, 10), 56)
+	style := lipgloss.NewStyle().Width(width)
+	var out []row
+	for _, r := range rows {
+		field := r.cells[0]
+		for _, text := range strings.Split(r.cells[1], "\n") {
+			for _, l := range strings.Split(style.Render(format.Printable(text)), "\n") {
+				part := r
+				part.cells = []string{field, strings.TrimRight(l, " ")}
+				out = append(out, part)
+				field = ""
+			}
 		}
 	}
 	return out
@@ -669,10 +671,10 @@ func certificateLink(s apitypes.TLSStatus) []link {
 }
 
 func (m *model) certificateScreen(hostname string) *screen {
-	width := m.detailWidth()
 	return &screen{
 		title:   "Certificate",
 		columns: detailColumns(),
+		details: true,
 		empty:   "The server no longer needs a certificate for " + hostname + ".",
 		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			certs, err := m.api().TLS(ctx, api.ListOptions{Hostname: hostname})
@@ -684,7 +686,7 @@ func (m *model) certificateScreen(hostname string) *screen {
 			if s.Project != "" {
 				kv = append(kv, [2]string{"Project", s.Project})
 			}
-			return rowPage{rows: fieldRows(wrapFields(append(kv, tlsFields(s)...), width), certificateLink(s), s)}, nil
+			return rowPage{rows: fieldRows(append(kv, tlsFields(s)...), certificateLink(s), s)}, nil
 		},
 		actions: []action{m.retryCertificate()},
 	}

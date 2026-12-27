@@ -104,7 +104,7 @@ export function creator(by: string) {
   return kind === 'token' ? { token: value } : { subject: value, other: kind ? undefined : by };
 }
 
-// Who made a deployment without a recorded CI run.
+// Who made a deployment whose CI run doesn't name a person.
 @Component({
   selector: 'fp-creator',
   imports: [RouterLink],
@@ -129,22 +129,20 @@ export class Creator {
   readonly url = computed(() => projectUrl(this.project().name, 'tokens'));
 }
 
-// Who made a deployment, in one line: "by alice in Pages #128".
+// Who made a deployment, in one line: "by alice in Pages #128". Without an actor the CI identity or project token.
 @Component({
   selector: 'fp-deployed-by',
   imports: [Creator, ForgeLink],
   host: { class: 'text-muted-foreground' },
   template: `
-    @if (actor() || run()) {
-      @if (actor(); as actor) {
-        by <fp-forge-link what="User" [forge]="project().forge" [url]="deployment().links.actor" [text]="actor" />
-      }
-      @if (run(); as run) {
-        {{ actor() ? 'in' : 'by' }}
-        <fp-forge-link what="CI run" [forge]="project().forge" [url]="deployment().links.run" [text]="run" />
-      }
+    by
+    @if (actor(); as actor) {
+      <fp-forge-link what="User" [forge]="project().forge" [url]="deployment().links.actor" [text]="actor" />
     } @else {
-      by <fp-creator [project]="project()" [deployment]="deployment()" />
+      <fp-creator [project]="project()" [deployment]="deployment()" />
+    }
+    @if (run(); as run) {
+      in <fp-forge-link what="CI run" [forge]="project().forge" [url]="deployment().links.run" [text]="run" />
     }
   `,
 })

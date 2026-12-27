@@ -36,16 +36,16 @@ Two existing defects belong to this work:
 
 ### URL rules
 
-| Target        | GitHub                                | GitLab                        | Forgejo                              | Gitea                            |
-| ------------- | ------------------------------------- | ----------------------------- | ------------------------------------ | -------------------------------- |
-| Repository    | `/{repo}`                             | `/{repo}`                     | `/{repo}`                            | `/{repo}`                        |
-| Commit        | `/commit/{sha}`                       | `/-/commit/{sha}`             | `/commit/{sha}`                      | `/commit/{sha}`                  |
-| Branch        | `/tree/{branch}`                      | `/-/tree/{branch}`            | `/src/branch/{branch}`               | `/src/branch/{branch}`           |
-| Tag           | `/tree/{tag}`                         | `/-/tree/{tag}`               | `/src/tag/{tag}`                     | `/src/tag/{tag}`                 |
-| Pull request  | `/pull/{n}`                           | `/-/merge_requests/{n}`       | `/pulls/{n}`                         | `/pulls/{n}`                     |
-| CI run        | `/actions/runs/{run_id}/attempts/{a}` | `/-/pipelines/{pipeline_id}`  | `/actions/runs/{`**`run_number`**`}` | `/actions/runs/{`**`run_id`**`}` |
-| Workflow      | `/actions/workflows/{file}`           | `/-/blob/{config_sha}/{file}` | `/actions?workflow={file}`           | `/actions?workflow={file}`       |
-| User or owner | `/{name}`                             | `/{path}`                     | `/{name}`                            | `/{name}`                        |
+| Target        | GitHub                                | GitLab                            | Forgejo                              | Gitea                            |
+| ------------- | ------------------------------------- | --------------------------------- | ------------------------------------ | -------------------------------- |
+| Repository    | `/{repo}`                             | `/{repo}`                         | `/{repo}`                            | `/{repo}`                        |
+| Commit        | `/commit/{sha}`                       | `/-/commit/{sha}`                 | `/commit/{sha}`                      | `/commit/{sha}`                  |
+| Branch        | `/tree/refs/heads/{branch}`           | `/-/tree/{branch}?ref_type=heads` | `/src/branch/{branch}`               | `/src/branch/{branch}`           |
+| Tag           | `/tree/refs/tags/{tag}`               | `/-/tree/{tag}?ref_type=tags`     | `/src/tag/{tag}`                     | `/src/tag/{tag}`                 |
+| Pull request  | `/pull/{n}`                           | `/-/merge_requests/{n}`           | `/pulls/{n}`                         | `/pulls/{n}`                     |
+| CI run        | `/actions/runs/{run_id}/attempts/{a}` | `/-/pipelines/{pipeline_id}`      | `/actions/runs/{`**`run_number`**`}` | `/actions/runs/{`**`run_id`**`}` |
+| Workflow      | `/actions/workflows/{file}`           | `/-/blob/{config_sha}/{file}`     | `/actions?workflow={file}`           | `/actions?workflow={file}`       |
+| User or owner | `/{name}`                             | `/{path}`                         | `/{name}`                            | `/{name}`                        |
 
 Forgejo addresses a run by its number within the repository, Gitea's current code by its instance-wide ID. Store both.
 

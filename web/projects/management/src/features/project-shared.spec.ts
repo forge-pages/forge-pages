@@ -46,7 +46,10 @@ describe('who deployed', () => {
       text: 'by dependabot[bot] in Pages #128',
       links: ['CI run Pages #128 on github.com'],
     });
-    expect(render({ ci: { run_id: '9876' } }).text).toBe('by #9876');
+  });
+  it('keeps the CI identity next to a run without an actor', () => {
+    expect(render({ ci: { run_id: '9876' } }).text).toBe('by CI identity repo:acme/docs in #9876');
+    expect(render({ ci: { workflow: 'Pages' } }).text).toBe('by CI identity repo:acme/docs in Pages');
   });
   it('falls back to the CI identity when no run was recorded', () => {
     const { text, links } = render({ created_by: 'oidc:repo:acme/docs:ref:refs/heads/main' });

@@ -23,12 +23,17 @@ export function matches(value: string, search: string) {
   return words(search).every((word) => value.toLowerCase().includes(word));
 }
 
-// What to ask the server for: the typed text without the name of an action, which no project contains.
+// What to ask the server for: the typed text without the name of an action, which no project contains. Like in
+// matches(), the action may come before or after the project, and its second word may be unfinished.
 export function searchTerm(typed: string) {
-  const text = words(typed).join(' ');
-  for (const action of ['open repository', 'edit settings', 'manage tokens']) {
-    if (text === action || text.startsWith(action + ' ')) return text.slice(action.length + 1);
-    if (text.includes(' ') && action.startsWith(text)) return '';
+  const text = words(typed);
+  for (const [verb, object] of [
+    ['open', 'repository'],
+    ['edit', 'settings'],
+    ['manage', 'tokens'],
+  ]) {
+    const at = text.findIndex((word, i) => word === verb && i + 1 < text.length && object.startsWith(text[i + 1]));
+    if (at >= 0) return [...text.slice(0, at), ...text.slice(at + 2)].join(' ');
   }
   return typed.trim();
 }

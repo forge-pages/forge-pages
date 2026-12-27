@@ -1240,7 +1240,7 @@ export interface components {
      *       "links": {
      *         "repository": "https://github.com/acme/docs",
      *         "namespace": "https://github.com/acme",
-     *         "production_branch": "https://github.com/acme/docs/tree/main"
+     *         "production_branch": "https://github.com/acme/docs/tree/refs/heads/main"
      *       },
      *       "repo": "acme/docs",
      *       "repo_id": "1296269",
@@ -1497,7 +1497,7 @@ export interface components {
      *       "links": {
      *         "repository": "https://github.com/acme/docs",
      *         "namespace": "https://github.com/acme",
-     *         "production_branch": "https://github.com/acme/docs/tree/main"
+     *         "production_branch": "https://github.com/acme/docs/tree/refs/heads/main"
      *       }
      *     }
      */
@@ -1649,7 +1649,7 @@ export interface components {
      *       },
      *       "links": {
      *         "commit": "https://github.com/acme/docs/commit/9fceb02d0ae598e95dc970b74767f19372d61af8",
-     *         "ref": "https://github.com/acme/docs/tree/main",
+     *         "ref": "https://github.com/acme/docs/tree/refs/heads/main",
      *         "run": "https://github.com/acme/docs/actions/runs/9876543210/attempts/1",
      *         "workflow": "https://github.com/acme/docs/actions/workflows/pages.yml",
      *         "actor": "https://github.com/alice"
@@ -1686,7 +1686,7 @@ export interface components {
      *         "status": "active",
      *         "links": {
      *           "commit": "https://github.com/acme/docs/commit/9fceb02d0ae598e95dc970b74767f19372d61af8",
-     *           "ref": "https://github.com/acme/docs/tree/main"
+     *           "ref": "https://github.com/acme/docs/tree/refs/heads/main"
      *         },
      *         "commit_sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
      *         "ref": "refs/heads/main",
@@ -2074,7 +2074,7 @@ export interface components {
      *           "links": {
      *             "repository": "https://github.com/acme/docs",
      *             "namespace": "https://github.com/acme",
-     *             "production_branch": "https://github.com/acme/docs/tree/main"
+     *             "production_branch": "https://github.com/acme/docs/tree/refs/heads/main"
      *           },
      *           "repo": "acme/docs",
      *           "repo_id": "1296269",
@@ -2161,7 +2161,7 @@ export interface components {
      *           "status": "inactive",
      *           "links": {
      *             "commit": "https://github.com/acme/docs/commit/9fceb02d0ae598e95dc970b74767f19372d61af8",
-     *             "ref": "https://github.com/acme/docs/tree/main"
+     *             "ref": "https://github.com/acme/docs/tree/refs/heads/main"
      *           },
      *           "commit_sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
      *           "ref": "refs/heads/main",

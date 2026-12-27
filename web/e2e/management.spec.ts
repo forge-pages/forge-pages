@@ -825,7 +825,7 @@ test.describe('variety', () => {
     await expect(link('PR 3 on fakeforge')).toBeVisible();
     expect(await links()).toMatchObject({
       'Repository fakeforge/acme/docs': repo,
-      'Branch main on fakeforge': repo + '/tree/main',
+      'Branch main on fakeforge': repo + '/tree/refs/heads/main',
       'Namespace fakeforge/acme': web + '/acme',
       'Commit aaaaaaa on fakeforge': repo + '/commit/' + sha,
       'User alice on fakeforge': web + '/alice',

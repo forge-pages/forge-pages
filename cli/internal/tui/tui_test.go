@@ -1311,6 +1311,21 @@ func TestHostileDeployment(t *testing.T) {
 		t.Fatalf("raw escape sequence:\n%q", v)
 	}
 	h.wantView(sha[:38], sha[38:])
+
+	// It wraps again when the terminal changes, with the cursor on the same field.
+	h.press("down", "down", "down")
+	field := func() string { r, _ := h.m.current().selected(); return r.key }
+	if field() != "Commit" {
+		t.Fatalf("selected %q", field())
+	}
+	for _, width := range []int{120, 45, 60} {
+		h.m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		cut := min(width-22, 56)
+		h.wantView(sha[:cut], sha[cut:min(2*cut, len(sha))])
+		if field() != "Commit" {
+			t.Fatalf("selected %q at %d columns", field(), width)
+		}
+	}
 }
 
 func TestNoLinks(t *testing.T) {
