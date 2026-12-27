@@ -92,6 +92,8 @@ is never a prompt: the command fails with `missing_argument`, naming the argumen
 usage line. Free-form arguments with nothing to list (`namespace enable <host>/<path>`) always fail
 this way.
 
+`project show` and `deployment show` print the [forge's pages](13-api-contract.md#134-links-to-the-forge) next to the values they belong to. `deployment show` also prints the CI run, workflow, who triggered it and the CI identity.
+
 **Terminal UI.** `git pages tui` (alias `ui`) is a full-screen view over the same API, for a logged-in
 user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 
@@ -101,7 +103,7 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
   - Projects: `n` registers a project by discovery or manual path. When the server refuses it, the dialogs ask again with what was entered.
   - Repositories: discovered repositories and whether each can be registered. `n` registers the selected one or a manual path, `f` filters by forge, namespace or eligibility, `e` enables the selected repository's namespace after a confirmation.
   - Overview shows production and preview TLS status and expiry, and production and preview access with their source and warnings. `b` production branch, `a` production access, `v` preview access, `D` delete project (type its name).
-  - Deployments: `R` rolls back to the selected production deployment after comparing it with the active one.
+  - Deployments: `enter` opens the deployment's details, including its CI run, workflow, who triggered it and the CI identity. `R` rolls back to the selected production deployment after comparing it with the active one, in the list and in the details.
   - Previews show each preview's access. `a` sets the selected preview's access, `A` any PR number's (also before it deploys), `d` delete.
   - Tokens: `n` new project token (scopes, optional PR, expiry, description), `d` revoke.
   - Domains show DNS, TLS state and expiry. `c` checks DNS, `enter` opens details and instance admins can retry TLS with `r`.
@@ -116,8 +118,12 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
   shown once, in a dialog that asks whether they were saved before it closes. Passwords are typed without echo and asked twice; an empty one is generated. A password that is too short or doesn't match is asked for again.
 - One action runs at a time. Moving around stays possible meanwhile. After an action, also a failed one, the lists load again.
 - Dialogs taller than the terminal scroll with `↑`/`↓`; their input and keys stay in sight. Narrow terminals drop the less important columns.
-- Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` searches (submit it empty to clear the search), `[` and `]` change pages, `o` opens the selected URL in
-  the browser, `r` reloads (only `ctrl+r` where `r` retries TLS), `esc` goes back, `?` lists the keys, `q` quits.
+- Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` searches (submit it empty to clear the search), `[` and `]` change pages, `r` reloads (only `ctrl+r` where `r` retries TLS), `esc` goes back, `?` lists the keys, `q` quits.
+- **Links.** `o` opens the selected row's main link in the browser. `g` lists all of its links with their full URLs and opens the chosen one, or the only one at once. The footer shows both keys when the row has links.
+  - Projects and Previews: the site first, then the repository, namespace and production branch, or the pull request. In Overview each field leads to its own page first.
+  - Deployments: the CI run first, or else the commit, then the pull request, ref, workflow and actor. In the details each row leads to its own page only.
+  - Namespaces, Members, Users, Account and Repositories: the page on the forge. `g` lists every identity of a user, and a repository's namespace.
+  - Without a browser, for example over SSH, a dialog shows the URL to copy. Only `http` and `https` URLs are opened.
 - On a narrow terminal the tab bar scrolls to the current tab and the least important columns disappear. An action reloads the other tabs too.
 - The TUI only shows what the API returns for the caller. The server enforces permissions as for any
   other client.

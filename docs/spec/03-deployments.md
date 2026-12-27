@@ -36,6 +36,20 @@ The server normalizes the claims to:
 | ref             | `ref`                                                                                  | `ref` + `ref_type`                                                              | `ref`                                                                                                        |
 | PR number       | parsed from `ref` = `refs/pull/<n>/merge`                                              | not in token: CLI-supplied, only when `pipeline_source` = `merge_request_event` | parsed from `ref`, as on GitHub                                                                              |
 
+The server also records the CI run of a deployment, from these claims:
+
+| Field             | GitHub, Forgejo and Gitea Actions     | GitLab CI                       |
+| ----------------- | ------------------------------------- | ------------------------------- |
+| issuer, subject   | `iss`, `sub`                          | `iss`, `sub`                    |
+| event             | `event_name`                          | `pipeline_source`               |
+| run               | `run_id`, `run_number`, `run_attempt` | `pipeline_id`                   |
+| workflow          | `workflow`                            | the file in `ci_config_ref_uri` |
+| workflow file     | `workflow_ref`                        | `ci_config_ref_uri`             |
+| workflow revision | `workflow_sha`                        | `ci_config_sha`                 |
+| actor             | `actor`                               | `user_login`                    |
+
+They are for display only and never decide what a job may deploy. A missing one never fails a deploy. Deployments with a project token, and those from before the server recorded runs, have none. The [links to the forge](13-api-contract.md#134-links-to-the-forge) are built from them.
+
 Gitea is treated like Forgejo, but only on versions that issue GitHub-format tokens. Otherwise, use project tokens.
 
 ### Project token

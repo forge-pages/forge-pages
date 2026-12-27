@@ -12,7 +12,9 @@ Open the server’s public URL. Use the same forge account that owns or administ
 
 ## Operate a site
 
-Use Deployments to inspect the commit, ref and file counts. Check the target deployment before rolling back production. Review [preview access](protection.md) separately, especially when another person can write to the repository. For automation, issue only the needed token scopes. When replacing a token, update the pipeline and test it before revoking the old token.
+Use Deployments to inspect the commit, ref and file counts. Open a deployment to see its CI run, workflow and who triggered it. These come from the CI identity token, so deployments made with a project token don't have them. Check the target deployment before rolling back production. Review [preview access](protection.md) separately, especially when another person can write to the repository. For automation, issue only the needed token scopes. When replacing a token, update the pipeline and test it before revoking the old token.
+
+In the dashboard, an arrow icon marks links that open the forge: repositories, commits, branches, pull requests, CI runs, workflows and users. In `git pages tui`, press `o` to open the selected row's main link and `g` to choose from all of them. Over SSH, where no browser opens, copy the URL from the dialog.
 
 Disabling a namespace stops new deployments and keeps existing sites available. Deleting its projects also removes site content. Check nested groups and affected projects first with `git pages namespace impact <host>/<path>`. List members and their verification state with `git pages namespace member list <host>/<path>`.
 

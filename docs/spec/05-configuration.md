@@ -37,7 +37,8 @@ forges:
     oauth:
       client_id: Iv1.abc
       client_secret_file: /run/secrets/github
-    # url defaults to https://<host>; api_url defaults per type (api.github.com, <url>/api/v3 for GHES,
+    # url defaults to https://<host> and must be reachable by browsers: login and links to the forge use it.
+    # api_url defaults per type (api.github.com, <url>/api/v3 for GHES,
     # <url>/api/v4 for GitLab, <url>/api/v1 for Forgejo/Gitea).
     # oidc_issuer defaults per type:
     #   github.com → https://token.actions.githubusercontent.com
