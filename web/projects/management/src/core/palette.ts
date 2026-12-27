@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideInfo, lucideKeyRound, lucidePlus, lucideSettings } from '@ng-icons/lucide';
+import { lucideExternalLink, lucideInfo, lucideKeyRound, lucidePlus, lucideSettings } from '@ng-icons/lucide';
 import { HlmCommandImports } from '@spartan-ng/helm/command';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { Wire } from '@shared/api/client';
@@ -26,7 +26,7 @@ export function matches(value: string, search: string) {
 // What to ask the server for: the typed text without the name of an action, which no project contains.
 export function searchTerm(typed: string) {
   const text = words(typed).join(' ');
-  for (const action of ['edit settings', 'manage tokens']) {
+  for (const action of ['open repository', 'edit settings', 'manage tokens']) {
     if (text === action || text.startsWith(action + ' ')) return text.slice(action.length + 1);
     if (text.includes(' ') && action.startsWith(text)) return '';
   }
@@ -37,7 +37,9 @@ export function searchTerm(typed: string) {
 @Component({
   selector: 'fp-palette',
   imports: [HlmCommandImports, HlmLabelImports, NgIcon],
-  providers: [provideIcons({ ...navigationIcons, lucideInfo, lucideKeyRound, lucidePlus, lucideSettings })],
+  providers: [
+    provideIcons({ ...navigationIcons, lucideExternalLink, lucideInfo, lucideKeyRound, lucidePlus, lucideSettings }),
+  ],
   host: { '(window:keydown)': 'shortcut($event)' },
   template: `
     <hlm-command-dialog
@@ -70,6 +72,11 @@ export function searchTerm(typed: string) {
                 >
                   <ng-icon name="lucideFolderGit2" aria-hidden="true" />Project · {{ p.name }}
                 </button>
+                @if (p.links.repository; as url) {
+                  <button hlmCommandItem [value]="'Open repository · ' + p.name + place(p)" (selected)="openForge(url)">
+                    <ng-icon name="lucideExternalLink" aria-hidden="true" />Open repository · {{ p.name }}
+                  </button>
+                }
                 @if (p.capabilities.update) {
                   <button
                     hlmCommandItem
@@ -155,6 +162,10 @@ export class Palette {
   go(url: string) {
     this.opened.set(false);
     void this.router.navigateByUrl(url);
+  }
+  openForge(url: string) {
+    this.opened.set(false);
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
   // Not on Login, and not over a question or credentials that wait for an answer.
   shortcut(e: KeyboardEvent) {

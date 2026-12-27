@@ -7,7 +7,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { message, temporary } from '../core/errors';
 import { RouteTabs } from '../core/route-tabs';
 import { Server } from '../core/server';
-import { Alert, Loading, PageHeader } from '../core/ui';
+import { Alert, ForgeLink, Loading, PageHeader } from '../core/ui';
 import { ProjectDeployments } from './project-deployments';
 import { ProjectDomains } from './project-domains';
 import { ProjectOverview } from './project-overview';
@@ -21,6 +21,7 @@ import { Tokens } from './tokens';
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
     Alert,
+    ForgeLink,
     HlmButton,
     Loading,
     NgIcon,
@@ -45,7 +46,14 @@ import { Tokens } from './tokens';
       <!-- Recreate edit state per project; the route reuses this component across :project. -->
       @for (key of [name()]; track key) {
         <fp-page-header [title]="p.name">
-          <a description translate="no" [href]="'https://' + p.forge + '/' + p.repo">{{ p.forge }}/{{ p.repo }}</a>
+          <fp-forge-link
+            description
+            what="Repository"
+            [forge]="p.forge"
+            [url]="p.links.repository"
+            [text]="p.forge + '/' + p.repo"
+          />
+          <fp-forge-link actions button [forge]="p.forge" [url]="p.links.repository" text="Repository" />
           @if (p.active_deployment) {
             <a actions hlmBtn variant="outline" [href]="p.url" rel="noopener noreferrer" target="_blank"
               >Open site<ng-icon name="lucideExternalLink" aria-hidden="true"

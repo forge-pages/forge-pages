@@ -13,6 +13,7 @@ describe('quick navigation', () => {
     ['manage tok', ''],
     ['manage tokens docs', 'docs'],
     ['Edit settings · docs', 'docs'],
+    ['open repository docs', 'docs'],
     ['edit', 'edit'], // may well be a project
   ])('asks the server for %s as "%s"', (typed, term) => expect(searchTerm(typed)).toBe(term));
 });

@@ -28,7 +28,9 @@
         <tbody hlmTBody>
           @for (r of repos.data()?.items; track r.forge + r.repo_id) {
             <tr hlmTr [attr.data-state]="model().repo === path(r) ? 'selected' : null">
-              <td hlmTd class="min-w-48 ps-3 font-medium whitespace-normal" translate="no">{{ r.repo }}</td>
+              <td hlmTd class="min-w-48 ps-3 font-medium whitespace-normal">
+                <fp-forge-link what="Repository" [forge]="r.forge" [url]="r.forge_url" [text]="r.repo" />
+              </td>
               <td hlmTd data-label="Status">
                 @if (r.eligible) {
                   <fp-status value="Available" />

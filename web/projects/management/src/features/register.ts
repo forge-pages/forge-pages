@@ -15,7 +15,7 @@ import { Secrets } from '../core/secrets';
 import { Server } from '../core/server';
 import { TextField } from '../core/text-field';
 import { flag, listing, ListImports, text } from '../core/list';
-import { Alert, Empty, PageHeader, Status } from '../core/ui';
+import { Alert, Empty, ForgeLink, PageHeader, Status } from '../core/ui';
 import { Access, consequences, credentials, passwordFields, publicNote } from './access';
 import { ForgeFilter, NamespaceFilter } from './filters';
 import { NamespaceForm } from './namespace-form';
@@ -36,6 +36,7 @@ import { defaultNames } from './project-shared';
     Access,
     TextField,
     Empty,
+    ForgeLink,
     RouterLink,
     HlmCheckbox,
     PageHeader,

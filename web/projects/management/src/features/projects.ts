@@ -9,7 +9,7 @@ import { Server } from '../core/server';
 import { Session } from '../core/session';
 import { listing, ListImports, oneOf, text } from '../core/list';
 import { Select, type Option } from '../core/select';
-import { Empty, PageHeader, Status } from '../core/ui';
+import { Empty, ForgeLink, PageHeader, Status } from '../core/ui';
 import { ForgeFilter, NamespaceFilter } from './filters';
 import { Project } from './project';
 import { needsAttention } from './project-shared';
@@ -27,6 +27,7 @@ import { Register } from './register';
     ForgeFilter,
     NamespaceFilter,
     Empty,
+    ForgeLink,
     PageHeader,
     Select,
     Status,
@@ -69,9 +70,16 @@ import { Register } from './register';
               @for (p of projects.data()?.items; track p.name) {
                 <tr hlmTr>
                   <td hlmTd class="min-w-44 ps-3 whitespace-normal">
-                    <div class="grid gap-0.5">
+                    <!-- The links are 24 px apart, the smallest target WCAG 2.2 allows. -->
+                    <div class="grid justify-items-start gap-2">
                       <a class="font-medium" [routerLink]="['/projects', p.name]">{{ p.name }}</a>
-                      <span class="text-muted-foreground" translate="no">{{ p.forge }}/{{ p.repo }}</span>
+                      <fp-forge-link
+                        class="text-muted-foreground"
+                        what="Repository"
+                        [forge]="p.forge"
+                        [url]="p.links.repository"
+                        [text]="p.forge + '/' + p.repo"
+                      />
                       @if (!p.namespace_enabled) {
                         <a
                           class="text-warning! inline-flex items-center gap-1"
