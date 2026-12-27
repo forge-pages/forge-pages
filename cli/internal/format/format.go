@@ -4,12 +4,14 @@ package format
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
-	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/wire"
@@ -40,9 +42,9 @@ func ShortSHA(sha string) string {
 		return "-"
 	}
 	if len(sha) > SHALength {
-		return sha[:SHALength]
+		sha = sha[:SHALength]
 	}
-	return sha
+	return Printable(sha)
 }
 
 // Bytes shows a size in binary units ("1.5 MiB").
@@ -327,26 +329,22 @@ func DomainStatus(d apitypes.Domain) string {
 
 // ---- deployments ----
 
+// pullRef is the ref of a pull or merge request. The server and the dashboard know the same ones.
+var pullRef = regexp.MustCompile(`^refs/(?:pull/([1-9][0-9]{0,18})/(?:head|merge)|merge-requests/([1-9][0-9]{0,18})/(?:head|merge|train))$`)
+
 // Ref shows a full Git ref by its short name: "main", "v1.2" or "PR 42". Any other stays as it is.
 func Ref(ref string) string {
+	ref = Printable(ref)
 	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {
 		if name, ok := strings.CutPrefix(ref, prefix); ok && name != "" {
 			return name
 		}
 	}
-	for _, prefix := range []string{"refs/pull/", "refs/merge-requests/"} {
-		if name, ok := strings.CutPrefix(ref, prefix); ok {
-			number, _, _ := strings.Cut(name, "/")
-			if n, err := strconv.ParseUint(number, 10, 64); err == nil {
-				return PullRequest(n)
-			}
-		}
+	if m := pullRef.FindStringSubmatch(ref); m != nil {
+		return "PR " + cmp.Or(m[1], m[2])
 	}
 	return ref
 }
-
-// PullRequest is how a pull/merge request is shown: "PR 42". Its preview is PreviewName.
-func PullRequest[N int | uint64](n N) string { return fmt.Sprintf("PR %d", n) }
 
 // Run labels a CI run by its number, or by its ID on forges without one (GitLab); "" without either.
 func Run(ci *apitypes.DeploymentCI) string {
@@ -391,9 +389,9 @@ func DeploymentFields(d apitypes.Deployment) []Field {
 	}
 	pr := ""
 	if n, ok := apitypes.ParsePreviewEnvironment(d.Environment); ok {
-		pr = PullRequest(n)
+		pr = fmt.Sprintf("PR %d", n)
 	}
-	return slices.DeleteFunc([]Field{
+	fields := []Field{
 		{Name: "Deployment", Value: strconv.FormatInt(d.ID, 10)},
 		{Name: "Environment", Value: d.Environment},
 		{Name: "Status", Value: d.Status},
@@ -408,7 +406,11 @@ func DeploymentFields(d apitypes.Deployment) []Field {
 		{Name: "CI event", Value: ci.Event},
 		{Name: "Files", Value: fmt.Sprintf("%d (%s)", d.Files, Bytes(d.Bytes))},
 		{Name: "Created", Value: Date(d.CreatedAt)},
-	}, func(f Field) bool { return f.Value == "" })
+	}
+	for i := range fields {
+		fields[i].Value = Printable(fields[i].Value)
+	}
+	return slices.DeleteFunc(fields, func(f Field) bool { return f.Value == "" })
 }
 
 // ---- text ----
@@ -428,14 +430,24 @@ func Match(filter string, fields ...string) bool {
 // Truncate shortens s to at most width terminal cells, ending in "…" when it was cut. Widths
 // below 2 leave s as is.
 func Truncate(s string, width int) string {
-	if width <= 1 || lipgloss.Width(s) <= width {
+	if width <= 1 {
 		return s
 	}
-	r := []rune(s)
-	for len(r) > 0 && lipgloss.Width(string(r)) > width-1 {
-		r = r[:len(r)-1]
-	}
-	return string(r) + "…"
+	return ansi.Truncate(s, width, "…")
+}
+
+// Printable makes text that others chose safe to show on one line of a terminal. A deployer picks the
+// commit and ref freely, so they may contain escape sequences or reorder the text around them.
+func Printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			return ' '
+		case unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r):
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
 }
 
 // Impact summarizes what removing an account does to its project tokens and namespaces.

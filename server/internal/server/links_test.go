@@ -85,6 +85,11 @@ func TestForgeLinks(t *testing.T) {
 	// Project tokens carry no claims, and what the caller says about the commit may be anything.
 	var tok apitypes.ProjectToken
 	e.must(e.call(http.MethodPost, projectTokensPath("docs"), alice, apitypes.TokenCreateRequest{}, &tok))
+	var bound apitypes.ProjectToken
+	e.must(e.call(http.MethodPost, projectTokensPath("docs"), alice, apitypes.TokenCreateRequest{Preview: 9}, &bound))
+	if tok.PullRequestURL != "" || bound.PullRequestURL != repo+"/pull/9" {
+		t.Errorf("token pull requests %q, %q", tok.PullRequestURL, bound.PullRequestURL)
+	}
 	res := e.mustDeploy(tok.Token, apitypes.DeployRequest{Target: apitypes.DeployTargetPreview, Preview: 8, CommitSHA: "../../evil", Ref: "main"}, site{"index.html": "tok"})
 	if d := deployment(res.DeploymentID); d.CI != nil || d.Links != (apitypes.DeploymentLinks{PullRequest: repo + "/pull/8"}) {
 		t.Errorf("token deployment: CI %+v, links %+v", d.CI, d.Links)

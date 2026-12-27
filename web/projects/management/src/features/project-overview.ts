@@ -87,6 +87,17 @@ import {
                 [text]="project().production_branch"
             /></code>
           </dd>
+          @if (project().namespace; as namespace) {
+            <dt>Namespace</dt>
+            <dd>
+              <fp-forge-link
+                what="Namespace"
+                [forge]="project().forge"
+                [url]="project().links.namespace"
+                [text]="namespace"
+              />
+            </dd>
+          }
           <dt>Access</dt>
           <dd class="flex flex-wrap items-center gap-2">
             <fp-access-mode [access]="project().production_access" />

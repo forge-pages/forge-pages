@@ -117,10 +117,11 @@ user on an interactive terminal (otherwise it fails with `not_a_terminal`):
 - Destructive actions ask for confirmation. Deleting a project, a namespace with its projects or an account requires typing its name. New tokens, generated passwords and invite commands are
   shown once, in a dialog that asks whether they were saved before it closes. Passwords are typed without echo and asked twice; an empty one is generated. A password that is too short or doesn't match is asked for again.
 - One action runs at a time. Moving around stays possible meanwhile. After an action, also a failed one, the lists load again.
-- Dialogs taller than the terminal scroll with `↑`/`↓`; their input and keys stay in sight. Narrow terminals drop the less important columns.
+- Dialogs taller than the terminal scroll with `↑`/`↓`, menus with `pgup`/`pgdn`; their input and keys stay in sight. Narrow terminals drop the less important columns.
 - Navigation: `tab`/`←`/`→`/`1`–`9` switch tabs, `/` searches (submit it empty to clear the search), `[` and `]` change pages, `r` reloads (only `ctrl+r` where `r` retries TLS), `esc` goes back, `?` lists the keys, `q` quits.
 - **Links.** `o` opens the selected row's main link in the browser. `g` lists all of its links with their full URLs and opens the chosen one, or the only one at once. The footer shows both keys when the row has links.
   - Projects and Previews: the site first, then the repository, namespace and production branch, or the pull request. In Overview each field leads to its own page first.
+  - Tokens: the pull request a token is restricted to.
   - Deployments: the CI run first, or else the commit, then the pull request, ref, workflow and actor. In the details each row leads to its own page only.
   - Namespaces, Members, Users, Account and Repositories: the page on the forge. `g` lists every identity of a user, and a repository's namespace.
   - Without a browser, for example over SSH, a dialog shows the URL to copy. Only `http` and `https` URLs are opened.

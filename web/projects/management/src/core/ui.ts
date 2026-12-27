@@ -314,13 +314,16 @@ export function short(sha: string | undefined | null) {
 
 // A Git ref by the name people know it: a branch, tag or pull request with its icon. Any other ref stays as it is.
 export function refLabel(ref: string | undefined | null): { what?: string; text: string; icon?: string } {
-  const [, kind, name] = (ref ?? '').match(/^refs\/(heads|tags|pull(?=\/\d)|merge-requests(?=\/\d))\/(.+)$/) ?? [];
+  const [, kind, name] = (ref ?? '').match(/^refs\/(heads|tags)\/(.+)$/) ?? [];
+  const pull = (ref ?? '').match(
+    /^refs\/(?:pull\/([1-9]\d*)\/(?:head|merge)|merge-requests\/([1-9]\d*)\/(?:head|merge|train))$/,
+  );
+  if (pull) return pullLabel(pull[1] ?? pull[2]);
   if (kind === 'heads') return { what: 'Branch', text: name, icon: 'lucideGitBranch' };
   if (kind === 'tags') return { what: 'Tag', text: name, icon: 'lucideTag' };
-  if (kind) return pullLabel(parseInt(name));
   return { what: 'Ref', text: ref ?? '' };
 }
-export function pullLabel(number: number) {
+export function pullLabel(number: number | string) {
   return { text: 'PR ' + number, icon: 'lucideGitPullRequest' };
 }
 

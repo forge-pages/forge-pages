@@ -54,15 +54,15 @@ Expose session list, individual revoke and revoke-others in CLI and TUI alongsid
 
 Follow [ADR-0019](../adr/0019-server-built-forge-links.md). The server builds the URLs of a forge's pages from its type and configured `url`. Clients show them and never build one. Each is optional. Without it, show plain text.
 
-| Field                                                                   | Leads to                                                                      |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `Project.links`: `repository`, `namespace`, `production_branch`         | The repository, its owner and the branch                                      |
-| `Deployment.links`: `commit`, `ref`, `pull_request`                     | The commit, the branch, tag or pull request of the ref, and a preview's PR/MR |
-| `Deployment.links`: `run`, `workflow`, `actor`                          | The CI run, its workflow and who triggered it                                 |
-| `Preview.pull_request_url`                                              | The pull or merge request, also for a pending override                        |
-| `forge_url` on `Namespace`, `NamespaceMember`, `Identity`, `Repository` | The organization, group, user or repository                                   |
-| `Repository.namespace_url`                                              | The repository's owner                                                        |
+| Field                                                                   | Leads to                                                                                   |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Project.links`: `repository`, `namespace`, `production_branch`         | The repository, its owner and the branch                                                   |
+| `Deployment.links`: `commit`, `ref`, `pull_request`                     | The commit, the branch, tag or pull request of the ref, and a preview's PR/MR              |
+| `Deployment.links`: `run`, `workflow`, `actor`                          | The CI run, its workflow and who triggered it                                              |
+| `pull_request_url` on `Preview` and `ProjectToken`                      | The pull or merge request, also of a pending override, or the one a token is restricted to |
+| `forge_url` on `Namespace`, `NamespaceMember`, `Identity`, `Repository` | The organization, group, user or repository                                                |
+| `Repository.namespace_url`                                              | The repository's owner                                                                     |
 
 `Deployment.ci` has the facts behind them: `issuer`, `subject`, `event`, `workflow`, `run_id`, `run_number`, `run_attempt` and `actor`, each only when the CI identity token had it. It is absent for project tokens and older deployments. `q` on deployments also searches the actor, workflow and run.
 
-Links are computed on read, without asking the forge, so they follow a renamed repository and a page may no longer exist. There is no link when the forge isn't configured any more, the commit isn't 7 to 64 hexadecimal digits, the ref is a short name, the actor is an app such as `dependabot[bot]`, or the workflow file belongs to another repository.
+Links are computed on read, without asking the forge, so they follow a renamed repository and a page may no longer exist. There is no link when the forge isn't configured any more, the commit isn't 7 to 64 hexadecimal digits, the ref is a short name or longer than 1024 bytes, the actor is an app such as `dependabot[bot]`, or the workflow file belongs to another repository.

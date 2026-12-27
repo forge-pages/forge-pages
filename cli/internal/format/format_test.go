@@ -1,7 +1,10 @@
 package format
 
 import (
+	"strings"
 	"testing"
+	"time"
+	"unicode"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
@@ -66,11 +69,44 @@ func TestRef(t *testing.T) {
 	for in, want := range map[string]string{
 		"refs/heads/main": "main", "refs/heads/feature/login": "feature/login", "refs/tags/v1.2": "v1.2",
 		"refs/pull/42/merge": "PR 42", "refs/merge-requests/7/head": "PR 7", "refs/pull/x/merge": "refs/pull/x/merge",
-		"refs/heads/": "refs/heads/", "refs/notes/x": "refs/notes/x", "main": "main", "": "",
+		"refs/pull/42/anything": "refs/pull/42/anything", "refs/pull/42": "refs/pull/42", "refs/merge-requests/7/train": "PR 7",
+		"refs/heads/\x1b]0;x\a\u202e": "\ufffd]0;x\ufffd\ufffd",
+		"refs/heads/":                 "refs/heads/", "refs/notes/x": "refs/notes/x", "main": "main", "": "",
 	} {
 		if got := Ref(in); got != want {
 			t.Errorf("Ref(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestPrintable(t *testing.T) {
+	if got := Printable("a\nb\tc é 日\x1b[2J\u009b\x9b\u202e"); got != "a b c é 日\ufffd[2J\ufffd\ufffd\ufffd" {
+		t.Fatalf("%q", got)
+	}
+	if got := ShortSHA("\x1b[2Jabcdefghijkl"); got != "\ufffd[2Jabcdefgh" {
+		t.Fatalf("%q", got)
+	}
+	d := apitypes.Deployment{CommitSHA: "\x1b[2J", Ref: "\x1b[2J", Environment: "production", CI: &apitypes.DeploymentCI{Workflow: "a\nCommit: x", Actor: "\a"}}
+	for _, f := range DeploymentFields(d) {
+		if strings.ContainsFunc(f.Value, unicode.IsControl) {
+			t.Errorf("%s: %q", f.Name, f.Value)
+		}
+	}
+}
+
+// A long text must not take quadratic time: it would block the TUI.
+func TestTruncateLong(t *testing.T) {
+	for in, want := range map[string]string{"short": "short", "exactly ten": "exactly t…", "日本語日本語": "日本語日…"} {
+		if got := Truncate(in, 10); got != want {
+			t.Errorf("Truncate(%q) = %q, want %q", in, got, want)
+		}
+	}
+	start := time.Now()
+	if got := Truncate(strings.Repeat("a", 1<<20), 80); len(got) != 79+len("…") {
+		t.Fatal(len(got))
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("took %s", d)
 	}
 }
 

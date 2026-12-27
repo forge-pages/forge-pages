@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -115,6 +116,15 @@ func TestRestore(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, "deployments", fmt.Sprint(v1.DeploymentID), "index.html")); err != nil {
 		t.Fatal(err)
+	}
+	// The recorded CI run comes back with the database.
+	r = httptest.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/v1/projects/docs/deployments/%d", e.cfg.PublicURL, v1.DeploymentID), nil)
+	r.Header.Set("Authorization", "Bearer "+alice)
+	w = httptest.NewRecorder()
+	restored.Public.ServeHTTP(w, r)
+	var d apitypes.Deployment
+	if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil || d.CI == nil || d.CI.Actor != "alice" || d.Links.Run == "" {
+		t.Fatalf("restored deployment: %d %s %v", w.Code, w.Body.String(), err)
 	}
 }
 

@@ -749,9 +749,12 @@ type ProjectToken struct {
 	ID           int64        `json:"id"`
 	LastUsedAt   *time.Time   `json:"last_used_at,omitempty"`
 	Preview      *int64       `json:"preview,omitempty"`
-	Repo         string       `json:"repo"`
-	Scopes       []string     `json:"scopes"`
-	Token        string       `json:"token,omitempty"`
+
+	// PullRequestURL The pull or merge request the token is restricted to, on the forge.
+	PullRequestURL string   `json:"pull_request_url,omitempty"`
+	Repo           string   `json:"repo"`
+	Scopes         []string `json:"scopes"`
+	Token          string   `json:"token,omitempty"`
 }
 
 // ProjectTokenPage defines model for ProjectTokenPage.

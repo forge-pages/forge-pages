@@ -1,6 +1,7 @@
 package forge
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/forge-pages/forge-pages/server/internal/config"
@@ -75,7 +76,7 @@ func TestLinksRefuse(t *testing.T) {
 				t.Errorf("%s: commit %q → %s", kind, sha, got)
 			}
 		}
-		for _, ref := range []string{"", "main", "refs/heads/", "refs/heads/../../x", "refs/tags/", "refs/tags/a//b", "refs/pull/x/merge", "refs/pull/0/merge", "refs/notes/x"} {
+		for _, ref := range []string{"", "main", "refs/heads/", "refs/heads/../../x", "refs/tags/", "refs/tags/a//b", "refs/pull/x/merge", "refs/pull/0/merge", "refs/pull/42/anything", "refs/pull/42", "refs/notes/x", "refs/heads/" + strings.Repeat("a", 1024)} {
 			if got := l.Ref("acme/docs", ref); got != "" {
 				t.Errorf("%s: ref %q → %s", kind, ref, got)
 			}

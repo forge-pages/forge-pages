@@ -75,8 +75,11 @@ func giteaLike(run func(Run) string) *routes {
 var (
 	commitRe  = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 	numberRe  = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
-	pullRefRe = regexp.MustCompile(`^refs/(?:pull|merge-requests)/([0-9]+)/`)
+	pullRefRe = regexp.MustCompile(`^refs/(?:pull/([0-9]+)/(?:head|merge)|merge-requests/([0-9]+)/(?:head|merge|train))$`)
 )
+
+// maxRef is longer than any ref a forge accepts.
+const maxRef = 1024
 
 func isNumber(s string) bool { return numberRe.MatchString(s) }
 
@@ -149,8 +152,11 @@ func (l Links) Branch(repo, name string) string {
 }
 
 // Ref is the page of a full ref: a branch, a tag or the pull request it belongs to. A short name
-// is ambiguous and has none.
+// is ambiguous and has none. ref comes from whoever deployed, so it may be anything.
 func (l Links) Ref(repo, ref string) string {
+	if len(ref) > maxRef {
+		return ""
+	}
 	if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
 		return l.Branch(repo, name)
 	}
@@ -162,7 +168,7 @@ func (l Links) Ref(repo, ref string) string {
 		return l.below(repo, l.routes.tag+name)
 	}
 	if m := pullRefRe.FindStringSubmatch(ref); m != nil {
-		return l.Pull(repo, m[1])
+		return l.Pull(repo, m[1]+m[2])
 	}
 	return ""
 }

@@ -482,6 +482,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			sel, _ := st.selected()
 			st.rows = msg.loaded.rows
+			for _, r := range st.rows {
+				for i, c := range r.cells {
+					r.cells[i] = format.Printable(c)
+				}
+			}
 			st.applyFilter()
 			st.reselect(sel.key)
 			if turned {
@@ -569,8 +574,8 @@ func (m *model) open(d dialog) {
 
 // scrollDialog moves through a dialog that doesn't fit. View keeps the position in range.
 func (m *model) scrollDialog(k tea.KeyMsg) bool {
-	if _, choosing := m.dialog.(*choiceDialog); choosing {
-		return false // its cursor does
+	if _, choosing := m.dialog.(*choiceDialog); choosing && (k.Type == tea.KeyUp || k.Type == tea.KeyDown) {
+		return false // they move its cursor
 	}
 	switch k.Type {
 	case tea.KeyUp:
@@ -1075,13 +1080,18 @@ func (m *model) box(f frame) string {
 		padding = 0
 	}
 	if visible := max(room()-1, 1); len(body) > room() {
-		if f.line > 0 { // keep the cursor in sight
-			m.scroll = min(max(m.scroll, f.last-visible+1), f.line)
+		scrollKeys := "↑/↓"
+		if f.line >= 0 {
+			scrollKeys = "pgup/pgdn"
+		}
+		if f.line > 0 { // keep the cursor in sight; page through a choice that is taller than the dialog
+			top, bottom := f.line, f.last-visible+1
+			m.scroll = min(max(m.scroll, min(top, bottom)), max(top, bottom))
 		} else if f.line == 0 {
 			m.scroll = 0
 		}
 		m.scroll = min(max(m.scroll, 0), len(body)-visible)
-		more := sDim.Render(format.Truncate(fmt.Sprintf("↑/↓ %d–%d of %d lines", m.scroll+1, m.scroll+visible, len(body)), width))
+		more := sDim.Render(format.Truncate(fmt.Sprintf("%s %d–%d of %d lines", scrollKeys, m.scroll+1, m.scroll+visible, len(body)), width))
 		body = append(slices.Clone(body[m.scroll:m.scroll+visible]), more)
 	} else {
 		m.scroll = 0

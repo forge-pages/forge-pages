@@ -375,12 +375,16 @@ func (a *API) listPreviews(r *request) (any, error) {
 
 // ---- project tokens ----
 
-func tokenViewOf(t db.DeployToken) apitypes.ProjectToken {
-	return apitypes.ProjectToken{
+func (a *API) tokenView(t db.DeployToken) apitypes.ProjectToken {
+	v := apitypes.ProjectToken{
 		Capabilities: wire.Capabilities{Delete: true},
 		ID:           t.ID, Repo: t.Forge + "/" + t.RepoPath, Description: t.Description, Scopes: tokenscope.Of(&t), Preview: t.PreviewNumber,
 		CreatedBy: t.CreatedBy, CreatedAt: store.Time(t.CreatedAt), ExpiresAt: store.TimePtr(t.ExpiresAt), LastUsedAt: store.TimePtr(t.LastUsedAt),
 	}
+	if t.PreviewNumber != nil {
+		v.PullRequestURL = a.Forges.Links(t.Forge).Pull(t.RepoPath, strconv.FormatInt(*t.PreviewNumber, 10))
+	}
+	return v
 }
 
 // GET /api/v1/projects/{p}/tokens. {p} may name a repository that has no project yet.
@@ -395,7 +399,7 @@ func (a *API) listTokens(r *request) (any, error) {
 	}
 	out := []apitypes.ProjectToken{}
 	for _, t := range ts {
-		out = append(out, tokenViewOf(t))
+		out = append(out, a.tokenView(t))
 	}
 	return page(r, out, tokenRows)
 }
@@ -422,7 +426,7 @@ func (a *API) createToken(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := tokenViewOf(t)
+	v := a.tokenView(t)
 	v.Token = secret
 	r.status = http.StatusCreated
 	return v, nil

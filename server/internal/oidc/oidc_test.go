@@ -222,6 +222,9 @@ func TestNormalizeRun(t *testing.T) {
 			Event: "push", ID: "9876543210", Number: "128", Attempt: "2", Workflow: "Pages",
 			WorkflowFile: ".github/workflows/pages.yml", WorkflowSHA: "abc1234", Actor: "alice",
 		}},
+		{"workflow without its name", config.ForgeGitHub, gitHub, map[string]any{
+			"workflow_ref": "acme/docs/.github/workflows/pages.yml@refs/heads/main",
+		}, oidc.Run{Event: "push", Workflow: ".github/workflows/pages.yml", WorkflowFile: ".github/workflows/pages.yml"}},
 		{"github without run claims", config.ForgeGitHub, gitHub, nil, oidc.Run{Event: "push"}},
 		{"workflow from another repository", config.ForgeForgejo, gitHub, map[string]any{
 			"run_id": "8", "run_number": "3", "workflow_ref": "acme/docs-ci/.forgejo/workflows/pages.yml@refs/heads/main",

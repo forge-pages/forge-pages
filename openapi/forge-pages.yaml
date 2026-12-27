@@ -3647,6 +3647,10 @@ components:
         preview:
           type: integer
           format: int64
+        pull_request_url:
+          type: string
+          description: The pull or merge request the token is restricted to, on the forge.
+          x-go-type-skip-optional-pointer: true
         created_by:
           type: integer
           format: int64

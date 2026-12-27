@@ -826,6 +826,7 @@ test.describe('variety', () => {
     expect(await links()).toMatchObject({
       'Repository fakeforge/acme/docs': repo,
       'Branch main on fakeforge': repo + '/tree/main',
+      'Namespace fakeforge/acme': web + '/acme',
       'Commit aaaaaaa on fakeforge': repo + '/commit/' + sha,
       'User alice on fakeforge': web + '/alice',
       'CI run Pages #2 on fakeforge': repo + '/actions/runs/1002/attempts/1',

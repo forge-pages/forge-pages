@@ -245,6 +245,7 @@ func (m *model) deploymentsScreen(name string) *screen {
 
 // deploymentScreen shows everything about one deployment. Each row leads to its own page only.
 func (m *model) deploymentScreen(name string, deployment int64) *screen {
+	width := m.detailWidth()
 	return &screen{
 		title:   "Deployment",
 		columns: detailColumns(),
@@ -255,7 +256,7 @@ func (m *model) deploymentScreen(name string, deployment int64) *screen {
 			}
 			var rows []row
 			for _, f := range format.DeploymentFields(d) {
-				rows = append(rows, fieldRows(wrapFields([][2]string{{f.Name, f.Value}}), newLinks(link{f.Name, f.URL}), d)...)
+				rows = append(rows, fieldRows(wrapFields([][2]string{{f.Name, f.Value}}, width), newLinks(link{f.Name, f.URL}), d)...)
 			}
 			return rowPage{rows: rows}, nil
 		},
@@ -411,7 +412,7 @@ func (m *model) tokensScreen(name string) *screen {
 			ts, err := m.api().Tokens(ctx, name, opts)
 			rows := make([]row, 0, len(ts.Items))
 			for _, t := range ts.Items {
-				rows = append(rows, row{key: id(t.ID), data: t, cells: []string{
+				rows = append(rows, row{key: id(t.ID), links: newLinks(link{"Pull request", t.PullRequestURL}), data: t, cells: []string{
 					id(t.ID), format.TokenScopes(t), t.Description, format.Date(t.CreatedAt), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt),
 				}})
 			}
@@ -524,6 +525,7 @@ func (m *model) domainActions(name string) []action {
 
 // domainDetailsScreen shows everything about one custom domain, with long texts in full.
 func (m *model) domainDetailsScreen(name, domain string) *screen {
+	width := m.detailWidth()
 	return &screen{
 		title:   "Domain",
 		columns: detailColumns(),
@@ -554,7 +556,7 @@ func (m *model) domainDetailsScreen(name, domain string) *screen {
 				default:
 					kv = append(kv, tlsFields(*d.TLS)...)
 				}
-				return rowPage{rows: fieldRows(wrapFields(kv), siteLink(d.Domain), d)}, nil
+				return rowPage{rows: fieldRows(wrapFields(kv, width), siteLink(d.Domain), d)}, nil
 			}
 			return rowPage{}, nil
 		},
@@ -568,15 +570,18 @@ func detailColumns() []col {
 	return []col{{title: "FIELD", width: 18}, {title: "VALUE", width: 30, flex: true}}
 }
 
-// detailWidth is where details wrap long values: with the field column they fit on 80 columns.
-const detailWidth = 56
+// detailWidth is where details wrap long values: as wide as their column, up to 56 cells.
+func (m *model) detailWidth() int {
+	const padding = 2
+	return min(max(m.width-detailColumns()[0].width-2*padding, 10), 56)
+}
 
 // wrapFields continues long values on rows of their own.
-func wrapFields(kv [][2]string) [][2]string {
+func wrapFields(kv [][2]string, width int) [][2]string {
 	var out [][2]string
 	for _, f := range kv {
 		field := f[0]
-		for _, l := range strings.Split(lipgloss.NewStyle().Width(detailWidth).Render(f[1]), "\n") {
+		for _, l := range strings.Split(lipgloss.NewStyle().Width(width).Render(f[1]), "\n") {
 			out = append(out, [2]string{field, strings.TrimRight(l, " ")})
 			field = ""
 		}
@@ -664,6 +669,7 @@ func certificateLink(s apitypes.TLSStatus) []link {
 }
 
 func (m *model) certificateScreen(hostname string) *screen {
+	width := m.detailWidth()
 	return &screen{
 		title:   "Certificate",
 		columns: detailColumns(),
@@ -678,7 +684,7 @@ func (m *model) certificateScreen(hostname string) *screen {
 			if s.Project != "" {
 				kv = append(kv, [2]string{"Project", s.Project})
 			}
-			return rowPage{rows: fieldRows(wrapFields(append(kv, tlsFields(s)...)), certificateLink(s), s)}, nil
+			return rowPage{rows: fieldRows(wrapFields(append(kv, tlsFields(s)...), width), certificateLink(s), s)}, nil
 		},
 		actions: []action{m.retryCertificate()},
 	}

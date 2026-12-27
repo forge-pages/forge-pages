@@ -52,6 +52,9 @@ describe('labels', () => {
     ['refs/pull/42/merge', undefined, 'PR 42'],
     ['refs/merge-requests/7/head', undefined, 'PR 7'],
     ['refs/pull/x', 'Ref', 'refs/pull/x'],
+    ['refs/pull/42bogus', 'Ref', 'refs/pull/42bogus'],
+    ['refs/pull/42/anything', 'Ref', 'refs/pull/42/anything'],
+    ['refs/merge-requests/7/head/x', 'Ref', 'refs/merge-requests/7/head/x'],
     ['main', 'Ref', 'main'],
     [undefined, 'Ref', ''],
   ])('names the ref %s', (ref, what, text) => expect(refLabel(ref)).toMatchObject({ text, ...(what && { what }) }));

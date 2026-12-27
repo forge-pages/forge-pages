@@ -9,7 +9,7 @@ import { Secrets } from '../core/secrets';
 import { Key, Server } from '../core/server';
 import { TextField } from '../core/text-field';
 import { listing, ListImports } from '../core/list';
-import { Empty, FormDialog, Status } from '../core/ui';
+import { Empty, ForgeLink, FormDialog, pullLabel, Status } from '../core/ui';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
@@ -148,7 +148,7 @@ class TokenForm {
 // Data table of project tokens (SimUI data table); creating and replacing open a dialog.
 @Component({
   selector: 'fp-tokens',
-  imports: [HlmButton, HlmTableImports, ListImports, DatePipe, Empty, Status, NgIcon, TokenForm],
+  imports: [HlmButton, HlmTableImports, ListImports, DatePipe, Empty, ForgeLink, Status, NgIcon, TokenForm],
   providers: [provideIcons({ lucidePlus })],
   host: { class: 'block min-w-0' },
   template: `
@@ -184,7 +184,13 @@ class TokenForm {
                         <fp-status [value]="scope" />
                       }
                       @if (t.preview) {
-                        <fp-status [value]="'PR ' + t.preview" />
+                        @let pull = pullLabel(t.preview);
+                        <fp-forge-link
+                          [forge]="t.repo.split('/')[0]"
+                          [url]="t.pull_request_url"
+                          [text]="pull.text"
+                          [icon]="pull.icon"
+                        />
                       }
                     </div>
                   </td>
@@ -226,6 +232,7 @@ class TokenForm {
 export class Tokens {
   private readonly confirm = inject(Confirm);
   private readonly server = inject(Server);
+  readonly pullLabel = pullLabel;
   readonly project = input.required<string>();
   readonly list = listing(['created_at', 'description']);
   readonly tokens = this.server.query(

@@ -1,6 +1,6 @@
 # Forge links implementation plan
 
-**Status: accepted.** The baseline is 0.6.0. The checkboxes track implementation and verification. Section 6 is optional and not part of this change.
+**Status: implemented.** The baseline is 0.6.0. The checkboxes track implementation and verification. Open: checking the links on real deployments (section 5). Section 6 is optional and not part of this change.
 
 The dashboard and the TUI show repositories, commits, branches, pull requests and forge users as plain text. This plan makes each of them open on the forge, and records which CI run, workflow and person produced a deployment.
 
@@ -66,9 +66,10 @@ All fields are optional additions, so existing clients keep working.
 ```yaml
 Project.links: { repository, namespace, production_branch }
 Deployment.links: { commit, ref, pull_request, run, workflow, actor }
-Deployment.ci: { issuer, subject, event, workflow, run_number, run_attempt, actor }
-Preview.pull_request_url:
+Deployment.ci: { issuer, subject, event, workflow, run_id, run_number, run_attempt, actor }
+Preview.pull_request_url: # also on ProjectToken
 Namespace.forge_url: # also on Identity, NamespaceMember and Repository
+Repository.namespace_url:
 ```
 
 `created_by` keeps its value. `Deployment.ci` is absent for project tokens and for deployments from before the upgrade.
@@ -77,16 +78,16 @@ Namespace.forge_url: # also on Identity, NamespaceMember and Repository
 
 No migration. Existing deployments get commit, ref and pull request links at once.
 
-- [ ] Add `server/internal/forge/links.go` with the rules above. Put shared shapes on `base` and override them in `github`, `gitlab` and `forgejo`. Reuse `github.web()`. Tell Gitea and Forgejo apart by the configured type.
-- [ ] Add the fields to `openapi/forge-pages.yaml` with examples. Run `make generate`.
-- [ ] Fill them in `projectView`, `deploymentViewOf`, `listPreviews` (pending overrides too), `namespaceViewOf`, `identityViewOf`, the member list and `/repositories`. `deploymentViewOf` and `identityViewOf` need the forge registry and, for deployments, the project.
-- [ ] Table tests per forge type, including `github.com`, a forge with a port and a path prefix, slashes in branches, nested groups, invalid SHAs, short refs, and an unconfigured forge.
+- [x] Add `server/internal/forge/links.go` with the rules above. Put shared shapes on `base` and override them in `github`, `gitlab` and `forgejo`. Reuse `github.web()`. Tell Gitea and Forgejo apart by the configured type.
+- [x] Add the fields to `openapi/forge-pages.yaml` with examples. Run `make generate`.
+- [x] Fill them in `projectView`, `deploymentViewOf`, `listPreviews` (pending overrides too), `namespaceViewOf`, `identityViewOf`, the member list and `/repositories`. `deploymentViewOf` and `identityViewOf` need the forge registry and, for deployments, the project.
+- [x] Table tests per forge type, including `github.com`, a forge with a port and a path prefix, slashes in branches, nested groups, invalid SHAs, short refs, and an unconfigured forge.
 
 **Exit**: `GET /projects/{p}/deployments` returns correct links for every forge type.
 
 ## 2. Record the CI run
 
-- [ ] Extend `oidc.Identity` and `Normalize` with run ID, run number, attempt, workflow name, workflow file, workflow SHA and actor. All are optional: a missing claim must never fail a deploy.
+- [x] Extend `oidc.Identity` and `Normalize` with run ID, run number, attempt, workflow name, workflow file, workflow SHA and actor. All are optional: a missing claim must never fail a deploy.
 
   | Field         | GitHub, Forgejo, Gitea | GitLab                              |
   | ------------- | ---------------------- | ----------------------------------- |
@@ -96,10 +97,10 @@ No migration. Existing deployments get commit, ref and pull request links at onc
   | Workflow SHA  | `workflow_sha`         | `ci_config_sha`                     |
   | Actor         | `actor`                | `user_login`                        |
 
-- [ ] Add migration `0011_deployment_ci.sql`: `ALTER TABLE deployments ADD COLUMN ci TEXT NOT NULL DEFAULT ''`, a JSON object like the existing `config` column. Write it in `attempt.publish`. Never store the token.
-- [ ] Return `Deployment.ci` and the run, workflow and actor links. Include actor and workflow in the deployment search (`deploymentRows`).
-- [ ] Give the fake forge's GitHub and GitLab tokens these claims. Forgejo tokens already have most. Serve a simple page for its repository, commit, branch, pull request, run and user URLs, so links work in local development.
-- [ ] Test upgraded and new databases, backup and restore, and each claim layout with and without the new claims.
+- [x] Add migration `0011_deployment_ci.sql`: `ALTER TABLE deployments ADD COLUMN ci TEXT NOT NULL DEFAULT ''`, a JSON object like the existing `config` column. Write it in `attempt.publish`. Never store the token.
+- [x] Return `Deployment.ci` and the run, workflow and actor links. Include actor and workflow in the deployment search (`deploymentRows`).
+- [x] Give the fake forge's GitHub and GitLab tokens these claims. Forgejo tokens already have most. Serve a simple page for its repository, commit, branch, pull request, run and user URLs, so links work in local development.
+- [x] Test upgraded and new databases, backup and restore, and each claim layout with and without the new claims.
 
 **Exit**: a new deployment names its run, workflow and actor. An old one shows no empty fields.
 
@@ -107,8 +108,8 @@ No migration. Existing deployments get commit, ref and pull request links at onc
 
 Build with Spartan components and SimUI compositions only ([ADR-0017](docs/adr/0017-frontend-architecture.md)).
 
-- [ ] Add one `fp-forge-link` component to `core/ui.ts`: text plus an external-link icon, a new tab with `noopener noreferrer`, an accessible name such as "Commit 9fceb02 on github.com", and plain text without a URL. Internal links stay without the icon.
-- [ ] Show refs as `main`, `v1.2` or `PR 42` with a branch, tag or pull request icon. Keep the full ref in a tooltip.
+- [x] Add one `fp-forge-link` component to `core/ui.ts`: text plus an external-link icon, a new tab with `noopener noreferrer`, an accessible name such as "Commit 9fceb02 on github.com", and plain text without a URL. Internal links stay without the icon.
+- [x] Show refs as `main`, `v1.2` or `PR 42` with a branch, tag or pull request icon. Keep the full ref in a tooltip.
 
 | Page                                   | Change                                                                                                                                                                         |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -122,7 +123,7 @@ Build with Spartan components and SimUI compositions only ([ADR-0017](docs/adr/0
 | Identities, Accounts, Register project | Link each identity and each discovered repository                                                                                                                              |
 | Command palette                        | "Open repository · docs" for each project found                                                                                                                                |
 
-- [ ] Add Vitest coverage for the component and ref labels. Extend Playwright with link targets on each page, the no-link case, mobile layout and axe checks.
+- [x] Add Vitest coverage for the component and ref labels. Extend Playwright with link targets on each page, the no-link case, mobile layout and axe checks.
 
 **Exit**: every row in "What is missing today" is a link in the dashboard, or plain text for a stated reason.
 
@@ -130,8 +131,8 @@ Build with Spartan components and SimUI compositions only ([ADR-0017](docs/adr/0
 
 `o` keeps its meaning: open the selected row's main link. `g` is new and free on every screen: list everything the row links to.
 
-- [ ] Give `row` a list of labelled links beside `url`. `g` opens a menu through the existing `choiceDialog`, for example Site, Repository, Pull request, Commit, CI run, Workflow, Actor. With a single link it opens at once. Show each full URL so it can be copied over SSH.
-- [ ] Add a deployment detail screen on `enter`, matching the dashboard. Each row carries its own link, so `o` on "Commit" opens the commit.
+- [x] Give `row` a list of labelled links beside `url`. `g` opens a menu through the existing `choiceDialog`, for example Site, Repository, Pull request, Commit, CI run, Workflow, Actor. With a single link it opens at once. Show each full URL so it can be copied over SSH.
+- [x] Add a deployment detail screen on `enter`, matching the dashboard. Each row carries its own link, so `o` on "Commit" opens the commit.
 
 | Screen                       | `o`                                                                     | `g`                                   |
 | ---------------------------- | ----------------------------------------------------------------------- | ------------------------------------- |
@@ -143,19 +144,19 @@ Build with Spartan components and SimUI compositions only ([ADR-0017](docs/adr/0
 | Users                        | First identity's profile                                                | Every identity                        |
 | Repositories                 | Repository                                                              | Repository, owner                     |
 
-- [ ] Show the ref and actor columns on Deployments when the terminal is wide enough.
-- [ ] List `o` and `g` in the footer only when the selected row has links. Generate the help text from the key map as now.
-- [ ] Make `Options.Open` return an error. If the browser can't start, show the URL in a dialog. Only open `http` and `https` URLs: `open` and `xdg-open` also launch files and other schemes.
-- [ ] Extend `tui_test.go`: single and several links, no links, the detail screen, a failing browser, and narrow terminals.
+- [x] Show the ref and actor columns on Deployments when the terminal is wide enough.
+- [x] List `o` and `g` in the footer only when the selected row has links. Generate the help text from the key map as now.
+- [x] Make `Options.Open` return an error. If the browser can't start, show the URL in a dialog. Only open `http` and `https` URLs: `open` and `xdg-open` also launch files and other schemes.
+- [x] Extend `tui_test.go`: single and several links, no links, the detail screen, a failing browser, and narrow terminals.
 
 **Exit**: everything reachable from the dashboard is reachable from the TUI by keyboard.
 
 ## 5. CLI output, documentation and release
 
-- [ ] Add the links and CI details to `project show` and `deployment show`. `--json` gets them from the API types.
-- [ ] Update specs 3 (recorded claims), 6 (keys and commands), 8 (stored claims and link safety), 12 (page behavior) and 13 (fields). Update the management guide. Add an ADR for server-built links and stored run facts.
-- [ ] Add a `minor` changeset. Tell operators that a forge's `url` must be reachable by browsers.
-- [ ] Run `make generate check-generated lint test test-web e2e-web`.
+- [x] Add the links and CI details to `project show` and `deployment show`. `--json` gets them from the API types.
+- [x] Update specs 3 (recorded claims), 6 (keys and commands), 8 (stored claims and link safety), 12 (page behavior) and 13 (fields). Update the management guide. Add an ADR for server-built links and stored run facts.
+- [x] Add a `minor` changeset. Tell operators that a forge's `url` must be reachable by browsers.
+- [x] Run `make generate check-generated lint test test-web e2e-web`.
 - [ ] Open every link type once on GitHub, GitLab and Forgejo from a real deployment. For Gitea, check the run link on the oldest supported version.
 
 ## 6. Optional: runs of project token deployments

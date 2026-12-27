@@ -1772,6 +1772,8 @@ export interface components {
       scopes: string[];
       /** Format: int64 */
       preview?: number;
+      /** @description The pull or merge request the token is restricted to, on the forge. */
+      pull_request_url?: string;
       /** Format: int64 */
       created_by: number;
       /** Format: date-time */

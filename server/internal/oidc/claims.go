@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -129,6 +130,7 @@ func runOf(forgeType string, c map[string]any, id *Identity) Run {
 	if len(where) > len(prefix) && strings.EqualFold(where[:len(prefix)], prefix) {
 		r.WorkflowFile = where[len(prefix):]
 	}
+	r.Workflow = cmp.Or(r.Workflow, r.WorkflowFile)
 	return r
 }
 

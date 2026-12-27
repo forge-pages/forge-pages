@@ -192,6 +192,8 @@ func (h *harness) press(keys ...string) tea.Msg {
 			msg = tea.KeyMsg{Type: tea.KeyDown}
 		case "up":
 			msg = tea.KeyMsg{Type: tea.KeyUp}
+		case "pgdown":
+			msg = tea.KeyMsg{Type: tea.KeyPgDown}
 		case "tab":
 			msg = tea.KeyMsg{Type: tea.KeyTab}
 		default:
@@ -1288,6 +1290,29 @@ func TestLinks(t *testing.T) {
 	h.wantOpened(opened, "https://fakeforge/acme")
 }
 
+// A deployer chooses the ref and commit freely. They must not control the terminal, and a narrow one
+// still shows long values in full.
+func TestHostileDeployment(t *testing.T) {
+	h := newHarness(t, "member")
+	h.withDeployments()
+	sha := strings.Repeat("0123456789", 6) + "wxyz"
+	for _, d := range h.c.responses["GET /api/v1/projects/docs-acme/deployments"].([]map[string]any) {
+		d["ref"] = "\x1b]0;owned\a\u202e"
+	}
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments/9"].(map[string]any)["ref"] = "\x1b[2J"
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments/9"].(map[string]any)["commit_sha"] = sha
+	h.m.Update(tea.WindowSizeMsg{Width: 60, Height: 40})
+	h.press("enter", "2")
+	if v := h.m.View(); strings.Contains(v, "\x1b]0") || strings.Contains(v, "\u202e") {
+		t.Fatalf("raw escape sequence:\n%q", v)
+	}
+	h.press("enter")
+	if v := h.m.View(); strings.Contains(v, "\x1b[2J") {
+		t.Fatalf("raw escape sequence:\n%q", v)
+	}
+	h.wantView(sha[:38], sha[38:])
+}
+
 func TestNoLinks(t *testing.T) {
 	h := newHarness(t, "admin")
 	opened := h.withBrowser(nil)
@@ -1418,6 +1443,21 @@ func TestLongURLs(t *testing.T) {
 	h.wantView("› Triggered by", "https://fakeforge/alice") // the whole choice stays in sight
 	h.m.Update(tea.WindowSizeMsg{Width: 1, Height: 1})
 	h.m.View()
+	h.press("esc")
+
+	// A URL that is taller than the dialog can be read to its end, and the cursor still moves.
+	tall := repoURL + "/" + strings.Repeat("x", 900) + "-the-end"
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments"].([]map[string]any)[0]["links"].(map[string]any)["run"] = tall
+	h.m.Update(tea.WindowSizeMsg{Width: 50, Height: 14})
+	h.press("r", "g")
+	h.wantView("› CI run", "pgup/pgdn")
+	for range 10 {
+		h.press("pgdown")
+	}
+	h.wantView("-the-end")
+	h.press("down")
+	h.wantView("› Commit")
+	h.choose("Commit", "Commit")
 }
 
 // Every tab stays reachable, and the help and quit keys stay visible, on an 80-column terminal.
