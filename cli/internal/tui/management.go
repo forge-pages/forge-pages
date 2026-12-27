@@ -305,7 +305,7 @@ steps:
       dir: dist`
 	case "gitlab":
 		return `include:
-  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.5.0
+  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.6.0
     inputs:
       server: ` + server + `
       dir: dist
