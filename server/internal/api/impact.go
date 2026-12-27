@@ -13,8 +13,8 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
-func deploymentFor(d db.Deployment, perm forge.Permission) apitypes.Deployment {
-	v := deploymentViewOf(d)
+func (a *API) deploymentFor(p db.Project, d db.Deployment, perm forge.Permission) apitypes.Deployment {
+	v := a.deploymentView(p, d)
 	v.Capabilities.Rollback = perm >= forge.Write && d.Environment == projects.Production && d.Status != apitypes.DeploymentActive
 	return v
 }
@@ -32,7 +32,7 @@ func (a *API) getDeployment(r *request) (any, error) {
 	if store.IsNotFound(err) || err == nil && d.ProjectID != p.ID {
 		return nil, apierr.NotFound("deployment_not_found", "deployment not found")
 	}
-	return deploymentFor(d, perm), err
+	return a.deploymentFor(p, d, perm), err
 }
 
 func (a *API) listMembers(r *request) (any, error) {
@@ -52,7 +52,7 @@ func (a *API) listMembers(r *request) (any, error) {
 	out := make([]apitypes.NamespaceMember, 0, len(members))
 	for _, m := range members {
 		out = append(out, apitypes.NamespaceMember{
-			Identity: m.Forge + "/" + m.Username, AccountID: m.AccountID, AccountName: m.AccountName,
+			Identity: m.Forge + "/" + m.Username, ForgeURL: a.Forges.Links(m.Forge).Owner(m.Username), AccountID: m.AccountID, AccountName: m.AccountName,
 			Status: m.Status, JoinedAt: store.Time(m.JoinedAt), Capabilities: caps,
 		})
 	}

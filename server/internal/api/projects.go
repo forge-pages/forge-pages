@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/forge-pages/forge-pages/libs/wire"
@@ -15,6 +16,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/deploytokens"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
+	"github.com/forge-pages/forge-pages/server/internal/oidc"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -71,7 +73,7 @@ func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permissi
 		Name: p.Name, Forge: p.Forge, Repo: p.RepoPath, RepoID: p.ForgeRepoID, ProductionBranch: p.ProductionBranch,
 		URL: a.Deploy.ProductionURL(ctx, p.Name, x.domains[p.ID]), ActiveDeployment: p.ActiveDeploymentID, Permission: perm.String(),
 		Namespace: p.Forge + "/" + p.NamespacePath, CreatedAt: store.Time(p.CreatedAt), UpdatedAt: store.Time(p.UpdatedAt),
-		Previews: int(x.previews[p.ID]),
+		Previews: int(x.previews[p.ID]), Links: a.projectLinks(p),
 	}
 	var err error
 	if v.NamespaceEnabled, err = a.Namespaces.Allowed(ctx, p.Forge, p.NamespaceID, p.NamespacePath); err != nil {
@@ -90,6 +92,14 @@ func (a *API) projectView(ctx context.Context, p db.Project, perm forge.Permissi
 		v.ProductionAccess, v.PreviewAccess = &prod, &previews
 	}
 	return v, nil
+}
+
+func (a *API) projectLinks(p db.Project) apitypes.ProjectLinks {
+	links := a.Forges.Links(p.Forge)
+	return apitypes.ProjectLinks{
+		Repository: links.Repo(p.RepoPath), Namespace: links.Owner(p.NamespacePath),
+		ProductionBranch: links.Branch(p.RepoPath, p.ProductionBranch),
+	}
 }
 
 func (a *API) domainViews(ctx context.Context, p db.Project, ds []db.Domain) []apitypes.Domain {
@@ -248,11 +258,32 @@ func (a *API) deleteProject(r *request) (any, error) {
 	return nil, a.Deploy.DeleteProject(r.ctx(), p)
 }
 
-func deploymentViewOf(d db.Deployment) apitypes.Deployment {
-	return apitypes.Deployment{
+// deploymentView renders a deployment of p. Its links follow the repository when that moves.
+func (a *API) deploymentView(p db.Project, d db.Deployment) apitypes.Deployment {
+	links := a.Forges.Links(p.Forge)
+	v := apitypes.Deployment{
 		ID: d.ID, Environment: d.Environment, Status: d.Status, CommitSHA: d.CommitSha, Ref: d.Ref,
 		Files: d.FileCount, Bytes: d.SizeBytes, CreatedBy: d.CreatedBy, CreatedAt: store.Time(d.CreatedAt),
+		Links: apitypes.DeploymentLinks{Commit: links.Commit(p.RepoPath, d.CommitSha), Ref: links.Ref(p.RepoPath, d.Ref)},
 	}
+	if d.PreviewNumber != nil {
+		v.Links.PullRequest = links.Pull(p.RepoPath, strconv.FormatInt(*d.PreviewNumber, 10))
+	}
+	if d.Ci == "" {
+		return v
+	}
+	var ci oidc.Run
+	if err := json.Unmarshal([]byte(d.Ci), &ci); err != nil {
+		a.Log.Error("reading a deployment's CI run", "deployment", d.ID, "err", err)
+		return v
+	}
+	v.CI = &apitypes.DeploymentCI{
+		Issuer: ci.Issuer, Subject: ci.Subject, Event: ci.Event, RunID: ci.ID, RunNumber: ci.Number, RunAttempt: ci.Attempt,
+		Workflow: ci.Workflow, Actor: ci.Actor,
+	}
+	run := forge.Run{ID: ci.ID, Number: ci.Number, Attempt: ci.Attempt, File: ci.WorkflowFile, SHA: ci.WorkflowSHA}
+	v.Links.Run, v.Links.Workflow, v.Links.Actor = links.Run(p.RepoPath, run), links.Workflow(p.RepoPath, run), links.User(ci.Actor)
+	return v
 }
 
 // GET /api/v1/projects/{p}/deployments
@@ -267,7 +298,7 @@ func (a *API) listDeployments(r *request) (any, error) {
 	}
 	out := []apitypes.Deployment{}
 	for _, d := range ds {
-		out = append(out, deploymentFor(d, perm))
+		out = append(out, a.deploymentFor(p, d, perm))
 	}
 	return page(r, out, deploymentRows)
 }
@@ -290,7 +321,7 @@ func (a *API) rollback(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return apitypes.RollbackResult{Project: p.Name, URL: url, Deployment: deploymentViewOf(d)}, nil
+	return apitypes.RollbackResult{Project: p.Name, URL: url, Deployment: a.deploymentView(p, d)}, nil
 }
 
 // GET /api/v1/projects/{p}/previews; deployed=true leaves out pending overrides.
@@ -310,6 +341,7 @@ func (a *API) listPreviews(r *request) (any, error) {
 	out := []apitypes.Preview{}
 	caps := wire.Capabilities{Delete: perm >= forge.Write, ManageAccess: perm >= forge.Write}
 	accessOf := a.accessViewer(r.ctx(), p, rows)
+	pullURL := func(n int64) string { return a.Forges.Links(p.Forge).Pull(p.RepoPath, strconv.FormatInt(n, 10)) }
 	deployed := map[int64]bool{}
 	for _, v := range pvs {
 		deployed[v.Number] = true
@@ -322,14 +354,15 @@ func (a *API) listPreviews(r *request) (any, error) {
 		// A pending override is listed until its preview deploys; then the preview row shows it.
 		if row.Target == access.TargetPreview && row.PendingUntil != nil && *row.PendingUntil > a.Now().Unix() && a.Access != nil && !deployed[row.PreviewNumber] {
 			view := accessOf(access.Target{Kind: access.TargetPreview, Preview: int(row.PreviewNumber)})
-			out = append(out, apitypes.Preview{Capabilities: caps, Number: row.PreviewNumber, Access: &view, UpdatedAt: store.Time(row.UpdatedAt), ExpiresAt: store.Time(*row.PendingUntil)})
+			out = append(out, apitypes.Preview{Capabilities: caps, Number: row.PreviewNumber, PullRequestURL: pullURL(row.PreviewNumber), Access: &view, UpdatedAt: store.Time(row.UpdatedAt), ExpiresAt: store.Time(*row.PendingUntil)})
 		}
 	}
 	for _, v := range pvs {
 		pv := apitypes.Preview{
 			Capabilities: caps,
 			Number:       v.Number, URL: a.Deploy.EnvironmentURL(p.Name, int(v.Number)), DeploymentID: v.ActiveDeploymentID,
-			UpdatedAt: store.Time(v.UpdatedAt), ExpiresAt: store.Time(v.UpdatedAt).Add(a.Cfg.Previews.TTL.D()),
+			PullRequestURL: pullURL(v.Number),
+			UpdatedAt:      store.Time(v.UpdatedAt), ExpiresAt: store.Time(v.UpdatedAt).Add(a.Cfg.Previews.TTL.D()),
 		}
 		if a.Access != nil {
 			view := accessOf(access.Target{Kind: access.TargetPreview, Preview: int(v.Number)})

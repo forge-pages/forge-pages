@@ -66,7 +66,14 @@ func (s *Server) Mint(o MintOptions) (string, error) {
 	if o.OwnerID == 0 {
 		o.OwnerID, _ = s.ownerID(owner)
 	}
+	run, actor := s.nextRun, owner
+	s.nextRun++
+	if org, ok := s.org(owner); ok && len(org.Owners) > 0 {
+		actor = org.Owners[0]
+	}
 	s.mu.Unlock()
+	// As on a real instance, the ID of a run differs from its number in the repository.
+	runID, runNumber := strconv.FormatInt(1000+run, 10), strconv.FormatInt(run, 10)
 	if o.Ref == "" {
 		o.Ref = "refs/heads/main"
 	}
@@ -111,6 +118,11 @@ func (s *Server) Mint(o MintOptions) (string, error) {
 		if strings.HasPrefix(o.Ref, "refs/pull/") {
 			c["event_name"] = "pull_request"
 		}
+		c["actor"] = actor
+		c["run_id"], c["run_number"], c["run_attempt"] = runID, runNumber, "1"
+		c["workflow"] = "Pages"
+		c["workflow_ref"] = o.Repo + "/.github/workflows/pages.yml@" + o.Ref
+		c["workflow_sha"] = o.SHA
 	case "gitlab":
 		ref, refType := strings.TrimPrefix(o.Ref, "refs/heads/"), "branch"
 		if strings.HasPrefix(o.Ref, "refs/tags/") {
@@ -129,6 +141,10 @@ func (s *Server) Mint(o MintOptions) (string, error) {
 		c["ref_type"] = refType
 		c["ref_path"] = o.Ref
 		c["pipeline_source"] = src
+		c["pipeline_id"] = runID
+		c["user_login"] = actor
+		c["ci_config_ref_uri"] = "fakeforge/" + o.Repo + "//.gitlab-ci.yml@" + o.Ref
+		c["ci_config_sha"] = o.SHA
 	case "forgejo":
 		// Forgejo 15 (verified against a real token): GitHub-style claims without any IDs, so the
 		// server resolves the repository by path on the forge.
@@ -138,13 +154,14 @@ func (s *Server) Mint(o MintOptions) (string, error) {
 		c["ref"] = o.Ref
 		c["ref_type"] = "branch"
 		c["ref_protected"] = "false"
-		c["actor"] = owner
+		c["actor"] = actor
 		c["event_name"] = "push"
 		if strings.HasPrefix(o.Ref, "refs/pull/") {
 			c["event_name"] = "pull_request"
 		}
-		c["run_id"], c["run_number"], c["run_attempt"] = "1", "1", "1"
+		c["run_id"], c["run_number"], c["run_attempt"] = runID, runNumber, "1"
 		c["workflow"] = "pages.yml"
+		c["workflow_ref"] = o.Repo + "/.forgejo/workflows/pages.yml@" + o.Ref
 	default:
 		return "", fmt.Errorf("unknown shape %q", o.Shape)
 	}

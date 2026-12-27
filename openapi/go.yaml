@@ -9,4 +9,4 @@ compatibility:
   old-merge-schemas: true
 output-options:
   name-normalizer: ToCamelCaseWithInitialisms
-  additional-initialisms: [CNAME, CSRF, OIDC, SHA, TXT]
+  additional-initialisms: [CI, CNAME, CSRF, OIDC, SHA, TXT]

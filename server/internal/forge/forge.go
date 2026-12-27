@@ -93,6 +93,8 @@ type Forge interface {
 	DeviceFlow() bool
 	// DisplayName is the forge's product name as people know it, such as "GitHub".
 	DisplayName() string
+	// Links builds the URLs of the forge's web pages.
+	Links() Links
 	// SwitchAccountOptions make the authorize page let the user pick another account, if it can.
 	SwitchAccountOptions() []oauth2.AuthCodeOption
 

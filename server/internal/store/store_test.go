@@ -93,6 +93,9 @@ func TestDeploymentSequenceMigratesExistingData(t *testing.T) {
 	if err != nil || project.ActiveDeploymentID == nil || *project.ActiveDeploymentID != 9 {
 		t.Fatalf("migration changed existing project: %+v, %v", project, err)
 	}
+	if d, err := st.GetDeployment(ctx, 9); err != nil || d.Ci != "" {
+		t.Fatalf("migrated deployment: %+v, %v", d, err)
+	}
 	if err := st.DeleteDeployment(ctx, 9); err != nil {
 		t.Fatal(err)
 	}

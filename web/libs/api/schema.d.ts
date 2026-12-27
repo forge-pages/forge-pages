@@ -844,7 +844,8 @@ export interface components {
      *       "forge": "github.com",
      *       "username": "alice",
      *       "user_id": "583231",
-     *       "logged_in": true
+     *       "logged_in": true,
+     *       "forge_url": "https://github.com/alice"
      *     }
      */
     Identity: {
@@ -854,6 +855,8 @@ export interface components {
       username: string;
       user_id: string;
       logged_in: boolean;
+      /** @description The profile on the forge. */
+      forge_url?: string;
     };
     /**
      * @example {
@@ -1234,6 +1237,11 @@ export interface components {
      * @example {
      *       "name": "docs",
      *       "forge": "github.com",
+     *       "links": {
+     *         "repository": "https://github.com/acme/docs",
+     *         "namespace": "https://github.com/acme",
+     *         "production_branch": "https://github.com/acme/docs/tree/main"
+     *       },
      *       "repo": "acme/docs",
      *       "repo_id": "1296269",
      *       "production_branch": "main",
@@ -1350,7 +1358,8 @@ export interface components {
      *       },
      *       "member_count": 2,
      *       "member": true,
-     *       "result": "enabled"
+     *       "result": "enabled",
+     *       "forge_url": "https://github.com/acme"
      *     }
      */
     Namespace: {
@@ -1369,6 +1378,8 @@ export interface components {
       member_count: number;
       /** @description One of the caller's identities is a member. Reported for a single namespace, not in lists. */
       member?: boolean;
+      /** @description The owner or group on the forge. */
+      forge_url?: string;
     };
     NamespaceMember: {
       identity: string;
@@ -1379,6 +1390,8 @@ export interface components {
       /** Format: date-time */
       joined_at: string;
       capabilities: components['schemas']['MemberCapabilities'];
+      /** @description The profile on the forge. */
+      forge_url?: string;
     };
     /** @description What the caller may do with this member. Leaving (ending your own memberships) is a separate action. */
     MemberCapabilities: {
@@ -1480,6 +1493,11 @@ export interface components {
      *         "manage_access": true,
      *         "manage_previews": true,
      *         "deploy": true
+     *       },
+     *       "links": {
+     *         "repository": "https://github.com/acme/docs",
+     *         "namespace": "https://github.com/acme",
+     *         "production_branch": "https://github.com/acme/docs/tree/main"
      *       }
      *     }
      */
@@ -1507,6 +1525,7 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
       capabilities: components['schemas']['Capabilities'];
+      links: components['schemas']['ProjectLinks'];
     };
     Domain: {
       domain: string;
@@ -1565,6 +1584,39 @@ export interface components {
       production_access?: components['schemas']['AccessUpdate'];
       preview_access?: components['schemas']['AccessUpdate'];
     };
+    /** @description Pages on the forge, built by the server without asking the forge. A missing one can't be linked: never guess it. */
+    ProjectLinks: {
+      repository?: string;
+      namespace?: string;
+      production_branch?: string;
+    };
+    /** @description Pages on the forge, like ProjectLinks. The run, workflow and actor need `ci`. */
+    DeploymentLinks: {
+      commit?: string;
+      /** @description The branch, tag or pull request of `ref`. */
+      ref?: string;
+      /** @description The pull or merge request of a preview. */
+      pull_request?: string;
+      run?: string;
+      /** @description The workflow's runs, or its file on GitLab. */
+      workflow?: string;
+      actor?: string;
+    };
+    /** @description The CI run that deployed, from its verified identity token. Absent for project tokens and for deployments from before the server recorded it. */
+    DeploymentCI: {
+      issuer?: string;
+      subject?: string;
+      event?: string;
+      /** @description The run's ID on the forge. GitLab's pipeline ID. */
+      run_id?: string;
+      /** @description Counts the runs of the repository or workflow. Absent on GitLab. */
+      run_number?: string;
+      run_attempt?: string;
+      /** @description The workflow's name or file. */
+      workflow?: string;
+      /** @description The forge user or app that started the run. */
+      actor?: string;
+    };
     /**
      * @example {
      *       "id": 41,
@@ -1584,6 +1636,23 @@ export interface components {
      *         "manage_access": false,
      *         "manage_previews": false,
      *         "deploy": false
+     *       },
+     *       "ci": {
+     *         "issuer": "https://token.actions.githubusercontent.com",
+     *         "subject": "repo:acme/docs:ref:refs/heads/main",
+     *         "event": "push",
+     *         "run_id": "9876543210",
+     *         "run_number": "128",
+     *         "run_attempt": "1",
+     *         "workflow": "Pages",
+     *         "actor": "alice"
+     *       },
+     *       "links": {
+     *         "commit": "https://github.com/acme/docs/commit/9fceb02d0ae598e95dc970b74767f19372d61af8",
+     *         "ref": "https://github.com/acme/docs/tree/main",
+     *         "run": "https://github.com/acme/docs/actions/runs/9876543210/attempts/1",
+     *         "workflow": "https://github.com/acme/docs/actions/workflows/pages.yml",
+     *         "actor": "https://github.com/alice"
      *       }
      *     }
      */
@@ -1602,6 +1671,8 @@ export interface components {
       /** Format: date-time */
       created_at: string;
       capabilities: components['schemas']['Capabilities'];
+      ci?: components['schemas']['DeploymentCI'];
+      links: components['schemas']['DeploymentLinks'];
     };
     RollbackRequest: {
       /** Format: int64 */
@@ -1613,6 +1684,10 @@ export interface components {
      *         "id": 41,
      *         "environment": "production",
      *         "status": "active",
+     *         "links": {
+     *           "commit": "https://github.com/acme/docs/commit/9fceb02d0ae598e95dc970b74767f19372d61af8",
+     *           "ref": "https://github.com/acme/docs/tree/main"
+     *         },
      *         "commit_sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
      *         "ref": "refs/heads/main",
      *         "files": 128,
@@ -1650,6 +1725,8 @@ export interface components {
       expires_at: string;
       access?: components['schemas']['EnvironmentAccess'];
       capabilities: components['schemas']['Capabilities'];
+      /** @description The pull or merge request on the forge. */
+      pull_request_url?: string;
     };
     /**
      * @example {
@@ -1955,6 +2032,8 @@ export interface components {
       eligible: boolean;
       reason?: components['schemas']['RegistrationBlock'];
       can_enable: boolean;
+      /** @description The repository on the forge. */
+      forge_url?: string;
     };
     /**
      * @description Why a repository can't be registered.
@@ -1988,6 +2067,11 @@ export interface components {
      *         {
      *           "name": "docs",
      *           "forge": "github.com",
+     *           "links": {
+     *             "repository": "https://github.com/acme/docs",
+     *             "namespace": "https://github.com/acme",
+     *             "production_branch": "https://github.com/acme/docs/tree/main"
+     *           },
      *           "repo": "acme/docs",
      *           "repo_id": "1296269",
      *           "production_branch": "main",
@@ -2071,6 +2155,10 @@ export interface components {
      *           "id": 41,
      *           "environment": "production",
      *           "status": "inactive",
+     *           "links": {
+     *             "commit": "https://github.com/acme/docs/commit/9fceb02d0ae598e95dc970b74767f19372d61af8",
+     *             "ref": "https://github.com/acme/docs/tree/main"
+     *           },
      *           "commit_sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
      *           "ref": "refs/heads/main",
      *           "files": 128,

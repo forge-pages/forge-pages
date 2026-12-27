@@ -154,7 +154,11 @@ var deploymentRows = collection[apitypes.Deployment]{
 	},
 	order: "desc",
 	search: func(d apitypes.Deployment) []string {
-		return []string{sortID(d.ID), d.Status, d.Environment, d.CommitSHA, d.Ref, d.CreatedBy}
+		s := []string{sortID(d.ID), d.Status, d.Environment, d.CommitSHA, d.Ref, d.CreatedBy}
+		if d.CI != nil {
+			s = append(s, d.CI.Actor, d.CI.Workflow, d.CI.RunID, d.CI.RunNumber)
+		}
+		return s
 	},
 	tie: func(d apitypes.Deployment) string { return sortNumber(d.ID) },
 }

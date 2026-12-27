@@ -11,8 +11,8 @@ import (
 
 const createDeployment = `-- name: CreateDeployment :one
 
-INSERT INTO deployments (id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at)
-VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?) RETURNING id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at
+INSERT INTO deployments (id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at, ci)
+VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at, ci
 `
 
 type CreateDeploymentParams struct {
@@ -27,6 +27,7 @@ type CreateDeploymentParams struct {
 	SizeBytes     int64
 	CreatedBy     string
 	CreatedAt     int64
+	Ci            string
 }
 
 // Deployments are written already published ('active'), then become 'inactive' when replaced.
@@ -46,6 +47,7 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		arg.SizeBytes,
 		arg.CreatedBy,
 		arg.CreatedAt,
+		arg.Ci,
 	)
 	var i Deployment
 	err := row.Scan(
@@ -61,6 +63,7 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		&i.SizeBytes,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.Ci,
 	)
 	return i, err
 }
@@ -90,7 +93,7 @@ func (q *Queries) DeleteDeployment(ctx context.Context, id int64) error {
 }
 
 const getDeployment = `-- name: GetDeployment :one
-SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at FROM deployments WHERE id = ?
+SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at, ci FROM deployments WHERE id = ?
 `
 
 func (q *Queries) GetDeployment(ctx context.Context, id int64) (Deployment, error) {
@@ -109,6 +112,7 @@ func (q *Queries) GetDeployment(ctx context.Context, id int64) (Deployment, erro
 		&i.SizeBytes,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.Ci,
 	)
 	return i, err
 }
@@ -141,7 +145,7 @@ func (q *Queries) ListDeploymentIDs(ctx context.Context) ([]int64, error) {
 }
 
 const listEnvironmentDeployments = `-- name: ListEnvironmentDeployments :many
-SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at FROM deployments WHERE project_id = ? AND environment = ? ORDER BY created_at DESC, id DESC
+SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at, ci FROM deployments WHERE project_id = ? AND environment = ? ORDER BY created_at DESC, id DESC
 `
 
 type ListEnvironmentDeploymentsParams struct {
@@ -171,6 +175,7 @@ func (q *Queries) ListEnvironmentDeployments(ctx context.Context, arg ListEnviro
 			&i.SizeBytes,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.Ci,
 		); err != nil {
 			return nil, err
 		}
@@ -186,7 +191,7 @@ func (q *Queries) ListEnvironmentDeployments(ctx context.Context, arg ListEnviro
 }
 
 const listProjectDeployments = `-- name: ListProjectDeployments :many
-SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at FROM deployments WHERE project_id = ? ORDER BY created_at DESC, id DESC
+SELECT id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at, ci FROM deployments WHERE project_id = ? ORDER BY created_at DESC, id DESC
 `
 
 func (q *Queries) ListProjectDeployments(ctx context.Context, projectID int64) ([]Deployment, error) {
@@ -211,6 +216,7 @@ func (q *Queries) ListProjectDeployments(ctx context.Context, projectID int64) (
 			&i.SizeBytes,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.Ci,
 		); err != nil {
 			return nil, err
 		}

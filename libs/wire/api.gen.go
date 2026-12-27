@@ -316,14 +316,55 @@ type DeployResult struct {
 type Deployment struct {
 	Bytes        int64        `json:"bytes"`
 	Capabilities Capabilities `json:"capabilities"`
-	CommitSHA    string       `json:"commit_sha,omitempty"`
-	CreatedAt    time.Time    `json:"created_at"`
-	CreatedBy    string       `json:"created_by"`
-	Environment  string       `json:"environment"`
-	Files        int64        `json:"files"`
-	ID           int64        `json:"id"`
-	Ref          string       `json:"ref,omitempty"`
-	Status       string       `json:"status"`
+
+	// CI The CI run that deployed, from its verified identity token. Absent for project tokens and for deployments from before the server recorded it.
+	CI          *DeploymentCI `json:"ci,omitempty"`
+	CommitSHA   string        `json:"commit_sha,omitempty"`
+	CreatedAt   time.Time     `json:"created_at"`
+	CreatedBy   string        `json:"created_by"`
+	Environment string        `json:"environment"`
+	Files       int64         `json:"files"`
+	ID          int64         `json:"id"`
+
+	// Links Pages on the forge, like ProjectLinks. The run, workflow and actor need `ci`.
+	Links  DeploymentLinks `json:"links"`
+	Ref    string          `json:"ref,omitempty"`
+	Status string          `json:"status"`
+}
+
+// DeploymentCI The CI run that deployed, from its verified identity token. Absent for project tokens and for deployments from before the server recorded it.
+type DeploymentCI struct {
+	// Actor The forge user or app that started the run.
+	Actor      string `json:"actor,omitempty"`
+	Event      string `json:"event,omitempty"`
+	Issuer     string `json:"issuer,omitempty"`
+	RunAttempt string `json:"run_attempt,omitempty"`
+
+	// RunID The run's ID on the forge. GitLab's pipeline ID.
+	RunID string `json:"run_id,omitempty"`
+
+	// RunNumber Counts the runs of the repository or workflow. Absent on GitLab.
+	RunNumber string `json:"run_number,omitempty"`
+	Subject   string `json:"subject,omitempty"`
+
+	// Workflow The workflow's name or file.
+	Workflow string `json:"workflow,omitempty"`
+}
+
+// DeploymentLinks Pages on the forge, like ProjectLinks. The run, workflow and actor need `ci`.
+type DeploymentLinks struct {
+	Actor  string `json:"actor,omitempty"`
+	Commit string `json:"commit,omitempty"`
+
+	// PullRequest The pull or merge request of a preview.
+	PullRequest string `json:"pull_request,omitempty"`
+
+	// Ref The branch, tag or pull request of `ref`.
+	Ref string `json:"ref,omitempty"`
+	Run string `json:"run,omitempty"`
+
+	// Workflow The workflow's runs, or its file on GitLab.
+	Workflow string `json:"workflow,omitempty"`
 }
 
 // DeploymentPage defines model for DeploymentPage.
@@ -411,7 +452,10 @@ type Forge struct {
 
 // Identity defines model for Identity.
 type Identity struct {
-	Forge    string `json:"forge"`
+	Forge string `json:"forge"`
+
+	// ForgeURL The profile on the forge.
+	ForgeURL string `json:"forge_url,omitempty"`
 	ID       int64  `json:"id"`
 	LoggedIn bool   `json:"logged_in"`
 	UserID   string `json:"user_id"`
@@ -533,8 +577,11 @@ type Namespace struct {
 	EnabledBy     *int64       `json:"enabled_by,omitempty"`
 	EnabledByName string       `json:"enabled_by_name,omitempty"`
 	Forge         string       `json:"forge"`
-	ID            string       `json:"id"`
-	Kind          string       `json:"kind"`
+
+	// ForgeURL The owner or group on the forge.
+	ForgeURL string `json:"forge_url,omitempty"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
 
 	// Member One of the caller's identities is a member. Reported for a single namespace, not in lists.
 	Member      bool   `json:"member,omitempty"`
@@ -564,9 +611,12 @@ type NamespaceMember struct {
 
 	// Capabilities What the caller may do with this member. Leaving (ending your own memberships) is a separate action.
 	Capabilities MemberCapabilities `json:"capabilities"`
-	Identity     string             `json:"identity"`
-	JoinedAt     time.Time          `json:"joined_at"`
-	Status       string             `json:"status"`
+
+	// ForgeURL The profile on the forge.
+	ForgeURL string    `json:"forge_url,omitempty"`
+	Identity string    `json:"identity"`
+	JoinedAt time.Time `json:"joined_at"`
+	Status   string    `json:"status"`
 }
 
 // NamespaceMemberPage defines model for NamespaceMemberPage.
@@ -592,8 +642,11 @@ type Preview struct {
 	DeploymentID *int64             `json:"deployment_id,omitempty"`
 	ExpiresAt    time.Time          `json:"expires_at"`
 	Number       int64              `json:"number"`
-	UpdatedAt    time.Time          `json:"updated_at"`
-	URL          string             `json:"url"`
+
+	// PullRequestURL The pull or merge request on the forge.
+	PullRequestURL string    `json:"pull_request_url,omitempty"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	URL            string    `json:"url"`
 }
 
 // PreviewAccess defines model for PreviewAccess.
@@ -621,11 +674,14 @@ type PreviewPage struct {
 
 // Project defines model for Project.
 type Project struct {
-	ActiveDeployment *int64             `json:"active_deployment,omitempty"`
-	Capabilities     Capabilities       `json:"capabilities"`
-	CreatedAt        time.Time          `json:"created_at"`
-	Domains          []Domain           `json:"domains,omitempty"`
-	Forge            string             `json:"forge"`
+	ActiveDeployment *int64       `json:"active_deployment,omitempty"`
+	Capabilities     Capabilities `json:"capabilities"`
+	CreatedAt        time.Time    `json:"created_at"`
+	Domains          []Domain     `json:"domains,omitempty"`
+	Forge            string       `json:"forge"`
+
+	// Links Pages on the forge, built by the server without asking the forge. A missing one can't be linked: never guess it.
+	Links            ProjectLinks       `json:"links"`
 	Name             string             `json:"name"`
 	Namespace        string             `json:"namespace"`
 	NamespaceEnabled bool               `json:"namespace_enabled"`
@@ -659,6 +715,13 @@ type ProjectCreateRequest struct {
 	ProductionAccess *AccessUpdate `json:"production_access,omitempty"`
 	ProductionBranch string        `json:"production_branch,omitempty"`
 	Repo             string        `json:"repo"`
+}
+
+// ProjectLinks Pages on the forge, built by the server without asking the forge. A missing one can't be linked: never guess it.
+type ProjectLinks struct {
+	Namespace        string `json:"namespace,omitempty"`
+	ProductionBranch string `json:"production_branch,omitempty"`
+	Repository       string `json:"repository,omitempty"`
 }
 
 // ProjectPage defines model for ProjectPage.
@@ -716,6 +779,9 @@ type Repository struct {
 	CanEnable bool   `json:"can_enable"`
 	Eligible  bool   `json:"eligible"`
 	Forge     string `json:"forge"`
+
+	// ForgeURL The repository on the forge.
+	ForgeURL  string `json:"forge_url,omitempty"`
 	Namespace string `json:"namespace"`
 
 	// Reason Why a repository can't be registered.

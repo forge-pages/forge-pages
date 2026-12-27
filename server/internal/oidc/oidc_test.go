@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -195,6 +196,52 @@ func TestNormalizeFixtures(t *testing.T) {
 	fj["repository_id"], fj["repository_owner_id"] = "34", "12"
 	if id, _ := oidc.Normalize(config.ForgeForgejo, fj); id.ResolveByPath || id.RepoID != "34" || id.NamespaceID != "12" {
 		t.Fatalf("forgejo with ID claims: %+v", id)
+	}
+}
+
+// What the claims tell about the CI run. Missing claims, or a workflow from another repository, never
+// fail a deploy.
+func TestNormalizeRun(t *testing.T) {
+	gitHub := map[string]any{
+		"repository": "Acme/docs", "repository_id": "1", "repository_owner": "Acme", "repository_owner_id": "2",
+		"ref": "refs/heads/main", "event_name": "push",
+	}
+	gitLab := map[string]any{
+		"project_id": "1", "project_path": "acme/web/docs", "namespace_id": "2", "namespace_path": "acme/web",
+		"ref": "main", "ref_type": "branch", "pipeline_source": "push",
+	}
+	for _, tt := range []struct {
+		name, forgeType string
+		base, claims    map[string]any
+		want            oidc.Run
+	}{
+		{"github", config.ForgeGitHub, gitHub, map[string]any{
+			"run_id": "9876543210", "run_number": "128", "run_attempt": "2", "actor": "alice", "workflow": "Pages",
+			"workflow_ref": "acme/docs/.github/workflows/pages.yml@refs/heads/main", "workflow_sha": "abc1234",
+		}, oidc.Run{
+			Event: "push", ID: "9876543210", Number: "128", Attempt: "2", Workflow: "Pages",
+			WorkflowFile: ".github/workflows/pages.yml", WorkflowSHA: "abc1234", Actor: "alice",
+		}},
+		{"github without run claims", config.ForgeGitHub, gitHub, nil, oidc.Run{Event: "push"}},
+		{"workflow from another repository", config.ForgeForgejo, gitHub, map[string]any{
+			"run_id": "8", "run_number": "3", "workflow_ref": "acme/docs-ci/.forgejo/workflows/pages.yml@refs/heads/main",
+		}, oidc.Run{Event: "push", ID: "8", Number: "3"}},
+		{"gitlab", config.ForgeGitLab, gitLab, map[string]any{
+			"pipeline_id": "574", "user_login": "bob", "ci_config_sha": "def5678",
+			"ci_config_ref_uri": "gitlab.example.com/acme/web/docs//ci/pages.yml@refs/heads/main",
+		}, oidc.Run{Event: "push", ID: "574", Workflow: "ci/pages.yml", WorkflowFile: "ci/pages.yml", WorkflowSHA: "def5678", Actor: "bob"}},
+		{"gitlab with an external configuration", config.ForgeGitLab, gitLab, map[string]any{
+			"pipeline_id": float64(574), "ci_config_ref_uri": nil, "ci_config_sha": nil,
+		}, oidc.Run{Event: "push", ID: "574"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := maps.Clone(tt.base)
+			maps.Copy(c, tt.claims)
+			id, err := oidc.Normalize(tt.forgeType, c)
+			if err != nil || id.Run != tt.want {
+				t.Fatalf("got %+v, %v", id, err)
+			}
+		})
 	}
 }
 
