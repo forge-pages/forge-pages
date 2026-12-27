@@ -110,18 +110,19 @@ import {
             <fp-access-mode [access]="project().preview_access" />
           </dd>
           <dt>Active deployment</dt>
-          <dd>
+          <!-- Wrapped lines keep their links 24 px apart, the smallest target WCAG 2.2 allows. -->
+          <dd class="flex flex-wrap gap-2">
             @if (current(active); as a) {
               <fp-deployment-link [project]="project()" [deployment]="a" />
-              <span class="text-muted-foreground ms-2">{{ a.created_at | date }}</span>
-              <fp-deployed-by class="ms-1" [project]="project()" [deployment]="a" />
+              <span class="text-muted-foreground">{{ a.created_at | date }}</span>
+              <fp-deployed-by [project]="project()" [deployment]="a" />
             } @else if (project().active_deployment) {
               <a [routerLink]="[url('deployments'), project().active_deployment]">#{{ project().active_deployment }}</a>
             } @else {
               <span class="text-muted-foreground">None yet</span>
             }
             @if (active.error()) {
-              <span class="text-muted-foreground ms-2">{{ message(active.error()) }}</span>
+              <span class="text-muted-foreground">{{ message(active.error()) }}</span>
             }
           </dd>
         </dl>
