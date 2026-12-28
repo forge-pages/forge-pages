@@ -385,24 +385,56 @@ func TestFreshSetup(t *testing.T) {
 
 	m := h.model("prod.yml")
 	wantPorts(t, m, "forge-pages", ":80:8080/tcp", ":443:8443/tcp")
-	checkPorts := func(extra ...string) {
-		t.Helper()
-		h.ok("", "config")
-		wantPublishedPorts(t, h.loadState().ServerPorts, "forge-pages", append([]string{":80:8080/tcp", ":443:8443/tcp"}, extra...)...)
-	}
-	checkPorts(":443:8443/udp")
-	h.write("server.yml", strings.Replace(got, "https://pages.acme.test", "https://pages.acme.test:9443", 1))
-	checkPorts(":9443:8443/udp")
-	h.write("server.yml", strings.Replace(got, "http3: true", "http3: false", 1))
-	checkPorts()
-	h.write(".env", h.read(".env")+"\nFORGE_PAGES_TLS_HTTP3=true\nFORGE_PAGES_PUBLIC_URL=https://pages.acme.test:7443\n")
-	checkPorts(":7443:8443/udp")
 	if len(m.Services) != 1 {
 		t.Errorf("production runs more than the server: %v", m.Services)
 	}
 	env := m.Services["forge-pages"].Environment
 	if v := env["FORGE_PAGES_INTERNAL_LISTEN"]; v == nil || *v != "127.0.0.1:8081" {
 		t.Error("the diagnostics listener isn't private")
+	}
+}
+
+func TestHTTP3Publication(t *testing.T) {
+	h := newHost(t, newTag)
+	h.ok(freshAnswers, "setup")
+	config, env := h.read("server.yml"), h.read(".env")
+	for _, tc := range []struct {
+		name, http3, urlSuffix, overrides, udp string
+	}{
+		{"enabled", "true", "", "", "443"},
+		{"omitted", "", "", "", "443"},
+		{"disabled", "false", "", "", ""},
+		{"off", "off", "", "", ""},
+		{"no", "No", "", "", ""},
+		{"default false", "${ENABLE_HTTP3:-false}", "", "", ""},
+		{"override default", "${ENABLE_HTTP3:-false}", "", "ENABLE_HTTP3=true", "443"},
+		{"env false", "true", "", "FORGE_PAGES_TLS_HTTP3=false", ""},
+		{"single quotes", "true", "", "FORGE_PAGES_TLS_HTTP3='false'", ""},
+		{"double quotes", "true", "", `FORGE_PAGES_TLS_HTTP3="false"`, ""},
+		{"env true", "false", "", "FORGE_PAGES_TLS_HTTP3='true'\nFORGE_PAGES_PUBLIC_URL='https://pages.acme.test:7443'", "7443"},
+		{"port default", "true", ":${PORT:-9443}/base", "", "9443"},
+		{"path", "true", ":9443/base", "", "9443"},
+		{"query", "true", ":9443?q=:123", "", "9443"},
+		{"fragment", "true", "#section:123", "", "443"},
+		{"path without port", "true", "/base:123", "", "443"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := *h
+			h.t = t
+			setting := ""
+			if tc.http3 != "" {
+				setting = "http3: " + tc.http3
+			}
+			cfg := strings.Replace(config, "http3: true", setting, 1)
+			h.write("server.yml", strings.Replace(cfg, "https://pages.acme.test", "https://pages.acme.test"+tc.urlSuffix, 1))
+			h.write(".env", env+"\n"+tc.overrides+"\n")
+			h.ok("", "config")
+			want := []string{":80:8080/tcp", ":443:8443/tcp"}
+			if tc.udp != "" {
+				want = append(want, ":"+tc.udp+":8443/udp")
+			}
+			wantPublishedPorts(t, h.loadState().ServerPorts, "forge-pages", want...)
+		})
 	}
 }
 
