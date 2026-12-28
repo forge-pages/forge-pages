@@ -5,7 +5,7 @@ This guide describes the planned single-server production stack. The current rel
 | File                 | Purpose                                                                                    |
 | -------------------- | ------------------------------------------------------------------------------------------ |
 | `_base.yml`          | Server, health check, private network and persistent data                                  |
-| `prod.yml`           | Publish TCP 80/443 directly on Forge Pages                                                 |
+| `prod.yml`           | Publish TCP 80/443 and UDP 443 directly on Forge Pages                                     |
 | `local.yml`          | Try the stack on `https://pages.localhost` with Caddy's local CA (`Caddyfile.local`)       |
 | `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                                   |
 | `.env.example`       | Secrets (encryption key, OAuth credentials, backup passphrase) and Porkbun API credentials |
@@ -14,7 +14,7 @@ This guide describes the planned single-server production stack. The current rel
 
 ## Install
 
-Requirements: a Linux host with Docker (Compose v2), ports 80 and 443 reachable, `openssl` and `gpg`.
+Requirements: a Linux host with Docker (Compose v2), TCP ports 80 and 443 reachable, UDP 443 for HTTP/3, `openssl` and `gpg`.
 
 ```sh
 git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages

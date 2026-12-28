@@ -19,6 +19,7 @@ internal_listen: '127.0.0.1:8081' # private diagnostics
 data_dir: /data # SQLite, deployments and TLS
 tls:
   email: admin@example.com
+  http3: true
   staging: false
   porkbun:
     zone: example.com
@@ -98,6 +99,8 @@ There's **no repo allowlist in the server config**. Which repos may deploy is de
 ### TLS settings
 
 Outside [local HTTP mode](#local-http-mode), the server requires HTTPS, a contact email, explicit Porkbun zone and both credentials. The zone must equal or contain the base on a label boundary. Map TCP 80/443 to the non-root listeners. Keep the internal listener private. Invalid or missing settings fail startup. Provider outages degrade readiness without invalidating configuration.
+
+`tls.http3` defaults to true. The server binds UDP on `https_listen` and advertises the port from `public_url` (443 by default). Forward that UDP port to the HTTPS listener. If the UDP socket cannot bind, startup fails. Set `tls.http3: false` to use TCP only.
 
 `tls.staging` defaults to false. It selects Let's Encrypt staging with separate storage and untrusted certificates. Challenge selection, renewal policy, five-minute provisioning deadline, reconciliation and compression are built in. See [managed TLS](10-managed-tls.md).
 

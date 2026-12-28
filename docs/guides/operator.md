@@ -21,7 +21,7 @@ This also disables management cookie authentication and web invites. Viewer logi
 
 ## 1. Prerequisites
 
-- A Linux host with Docker and Compose v2, reachable on ports 80 and 443.
+- A Linux host with Docker and Compose v2, reachable on TCP 80 and 443 and, for HTTP/3, UDP 443.
 - A domain for pages. Use a **dedicated registered domain** (e.g. `example-pages.com`, or `pages.example.com` only if `example.com` hosts nothing sensitive). Every site is untrusted content and shares this registrable domain, so cookies set on it could reach other sites. For public multi-tenant servers, consider adding it to the Public Suffix List.
 - An OAuth app on every forge you want to support ([forge setup](forges.md)).
 
@@ -50,7 +50,7 @@ git checkout "${tag:-$(git -c versionsort.suffix=- tag --sort=-v:refname | head 
 
 ### Without docker compose
 
-Run `forge-pages-server --config /etc/forge-pages/server.yml` as a non-root user. Forward TCP 80 and 443 to its HTTP and HTTPS listeners. Keep the diagnostics listener private and persist the entire data directory.
+Run `forge-pages-server --config /etc/forge-pages/server.yml` as a non-root user. Forward TCP 80 and 443 to its HTTP and HTTPS listeners. For HTTP/3, forward UDP 443 to the same HTTPS port (8443 by default). If UDP is unavailable, set `tls.http3: false` to stop advertising HTTP/3. Keep the diagnostics listener private and persist the entire data directory.
 
 ## 4. Claim the server
 

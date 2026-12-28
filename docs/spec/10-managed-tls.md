@@ -47,9 +47,9 @@ Production-only projects normally use the operator's wildcard without extra reco
 
 ## 10.3 Serving and readiness
 
-Expose TCP 80 and 443. Serve active HTTP-01 challenges before redirects on port 80. Redirect normal HTTP requests for recognized hosts to HTTPS, preserving path and query. Return `404` for everything else on port 80, including requests by IP address. Never serve the API or a site there. Only route known hosts. A valid wildcard can permit a handshake for an unknown project or preview, which gets the generic 404. Reject handshakes without suitable coverage. Never use a default site or another tenant's certificate.
+Expose TCP 80 and 443, plus UDP 443 for HTTP/3. Serve active HTTP-01 challenges before redirects on port 80. Redirect normal HTTP requests for recognized hosts to HTTPS, preserving path and query. Return `404` for everything else on port 80, including requests by IP address. Never serve the API or a site there. Only route known hosts. A valid wildcard can permit a handshake for an unknown project or preview, which gets the generic 404. Reject handshakes without suitable coverage. Never use a default site or another tenant's certificate.
 
-Support HTTP/1.1 and HTTP/2 with gzip and zstd negotiation. Preserve content negotiation, cache validators, HEAD, conditional and byte-range semantics. Skip already encoded bodies and partial responses. Keep internal diagnostics private. HTTP/3 is outside scope.
+Support HTTP/1.1, HTTP/2 and HTTP/3 with gzip and zstd negotiation. Preserve content negotiation, cache validators, HEAD, conditional and byte-range semantics. Skip already encoded bodies and partial responses. Keep internal diagnostics private.
 
 A name is ready when the server has loaded a currently valid certificate and key covering that name and required routing records have been provisioned. Do not require a public request back to the server. A healthy cached certificate remains usable during provider outages. Deployment activation follows [§3.5](03-deployments.md#35-activation-retention-rollback).
 

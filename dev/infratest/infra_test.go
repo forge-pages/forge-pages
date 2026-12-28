@@ -384,7 +384,7 @@ func TestFreshSetup(t *testing.T) {
 	}
 
 	m := h.model("prod.yml")
-	wantPorts(t, m, "forge-pages", ":80:8080/tcp", ":443:8443/tcp")
+	wantPorts(t, m, "forge-pages", ":80:8080/tcp", ":443:8443/tcp", ":443:8443/udp")
 	if len(m.Services) != 1 {
 		t.Errorf("production runs more than the server: %v", m.Services)
 	}

@@ -7,4 +7,5 @@ services:
       forge-pages.managed-tls: ${FP_MANAGED_TLS_READY:?Follow the managed TLS upgrade guide}
     ports:
       - "80:8080" # ACME challenges and redirects to HTTPS
-      - "443:8443"
+      - "443:8443/tcp"
+      - "443:8443/udp" # HTTP/3
