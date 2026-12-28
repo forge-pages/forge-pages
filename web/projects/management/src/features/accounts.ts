@@ -22,7 +22,7 @@ import { current, message } from '../core/errors';
 import { namespaceChanges, Server } from '../core/server';
 import { Session } from '../core/session';
 import { TextField } from '../core/text-field';
-import { Alert, FormDialog, PageHeader, Status, initials } from '../core/ui';
+import { Alert, ForgeLink, FormDialog, PageHeader, Status, initials } from '../core/ui';
 
 @Component({
   selector: 'fp-rename',
@@ -78,6 +78,7 @@ class Rename {
     HlmTableImports,
     HlmAvatarImports,
     DatePipe,
+    ForgeLink,
     Rename,
     NgIcon,
     HlmDropdownMenuImports,
@@ -133,9 +134,16 @@ class Rename {
                 </td>
                 <td hlmTd data-label="Role"><fp-status [value]="a.role" /></td>
                 <td hlmTd data-label="Identities">
-                  @for (i of a.identities; track i.id) {
-                    <span class="block" translate="no">{{ i.forge }}/{{ i.username }}</span>
-                  }
+                  <div class="grid justify-items-start gap-2">
+                    @for (i of a.identities; track i.id) {
+                      <fp-forge-link
+                        what="User"
+                        [forge]="i.forge"
+                        [url]="i.forge_url"
+                        [text]="i.forge + '/' + i.username"
+                      />
+                    }
+                  </div>
                 </td>
                 <td hlmTd data-label="Namespaces">
                   @for (n of a.personal_namespaces; track n) {

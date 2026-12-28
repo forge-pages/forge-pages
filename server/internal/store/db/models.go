@@ -65,6 +65,7 @@ type Deployment struct {
 	SizeBytes     int64
 	CreatedBy     string
 	CreatedAt     int64
+	Ci            string
 }
 
 type DeploymentSequence struct {

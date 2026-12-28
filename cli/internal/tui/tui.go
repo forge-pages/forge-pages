@@ -30,9 +30,9 @@ import (
 
 // Options configure the TUI.
 type Options struct {
-	Client *api.Client        // logged in
-	Open   func(url string)   // opens a URL in the browser
-	Poll   login.PollInterval // overrides the login poll interval (tests)
+	Client *api.Client            // logged in
+	Open   func(url string) error // opens a URL in the browser; may take a moment to notice a failure
+	Poll   login.PollInterval     // overrides the login poll interval (tests)
 }
 
 // Run starts the TUI and blocks until the user quits.
@@ -61,8 +61,32 @@ const pageSize = 25
 type row struct {
 	key   string // identifies the row in messages (name, id, …)
 	cells []string
-	url   string // opened with "o"
+	links []link // see newLinks: "o" opens the first one, "g" lists them all
 	data  any    // the API value the row shows, for actions
+}
+
+// link is a page a row leads to.
+type link struct{ label, url string }
+
+// newLinks are a row's links, the main one first, without empty URLs and repeated ones. The server
+// builds the forge's: an empty one means that there is no page.
+func newLinks(ls ...link) []link {
+	var out []link
+	for _, l := range ls {
+		if l.url != "" && !slices.ContainsFunc(out, func(o link) bool { return o.url == l.url }) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// leadWith makes the link with label the main one, if there is one.
+func leadWith(ls []link, label string) []link {
+	i := slices.IndexFunc(ls, func(l link) bool { return l.label == label })
+	if i <= 0 {
+		return ls
+	}
+	return slices.Concat(ls[i:i+1], ls[:i], ls[i+1:])
 }
 
 // payload is the row's API value as a T.
@@ -126,6 +150,7 @@ type screen struct {
 	title   string
 	columns []col
 	load    func(ctx context.Context, opts api.ListOptions) (rowPage, error)
+	details bool // its rows are fields whose long values wrap: see wrapDetails
 	forges  bool // its dialogs use the login forges: load them along with the rows
 	actions []action
 	enter   func(r row) *group // drill down
@@ -152,6 +177,7 @@ type screenState struct {
 	failures                []string
 	def                     *screen
 	table                   table.Model
+	fields                  []row // of a details screen: the rows before they were wrapped
 	rows                    []row
 	shown                   []row
 	page, total, generation int
@@ -201,6 +227,21 @@ func (s *screenState) reselect(key string) {
 	}
 }
 
+// setRows shows newly loaded rows.
+func (s *screenState) setRows(rows []row) {
+	if s.def.details {
+		s.fields, s.rows = rows, wrapDetails(rows, s.width)
+	} else {
+		for _, r := range rows {
+			for i, c := range r.cells {
+				r.cells[i] = format.Printable(c)
+			}
+		}
+		s.rows = rows
+	}
+	s.applyFilter()
+}
+
 func (s *screenState) applyFilter() {
 	s.shown = s.shown[:0]
 	for _, r := range s.rows {
@@ -223,7 +264,13 @@ func (s *screenState) applyFilter() {
 // their content, if narrower), grow towards their widest cell in turn, and whatever is left goes to
 // the last flex column.
 func (s *screenState) layout(width, height int) {
+	resized := width != s.width
 	s.width, s.height = width, height
+	if resized && s.def.details {
+		sel, _ := s.selected()
+		s.setRows(s.fields)
+		s.reselect(sel.key)
+	}
 	cols := s.def.columns
 	widths := make([]int, len(cols))
 	want := make([]int, len(cols))
@@ -328,6 +375,12 @@ type doneMsg struct {
 	res    result
 	err    error
 	waited bool // the result of a wait step
+}
+
+// openedMsg says whether the browser started.
+type openedMsg struct {
+	url string
+	err error
 }
 
 func newModel(ctx context.Context, opts Options, me apitypes.Me, info apitypes.ServerInfo) *model {
@@ -451,8 +504,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		st.loading, st.loaded, st.err = false, true, msg.err
 		if msg.err == nil {
 			sel, _ := st.selected()
-			st.rows = msg.loaded.rows
-			st.applyFilter()
+			st.setRows(msg.loaded.rows)
 			st.reselect(sel.key)
 			if turned {
 				st.table.GotoTop()
@@ -462,6 +514,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case forgesLoadedMsg:
 		m.forges = msg.hosts
+		return m, nil
+	case openedMsg:
+		m.opened(msg)
 		return m, nil
 	case doneMsg:
 		return m, m.done(msg)
@@ -536,8 +591,8 @@ func (m *model) open(d dialog) {
 
 // scrollDialog moves through a dialog that doesn't fit. View keeps the position in range.
 func (m *model) scrollDialog(k tea.KeyMsg) bool {
-	if _, choosing := m.dialog.(*choiceDialog); choosing {
-		return false // its cursor does
+	if _, choosing := m.dialog.(*choiceDialog); choosing && (k.Type == tea.KeyUp || k.Type == tea.KeyDown) {
+		return false // they move its cursor
 	}
 	switch k.Type {
 	case tea.KeyUp:
@@ -654,11 +709,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	case key.Matches(k, keys.browse):
-		if r, ok := st.selected(); ok && r.url != "" && m.opts.Open != nil {
-			m.opts.Open(r.url)
-			m.setStatus("Opened "+r.url, false)
-		}
-		return nil
+		r, _ := st.selected()
+		return m.openMain(r)
+	case key.Matches(k, keys.links):
+		r, _ := st.selected()
+		return m.openLinks(r)
 	}
 	for _, a := range st.def.actions {
 		if key.Matches(k, a.binding()) {
@@ -671,6 +726,59 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	var cmd tea.Cmd
 	st.table, cmd = st.table.Update(k)
 	return cmd
+}
+
+// openMain opens a row's main link.
+func (m *model) openMain(r row) tea.Cmd {
+	if len(r.links) == 0 {
+		m.setStatus("No links here.", false)
+		return nil
+	}
+	return m.browse(r.links[0].url)
+}
+
+// openLinks lists a row's links to open one. A single one opens at once.
+func (m *model) openLinks(r row) tea.Cmd {
+	if len(r.links) < 2 {
+		return m.openMain(r)
+	}
+	if !m.idle() {
+		return nil
+	}
+	c := choices{prompt: "Open in browser", urls: true}
+	for _, l := range r.links {
+		c.options = append(c.options, option{value: l.label, hint: l.url})
+	}
+	m.open(&choiceDialog{choices: c, then: func(o option) tea.Cmd { return m.browse(o.hint) }})
+	return nil
+}
+
+func opening(url string) string { return "Opening " + url + "…" }
+
+// browse opens a URL in the browser. The result arrives as an openedMsg.
+func (m *model) browse(url string) tea.Cmd {
+	open := m.opts.Open
+	if open == nil {
+		return nil
+	}
+	m.setStatus(opening(url), false)
+	return func() tea.Msg { return openedMsg{url: url, err: open(url)} }
+}
+
+// opened reports what browse did. Without a browser (e.g. over SSH) it shows the URL to copy, unless a
+// dialog or the filter has the keys by now.
+func (m *model) opened(msg openedMsg) {
+	switch current := m.status == opening(msg.url); {
+	case msg.err != nil && m.dialog == nil && !m.filtering:
+		if current {
+			m.setStatus("", false)
+		}
+		m.open(&urlDialog{url: msg.url, err: msg.err})
+	case msg.err != nil:
+		m.setStatus("No browser opened for "+msg.url, true)
+	case current:
+		m.setStatus("Opened "+msg.url, false)
+	}
 }
 
 // activate switches to a tab.
@@ -951,6 +1059,29 @@ func (m *model) messageView(st *screenState) string {
 // dialogWidth is the width of a dialog's text.
 func (m *model) dialogWidth() int { return max(min(70, m.width-4)-4, 4) }
 
+// urlWidth is dialogWidth for a dialog with a URL that is fit wide. The dialog grows for it up to the
+// terminal's width. When that isn't enough it also loses its borders at the sides, so that a selection
+// of the broken URL contains nothing else.
+func (m *model) urlWidth(fit int) (width int, open bool) {
+	width = m.dialogWidth()
+	switch {
+	case fit <= width:
+		return width, false
+	case fit <= m.width-6: // borders and padding
+		return fit, false
+	}
+	return max(m.width, 1), true
+}
+
+// urlLines breaks a URL only where a line is full.
+func urlLines(url string, width int) string {
+	var lines []string
+	for part := range slices.Chunk([]rune(url), width) {
+		lines = append(lines, string(part))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // wrapLines breaks text into the lines a dialog shows it on.
 func wrapLines(text string, width int) []string {
 	return strings.Split(lipgloss.NewStyle().Width(width).Render(text), "\n")
@@ -958,7 +1089,7 @@ func wrapLines(text string, width int) []string {
 
 // box centers a dialog in the body. When it doesn't fit, its body scrolls and the foot stays.
 func (m *model) box(f frame) string {
-	width := m.dialogWidth()
+	width, open := m.urlWidth(f.fit)
 	body, foot := wrapLines(f.body, width), wrapLines(f.foot, width)
 	padding := 1
 	room := func() int { return m.bodyHeight() - 2 - 2*padding - 1 - len(foot) } // border, padding and a blank line
@@ -966,20 +1097,28 @@ func (m *model) box(f frame) string {
 		padding = 0
 	}
 	if visible := max(room()-1, 1); len(body) > room() {
-		if f.line > 0 { // keep the cursor in sight
-			m.scroll = min(max(m.scroll, f.line-visible+1), f.line)
+		scrollKeys := "↑/↓"
+		if f.line >= 0 {
+			scrollKeys = "pgup/pgdn"
+		}
+		if f.line > 0 { // keep the cursor in sight; page through a choice that is taller than the dialog
+			top, bottom := f.line, f.last-visible+1
+			m.scroll = min(max(m.scroll, min(top, bottom)), max(top, bottom))
 		} else if f.line == 0 {
 			m.scroll = 0
 		}
 		m.scroll = min(max(m.scroll, 0), len(body)-visible)
-		more := sDim.Render(format.Truncate(fmt.Sprintf("↑/↓ %d–%d of %d lines", m.scroll+1, m.scroll+visible, len(body)), width))
+		more := sDim.Render(format.Truncate(fmt.Sprintf("%s %d–%d of %d lines", scrollKeys, m.scroll+1, m.scroll+visible, len(body)), width))
 		body = append(slices.Clone(body[m.scroll:m.scroll+visible]), more)
 	} else {
 		m.scroll = 0
 	}
 	content := strings.Join(slices.Concat(body, []string{""}, foot), "\n")
-	box := sDialog.Padding(padding, 2).Width(width + 4).Render(content)
-	return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, box)
+	box := sDialog.Padding(padding, 2).Width(width + 4)
+	if open {
+		box = sDialog.Padding(padding, 0).Width(width).BorderLeft(false).BorderRight(false)
+	}
+	return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, box.Render(content))
 }
 
 // keysView is the footer: the keys that do something on the current screen. Those that don't fit are
@@ -988,6 +1127,9 @@ func (m *model) keysView(st *screenState) string {
 	var bs []key.Binding
 	if st.def.enter != nil {
 		bs = append(bs, keys.enter)
+	}
+	if r, _ := st.selected(); len(r.links) > 0 {
+		bs = append(bs, keys.browse, keys.links)
 	}
 	for _, a := range st.def.actions {
 		bs = append(bs, a.binding())

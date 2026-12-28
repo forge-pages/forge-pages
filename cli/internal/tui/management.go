@@ -70,7 +70,7 @@ func (m *model) repositoriesScreen() *screen {
 			items, err := m.api().Repositories(ctx, opts)
 			var rows []row
 			for _, i := range items.Items {
-				rows = append(rows, row{key: i.Repo, data: i, cells: []string{i.Repo, i.Namespace, format.RegistrationState(i)}})
+				rows = append(rows, row{key: i.Repo, links: newLinks(link{"Repository", i.ForgeURL}, link{"Namespace", i.NamespaceURL}), data: i, cells: []string{i.Repo, i.Namespace, format.RegistrationState(i)}})
 			}
 			return pageOf(items, rows), err
 		},

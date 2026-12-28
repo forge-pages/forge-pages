@@ -18,8 +18,11 @@ func accountViewOf(a db.Account) apitypes.Account {
 	return apitypes.Account{ID: a.ID, Name: a.Name, Role: a.Role, CreatedAt: store.Time(a.CreatedAt)}
 }
 
-func identityViewOf(i db.ForgeIdentity) apitypes.Identity {
-	return apitypes.Identity{ID: i.ID, Forge: i.Forge, Username: i.Username, UserID: i.ForgeUserID, LoggedIn: len(i.AccessToken) > 0}
+func (a *API) identityView(i db.ForgeIdentity) apitypes.Identity {
+	return apitypes.Identity{
+		ID: i.ID, Forge: i.Forge, Username: i.Username, UserID: i.ForgeUserID, LoggedIn: len(i.AccessToken) > 0,
+		ForgeURL: a.Forges.Links(i.Forge).Owner(i.Username),
+	}
 }
 
 // GET /api/v1/me
@@ -34,7 +37,7 @@ func (a *API) me(r *request) (any, error) {
 	}
 	out := apitypes.Me{Account: accountViewOf(*p.Account), Identities: []apitypes.Identity{}}
 	for _, i := range ids {
-		out.Identities = append(out.Identities, identityViewOf(i))
+		out.Identities = append(out.Identities, a.identityView(i))
 	}
 	if p.Account.Role == accounts.RoleAdmin {
 		n, err := a.Store.CountAdmins(r.ctx())
@@ -61,17 +64,18 @@ func (a *API) unlinkIdentity(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return identityViewOf(ident), nil
+	return a.identityView(ident), nil
 }
 
 // ---- namespaces ----
 
-// namespaceViewOf renders a namespace; names maps account IDs to names. canDisable reports whether
+// namespaceRow renders a namespace; names maps account IDs to names. canDisable reports whether
 // the caller may disable it (namespaces.Service.CanDisable).
-func namespaceViewOf(n db.Namespace, names map[int64]string, memberCount int, canDisable bool) apitypes.Namespace {
+func (a *API) namespaceRow(n db.Namespace, names map[int64]string, memberCount int, canDisable bool) apitypes.Namespace {
 	v := apitypes.Namespace{
 		Namespace: n.Forge + "/" + n.Path, Forge: n.Forge, Path: n.Path, ID: n.ForgeNamespaceID, Kind: n.Kind,
 		EnabledBy: n.EnabledBy, EnabledAt: store.Time(n.EnabledAt), MemberCount: memberCount,
+		ForgeURL: a.Forges.Links(n.Forge).Owner(n.Path),
 	}
 	if n.EnabledBy != nil {
 		v.EnabledByName = names[*n.EnabledBy]
@@ -112,7 +116,7 @@ func (a *API) namespaceView(r *request, n db.Namespace) (apitypes.Namespace, err
 	if err != nil {
 		return apitypes.Namespace{}, err
 	}
-	v := namespaceViewOf(n, names, len(members), a.Namespaces.CanDisable(r.ctx(), *r.principal.Account, n))
+	v := a.namespaceRow(n, names, len(members), a.Namespaces.CanDisable(r.ctx(), *r.principal.Account, n))
 	v.Member = slices.ContainsFunc(members, func(m db.ListNamespaceMembersOfRow) bool { return m.AccountID == r.principal.Account.ID })
 	return v, nil
 }
@@ -147,7 +151,7 @@ func (a *API) listNamespaces(r *request) (any, error) {
 	out := make([]apitypes.Namespace, 0, len(rows))
 	for _, row := range rows {
 		n := db.Namespace{ID: row.ID, Forge: row.Forge, ForgeNamespaceID: row.ForgeNamespaceID, Path: row.Path, Kind: row.Kind, EnabledBy: row.EnabledBy, EnabledAt: row.EnabledAt, CheckedAt: row.CheckedAt}
-		out = append(out, namespaceViewOf(n, names, int(row.MemberCount), a.Namespaces.CanDisable(r.ctx(), *r.principal.Account, n)))
+		out = append(out, a.namespaceRow(n, names, int(row.MemberCount), a.Namespaces.CanDisable(r.ctx(), *r.principal.Account, n)))
 	}
 	return sqlPage(p, out, total), nil
 }
@@ -364,7 +368,7 @@ func (a *API) listUsers(r *request) (any, error) {
 	}
 	byAcc := map[int64][]apitypes.Identity{}
 	for _, i := range ids {
-		byAcc[i.AccountID] = append(byAcc[i.AccountID], identityViewOf(i))
+		byAcc[i.AccountID] = append(byAcc[i.AccountID], a.identityView(i))
 	}
 	personal, err := a.Store.ListPersonalNamespaces(r.ctx())
 	if err != nil {

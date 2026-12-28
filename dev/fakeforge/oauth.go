@@ -9,10 +9,24 @@ import (
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
-		http.NotFound(w, r)
+		s.handleResource(w, r)
 		return
 	}
 	render(w, "index.html", nil)
+}
+
+// handleResource stands in for the web pages of users, organizations and their repositories, so that
+// links to them lead somewhere.
+func (s *Server) handleResource(w http.ResponseWriter, r *http.Request) {
+	owner, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	s.mu.Lock()
+	_, ok := s.ownerID(owner)
+	s.mu.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	render(w, "resource.html", r.URL.Path)
 }
 
 // GET /login/oauth/authorize — shows a user picker (or auto-approves).

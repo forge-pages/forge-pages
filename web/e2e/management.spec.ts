@@ -204,7 +204,7 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   // Production now serves the chosen deployment.
   await visit('/projects/docs');
   const production = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Production' }) });
-  await expect(production.getByRole('link', { name: new RegExp('^#' + target + ' ') })).toBeVisible();
+  await expect(production.getByRole('link', { name: '#' + target, exact: true })).toBeVisible();
   await page.goto(server.site);
   await expect(page.locator('body')).toContainText('first');
   await visit('/projects/docs/previews');
@@ -216,7 +216,7 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await expect(page.getByRole('row').filter({ hasText: 'PR 9' })).toContainText('Not deployed yet');
   await button('Delete').first().click();
   await confirm();
-  await expect(page.getByRole('link', { name: 'PR 3', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText: 'PR 3' })).toHaveCount(0);
   await visit('/projects/docs/tokens');
   await button('New token').click();
   await page.getByLabel('Description').fill('Pipeline');
@@ -578,6 +578,7 @@ test('list page, filters and sort live in the URL and survive login, reload and 
             forge: 'fakeforge',
             repo: 'acme/' + name,
             namespace: 'fakeforge/acme',
+            links: {},
             namespace_enabled: true,
             production_branch: 'main',
             previews: 0,
@@ -800,6 +801,127 @@ test.describe('variety', () => {
     await expect(page.getByRole('heading', { name: 'Danger zone' })).toHaveCount(0);
   });
 
+  test('links resources to the forge, in a new tab', async ({ page, server }) => {
+    const link = (name: string | RegExp) => page.getByRole('link', { name, exact: true });
+    const sha = 'a'.repeat(40);
+    await page.goto(server.url + '/projects/docs');
+    await signIn(page, 'alice');
+    const repository = link('Repository on fakeforge');
+    await expect(repository).toHaveText('Repository');
+    const repo = (await repository.getAttribute('href'))!;
+    expect(repo).toMatch(/^http:\/\/[^/]+\/acme\/docs$/);
+    const web = repo.slice(0, -'/acme/docs'.length);
+    // Every link to the forge that is on screen, by its accessible name.
+    const links = () =>
+      page.locator('#content a[target=_blank][aria-label]').evaluateAll((all) =>
+        Object.fromEntries(
+          all.map((a) => {
+            if (a.getAttribute('rel') !== 'noopener noreferrer') throw Error('rel of ' + a.outerHTML);
+            return [a.getAttribute('aria-label'), a.getAttribute('href')];
+          }),
+        ),
+      );
+    await expect(link('CI run Pages #2 on fakeforge')).toBeVisible();
+    await expect(link('PR 3 on fakeforge')).toBeVisible();
+    expect(await links()).toMatchObject({
+      'Repository fakeforge/acme/docs': repo,
+      'Branch main on fakeforge': repo + '/tree/refs/heads/main',
+      'Namespace fakeforge/acme': web + '/acme',
+      'Commit aaaaaaa on fakeforge': repo + '/commit/' + sha,
+      'User alice on fakeforge': web + '/alice',
+      'CI run Pages #2 on fakeforge': repo + '/actions/runs/1002/attempts/1',
+      'PR 3 on fakeforge': repo + '/pull/3',
+      'Open preview of PR 3': server.preview,
+    });
+
+    // The deployment stays an internal link. The full ref and commit are in tooltips the keyboard reaches too.
+    await page.goto(server.url + '/projects/docs/deployments');
+    const second = page.getByRole('row').filter({ has: link('#2') });
+    await expect(second).toContainText('by alice in Pages #2');
+    await expect(second.getByRole('link', { name: 'CI run Pages #2 on fakeforge' })).toBeVisible();
+    await link('#2').focus();
+    await page.keyboard.press('Tab');
+    const commit = second.getByRole('link', { name: 'Commit aaaaaaa on fakeforge' });
+    await expect(commit).toBeFocused();
+    await expect(commit).toHaveAccessibleDescription(sha);
+    await page.keyboard.press('Tab');
+    await expect(second.getByRole('link', { name: 'Branch main on fakeforge' })).toHaveAccessibleDescription(
+      'refs/heads/main',
+    );
+    await expect(page.getByRole('row').filter({ has: link('#3') })).toContainText('PR 3');
+    await link('#3').click();
+    await expect(page).toHaveURL(server.url + '/projects/docs/deployments/3');
+    await expect(page.getByRole('heading', { name: 'CI identity' })).toBeVisible();
+    await expect(page.locator('dl').last()).toContainText('repo:acme/docs:ref:refs/pull/3/merge');
+    expect(await links()).toMatchObject({
+      'PR 3 on fakeforge': repo + '/pull/3',
+      ['Commit ' + sha + ' on fakeforge']: repo + '/commit/' + sha,
+      'CI run #3 on fakeforge': repo + '/actions/runs/1003/attempts/1',
+      'Workflow Pages on fakeforge': repo + '/actions/workflows/pages.yml',
+      'User alice on fakeforge': web + '/alice',
+    });
+
+    // A preview's number opens the pull request; its site has a separate action, once it is deployed.
+    await page.goto(server.url + '/projects/docs/previews');
+    await expect(link('PR 7 on fakeforge')).toHaveAttribute('href', repo + '/pull/7');
+    await expect(link('Open preview of PR 7')).toHaveCount(0);
+    await expect(link('Open preview of PR 3')).toHaveAttribute('href', server.preview);
+    const opened = page.context().waitForEvent('page');
+    await link('PR 3 on fakeforge').click();
+    const pull = await opened;
+    await expect(pull.locator('body')).toContainText('/acme/docs/pull/3');
+    expect(await pull.evaluate(() => window.opener)).toBeNull();
+    await pull.close();
+
+    for (const [path, name, url] of [
+      ['/projects?q=docs', 'Repository fakeforge/acme/docs', repo],
+      ['/projects/register/new?q=docs', 'Repository fakeforge/acme/docs', repo],
+      ['/namespaces/fakeforge/acme', 'Open on fakeforge: acme', web + '/acme'],
+      ['/namespaces/fakeforge/acme', 'User fakeforge/carol', web + '/carol'],
+      ['/account/identities', 'User fakeforge/alice', web + '/alice'],
+      ['/admin/accounts', 'User fakeforge/bob', web + '/bob'],
+    ]) {
+      await page.goto(server.url + path);
+      await expect(link(name), path).toHaveAttribute('href', url);
+    }
+
+    // Quick navigation opens the repository next to the dashboard. The project stays the first result.
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByLabel('Search destinations').fill('docs');
+    const palette = page.getByRole('dialog', { name: 'Quick navigation' });
+    const project = palette.getByRole('option', { name: 'Project · docs' });
+    await expect(project).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(project).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowDown');
+    const option = palette.getByRole('option', { name: 'Open repository · docs' });
+    await expect(option).toHaveAttribute('aria-selected', 'true');
+    const tab = page.context().waitForEvent('page');
+    await page.keyboard.press('Enter');
+    await expect(await tab).toHaveURL(repo);
+    await expect(palette).toHaveCount(0);
+    await expect(page).toHaveURL(server.url + '/admin/accounts');
+  });
+
+  test('shows plain text for a forge that is not configured', async ({ page, server }) => {
+    await page.goto(server.url + '/projects/handbook');
+    await signIn(page, 'alice');
+    const content = page.locator('#content');
+    await expect(content).toContainText('gitlab.example/acme/web team/ops/handbook');
+    await expect(content).toContainText(/Branch\s*main/);
+    await expect(content.locator('a[target=_blank]')).toHaveCount(0);
+    await page.goto(server.url + '/projects?q=handbook');
+    await expect(page.locator('tbody tr')).toContainText('gitlab.example/acme/web team/ops/handbook');
+    await expect(content.locator('a[target=_blank]')).toHaveCount(0);
+    await page.goto(server.url + '/namespaces/gitlab.example/acme');
+    await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
+    await expect(content.locator('a[target=_blank]')).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByLabel('Search destinations').fill('handbook');
+    await expect(page.getByRole('option', { name: 'Project · handbook' })).toBeVisible();
+    await expect(page.getByRole('option', { name: /^Open repository/ })).toHaveCount(0);
+  });
+
   test('offers only what each role may do', async ({ page, server }) => {
     const tabs = page.getByRole('navigation', { name: 'Project sections' }).getByRole('link');
     const accounts = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Accounts' });
@@ -811,9 +933,7 @@ test.describe('variety', () => {
     await page.goto(server.url + '/projects/docs/deployments');
     await signIn(page, 'dave');
     await expect(tabs).toHaveText(['Overview', 'Deployments', 'Previews', 'Domains', 'Settings']);
-    await expect(
-      page.getByRole('row').filter({ hasText: 'production' }).getByRole('link', { name: /^#1 / }),
-    ).toBeVisible();
+    await expect(page.getByRole('link', { name: '#1', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Roll back' })).toHaveCount(0);
     await tabs.getByText('Settings').click();
     await expect(page.getByText('Ask someone who administers the repository to change them.')).toBeVisible();

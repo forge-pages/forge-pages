@@ -1,10 +1,12 @@
-import { Component, computed, Directive, inject, input, OnDestroy, output } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { NgTemplateOutlet } from '@angular/common';
+import { booleanAttribute, Component, computed, Directive, inject, input, OnDestroy, output } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideBuilding2,
+  lucideExternalLink,
   lucideFingerprint,
   lucideFolderGit2,
+  lucideGitBranch,
   lucideGitPullRequest,
   lucideGlobe,
   lucideInfo,
@@ -15,6 +17,7 @@ import {
   lucideRocket,
   lucideSearchX,
   lucideShieldCheck,
+  lucideTag,
   lucideTriangleAlert,
   lucideUsers,
 } from '@ng-icons/lucide';
@@ -25,6 +28,8 @@ import { HlmDialog, HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { HlmTooltip } from '@spartan-ng/helm/tooltip';
+import { Wire } from '@shared/api/client';
 import { Notices } from './notices';
 
 // Components here take a `title` input; '[attr.title]': 'null' keeps it from also becoming a tooltip.
@@ -170,6 +175,54 @@ export class Alert {
   readonly title = input<string>();
 }
 
+// A page on the forge, in a new tab. The server builds every URL; without one only the text is shown. The accessible
+// name says what the link leads to and where: "Commit 9fceb02 on github.com". `full` goes in a tooltip, which needs
+// the link for keyboard focus.
+@Component({
+  selector: 'fp-forge-link',
+  imports: [HlmButton, HlmTooltip, NgIcon, NgTemplateOutlet],
+  providers: [provideIcons({ lucideExternalLink, lucideGitBranch, lucideGitPullRequest, lucideTag })],
+  template: `
+    @if (!url()) {
+      @if (!button()) {
+        <ng-container [ngTemplateOutlet]="content" />
+      }
+    } @else if (button()) {
+      <a hlmBtn variant="outline" [href]="url()" target="_blank" rel="noopener noreferrer" [attr.aria-label]="name()"
+        >{{ text() }}<ng-icon name="lucideExternalLink" aria-hidden="true"
+      /></a>
+    } @else {
+      <a [href]="url()" target="_blank" rel="noopener noreferrer" [attr.aria-label]="name()" [hlmTooltip]="full() ?? ''"
+        ><ng-container [ngTemplateOutlet]="content" /><ng-icon
+          name="lucideExternalLink"
+          size="12"
+          class="ms-1 align-[-2px]!"
+          aria-hidden="true"
+      /></a>
+    }
+    <ng-template #content>
+      @if (icon(); as icon) {
+        <ng-icon [name]="icon" size="14" class="me-1 align-[-3px]!" aria-hidden="true" />
+      }
+      <span translate="no">{{ text() }}</span></ng-template
+    >
+  `,
+})
+export class ForgeLink {
+  readonly url = input<string>();
+  readonly forge = input.required<string>();
+  readonly text = input.required<string>();
+  readonly what = input<string>();
+  readonly icon = input<string>();
+  readonly full = input<string>();
+  readonly label = input<string>();
+  readonly button = input(false, { transform: booleanAttribute });
+  readonly name = computed(() => {
+    const name = [this.what(), this.text()].filter(Boolean).join(' ');
+    return this.label() ?? (this.text().startsWith(this.forge() + '/') ? name : name + ' on ' + this.forge());
+  });
+}
+
 // Loading state: a Spartan spinner announced as a status with a visible label.
 @Component({
   selector: 'fp-loading',
@@ -257,6 +310,27 @@ export function initials(name: string | undefined | null) {
 // Short commit identifiers keep tables compact; the full value goes in a tooltip.
 export function short(sha: string | undefined | null) {
   return (sha ?? '').slice(0, 7);
+}
+
+// A Git ref by the name people know it: a branch, tag or pull request with its icon. Any other ref stays as it is.
+export function refLabel(ref: string | undefined | null): { what?: string; text: string; icon?: string } {
+  const [, kind, name] = (ref ?? '').match(/^refs\/(heads|tags)\/(.+)$/) ?? [];
+  const pull = (ref ?? '').match(
+    /^refs\/(?:pull\/([1-9]\d*)\/(?:head|merge)|merge-requests\/([1-9]\d*)\/(?:head|merge|train))$/,
+  );
+  if (pull) return pullLabel(pull[1] ?? pull[2]);
+  if (kind === 'heads') return { what: 'Branch', text: name, icon: 'lucideGitBranch' };
+  if (kind === 'tags') return { what: 'Tag', text: name, icon: 'lucideTag' };
+  return { what: 'Ref', text: ref ?? '' };
+}
+export function pullLabel(number: number | string) {
+  return { text: 'PR ' + number, icon: 'lucideGitPullRequest' };
+}
+
+// A CI run by its number, or by its ID on forges without one (GitLab).
+export function runLabel(ci: Wire['DeploymentCI'] | undefined) {
+  const run = ci?.run_number || ci?.run_id;
+  return run ? '#' + run : '';
 }
 
 const units = ['B', 'kB', 'MB', 'GB'];

@@ -6,14 +6,21 @@ import { lucideArrowRight, lucideExternalLink } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
-import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { Wire } from '@shared/api/client';
 import { Copy } from '../core/clipboard';
 import { current, message } from '../core/errors';
 import { Server } from '../core/server';
-import { Alert, Facts, short, Status } from '../core/ui';
+import { Alert, Facts, ForgeLink, pullLabel, Status } from '../core/ui';
 import { deploySnippet } from './ci-snippets';
-import { AccessMode, activeDeployment, needsAttention, projectUrl } from './project-shared';
+import {
+  AccessMode,
+  activeDeployment,
+  DeployedBy,
+  DeploymentLink,
+  needsAttention,
+  OpenPreview,
+  projectUrl,
+} from './project-shared';
 
 // What production serves, what needs attention, and the latest deployments and previews.
 @Component({
@@ -24,12 +31,15 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
     Alert,
     Copy,
     DatePipe,
+    DeployedBy,
+    DeploymentLink,
     Facts,
+    ForgeLink,
     HlmButton,
     HlmCardImports,
     HlmTableImports,
-    HlmTooltipImports,
     NgIcon,
+    OpenPreview,
     RouterLink,
     Status,
   ],
@@ -68,8 +78,26 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
           </dd>
           <dt>Branch</dt>
           <dd>
-            <code translate="no">{{ project().production_branch }}</code>
+            <code
+              ><fp-forge-link
+                what="Branch"
+                icon="lucideGitBranch"
+                [forge]="project().forge"
+                [url]="project().links.production_branch"
+                [text]="project().production_branch"
+            /></code>
           </dd>
+          @if (project().namespace; as namespace) {
+            <dt>Namespace</dt>
+            <dd>
+              <fp-forge-link
+                what="Namespace"
+                [forge]="project().forge"
+                [url]="project().links.namespace"
+                [text]="namespace"
+              />
+            </dd>
+          }
           <dt>Access</dt>
           <dd class="flex flex-wrap items-center gap-2">
             <fp-access-mode [access]="project().production_access" />
@@ -82,22 +110,19 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
             <fp-access-mode [access]="project().preview_access" />
           </dd>
           <dt>Active deployment</dt>
-          <dd>
+          <!-- Wrapped lines keep their links 24 px apart, the smallest target WCAG 2.2 allows. -->
+          <dd class="flex flex-wrap gap-2">
             @if (current(active); as a) {
-              <a [routerLink]="[url('deployments'), a.id]" [hlmTooltip]="a.commit_sha ?? ''"
-                >#{{ a.id }} {{ short(a.commit_sha) }}</a
-              >
-              <span class="text-muted-foreground ms-2">{{ a.created_at | date }}</span>
-              @if (a.created_by) {
-                <span class="text-muted-foreground ms-1" translate="no">by {{ a.created_by }}</span>
-              }
+              <fp-deployment-link [project]="project()" [deployment]="a" />
+              <span class="text-muted-foreground">{{ a.created_at | date }}</span>
+              <fp-deployed-by [project]="project()" [deployment]="a" />
             } @else if (project().active_deployment) {
               <a [routerLink]="[url('deployments'), project().active_deployment]">#{{ project().active_deployment }}</a>
             } @else {
               <span class="text-muted-foreground">None yet</span>
             }
             @if (active.error()) {
-              <span class="text-muted-foreground ms-2">{{ message(active.error()) }}</span>
+              <span class="text-muted-foreground">{{ message(active.error()) }}</span>
             }
           </dd>
         </dl>
@@ -172,9 +197,7 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
               @for (d of current(deployments)?.items?.slice(0, 5); track d.id) {
                 <tr hlmTr>
                   <td hlmTd class="ps-4">
-                    <a [routerLink]="[url('deployments'), d.id]" [hlmTooltip]="d.commit_sha ?? ''"
-                      >#{{ d.id }} {{ short(d.commit_sha) }}</a
-                    >
+                    <fp-deployment-link [project]="project()" [deployment]="d" />
                   </td>
                   <td hlmTd data-label="Environment">{{ d.environment }}</td>
                   <td hlmTd data-label="Status"><fp-status [value]="d.status" /></td>
@@ -204,17 +227,25 @@ import { AccessMode, activeDeployment, needsAttention, projectUrl } from './proj
               <tr hlmTr>
                 <th hlmTh scope="col" class="ps-4">Preview</th>
                 <th hlmTh scope="col">Access</th>
-                <th hlmTh scope="col" class="pe-4">Expires</th>
+                <th hlmTh scope="col">Expires</th>
+                <th hlmTh scope="col" class="pe-4 text-end"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody hlmTBody>
               @for (v of deployed().slice(0, 5); track v.number) {
                 <tr hlmTr>
                   <td hlmTd class="ps-4">
-                    <a [href]="v.url" target="_blank" rel="noopener noreferrer">PR {{ v.number }}</a>
+                    @let pull = pullLabel(v.number);
+                    <fp-forge-link
+                      [forge]="project().forge"
+                      [url]="v.pull_request_url"
+                      [text]="pull.text"
+                      [icon]="pull.icon"
+                    />
                   </td>
                   <td hlmTd data-label="Access"><fp-status [value]="v.access?.effective" /></td>
-                  <td hlmTd data-label="Expires" class="pe-4 tabular-nums">{{ v.expires_at | date }}</td>
+                  <td hlmTd data-label="Expires" class="tabular-nums">{{ v.expires_at | date }}</td>
+                  <td hlmTd class="pe-4 text-end"><fp-open-preview [preview]="v" /></td>
                 </tr>
               }
             </tbody>
@@ -253,7 +284,7 @@ export class ProjectOverview {
   readonly message = message;
   readonly current = current;
   readonly needsAttention = needsAttention;
-  readonly short = short;
+  readonly pullLabel = pullLabel;
   url(tab: string) {
     return projectUrl(this.project().name, tab);
   }

@@ -1,7 +1,11 @@
-import { Component, inject, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideExternalLink } from '@ng-icons/lucide';
+import { HlmButton } from '@spartan-ng/helm/button';
 import { Wire } from '@shared/api/client';
 import { Server } from '../core/server';
-import { Status } from '../core/ui';
+import { ForgeLink, runLabel, short, Status } from '../core/ui';
 
 export function projectUrl(name: string, tab: string) {
   return '/projects/' + name + (tab === 'overview' ? '' : '/' + tab);
@@ -66,4 +70,110 @@ export function activeDeployment(project: () => Wire['Project']) {
 })
 export class AccessMode {
   readonly access = input<Wire['EnvironmentAccess']>();
+}
+
+// A deployment's number, which opens its detail, and its commit on the forge.
+@Component({
+  selector: 'fp-deployment-link',
+  imports: [ForgeLink, RouterLink],
+  host: { class: 'inline-flex items-baseline gap-2 whitespace-nowrap' },
+  template: `
+    <a [routerLink]="[url(), deployment().id]">#{{ deployment().id }}</a>
+    @if (deployment().commit_sha; as sha) {
+      <code
+        ><fp-forge-link
+          what="Commit"
+          [forge]="project().forge"
+          [url]="deployment().links.commit"
+          [text]="short(sha)"
+          [full]="sha"
+      /></code>
+    }
+  `,
+})
+export class DeploymentLink {
+  readonly project = input.required<Wire['Project']>();
+  readonly deployment = input.required<Wire['Deployment']>();
+  readonly url = computed(() => projectUrl(this.project().name, 'deployments'));
+  readonly short = short;
+}
+
+// The project token of "token:<id>", or the subject of "oidc:<subject>", a CI identity token.
+export function creator(by: string) {
+  const [, kind, value] = by.match(/^(token|oidc):(.+)$/) ?? [];
+  return kind === 'token' ? { token: value } : { subject: value, other: kind ? undefined : by };
+}
+
+// Who made a deployment whose CI run doesn't name a person.
+@Component({
+  selector: 'fp-creator',
+  imports: [RouterLink],
+  template: `
+    @if (by().token; as token) {
+      @if (project().capabilities.manage_tokens) {
+        <a [routerLink]="url()">Project token #{{ token }}</a>
+      } @else {
+        Project token #{{ token }}
+      }
+    } @else if (by().subject; as subject) {
+      CI identity <span translate="no">{{ subject }}</span>
+    } @else {
+      <span translate="no">{{ by().other }}</span>
+    }
+  `,
+})
+export class Creator {
+  readonly project = input.required<Wire['Project']>();
+  readonly deployment = input.required<Wire['Deployment']>();
+  readonly by = computed(() => creator(this.deployment().created_by));
+  readonly url = computed(() => projectUrl(this.project().name, 'tokens'));
+}
+
+// Who made a deployment, in one line: "by alice in Pages #128". Without an actor the CI identity or project token.
+@Component({
+  selector: 'fp-deployed-by',
+  imports: [Creator, ForgeLink],
+  host: { class: 'text-muted-foreground' },
+  template: `
+    by
+    @if (actor(); as actor) {
+      <fp-forge-link what="User" [forge]="project().forge" [url]="deployment().links.actor" [text]="actor" />
+    } @else {
+      <fp-creator [project]="project()" [deployment]="deployment()" />
+    }
+    @if (run(); as run) {
+      in <fp-forge-link what="CI run" [forge]="project().forge" [url]="deployment().links.run" [text]="run" />
+    }
+  `,
+})
+export class DeployedBy {
+  readonly project = input.required<Wire['Project']>();
+  readonly deployment = input.required<Wire['Deployment']>();
+  readonly actor = computed(() => this.deployment().ci?.actor);
+  readonly run = computed(() => {
+    const { ci } = this.deployment();
+    return [ci?.workflow, runLabel(ci)].filter(Boolean).join(' ');
+  });
+}
+
+// The site of a preview; its number leads to the pull request instead.
+@Component({
+  selector: 'fp-open-preview',
+  imports: [HlmButton, NgIcon],
+  providers: [provideIcons({ lucideExternalLink })],
+  template: `
+    <a
+      hlmBtn
+      variant="ghost"
+      size="sm"
+      [href]="preview().url"
+      target="_blank"
+      rel="noopener noreferrer"
+      [attr.aria-label]="'Open preview of PR ' + preview().number"
+      >Open preview<ng-icon name="lucideExternalLink" aria-hidden="true"
+    /></a>
+  `,
+})
+export class OpenPreview {
+  readonly preview = input.required<Wire['Preview']>();
 }

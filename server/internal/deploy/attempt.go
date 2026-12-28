@@ -347,9 +347,14 @@ func (a *attempt) publish(p db.Project, upload *sitestore.Upload, stats Stats) (
 	if a.preview > 0 {
 		prn = store.Ptr(int64(a.preview))
 	}
-	ref, sha := a.req.Ref, a.req.CommitSHA
+	ref, sha, run := a.req.Ref, a.req.CommitSHA, ""
 	if ci := a.caller.CI; ci != nil {
 		ref = ci.Ref
+		b, err := json.Marshal(ci.Run)
+		if err != nil {
+			return p, d, false, err
+		}
+		run = string(b)
 		if sha == "" {
 			sha = ci.SHA
 		}
@@ -384,7 +389,7 @@ func (a *attempt) publish(p db.Project, upload *sitestore.Upload, stats Stats) (
 		d, err = q.CreateDeployment(a.ctx, db.CreateDeploymentParams{
 			ID: id, ProjectID: p.ID, Environment: a.env, PreviewNumber: prn,
 			CommitSha: sha, Ref: ref, Config: string(cfgJSON), FileCount: int64(stats.Files),
-			SizeBytes: stats.Bytes, CreatedBy: a.caller.Describe(), CreatedAt: now.Unix(),
+			SizeBytes: stats.Bytes, CreatedBy: a.caller.Describe(), CreatedAt: now.Unix(), Ci: run,
 		})
 		if err != nil {
 			return err

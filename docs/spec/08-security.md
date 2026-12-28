@@ -54,6 +54,12 @@ Only configured hosts, authorized projects and verified domain claims determine 
 **Resource exhaustion.**
 → Upload/extract limits, one concurrent deploy per project, and preview TTL. Per-namespace quotas are on the roadmap.
 
+**Links to the forge.**
+→ The server builds them from the configured `url` and stored values ([ADR-0019](../adr/0019-server-built-forge-links.md)). Whoever deploys with a project token chooses the commit and ref freely, so only 7 to 64 hexadecimal digits count as a commit and only full refs as a branch, tag or pull request. Escape each path segment and refuse empty and dot segments. Clients never build a forge URL. The dashboard opens links with `noopener noreferrer`. The CLI and TUI replace control characters and bidirectional overrides in what they print, and pass only `http` and `https` URLs to the system's URL handler, as one argument without a shell.
+
+**What a deployment reveals about its CI run.**
+→ Store the [claims for display](03-deployments.md#32-authentication) with the deployment, never the token. Everyone who can read the repository sees them, including the username of whoever triggered the run, also where a GitLab project hides its pipelines from them.
+
 ## 8.3 OIDC validation checklist
 
 - [ ] `iss` is in the configured forges, and JWKS is fetched only from that issuer's discovery document

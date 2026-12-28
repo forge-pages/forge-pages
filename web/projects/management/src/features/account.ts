@@ -10,7 +10,7 @@ import { namespaceChanges, Server } from '../core/server';
 import { Session } from '../core/session';
 import { listing, ListImports } from '../core/list';
 import { RouteTabs } from '../core/route-tabs';
-import { Alert, Facts, Loading, PageHeader, Status, initials } from '../core/ui';
+import { Alert, Facts, ForgeLink, Loading, PageHeader, Status, initials } from '../core/ui';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
@@ -33,6 +33,7 @@ import { lucideUserPlus } from '@ng-icons/lucide';
     PageHeader,
     RouteTabs,
     Facts,
+    ForgeLink,
     Status,
     NgIcon,
   ],
@@ -75,7 +76,14 @@ import { lucideUserPlus } from '@ng-icons/lucide';
                 <tbody hlmTBody>
                   @for (i of me.identities; track i.id) {
                     <tr hlmTr>
-                      <td hlmTd class="ps-4 font-medium" translate="no">{{ i.forge }}/{{ i.username }}</td>
+                      <td hlmTd class="ps-4 font-medium">
+                        <fp-forge-link
+                          what="User"
+                          [forge]="i.forge"
+                          [url]="i.forge_url"
+                          [text]="i.forge + '/' + i.username"
+                        />
+                      </td>
                       <td hlmTd data-label="Status">
                         <fp-status
                           [value]="i.logged_in ? 'connected' : 'login expired'"

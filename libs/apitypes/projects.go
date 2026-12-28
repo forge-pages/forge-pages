@@ -45,6 +45,16 @@ const (
 // Deployment is one upload of a project's site to EnvironmentProduction or PreviewEnvironment(n).
 type Deployment = wire.Deployment
 
+// ProjectLinks and DeploymentLinks are URLs of pages on the forge. An empty one means that there is
+// nothing to link to: show plain text and never guess a URL.
+type (
+	ProjectLinks    = wire.ProjectLinks
+	DeploymentLinks = wire.DeploymentLinks
+)
+
+// DeploymentCI is the CI run a deployment came from. Deployments by project token have none.
+type DeploymentCI = wire.DeploymentCI
+
 // RollbackRequest picks the production deployment to reactivate (POST /projects/{p}/rollback);
 // zero means the one before the active one.
 type RollbackRequest = wire.RollbackRequest

@@ -49,6 +49,25 @@ type Identity struct {
 	// ResolveByPath is set when the token has no repository/owner ID claims (Forgejo 15): the IDs
 	// must be looked up on the forge by RepoPath before the identity is used.
 	ResolveByPath bool `json:"-"`
+
+	// Run describes the CI run. It is informational: nothing is authorized by it, and any part can
+	// be missing.
+	Run Run `json:"run"`
+}
+
+// Run is where a CI identity token comes from. It is stored with the deployment as JSON.
+type Run struct {
+	Issuer   string `json:"issuer,omitempty"`
+	Subject  string `json:"subject,omitempty"`
+	Event    string `json:"event,omitempty"`
+	ID       string `json:"id,omitempty"`      // unique on the forge; GitLab's pipeline ID
+	Number   string `json:"number,omitempty"`  // counts within the repository or workflow; not on GitLab
+	Attempt  string `json:"attempt,omitempty"` // not on GitLab
+	Workflow string `json:"workflow,omitempty"`
+	// WorkflowFile is a path in the deploying repository, empty for a workflow from elsewhere.
+	WorkflowFile string `json:"workflow_file,omitempty"`
+	WorkflowSHA  string `json:"workflow_sha,omitempty"`
+	Actor        string `json:"actor,omitempty"`
 }
 
 // Error is a verification failure that is safe to show to the client.
@@ -147,6 +166,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Identity, error) {
 	id.ForgeType = forge.Type
 	id.Issuer = iss
 	id.Subject = tok.Subject
+	id.Run.Issuer, id.Run.Subject = id.Issuer, id.Subject
 	return id, nil
 }
 

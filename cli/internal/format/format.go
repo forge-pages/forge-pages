@@ -4,11 +4,14 @@ package format
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
-	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/wire"
@@ -39,9 +42,9 @@ func ShortSHA(sha string) string {
 		return "-"
 	}
 	if len(sha) > SHALength {
-		return sha[:SHALength]
+		sha = sha[:SHALength]
 	}
-	return sha
+	return Printable(sha)
 }
 
 // Bytes shows a size in binary units ("1.5 MiB").
@@ -324,6 +327,92 @@ func DomainStatus(d apitypes.Domain) string {
 	return s
 }
 
+// ---- deployments ----
+
+// pullRef is the ref of a pull or merge request. The server and the dashboard know the same ones.
+var pullRef = regexp.MustCompile(`^refs/(?:pull/([1-9][0-9]{0,18})/(?:head|merge)|merge-requests/([1-9][0-9]{0,18})/(?:head|merge|train))$`)
+
+// Ref shows a full Git ref by its short name: "main", "v1.2" or "PR 42". Any other stays as it is.
+func Ref(ref string) string {
+	ref = Printable(ref)
+	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {
+		if name, ok := strings.CutPrefix(ref, prefix); ok && name != "" {
+			return name
+		}
+	}
+	if m := pullRef.FindStringSubmatch(ref); m != nil {
+		return "PR " + cmp.Or(m[1], m[2])
+	}
+	return ref
+}
+
+// Run labels a CI run by its number, or by its ID on forges without one (GitLab); "" without either.
+func Run(ci *apitypes.DeploymentCI) string {
+	if ci == nil {
+		return ""
+	}
+	if n := cmp.Or(ci.RunNumber, ci.RunID); n != "" {
+		return "#" + n
+	}
+	return ""
+}
+
+// TriggeredBy is who or what started a deployment: the actor of its CI run or a project token. "" when
+// only a CI identity is known.
+func TriggeredBy(d apitypes.Deployment) string {
+	if d.CI != nil && d.CI.Actor != "" {
+		return d.CI.Actor
+	}
+	if id, ok := strings.CutPrefix(d.CreatedBy, "token:"); ok {
+		return "project token " + id
+	}
+	if strings.HasPrefix(d.CreatedBy, oidcCreator) {
+		return ""
+	}
+	return d.CreatedBy
+}
+
+// oidcCreator starts a deployment's creator when CI deployed with an identity token; its subject follows.
+const oidcCreator = "oidc:"
+
+// Field is a line of a detail view. URL is the page its value leads to; "" for plain text.
+type Field struct{ Name, Value, URL string }
+
+// DeploymentFields are a deployment's details, without those that have no value.
+func DeploymentFields(d apitypes.Deployment) []Field {
+	ci := apitypes.DeploymentCI{}
+	if d.CI != nil {
+		ci = *d.CI
+	}
+	if subject, ok := strings.CutPrefix(d.CreatedBy, oidcCreator); ok && ci.Subject == "" {
+		ci.Subject = subject // all that is known of a deployment from before the server recorded the run
+	}
+	pr := ""
+	if n, ok := apitypes.ParsePreviewEnvironment(d.Environment); ok {
+		pr = fmt.Sprintf("PR %d", n)
+	}
+	fields := []Field{
+		{Name: "Deployment", Value: strconv.FormatInt(d.ID, 10)},
+		{Name: "Environment", Value: d.Environment},
+		{Name: "Status", Value: d.Status},
+		{Name: "Pull request", Value: pr, URL: d.Links.PullRequest},
+		{Name: "Commit", Value: d.CommitSHA, URL: d.Links.Commit},
+		{Name: "Ref", Value: Ref(d.Ref), URL: d.Links.Ref},
+		{Name: "CI run", Value: Run(d.CI), URL: d.Links.Run},
+		{Name: "Workflow", Value: ci.Workflow, URL: d.Links.Workflow},
+		{Name: "Triggered by", Value: TriggeredBy(d), URL: d.Links.Actor},
+		{Name: "CI issuer", Value: ci.Issuer},
+		{Name: "CI subject", Value: ci.Subject},
+		{Name: "CI event", Value: ci.Event},
+		{Name: "Files", Value: fmt.Sprintf("%d (%s)", d.Files, Bytes(d.Bytes))},
+		{Name: "Created", Value: Date(d.CreatedAt)},
+	}
+	for i := range fields {
+		fields[i].Value = Printable(fields[i].Value)
+	}
+	return slices.DeleteFunc(fields, func(f Field) bool { return f.Value == "" })
+}
+
 // ---- text ----
 
 // Match reports whether every whitespace-separated term of filter occurs in one of the fields,
@@ -341,14 +430,24 @@ func Match(filter string, fields ...string) bool {
 // Truncate shortens s to at most width terminal cells, ending in "…" when it was cut. Widths
 // below 2 leave s as is.
 func Truncate(s string, width int) string {
-	if width <= 1 || lipgloss.Width(s) <= width {
+	if width <= 1 {
 		return s
 	}
-	r := []rune(s)
-	for len(r) > 0 && lipgloss.Width(string(r)) > width-1 {
-		r = r[:len(r)-1]
-	}
-	return string(r) + "…"
+	return ansi.Truncate(s, width, "…")
+}
+
+// Printable makes text that others chose safe to show on one line of a terminal. A deployer picks the
+// commit and ref freely, so they may contain escape sequences or reorder the text around them.
+func Printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			return ' '
+		case unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r):
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
 }
 
 // Impact summarizes what removing an account does to its project tokens and namespaces.

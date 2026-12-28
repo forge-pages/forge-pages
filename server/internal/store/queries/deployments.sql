@@ -7,8 +7,8 @@ UPDATE deployment_sequence SET last_id = last_id + 1 RETURNING last_id;
 -- transaction, so the constraint stays.
 
 -- name: CreateDeployment :one
-INSERT INTO deployments (id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at)
-VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?) RETURNING *;
+INSERT INTO deployments (id, project_id, environment, preview_number, status, commit_sha, ref, config, file_count, size_bytes, created_by, created_at, ci)
+VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: DeactivateOtherDeployments :exec
 UPDATE deployments SET status = 'inactive' WHERE project_id = ? AND environment = ? AND id != ? AND status = 'active';

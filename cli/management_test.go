@@ -73,12 +73,53 @@ func TestDeploymentShowAndAccountRemoval(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Environment:  production") || !strings.Contains(out, "Files:        3 (2.0 KiB)") {
 		t.Fatalf("deployment show: %v\n%s", err, out)
 	}
+	if strings.Contains(out, "CI") || strings.Contains(out, "http") {
+		t.Fatalf("shows CI details of a deployment without any:\n%s", out)
+	}
 	if _, _, err := f.run(runOpts{}, "deployment", "show", "docs", "x"); err == nil {
 		t.Fatal("accepted an invalid deployment id")
 	}
 	_, stderr, err := f.run(runOpts{stdin: "y\n"}, "user", "remove", "2")
 	if err != nil || !strings.Contains(stderr, "Remove bob? Revokes 1 project token(s) they created. Disables personal namespace(s) fakeforge/bob.") {
 		t.Fatalf("remove: %v\n%s", err, stderr)
+	}
+}
+
+func TestShowLinks(t *testing.T) {
+	const repo = "https://fakeforge/acme/docs"
+	f := newFakeAPI(t, map[string]any{
+		"GET /api/v1/projects/docs": map[string]any{
+			"name": "docs", "forge": "fakeforge", "repo": "acme/docs", "namespace": "fakeforge/acme", "namespace_enabled": true, "production_branch": "main",
+			"links": map[string]any{"repository": repo, "namespace": "https://fakeforge/acme"},
+		},
+		"GET /api/v1/projects/docs/deployments/8": map[string]any{
+			"id": 8, "environment": "pr-42", "status": "active", "commit_sha": "abc1234", "ref": "refs/pull/42/merge", "created_by": "oidc:repo:acme/docs:pull_request",
+			"created_at": "2026-01-02T03:04:05Z",
+			"ci":         map[string]any{"issuer": "https://token.fakeforge", "subject": "repo:acme/docs:pull_request", "event": "pull_request", "run_id": "555", "workflow": "Pages", "actor": "alice"},
+			"links":      map[string]any{"commit": repo + "/commit/abc1234", "pull_request": repo + "/pull/42", "ref": repo + "/pull/42", "run": repo + "/runs/555", "actor": "https://fakeforge/alice"},
+		},
+	})
+	out, _, err := f.run(runOpts{}, "project", "show", "docs")
+	if want := "Repository:         fakeforge/acme/docs  " + repo + "\nNamespace:          fakeforge/acme  https://fakeforge/acme\n"; err != nil || !strings.Contains(out, want) || !strings.Contains(out, "Production branch:  main\n") {
+		t.Fatalf("project show: %v\n%s", err, out)
+	}
+	out, _, err = f.run(runOpts{}, "deployment", "show", "docs", "8")
+	want := `Deployment:   8
+Environment:  pr-42
+Status:       active
+Pull request: PR 42  ` + repo + `/pull/42
+Commit:       abc1234  ` + repo + `/commit/abc1234
+Ref:          PR 42  ` + repo + `/pull/42
+CI run:       #555  ` + repo + `/runs/555
+Workflow:     Pages
+Triggered by: alice  https://fakeforge/alice
+CI issuer:    https://token.fakeforge
+CI subject:   repo:acme/docs:pull_request
+CI event:     pull_request
+Files:        0 (0 B)
+Created:      `
+	if err != nil || !strings.HasPrefix(out, want) {
+		t.Fatalf("deployment show: %v\n%s", err, out)
 	}
 }
 

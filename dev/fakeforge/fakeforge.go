@@ -146,6 +146,7 @@ type Server struct {
 	pending     map[string]*pendingAuth
 	comments    []*Comment
 	nextComment int64
+	nextRun     int64
 	mux         *http.ServeMux
 }
 
@@ -175,6 +176,7 @@ func New(issuer string, st State) (*Server, error) {
 		devices:        map[string]*deviceCode{},
 		pending:        map[string]*pendingAuth{},
 		nextComment:    1,
+		nextRun:        1,
 	}
 	s.routes()
 	return s, nil

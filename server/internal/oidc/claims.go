@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -101,7 +102,46 @@ func Normalize(forgeType string, c map[string]any) (*Identity, error) {
 	case id.Ref == "":
 		return nil, fail("token has no ref claim")
 	}
+	id.Run = runOf(forgeType, c, id)
 	return id, nil
+}
+
+// runOf reads what the claims tell about the CI run. Missing claims are left empty.
+func runOf(forgeType string, c map[string]any, id *Identity) Run {
+	if forgeType == config.ForgeGitLab {
+		// "gitlab.example.com/group/project//.gitlab-ci.yml@refs/heads/main", or null for a
+		// configuration outside the project.
+		r := Run{
+			Event: id.PipelineSource, ID: str(c, "pipeline_id"), Actor: str(c, "user_login"),
+			WorkflowSHA: str(c, "ci_config_sha"),
+		}
+		where, file, _ := strings.Cut(refPath(str(c, "ci_config_ref_uri")), "//")
+		if hasSuffixFold(where, "/"+id.RepoPath) {
+			r.WorkflowFile, r.Workflow = file, file
+		}
+		return r
+	}
+	r := Run{
+		Event: id.EventName, ID: str(c, "run_id"), Number: str(c, "run_number"), Attempt: str(c, "run_attempt"),
+		Workflow: str(c, "workflow"), WorkflowSHA: str(c, "workflow_sha"), Actor: str(c, "actor"),
+	}
+	// "octo-org/octo-repo/.github/workflows/pages.yml@refs/heads/main"
+	where, prefix := refPath(str(c, "workflow_ref")), id.RepoPath+"/"
+	if len(where) > len(prefix) && strings.EqualFold(where[:len(prefix)], prefix) {
+		r.WorkflowFile = where[len(prefix):]
+	}
+	r.Workflow = cmp.Or(r.Workflow, r.WorkflowFile)
+	return r
+}
+
+// refPath is the part of "<path>@<ref>" before the ref.
+func refPath(s string) string {
+	s, _, _ = strings.Cut(s, "@refs/")
+	return s
+}
+
+func hasSuffixFold(s, suffix string) bool {
+	return len(s) >= len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix)
 }
 
 func str(c map[string]any, k string) string {

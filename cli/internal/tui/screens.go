@@ -55,10 +55,10 @@ func matchName(typed, name string) error {
 }
 
 // fieldRows shows key/value pairs as rows that all carry data.
-func fieldRows(kv [][2]string, url string, data any) []row {
+func fieldRows(kv [][2]string, links []link, data any) []row {
 	rows := make([]row, len(kv))
 	for i, f := range kv {
-		rows[i] = row{key: f[0], url: url, cells: []string{f[0], f[1]}, data: data}
+		rows[i] = row{key: f[0], links: links, cells: []string{f[0], f[1]}, data: data}
 	}
 	return rows
 }
@@ -86,7 +86,7 @@ func (m *model) projectsScreen() *screen {
 				if !p.NamespaceEnabled && p.Namespace != "" {
 					repo = "⚠ " + repo + " (namespace not enabled)" // flagged up front: it survives truncation
 				}
-				rows = append(rows, row{key: p.Name, url: p.URL, data: p, cells: []string{
+				rows = append(rows, row{key: p.Name, links: projectLinks(p), data: p, cells: []string{
 					p.Name, repo, p.ProductionBranch, strconv.Itoa(p.Previews), p.Permission,
 					effective(p.ProductionAccess) + "/" + effective(p.PreviewAccess), p.URL,
 				}})
@@ -95,6 +95,12 @@ func (m *model) projectsScreen() *screen {
 		},
 		enter: func(r row) *group { return m.projectGroup(r.key) },
 	}
+}
+
+// projectLinks are the pages of a project. The site is the main one.
+func projectLinks(p apitypes.Project) []link {
+	return newLinks(link{"Site", p.URL}, link{"Repository", p.Links.Repository}, link{"Namespace", p.Links.Namespace},
+		link{"Production branch", p.Links.ProductionBranch})
 }
 
 func (m *model) projectGroup(name string) *group {
@@ -149,7 +155,10 @@ func (m *model) overviewScreen(name string) *screen {
 			if p.PreviewTLS != nil {
 				kv = append(kv, [2]string{"Preview TLS", format.PreviewTLS(*p.PreviewTLS)})
 			}
-			rows := fieldRows(kv, p.URL, p)
+			rows := fieldRows(kv, projectLinks(p), p)
+			for i := range rows {
+				rows[i].links = leadWith(rows[i].links, rows[i].key) // the fields are named like their links
+			}
 			for i, domain := range p.Domains {
 				rows[domainStart+i].key = domain.Domain
 			}
@@ -201,10 +210,6 @@ func (m *model) overviewScreen(name string) *screen {
 }
 
 func (m *model) deploymentsScreen(name string) *screen {
-	isProduction := func(r row) bool {
-		d, ok := payload[apitypes.Deployment](r)
-		return ok && d.Environment == apitypes.EnvironmentProduction
-	}
 	return &screen{
 		title: "Deployments",
 		columns: []col{
@@ -212,6 +217,8 @@ func (m *model) deploymentsScreen(name string) *screen {
 			{title: "ENVIRONMENT", width: 11},
 			{title: "STATUS", width: 10},
 			{title: "COMMIT", width: format.SHALength},
+			{title: "REF", width: 10, flex: true, drop: 2},
+			{title: "ACTOR", width: 10, flex: true, drop: 3},
 			{title: "FILES", width: 6, drop: 1},
 			{title: "SIZE", width: 9},
 			{title: "CREATED", width: 16, flex: true},
@@ -221,48 +228,87 @@ func (m *model) deploymentsScreen(name string) *screen {
 			ds, err := m.api().Deployments(ctx, name, opts)
 			rows := make([]row, 0, len(ds.Items))
 			for _, d := range ds.Items {
-				rows = append(rows, row{key: id(d.ID), data: d, cells: []string{
-					id(d.ID), d.Environment, d.Status, format.ShortSHA(d.CommitSHA),
+				rows = append(rows, row{key: id(d.ID), links: deploymentLinks(d), data: d, cells: []string{
+					id(d.ID), d.Environment, d.Status, format.ShortSHA(d.CommitSHA), cmp.Or(format.Ref(d.Ref), "-"), cmp.Or(format.TriggeredBy(d), "-"),
 					id(d.Files), format.Bytes(d.Bytes), format.Date(d.CreatedAt),
 				}})
 			}
 			return pageOf(ds, rows), err
 		},
-		actions: []action{{
-			key: "R", help: "roll back to it", needRow: true,
-			// Compares the active and the selected deployment before asking (spec 12.3).
-			run: func(ctx context.Context, r row, _ string) (result, error) {
-				d, _ := payload[apitypes.Deployment](r)
-				if !isProduction(r) {
-					return result{}, errors.New("only production deployments can be rolled back to")
-				}
-				p, err := m.api().Project(ctx, name)
+		enter: func(r row) *group {
+			d, _ := payload[apitypes.Deployment](r)
+			return newGroup("Deployment "+r.key, m.deploymentScreen(name, d.ID))
+		},
+		actions: []action{m.rollbackAction(name)},
+	}
+}
+
+// deploymentScreen shows everything about one deployment. Each row leads to its own page only.
+func (m *model) deploymentScreen(name string, deployment int64) *screen {
+	return &screen{
+		title:   "Deployment",
+		columns: detailColumns(),
+		details: true,
+		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
+			d, err := m.api().Deployment(ctx, name, deployment)
+			if err != nil {
+				return rowPage{}, err
+			}
+			var rows []row
+			for _, f := range format.DeploymentFields(d) {
+				rows = append(rows, fieldRows([][2]string{{f.Name, f.Value}}, newLinks(link{f.Name, f.URL}), d)...)
+			}
+			return rowPage{rows: rows}, nil
+		},
+		actions: []action{m.rollbackAction(name)},
+	}
+}
+
+// deploymentLinks are the pages of a deployment. The CI run is the main one, or else the commit.
+func deploymentLinks(d apitypes.Deployment) []link {
+	var ls []link
+	for _, f := range format.DeploymentFields(d) {
+		ls = append(ls, link{f.Name, f.URL})
+	}
+	return leadWith(leadWith(newLinks(ls...), "Commit"), "CI run")
+}
+
+// rollbackAction makes the deployment in the row's data the active one in production.
+func (m *model) rollbackAction(name string) action {
+	return action{
+		key: "R", help: "roll back to it", needRow: true,
+		// Compares the active and the selected deployment before asking (spec 12.3).
+		run: func(ctx context.Context, r row, _ string) (result, error) {
+			d, _ := payload[apitypes.Deployment](r)
+			if d.Environment != apitypes.EnvironmentProduction {
+				return result{}, errors.New("only production deployments can be rolled back to")
+			}
+			p, err := m.api().Project(ctx, name)
+			if err != nil {
+				return result{}, err
+			}
+			if p.ActiveDeployment != nil && *p.ActiveDeployment == d.ID {
+				return result{}, fmt.Errorf("production already serves deployment %d", d.ID)
+			}
+			current := "Production serves nothing now."
+			if p.ActiveDeployment != nil {
+				active, err := m.api().Deployment(ctx, name, *p.ActiveDeployment)
 				if err != nil {
 					return result{}, err
 				}
-				if p.ActiveDeployment != nil && *p.ActiveDeployment == d.ID {
-					return result{}, fmt.Errorf("production already serves deployment %d", d.ID)
-				}
-				current := "Production serves nothing now."
-				if p.ActiveDeployment != nil {
-					active, err := m.api().Deployment(ctx, name, *p.ActiveDeployment)
-					if err != nil {
+				current = "Active:    " + deploymentSummary(active)
+			}
+			question := fmt.Sprintf("Serve deployment %d as production of %s?\n\n%s\nSelected:  %s", d.ID, name, current, deploymentSummary(d))
+			return result{prompt: &action{
+				confirm: func(row, string) string { return question },
+				run: func(ctx context.Context, _ row, _ string) (result, error) {
+					if _, err := m.api().Rollback(ctx, name, d.ID); err != nil {
 						return result{}, err
 					}
-					current = "Active:    " + deploymentSummary(active)
-				}
-				question := fmt.Sprintf("Serve deployment %d as production of %s?\n\n%s\nSelected:  %s", d.ID, name, current, deploymentSummary(d))
-				return result{prompt: &action{
-					confirm: func(row, string) string { return question },
-					run: func(ctx context.Context, _ row, _ string) (result, error) {
-						if _, err := m.api().Rollback(ctx, name, d.ID); err != nil {
-							return result{}, err
-						}
-						return result{status: fmt.Sprintf("Production of %s now serves deployment %d.", name, d.ID)}, nil
-					},
-				}}, nil
-			},
-		}},
+					return result{status: fmt.Sprintf("Production of %s now serves deployment %d.", name, d.ID)}, nil
+				},
+			}}, nil
+		},
 	}
 }
 
@@ -297,7 +343,7 @@ func (m *model) previewsScreen(name string) *screen {
 			ps, err := m.api().Previews(ctx, name, opts)
 			rows := make([]row, 0, len(ps.Items))
 			for _, p := range ps.Items {
-				rows = append(rows, row{key: format.PreviewName(p.Number), url: p.URL, data: p, cells: []string{
+				rows = append(rows, row{key: format.PreviewName(p.Number), links: newLinks(link{"Preview site", p.URL}, link{"Pull request", p.PullRequestURL}), data: p, cells: []string{
 					format.PreviewName(p.Number), format.Access(p.Access), p.URL, format.Date(p.UpdatedAt), format.Date(p.ExpiresAt),
 				}})
 			}
@@ -366,7 +412,7 @@ func (m *model) tokensScreen(name string) *screen {
 			ts, err := m.api().Tokens(ctx, name, opts)
 			rows := make([]row, 0, len(ts.Items))
 			for _, t := range ts.Items {
-				rows = append(rows, row{key: id(t.ID), data: t, cells: []string{
+				rows = append(rows, row{key: id(t.ID), links: newLinks(link{"Pull request", t.PullRequestURL}), data: t, cells: []string{
 					id(t.ID), format.TokenScopes(t), t.Description, format.Date(t.CreatedAt), format.DateP(t.ExpiresAt), format.DateP(t.LastUsedAt),
 				}})
 			}
@@ -396,7 +442,7 @@ func domainRows(st apitypes.DomainStatus) []row {
 	var rows []row
 	for _, d := range st.Domains {
 		add := func(field, value string) {
-			rows = append(rows, row{key: d.Domain, cells: []string{field, value}, url: "https://" + d.Domain, data: d})
+			rows = append(rows, row{key: d.Domain, cells: []string{field, value}, links: siteLink(d.Domain), data: d})
 		}
 		add(d.Domain, format.DomainStatus(d)+" · "+format.DomainChecked(d))
 		if d.NeedsTXT {
@@ -482,6 +528,7 @@ func (m *model) domainDetailsScreen(name, domain string) *screen {
 	return &screen{
 		title:   "Domain",
 		columns: detailColumns(),
+		details: true,
 		empty:   domain + " is no longer a custom domain of " + name + ".",
 		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			st, err := m.api().Domain(ctx, name)
@@ -509,7 +556,7 @@ func (m *model) domainDetailsScreen(name, domain string) *screen {
 				default:
 					kv = append(kv, tlsFields(*d.TLS)...)
 				}
-				return rowPage{rows: fieldRows(wrapFields(kv), "https://"+d.Domain, d)}, nil
+				return rowPage{rows: fieldRows(kv, siteLink(d.Domain), d)}, nil
 			}
 			return rowPage{}, nil
 		},
@@ -523,17 +570,22 @@ func detailColumns() []col {
 	return []col{{title: "FIELD", width: 18}, {title: "VALUE", width: 30, flex: true}}
 }
 
-// detailWidth is where details wrap long values: with the field column they fit on 80 columns.
-const detailWidth = 56
-
-// wrapFields continues long values on rows of their own.
-func wrapFields(kv [][2]string) [][2]string {
-	var out [][2]string
-	for _, f := range kv {
-		field := f[0]
-		for _, l := range strings.Split(lipgloss.NewStyle().Width(detailWidth).Render(f[1]), "\n") {
-			out = append(out, [2]string{field, strings.TrimRight(l, " ")})
-			field = ""
+// wrapDetails continues long values on rows of their own, which belong to the same field. They are as
+// wide as their column on a terminal of this width, up to 56 cells.
+func wrapDetails(rows []row, width int) []row {
+	const padding = 2
+	width = min(max(width-detailColumns()[0].width-2*padding, 10), 56)
+	style := lipgloss.NewStyle().Width(width)
+	var out []row
+	for _, r := range rows {
+		field := r.cells[0]
+		for _, text := range strings.Split(r.cells[1], "\n") {
+			for _, l := range strings.Split(style.Render(format.Printable(text)), "\n") {
+				part := r
+				part.cells = []string{field, strings.TrimRight(l, " ")}
+				out = append(out, part)
+				field = ""
+			}
 		}
 	}
 	return out
@@ -596,7 +648,7 @@ func (m *model) tlsScreen() *screen {
 			certs, err := m.api().TLS(ctx, opts)
 			rows := make([]row, 0, len(certs.Items))
 			for _, s := range certs.Items { // the server puts those needing attention first
-				rows = append(rows, row{key: s.Hostname, url: certificateURL(s), data: s, cells: []string{
+				rows = append(rows, row{key: s.Hostname, links: certificateLink(s), data: s, cells: []string{
 					s.Hostname, format.TLSState(s), format.DateP(s.ExpiresAt), format.DateP(s.NextAttempt), format.TLSProblem(s),
 				}})
 			}
@@ -607,18 +659,22 @@ func (m *model) tlsScreen() *screen {
 	}
 }
 
-// certificateURL is the site a certificate serves; a wildcard names none.
-func certificateURL(s apitypes.TLSStatus) string {
+// siteLink is the site at one of this server's hostnames.
+func siteLink(hostname string) []link { return newLinks(link{"Site", "https://" + hostname}) }
+
+// certificateLink is the site a certificate serves; a wildcard names none.
+func certificateLink(s apitypes.TLSStatus) []link {
 	if strings.HasPrefix(s.Hostname, "*.") {
-		return ""
+		return nil
 	}
-	return "https://" + s.Hostname
+	return siteLink(s.Hostname)
 }
 
 func (m *model) certificateScreen(hostname string) *screen {
 	return &screen{
 		title:   "Certificate",
 		columns: detailColumns(),
+		details: true,
 		empty:   "The server no longer needs a certificate for " + hostname + ".",
 		load: func(ctx context.Context, _ api.ListOptions) (rowPage, error) {
 			certs, err := m.api().TLS(ctx, api.ListOptions{Hostname: hostname})
@@ -630,7 +686,7 @@ func (m *model) certificateScreen(hostname string) *screen {
 			if s.Project != "" {
 				kv = append(kv, [2]string{"Project", s.Project})
 			}
-			return rowPage{rows: fieldRows(wrapFields(append(kv, tlsFields(s)...)), certificateURL(s), s)}, nil
+			return rowPage{rows: fieldRows(append(kv, tlsFields(s)...), certificateLink(s), s)}, nil
 		},
 		actions: []action{m.retryCertificate()},
 	}
@@ -677,7 +733,7 @@ func (m *model) namespacesScreen() *screen {
 			ns, err := m.api().Namespaces(ctx, opts)
 			rows := make([]row, 0, len(ns.Items))
 			for _, n := range ns.Items {
-				rows = append(rows, row{key: n.Namespace, data: n, cells: []string{
+				rows = append(rows, row{key: n.Namespace, links: newLinks(link{"Namespace", n.ForgeURL}), data: n, cells: []string{
 					n.Namespace, n.Kind, format.Members(n), format.AccountLabel(n.EnabledBy, n.EnabledByName), format.Date(n.EnabledAt),
 				}})
 			}
@@ -805,7 +861,7 @@ func (m *model) membersScreen(ns string) *screen {
 			var rows []row
 			for _, mem := range members.Items {
 				status := cmp.Or(format.MemberFlag(mem), mem.Status)
-				rows = append(rows, row{key: mem.Identity, data: mem, cells: []string{mem.Identity, mem.AccountName, status, format.Date(mem.JoinedAt)}})
+				rows = append(rows, row{key: mem.Identity, links: newLinks(link{mem.Identity, mem.ForgeURL}), data: mem, cells: []string{mem.Identity, mem.AccountName, status, format.Date(mem.JoinedAt)}})
 			}
 			return pageOf(members, rows), err
 		},
@@ -928,7 +984,7 @@ func (m *model) usersScreen() *screen {
 			us, err := m.api().Users(ctx, opts)
 			rows := make([]row, 0, len(us.Items))
 			for _, u := range us.Items {
-				rows = append(rows, row{key: id(u.ID), data: u, cells: []string{
+				rows = append(rows, row{key: id(u.ID), links: identityLinks(u.Identities...), data: u, cells: []string{
 					id(u.ID), u.Name, u.Role, format.Identities(u.Identities), strings.Join(u.PersonalNamespaces, ", "),
 				}})
 			}
@@ -994,6 +1050,15 @@ func (m *model) usersScreen() *screen {
 
 // ---- account ----
 
+// identityLinks are the profiles of forge identities.
+func identityLinks(ids ...apitypes.Identity) []link {
+	ls := make([]link, len(ids))
+	for i, id := range ids {
+		ls[i] = link{id.Ref(), id.ForgeURL}
+	}
+	return newLinks(ls...)
+}
+
 func (m *model) accountScreen() *screen {
 	identity := func(r row) apitypes.Identity { i, _ := payload[apitypes.Identity](r); return i }
 	return &screen{
@@ -1009,7 +1074,7 @@ func (m *model) accountScreen() *screen {
 				if !i.LoggedIn {
 					tok = "none (log in with it again)"
 				}
-				rows = append(rows, row{key: i.Ref(), data: i, cells: []string{i.Forge, i.Username, i.UserID, tok}})
+				rows = append(rows, row{key: i.Ref(), links: identityLinks(i), data: i, cells: []string{i.Forge, i.Username, i.UserID, tok}})
 			}
 			return rowPage{rows: rows}, err
 		},
@@ -1060,14 +1125,19 @@ func (m *model) link(ctx context.Context, _ row, forgeHost string) (result, erro
 		text = "Log in in your browser. If it didn't open, visit:\n\n  " + s.Start.BrowserURL
 	}
 	text += "\n\nSign in as the forge user you want to link: to link another user of the same forge, sign out there first or use a private window."
-	if m.opts.Open != nil && s.URL() != "" {
-		m.opts.Open(s.URL())
-	}
 	title := "Link a forge identity"
 	if forgeHost != "" {
 		title = "Link a " + forgeHost + " identity"
 	}
-	return result{wait: linkWait(title, text, s)}, nil
+	w := linkWait(title, text, s)
+	poll := w.run
+	w.run = func(ctx context.Context) (result, error) {
+		if m.opts.Open != nil && s.URL() != "" {
+			_ = m.opts.Open(s.URL()) // the dialog shows the URL
+		}
+		return poll(ctx)
+	}
+	return result{wait: w}, nil
 }
 
 // linkWait waits for a link login; when the browser shows a confirmation code, it asks for it

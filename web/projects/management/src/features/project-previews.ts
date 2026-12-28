@@ -6,14 +6,26 @@ import { Wire } from '@shared/api/client';
 import { Confirm } from '../core/confirm';
 import { listing, ListImports } from '../core/list';
 import { Server } from '../core/server';
-import { Alert, Empty, Status } from '../core/ui';
+import { Alert, Empty, ForgeLink, pullLabel, Status } from '../core/ui';
 import { PreviewAccess } from './preview-access';
+import { OpenPreview } from './project-shared';
 
 // The previews of pull and merge requests: who can read each one, and deleting them early.
 @Component({
   selector: 'fp-project-previews',
   host: { class: 'grid min-w-0 gap-5' },
-  imports: [Alert, DatePipe, Empty, HlmButton, HlmTableImports, ListImports, PreviewAccess, Status],
+  imports: [
+    Alert,
+    DatePipe,
+    Empty,
+    ForgeLink,
+    HlmButton,
+    HlmTableImports,
+    ListImports,
+    OpenPreview,
+    PreviewAccess,
+    Status,
+  ],
   template: `
     <fp-list [list]="list" [page]="previews.data()" [error]="previews.error()" placeholder="Search previews…">
       @if (project().capabilities.manage_previews) {
@@ -40,10 +52,14 @@ import { PreviewAccess } from './preview-access';
                 <tr hlmTr>
                   <td hlmTd class="ps-3">
                     <div class="grid justify-items-start">
-                      @if (v.url) {
-                        <a [href]="v.url" target="_blank" rel="noopener noreferrer">PR {{ v.number }}</a>
-                      } @else {
-                        <span>PR {{ v.number }}</span>
+                      @let pull = pullLabel(v.number);
+                      <fp-forge-link
+                        [forge]="project().forge"
+                        [url]="v.pull_request_url"
+                        [text]="pull.text"
+                        [icon]="pull.icon"
+                      />
+                      @if (!v.url) {
                         <span class="text-muted-foreground">Not deployed yet</span>
                       }
                     </div>
@@ -54,9 +70,14 @@ import { PreviewAccess } from './preview-access';
                       <span class="text-muted-foreground">{{ v.access?.source ? sources[v.access.source] : '' }}</span>
                     </div>
                   </td>
-                  <td hlmTd data-label="Expires" class="tabular-nums">{{ v.expires_at | date }}</td>
+                  <td hlmTd data-label="Expires" class="min-w-24 whitespace-normal tabular-nums">
+                    {{ v.expires_at | date }}
+                  </td>
                   <td hlmTd class="pe-3">
                     <div class="flex flex-wrap justify-end gap-2">
+                      @if (v.url) {
+                        <fp-open-preview [preview]="v" />
+                      }
                       @if (v.capabilities.manage_access) {
                         <button hlmBtn variant="outline" size="sm" (click)="protecting.set(v.number)">
                           Edit access
@@ -109,6 +130,7 @@ export class ProjectPreviews {
     project: 'Project default',
     server: 'Server default',
   };
+  readonly pullLabel = pullLabel;
   // The preview whose access is being edited: a number, or 'any' to enter one.
   readonly protecting = signal<number | 'any' | undefined>(undefined);
   async deletePreview(n: number) {

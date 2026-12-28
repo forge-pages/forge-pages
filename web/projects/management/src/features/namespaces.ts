@@ -12,7 +12,7 @@ import { listing, ListImports, Pager, type Paging } from '../core/list';
 import { Confirm } from '../core/confirm';
 import { current, message, temporary } from '../core/errors';
 import { namespaceChanges, Server } from '../core/server';
-import { Alert, Empty, Facts, Loading, PageHeader, Status } from '../core/ui';
+import { Alert, Empty, Facts, ForgeLink, Loading, PageHeader, Status } from '../core/ui';
 import { NamespaceForm } from './namespace-form';
 
 // SimUI page header + data table; enabling and joining open a dialog.
@@ -118,6 +118,7 @@ class Namespaces {
     HlmCollapsibleImports,
     DatePipe,
     Empty,
+    ForgeLink,
     Loading,
     NamespaceForm,
     PageHeader,
@@ -134,6 +135,13 @@ class Namespaces {
       /></a>
       <ng-container actions>
         @if (current(); as n) {
+          <fp-forge-link
+            button
+            [forge]="forge()"
+            [url]="n.forge_url"
+            [text]="'Open on ' + forge()"
+            [label]="'Open on ' + forge() + ': ' + name().slice(forge().length + 1)"
+          />
           <!-- A personal namespace only ever has its own identity as a member. -->
           @if (n.member && n.kind !== 'user') {
             <button hlmBtn variant="outline" (click)="leave()">Leave</button>
@@ -198,7 +206,9 @@ class Namespaces {
                   <tbody hlmTBody>
                     @for (m of members.data()?.items; track m.identity) {
                       <tr hlmTr>
-                        <td hlmTd class="ps-3 font-medium" translate="no">{{ m.identity }}</td>
+                        <td hlmTd class="ps-3 font-medium">
+                          <fp-forge-link what="User" [forge]="forge()" [url]="m.forge_url" [text]="m.identity" />
+                        </td>
                         <td hlmTd data-label="Account">
                           {{ m.account_name }} <span class="text-muted-foreground">#{{ m.account_id }}</span>
                         </td>
@@ -323,6 +333,7 @@ class Namespace {
       .map((s) => s.path)
       .join('/'),
   );
+  readonly forge = computed(() => this.name().split('/')[0]);
   readonly list = listing(['identity', 'joined_at']);
   readonly joining = linkedSignal({ source: this.name, computation: () => false });
   readonly members = this.server.query(

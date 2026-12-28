@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -171,7 +172,7 @@ func (h *harness) exec(cmd tea.Cmd) tea.Msg {
 		for _, c := range msg {
 			h.exec(c)
 		}
-	case loadedMsg, doneMsg, forgesLoadedMsg:
+	case loadedMsg, doneMsg, forgesLoadedMsg, openedMsg:
 		_, next := h.m.Update(msg)
 		h.exec(next)
 	}
@@ -191,6 +192,8 @@ func (h *harness) press(keys ...string) tea.Msg {
 			msg = tea.KeyMsg{Type: tea.KeyDown}
 		case "up":
 			msg = tea.KeyMsg{Type: tea.KeyUp}
+		case "pgdown":
+			msg = tea.KeyMsg{Type: tea.KeyPgDown}
 		case "tab":
 			msg = tea.KeyMsg{Type: tea.KeyTab}
 		default:
@@ -470,7 +473,7 @@ func TestNamespaceMembers(t *testing.T) {
 func TestAccountTab(t *testing.T) {
 	h := newHarness(t, "member")
 	var opened []string
-	h.m.opts.Open = func(u string) { opened = append(opened, u) }
+	h.m.opts.Open = func(u string) error { opened = append(opened, u); return errors.New("no browser") }
 	h.press("3")
 	h.wantView("3 Account", "alice-work", "none (log in with it again)")
 
@@ -1146,6 +1149,332 @@ func TestRollbackComparesDeployments(t *testing.T) {
 	h.wantView("Production of docs-acme now serves deployment 5.")
 }
 
+// withBrowser records the URLs that the TUI opens; fail makes the browser fail to start.
+func (h *harness) withBrowser(fail error) *[]string {
+	opened := &[]string{}
+	h.m.opts.Open = func(u string) error { *opened = append(*opened, u); return fail }
+	return opened
+}
+
+const repoURL = "https://fakeforge/acme/docs"
+
+// withDeployments adds a deployment by CI, a preview's, one by project token and one from before the server
+// recorded the CI run.
+func (h *harness) withDeployments() {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	ds := []map[string]any{
+		{
+			"id": 9, "environment": "production", "status": "active", "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaa", "ref": "refs/heads/feature/login",
+			"files": 3, "bytes": 2048, "created_at": now, "created_by": "oidc:repo:acme/docs:ref:refs/heads/feature/login",
+			"ci": map[string]any{
+				"issuer": "https://token.fakeforge", "subject": "repo:acme/docs:ref:refs/heads/feature/login", "event": "push",
+				"run_id": "555", "run_number": "128", "workflow": "Pages", "actor": "alice",
+			},
+			"links": map[string]any{
+				"commit": repoURL + "/commit/aaaa", "ref": repoURL + "/tree/feature/login", "run": repoURL + "/actions/runs/555",
+				"workflow": repoURL + "/actions/workflows/pages.yml", "actor": "https://fakeforge/alice",
+			},
+		},
+		{
+			"id": 8, "environment": "pr-42", "status": "active", "commit_sha": "bbbbbbbb", "ref": "refs/pull/42/merge", "created_at": now, "created_by": "oidc:old",
+			"links": map[string]any{"commit": repoURL + "/commit/bbbb", "pull_request": repoURL + "/pull/42", "ref": repoURL + "/pull/42"},
+		},
+		{"id": 7, "environment": "production", "status": "inactive", "commit_sha": "../evil", "ref": "main", "created_at": now, "created_by": "token:5"},
+	}
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments"] = ds
+	for _, d := range ds {
+		h.c.responses[fmt.Sprintf("GET /api/v1/projects/docs-acme/deployments/%d", d["id"])] = d
+	}
+}
+
+// selectRow moves the cursor to the row whose first cell is name.
+func (h *harness) selectRow(name string) {
+	h.t.Helper()
+	st := h.m.current()
+	i := slices.IndexFunc(st.shown, func(r row) bool { return r.cells[0] == name })
+	if i < 0 {
+		h.t.Fatalf("no row %q", name)
+	}
+	st.table.SetCursor(i)
+}
+
+// wantOpened checks which page a key opened last.
+func (h *harness) wantOpened(opened *[]string, want string) {
+	h.t.Helper()
+	if n := len(*opened); n == 0 || (*opened)[n-1] != want {
+		h.t.Fatalf("opened %v, want %s", *opened, want)
+	}
+	if h.m.status != "Opened "+want {
+		h.t.Fatalf("status %q", h.m.status)
+	}
+}
+
+func TestLinks(t *testing.T) {
+	h := newHarness(t, "admin")
+	opened := h.withBrowser(nil)
+	projectLinks := map[string]any{"repository": repoURL, "namespace": "https://fakeforge/acme", "production_branch": repoURL + "/tree/main"}
+	h.c.responses["GET /api/v1/projects"].([]map[string]any)[0]["links"] = projectLinks
+	h.c.responses["GET /api/v1/projects/docs-acme"].(map[string]any)["links"] = projectLinks
+	h.press("r", "o")
+	h.wantOpened(opened, "https://docs-acme.pages.test")
+
+	// Several links: a menu with every URL, the main one first.
+	h.press("g")
+	h.wantView("› Site", "https://docs-acme.pages.test", "Repository", repoURL, "Namespace", "Production branch", repoURL+"/tree/main")
+	h.choose("Site", "Repository")
+	h.wantOpened(opened, repoURL)
+	h.press("g", "esc")
+	h.wantView("Cancelled.")
+
+	// Without forge links only the site is left, which opens at once.
+	h.press("j", "g")
+	h.wantOpened(opened, "https://spa-acme.pages.test")
+
+	// On the overview each row leads to its own page, others to the site.
+	h.press("k", "enter")
+	for name, want := range map[string]string{
+		"Repository": repoURL, "Namespace": "https://fakeforge/acme", "Production branch": repoURL + "/tree/main", "Previews": "https://docs-acme.pages.test",
+	} {
+		h.selectRow(name)
+		h.press("o")
+		h.wantOpened(opened, want)
+	}
+	h.selectRow("Previews")
+	h.press("g")
+	h.choose("Site", "Namespace")
+	h.wantOpened(opened, "https://fakeforge/acme")
+
+	// Previews lead to their site and pull request. A pending one has no site yet.
+	h.c.responses["GET /api/v1/projects/docs-acme/previews"] = []map[string]any{
+		{"number": 4, "url": "https://pr-4.docs-acme.pages.test", "pull_request_url": repoURL + "/pull/4"},
+		{"number": 5, "pull_request_url": repoURL + "/pull/5"},
+	}
+	h.press("3", "o")
+	h.wantOpened(opened, "https://pr-4.docs-acme.pages.test")
+	h.press("g")
+	h.choose("Preview site", "Pull request")
+	h.wantOpened(opened, repoURL+"/pull/4")
+	h.press("j", "o")
+	h.wantOpened(opened, repoURL+"/pull/5")
+	h.press("esc")
+
+	// Forge profiles: namespaces, their members, users with every identity, and your own.
+	h.c.responses["GET /api/v1/namespaces"].([]map[string]any)[0]["forge_url"] = "https://fakeforge/acme"
+	h.c.responses["GET /api/v1/memberships?namespace=fakeforge%2Facme"].([]map[string]any)[0]["forge_url"] = "https://fakeforge/alice"
+	h.press("2", "o")
+	h.wantOpened(opened, "https://fakeforge/acme")
+	h.press("enter", "g")
+	h.wantOpened(opened, "https://fakeforge/alice")
+	h.press("esc")
+	h.c.responses["GET /api/v1/users"].([]map[string]any)[0]["identities"] = []map[string]any{
+		{"forge": "fakeforge", "username": "alice", "forge_url": "https://fakeforge/alice"},
+		{"forge": "gone", "username": "alice"},
+		{"forge": "other", "username": "al", "forge_url": "https://other/al"},
+	}
+	h.press("4", "o")
+	h.wantOpened(opened, "https://fakeforge/alice")
+	h.press("g")
+	if strings.Contains(h.m.View(), "gone/alice") {
+		t.Fatalf("lists an identity without a page:\n%s", h.m.View())
+	}
+	h.choose("fakeforge/alice", "other/al")
+	h.wantOpened(opened, "https://other/al")
+	h.c.responses["GET /api/v1/me"].(map[string]any)["identities"].([]map[string]any)[0]["forge_url"] = "https://fakeforge/me"
+	h.press("6", "o")
+	h.wantOpened(opened, "https://fakeforge/me")
+	h.c.responses["GET /api/v1/repositories"] = []map[string]any{{"repo": "fakeforge/acme/docs", "forge_url": repoURL, "namespace_url": "https://fakeforge/acme"}}
+	h.press("8", "o")
+	h.wantOpened(opened, repoURL)
+	h.press("g")
+	h.choose("Repository", "Namespace")
+	h.wantOpened(opened, "https://fakeforge/acme")
+}
+
+// A deployer chooses the ref and commit freely. They must not control the terminal, and a narrow one
+// still shows long values in full.
+func TestHostileDeployment(t *testing.T) {
+	h := newHarness(t, "member")
+	h.withDeployments()
+	sha := strings.Repeat("0123456789", 6) + "wxyz"
+	for _, d := range h.c.responses["GET /api/v1/projects/docs-acme/deployments"].([]map[string]any) {
+		d["ref"] = "\x1b]0;owned\a\u202e"
+	}
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments/9"].(map[string]any)["ref"] = "\x1b[2J"
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments/9"].(map[string]any)["commit_sha"] = sha
+	h.m.Update(tea.WindowSizeMsg{Width: 60, Height: 40})
+	h.press("enter", "2")
+	if v := h.m.View(); strings.Contains(v, "\x1b]0") || strings.Contains(v, "\u202e") {
+		t.Fatalf("raw escape sequence:\n%q", v)
+	}
+	h.press("enter")
+	if v := h.m.View(); strings.Contains(v, "\x1b[2J") {
+		t.Fatalf("raw escape sequence:\n%q", v)
+	}
+	h.wantView(sha[:38], sha[38:])
+
+	// It wraps again when the terminal changes, with the cursor on the same field.
+	h.press("down", "down", "down")
+	field := func() string { r, _ := h.m.current().selected(); return r.key }
+	if field() != "Commit" {
+		t.Fatalf("selected %q", field())
+	}
+	for _, width := range []int{120, 45, 60} {
+		h.m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		cut := min(width-22, 56)
+		h.wantView(sha[:cut], sha[cut:min(2*cut, len(sha))])
+		if field() != "Commit" {
+			t.Fatalf("selected %q at %d columns", field(), width)
+		}
+	}
+}
+
+func TestNoLinks(t *testing.T) {
+	h := newHarness(t, "admin")
+	opened := h.withBrowser(nil)
+	h.wantView("o open link", "g links")
+	h.press("3")
+	for _, k := range []string{"o", "g"} {
+		h.m.setStatus("", false)
+		h.press(k)
+		h.wantView("No links here.")
+	}
+	if v := h.m.View(); len(*opened) > 0 || h.m.dialog != nil || strings.Contains(v, "o open link") || strings.Contains(v, "g links") {
+		t.Fatalf("opened %v:\n%s", *opened, v)
+	}
+	h.press("?")
+	h.wantView("open link", "links")
+}
+
+func TestDeploymentLinksAndDetails(t *testing.T) {
+	h := newHarness(t, "member")
+	opened := h.withBrowser(nil)
+	h.withDeployments()
+	h.press("enter", "2")
+	h.wantView("REF", "ACTOR", "feature/login", "alice", "PR 42", "project token 5")
+
+	// The CI run is the main link, or else the commit. A pull request that is also the ref is listed once.
+	h.press("o")
+	h.wantOpened(opened, repoURL+"/actions/runs/555")
+	h.press("g")
+	h.wantView("CI run", "Commit", "Ref", "Workflow", "Triggered by", "https://fakeforge/alice")
+	h.choose("CI run", "Workflow")
+	h.wantOpened(opened, repoURL+"/actions/workflows/pages.yml")
+	h.press("j", "o")
+	h.wantOpened(opened, repoURL+"/commit/bbbb")
+	h.press("g")
+	if v := h.m.View(); strings.Count(v, "/pull/42") != 1 {
+		t.Fatalf("lists the pull request twice:\n%s", v)
+	}
+	h.press("esc", "j", "o")
+	h.wantView("No links here.")
+
+	// Details: every row leads to its own page only.
+	h.press("k", "k", "enter")
+	h.wantView("docs-acme › Deployment 9", "Environment", "production", "Status", "Commit", "aaaaaaaaaaaaaaaaaaaaaaaa", "Ref", "feature/login",
+		"CI run", "#128", "Workflow", "Pages", "Triggered by", "alice", "CI issuer", "https://token.fakeforge", "CI subject", "repo:acme/docs:ref:refs/heads/feature/login",
+		"CI event", "push", "Files", "3 (2.0 KiB)", "Created", "R roll back to it")
+	if strings.Contains(h.m.View(), "Pull request") {
+		t.Fatal("shows a pull request for a production deployment")
+	}
+	for name, want := range map[string]string{
+		"Commit": repoURL + "/commit/aaaa", "Ref": repoURL + "/tree/feature/login", "CI run": repoURL + "/actions/runs/555", "Triggered by": "https://fakeforge/alice",
+	} {
+		h.selectRow(name)
+		h.press("o")
+		h.wantOpened(opened, want)
+	}
+	h.selectRow("Status")
+	h.press("o")
+	h.wantView("No links here.")
+
+	// Without a recorded CI run the fields it would fill are missing.
+	h.press("esc", "j", "enter")
+	h.wantView("Pull request", "PR 42", "CI subject", "old")
+	for _, field := range []string{"CI run", "Workflow", "Triggered by", "CI issuer", "CI event"} {
+		if strings.Contains(h.m.View(), field) {
+			t.Errorf("shows an empty %q", field)
+		}
+	}
+
+	// Rolling back works here too, and shows the new state.
+	h.press("esc", "j", "enter")
+	h.wantView("Triggered by", "project token 5")
+	h.c.responses["GET /api/v1/projects/docs-acme"].(map[string]any)["active_deployment"] = 9
+	h.c.responses["POST /api/v1/projects/docs-acme/rollback"] = func() any {
+		h.c.responses["GET /api/v1/projects/docs-acme/deployments/7"].(map[string]any)["status"] = "active"
+		return map[string]any{"project": "docs-acme"}
+	}
+	h.press("R")
+	h.wantView("Serve deployment 7 as production of docs-acme?")
+	h.press("y")
+	h.wantView("now serves deployment 7.", "docs-acme › Deployment 7", "active")
+}
+
+func TestFailingBrowser(t *testing.T) {
+	h := newHarness(t, "member")
+	h.withBrowser(errors.New("xdg-open failed: exit status 3"))
+	h.press("o")
+	h.wantView("No browser opened", "xdg-open failed: exit status 3", "https://docs-acme.pages.test", "enter to close")
+	h.press("enter")
+	if h.m.dialog != nil || strings.Contains(h.m.View(), "Opening") {
+		t.Fatalf("after closing:\n%s", h.m.View())
+	}
+
+	// A browser that takes its time doesn't block, and its failure doesn't replace another dialog.
+	release := make(chan struct{})
+	h.m.opts.Open = func(string) error { <-release; return errors.New("no browser") }
+	_, cmd := h.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
+	h.wantView("Opening https://docs-acme.pages.test…")
+	h.press("n")
+	close(release)
+	h.exec(cmd)
+	h.input("")
+	h.wantView("No browser opened for https://docs-acme.pages.test")
+}
+
+// URLs are shown whole: the dialog grows for them, and one that is wider than the terminal is broken into
+// lines with nothing else on them.
+func TestLongURLs(t *testing.T) {
+	h := newHarness(t, "member")
+	h.withDeployments()
+	h.press("enter", "2")
+	long := repoURL + "/actions/runs/" + strings.Repeat("0123456789", 3) + "/attempts/1-of-many"
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments"].([]map[string]any)[0]["links"].(map[string]any)["run"] = long
+	h.press("r")
+	h.m.Update(tea.WindowSizeMsg{Width: len(long) + 8, Height: 30})
+	h.press("g")
+	h.wantView("  " + long)
+	h.press("esc")
+
+	for _, open := range []func(){
+		func() { h.press("g") },
+		func() { h.withBrowser(errors.New("no browser")); h.press("esc", "o") },
+	} {
+		h.m.Update(tea.WindowSizeMsg{Width: 50, Height: 14})
+		open()
+		h.wantView(long[:50] + "\n" + long[50:])
+	}
+	h.press("esc", "g", "up")
+	h.wantView("› Triggered by", "https://fakeforge/alice") // the whole choice stays in sight
+	h.m.Update(tea.WindowSizeMsg{Width: 1, Height: 1})
+	h.m.View()
+	h.press("esc")
+
+	// A URL that is taller than the dialog can be read to its end, and the cursor still moves.
+	tall := repoURL + "/" + strings.Repeat("x", 900) + "-the-end"
+	h.c.responses["GET /api/v1/projects/docs-acme/deployments"].([]map[string]any)[0]["links"].(map[string]any)["run"] = tall
+	h.m.Update(tea.WindowSizeMsg{Width: 50, Height: 14})
+	h.press("r", "g")
+	h.wantView("› CI run", "pgup/pgdn")
+	for range 10 {
+		h.press("pgdown")
+	}
+	h.wantView("-the-end")
+	h.press("down")
+	h.wantView("› Commit")
+	h.choose("Commit", "Commit")
+}
+
 // Every tab stays reachable, and the help and quit keys stay visible, on an 80-column terminal.
 func TestNarrowTerminal(t *testing.T) {
 	h := newHarness(t, "admin")
@@ -1175,6 +1504,17 @@ func TestNarrowTerminal(t *testing.T) {
 		}
 		h.wantView("? help")
 	}
+
+	// Deployments show the ref and the actor only where there is room.
+	h.withDeployments()
+	h.m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	h.press("1", "enter", "2")
+	h.wantView("COMMIT", "SIZE", "CREATED", "o open link", "g links", "R roll back to it", "? help", "esc back")
+	if v := h.m.View(); strings.Contains(v, "ACTOR") || strings.Contains(v, "REF") {
+		t.Fatalf("80 columns:\n%s", v)
+	}
+	h.press("enter")
+	h.wantView("CI subject", "refs/heads/feature/login")
 }
 
 // A search without matches says so instead of claiming that nothing exists.

@@ -1,19 +1,29 @@
 import { Component, computed, inject, input, LOCALE_ID } from '@angular/core';
 import { DatePipe, formatDate } from '@angular/common';
-import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideUndo2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
-import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { Wire } from '@shared/api/client';
 import { Confirm } from '../core/confirm';
 import { current, message } from '../core/errors';
 import { listing, ListImports } from '../core/list';
 import { Server } from '../core/server';
-import { Alert, Empty, Facts, Loading, short, size, Status } from '../core/ui';
-import { activeDeployment, deploymentQuery, projectUrl } from './project-shared';
+import {
+  Alert,
+  Empty,
+  Facts,
+  ForgeLink,
+  Loading,
+  pullLabel,
+  refLabel,
+  runLabel,
+  short,
+  size,
+  Status,
+} from '../core/ui';
+import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery } from './project-shared';
 
 // Every deployment of a project, or one of them; an earlier production deployment can go live again.
 @Component({
@@ -21,17 +31,19 @@ import { activeDeployment, deploymentQuery, projectUrl } from './project-shared'
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
     Alert,
+    Creator,
     DatePipe,
+    DeployedBy,
+    DeploymentLink,
     Empty,
     Facts,
+    ForgeLink,
     HlmButton,
     HlmCardImports,
     HlmTableImports,
-    HlmTooltipImports,
     ListImports,
     Loading,
     NgIcon,
-    RouterLink,
     Status,
   ],
   providers: [provideIcons({ lucideUndo2 })],
@@ -55,16 +67,68 @@ import { activeDeployment, deploymentQuery, projectUrl } from './project-shared'
             <dl fpFacts>
               <dt>Environment</dt>
               <dd>{{ d.environment }}</dd>
-              <dt>Ref</dt>
-              <dd>
-                <code translate="no">{{ d.ref }}</code>
-              </dd>
-              <dt>Commit</dt>
-              <dd>
-                <code translate="no">{{ d.commit_sha }}</code>
-              </dd>
-              <dt>Created by</dt>
-              <dd translate="no">{{ d.created_by }}</dd>
+              @if (pull(d); as pull) {
+                <dt>Pull request</dt>
+                <dd>
+                  <fp-forge-link
+                    [forge]="project().forge"
+                    [url]="d.links.pull_request"
+                    [text]="pull.text"
+                    [icon]="pull.icon"
+                  />
+                </dd>
+              }
+              @if (d.ref) {
+                @let ref = refLabel(d.ref);
+                <dt>Ref</dt>
+                <dd class="flex flex-wrap gap-x-2">
+                  <code
+                    ><fp-forge-link
+                      [forge]="project().forge"
+                      [url]="d.links.ref"
+                      [what]="ref.what"
+                      [text]="ref.text"
+                      [icon]="ref.icon"
+                  /></code>
+                  @if (ref.text !== d.ref) {
+                    <code class="text-muted-foreground" translate="no">{{ d.ref }}</code>
+                  }
+                </dd>
+              }
+              @if (d.commit_sha) {
+                <dt>Commit</dt>
+                <dd>
+                  <code
+                    ><fp-forge-link
+                      what="Commit"
+                      [forge]="project().forge"
+                      [url]="d.links.commit"
+                      [text]="d.commit_sha"
+                  /></code>
+                </dd>
+              }
+              @if (runLabel(d.ci); as run) {
+                <dt>CI run</dt>
+                <dd>
+                  <fp-forge-link what="CI run" [forge]="project().forge" [url]="d.links.run" [text]="run" />
+                </dd>
+              }
+              @if (d.ci?.workflow; as workflow) {
+                <dt>Workflow</dt>
+                <dd>
+                  <fp-forge-link what="Workflow" [forge]="project().forge" [url]="d.links.workflow" [text]="workflow" />
+                </dd>
+              }
+              @if (d.ci?.actor; as actor) {
+                <dt>Triggered by</dt>
+                <dd>
+                  <fp-forge-link what="User" [forge]="project().forge" [url]="d.links.actor" [text]="actor" />
+                </dd>
+              }
+              @if (!d.ci) {
+                <dt>Created by</dt>
+                <dd><fp-creator [project]="project()" [deployment]="d" /></dd>
+              }
               <dt>Created</dt>
               <dd>{{ d.created_at | date }}</dd>
               <dt>Contents</dt>
@@ -72,6 +136,36 @@ import { activeDeployment, deploymentQuery, projectUrl } from './project-shared'
             </dl>
           </div>
         </section>
+        @if (d.ci; as ci) {
+          <section hlmCard>
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>CI identity</h2>
+              <p hlmCardDescription>What the CI identity token of this deployment proved.</p>
+            </div>
+            <div hlmCardContent>
+              <dl fpFacts>
+                @if (ci.issuer) {
+                  <dt>Issuer</dt>
+                  <dd>
+                    <code translate="no">{{ ci.issuer }}</code>
+                  </dd>
+                }
+                @if (ci.subject) {
+                  <dt>Subject</dt>
+                  <dd>
+                    <code translate="no">{{ ci.subject }}</code>
+                  </dd>
+                }
+                @if (ci.event) {
+                  <dt>Event</dt>
+                  <dd>
+                    <code translate="no">{{ ci.event }}</code>
+                  </dd>
+                }
+              </dl>
+            </div>
+          </section>
+        }
       } @else if (!detail.error()) {
         <fp-loading label="Loading deployment…" />
       }
@@ -95,7 +189,7 @@ import { activeDeployment, deploymentQuery, projectUrl } from './project-shared'
                   <th hlmTh fpSort="status" [list]="list">Status</th>
                   <th hlmTh scope="col" class="md:max-lg:hidden">Ref</th>
                   <th hlmTh fpSort="created_at" [list]="list">Created</th>
-                  <th hlmTh scope="col" class="text-end">Size</th>
+                  <th hlmTh scope="col" class="text-end md:max-xl:hidden">Size</th>
                   <th hlmTh scope="col" class="pe-3 text-end"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -103,22 +197,31 @@ import { activeDeployment, deploymentQuery, projectUrl } from './project-shared'
                 @for (d of deployments.data()?.items; track d.id) {
                   <tr hlmTr>
                     <td hlmTd class="ps-3">
-                      <a [routerLink]="[url('deployments'), d.id]" [hlmTooltip]="d.commit_sha ?? ''"
-                        >#{{ d.id }} {{ short(d.commit_sha) }}</a
-                      >
+                      <fp-deployment-link [project]="project()" [deployment]="d" />
                     </td>
                     <td hlmTd data-label="Environment">{{ d.environment }}</td>
                     <td hlmTd data-label="Status"><fp-status [value]="d.status" /></td>
-                    <td hlmTd data-label="Ref" class="md:max-lg:hidden">
-                      <code translate="no">{{ d.ref }}</code>
+                    <td hlmTd data-label="Ref" class="min-w-24 whitespace-normal md:max-lg:hidden">
+                      @if (d.ref) {
+                        @let ref = refLabel(d.ref);
+                        <code
+                          ><fp-forge-link
+                            [forge]="project().forge"
+                            [url]="d.links.ref"
+                            [what]="ref.what"
+                            [text]="ref.text"
+                            [icon]="ref.icon"
+                            [full]="d.ref"
+                        /></code>
+                      }
                     </td>
-                    <td hlmTd data-label="Created" class="tabular-nums">
+                    <td hlmTd data-label="Created" class="min-w-44 whitespace-normal tabular-nums">
                       <div class="grid">
                         {{ d.created_at | date }}
-                        <span class="text-muted-foreground" translate="no">{{ d.created_by }}</span>
+                        <fp-deployed-by [project]="project()" [deployment]="d" />
                       </div>
                     </td>
-                    <td hlmTd data-label="Size" class="text-end tabular-nums">
+                    <td hlmTd data-label="Size" class="text-end tabular-nums md:max-xl:hidden">
                       <div class="grid">
                         {{ size(d.bytes) }}
                         <span class="text-muted-foreground">{{ d.files }} {{ d.files === 1 ? 'file' : 'files' }}</span>
@@ -166,10 +269,13 @@ export class ProjectDeployments {
   readonly shown = computed(() => current(this.detail));
   readonly active = activeDeployment(this.project);
   readonly message = message;
-  readonly short = short;
+  readonly refLabel = refLabel;
+  readonly runLabel = runLabel;
   readonly size = size;
-  url(tab: string) {
-    return projectUrl(this.project().name, tab);
+  // The pull request of a preview. GitLab's ref names the branch instead.
+  pull(d: Wire['Deployment']) {
+    const number = d.environment.match(/^pr-(\d+)$/)?.[1];
+    return number ? pullLabel(+number) : undefined;
   }
   // Compares what production serves with the chosen deployment.
   async rollback(d: Wire['Deployment']) {

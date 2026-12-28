@@ -70,14 +70,20 @@ forges:
     oauth: { client_id: …, client_secret: ${GITEA_CLIENT_SECRET} }
 ```
 
+## Links to the forge
+
+The dashboard, terminal UI and CLI link repositories, commits, branches, pull requests, CI runs and users to the forge's `url`. Set it to the address people open in their browser, not to one that only the server can reach. Links need no access to the forge and no extra OAuth scope. Whoever follows one needs access there.
+
+Deployments made with a CI identity token also link to their run, workflow and the person who triggered it. Everyone who can read the repository sees that name.
+
 ## Overrides
 
-| Key           | Default          | Use for                                                                |
-| ------------- | ---------------- | ---------------------------------------------------------------------- |
-| `url`         | `https://<host>` | Instances on another scheme/port (e.g. `http://localhost:3000` in dev) |
-| `api_url`     | per type         | Unusual API paths                                                      |
-| `oidc_issuer` | per type         | Non-default issuers                                                    |
-| `oidc: false` | `true`           | Forges that can't issue CI identity tokens                             |
+| Key           | Default          | Use for                                                                                            |
+| ------------- | ---------------- | -------------------------------------------------------------------------------------------------- |
+| `url`         | `https://<host>` | Instances on another scheme/port/path, as browsers open them (e.g. `http://localhost:3000` in dev) |
+| `api_url`     | per type         | Unusual API paths                                                                                  |
+| `oidc_issuer` | per type         | Non-default issuers                                                                                |
+| `oidc: false` | `true`           | Forges that can't issue CI identity tokens                                                         |
 
 ## Viewer sign-in (unreleased)
 
