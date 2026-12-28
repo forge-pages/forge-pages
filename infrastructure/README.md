@@ -6,6 +6,7 @@ This guide describes the planned single-server production stack. The current rel
 | -------------------- | ------------------------------------------------------------------------------------------ |
 | `_base.yml`          | Server, health check, private network and persistent data                                  |
 | `prod.yml`           | Publish TCP 80/443 directly on Forge Pages                                                 |
+| `http3.yml`          | Publish the UDP port from `public_url` when HTTP/3 is enabled                              |
 | `local.yml`          | Try the stack on `https://pages.localhost` with Caddy's local CA (`Caddyfile.local`)       |
 | `versions.env`       | Image pins (Forge Pages releases and Caddy via Renovate)                                   |
 | `.env.example`       | Secrets (encryption key, OAuth credentials, backup passphrase) and Porkbun API credentials |
@@ -14,7 +15,9 @@ This guide describes the planned single-server production stack. The current rel
 
 ## Install
 
-Requirements: a Linux host with Docker (Compose v2), ports 80 and 443 reachable, `openssl` and `gpg`.
+Requirements: a Linux host with Docker (Compose v2), TCP ports 80 and 443 reachable, the UDP port from `public_url` (default 443) for HTTP/3, `openssl` and `gpg`.
+
+For HTTP/3, `fp-infra` maps the public UDP port to container UDP 8443 for all sites, including custom domains. For TCP only, set `tls.http3: false` in `server.yml` and run `./fp-infra start` to apply the change. This omits `http3.yml` and releases the host UDP port. The `FORGE_PAGES_TLS_HTTP3` and `FORGE_PAGES_PUBLIC_URL` settings in `.env` take precedence over `server.yml`.
 
 ```sh
 git clone https://github.com/forge-pages/docker-compose.git forge-pages && cd forge-pages

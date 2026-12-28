@@ -59,16 +59,32 @@ die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 dc() {
   [[ -f .env ]] || die ".env is missing; run ./fp-infra ${LOCAL_FLAG}setup first"
   [[ -f $SERVER_YML ]] || die "$SERVER_YML is missing; run ./fp-infra ${LOCAL_FLAG}setup first"
-  local overlay=prod.yml
+  local -a overlays=(-f prod.yml)
   if $LOCAL; then
-    overlay=local.yml
+    overlays=(-f local.yml)
   elif [[ -z ${FP_MANAGED_TLS_READY:-$(env_get FP_MANAGED_TLS_READY)} ]]; then
     die "managed TLS isn't set up; run ./fp-infra setup first.
 Coming from a release with Caddy? The old stack is untouched. Go back with ./fp-infra checkout <old tag>
 and follow 'First upgrade to managed TLS' in the operator guide:
 https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md"
+  else
+    # Match the server's .env overrides and the public port advertised in Alt-Svc.
+    local http3 url authority
+    http3=$(env_get FORGE_PAGES_TLS_HTTP3)
+    case ${http3:-$(yml_resolved tls.http3)} in
+      false|False|FALSE|off|Off|OFF|no|No|NO|0|f|F) ;;
+      *)
+        url=$(env_get FORGE_PAGES_PUBLIC_URL)
+        url=${url:-$(yml_resolved public_url)}
+        local -x FP_HTTP3_PORT=443
+        authority=${url#*://}
+        authority=${authority%%[/?#]*}
+        if [[ $authority =~ :([0-9]+)$ ]]; then FP_HTTP3_PORT=${BASH_REMATCH[1]}; fi
+        overlays+=(-f http3.yml)
+        ;;
+    esac
   fi
-  docker compose --env-file versions.env --env-file .env -f _base.yml -f "$overlay" "$@"
+  docker compose --env-file versions.env --env-file .env -f _base.yml "${overlays[@]}" "$@"
 }
 
 # up starts (or updates) services and waits until they are running and healthy. --remove-orphans removes
@@ -78,7 +94,17 @@ up() {
     die "the stack didn't become healthy within ${WAIT_TIMEOUT}s; check ./fp-infra logs forge-pages"
 }
 
-env_get() { { grep -E "^$1=" .env 2>/dev/null || true; } | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
+# Use the fallback only for missing keys, matching config.expandEnv.
+env_get() {
+  local line value
+  line=$({ grep -E "^$1=" .env 2>/dev/null || true; } | tail -1)
+  if [[ -z $line ]]; then printf '%s\n' "${2:-}"; return; fi
+  value=${line#*=}
+  case $value in
+    \"*\"|\'*\') value=${value:1:${#value}-2} ;;
+  esac
+  printf '%s\n' "$value"
+}
 env_unset() {
   local tmp
   tmp=$(mktemp)
@@ -133,12 +159,16 @@ yml_set() {
     END { exit !found }' server.yml >"$tmp" || { rm -f "$tmp"; die "server.yml has no '$key:' line; set it by hand"; }
   cat "$tmp" >server.yml && rm -f "$tmp"
 }
-# yml_resolved is yml_get, following a ${VAR} value into .env as older setups used for the domain.
+# Expand ${VAR} and ${VAR:-default} once, without executing shell expressions.
 yml_resolved() {
-  local value
+  local value ref='\$\{([A-Za-z_][A-Za-z0-9_]*)(:-([^}]*))?\}' match
   value=$(yml_get "$1")
-  if [[ $value =~ ^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$ ]]; then value=$(env_get "${BASH_REMATCH[1]}"); fi
-  echo "$value"
+  while [[ $value =~ $ref ]]; do
+    match=${BASH_REMATCH[0]}
+    printf '%s%s' "${value%%"$match"*}" "$(env_get "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]:-}")"
+    value=${value#*"$match"}
+  done
+  printf '%s\n' "$value"
 }
 yml_tls_block() { awk '/^tls:/ { in_tls = 1; print; next } /^[^ ]/ { in_tls = 0 } in_tls' "$1"; }
 yml_without_tls() { awk '/^tls:/ { in_tls = 1; next } /^[^ ]/ { in_tls = 0 } !in_tls' "$1"; }

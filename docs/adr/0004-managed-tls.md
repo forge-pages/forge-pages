@@ -11,7 +11,7 @@ A dynamically configured Caddy container could also provision certificates ahead
 ## Consequences
 
 - SQLite describes the required names. CertMagic stores keys, accounts and certificates on disk and handles renewal. Incoming traffic cannot add names.
-- Serve HTTP/1.1 and HTTP/2 with gzip and zstd. Omit HTTP/3, alternative issuers and production proxy modes.
+- Serve HTTP/1.1 and HTTP/2 with gzip and zstd. The original decision omitted HTTP/3. The [updated specification](../spec/10-managed-tls.md) adds it through quic-go. Alternative issuers and production proxy modes remain out of scope.
 - Use one active server. Provision and reconcile outside write transactions and the repository's deploy lock, so a waiting preview never blocks production. A failed order affects only names that lack a usable certificate.
 - The operator dedicates a DNS subtree to Forge Pages. Project records protect nested routing during DNS challenges. Keep access to the parent zone as narrow as Porkbun permits.
 - Talk to Porkbun through a small client of our own. The libdns provider has no timeouts or cancellation and can't replace one record type with another.

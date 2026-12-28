@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
 
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/config"
@@ -159,14 +161,20 @@ type managed struct {
 
 func newManaged(t *testing.T, certs ...string) *managed {
 	t.Helper()
+	return newManagedWithTLS(t, "", certs...)
+}
+
+func newManagedWithTLS(t *testing.T, settings string, certs ...string) *managed {
+	t.Helper()
 	cfg, err := config.Parse(fmt.Appendf(nil, `
 public_url: https://pages.test
 base_domain: pages.test
 data_dir: %s
 tls:
+  %s
   email: admin@example.com
   porkbun: {zone: pages.test, api_key: pk1_test, secret_api_key: sk1_test}
-`, t.TempDir()))
+`, t.TempDir(), settings))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +198,12 @@ tls:
 	go func() { done <- srv.Serve(ctx, l) }()
 	m.stop = sync.OnceValue(func() error { cancel(); return <-done })
 	t.Cleanup(func() { _ = m.stop() })
-	<-m.tls.running
+	select {
+	case <-m.tls.running:
+	case err := <-done:
+		done <- err
+		t.Fatalf("starting managed server: %v", err)
+	}
 	return m
 }
 
@@ -233,6 +246,48 @@ func (m *managed) get(c *http.Client, url string, hdr ...string) (*http.Response
 	return resp, b
 }
 
+func TestManagedHTTP3Disabled(t *testing.T) {
+	m := newManagedWithTLS(t, "http3: false", "pages.test")
+	resp, _ := m.get(m.client(m.https, true), "https://pages.test/healthz")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Alt-Svc") != "" {
+		t.Fatalf("unexpected HTTPS response: %s %v", resp.Status, resp.Header)
+	}
+	udp, err := net.ListenPacket("udp", m.https)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = udp.Close()
+}
+
+func TestManagedHTTP3(t *testing.T) {
+	m := newManaged(t, "pages.test", "*.pages.test", "custom.example")
+	roots := x509.NewCertPool()
+	for _, cert := range m.tls.certs {
+		roots.AddCert(cert.Leaf)
+	}
+	tr := &http3.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: roots},
+		Dial: func(ctx context.Context, _ string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error) {
+			return quic.DialAddr(ctx, m.https, tc, qc)
+		},
+	}
+	defer tr.Close()
+	c := &http.Client{Transport: tr, Timeout: 5 * time.Second}
+	for url, want := range map[string]int{
+		"https://pages.test/healthz":  http.StatusOK,
+		"https://unknown.pages.test/": http.StatusNotFound,
+		"https://custom.example/":     http.StatusNotFound,
+	} {
+		resp, body := m.get(c, url)
+		if resp.ProtoMajor != 3 || resp.StatusCode != want {
+			t.Errorf("%s: %s %d %q", url, resp.Proto, resp.StatusCode, body)
+		}
+	}
+	if err := m.stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestManagedHTTPS(t *testing.T) {
 	m := newManaged(t, "pages.test", "*.pages.test")
 	for _, tt := range []struct {
@@ -240,7 +295,7 @@ func TestManagedHTTPS(t *testing.T) {
 		proto string
 	}{{true, "HTTP/2.0"}, {false, "HTTP/1.1"}} {
 		c := m.client(m.https, tt.http2)
-		if resp, body := m.get(c, "https://pages.test/healthz"); resp.StatusCode != http.StatusOK || resp.Proto != tt.proto {
+		if resp, body := m.get(c, "https://pages.test/healthz"); resp.StatusCode != http.StatusOK || resp.Proto != tt.proto || !strings.Contains(resp.Header.Get("Alt-Svc"), `h3=":443"`) {
 			t.Errorf("API: %s %d %q, want %s", resp.Proto, resp.StatusCode, body, tt.proto)
 		}
 		// The wildcard covers names that don't exist. They get the generic 404.

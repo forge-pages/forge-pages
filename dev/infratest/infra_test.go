@@ -394,6 +394,50 @@ func TestFreshSetup(t *testing.T) {
 	}
 }
 
+func TestHTTP3Publication(t *testing.T) {
+	h := newHost(t, newTag)
+	h.ok(freshAnswers, "setup")
+	config, env := h.read("server.yml"), h.read(".env")
+	for _, tc := range []struct {
+		name, http3, urlSuffix, overrides, udp string
+	}{
+		{"enabled", "true", "", "", "443"},
+		{"omitted", "", "", "", "443"},
+		{"disabled", "false", "", "", ""},
+		{"off", "off", "", "", ""},
+		{"no", "No", "", "", ""},
+		{"default false", "${ENABLE_HTTP3:-false}", "", "", ""},
+		{"override default", "${ENABLE_HTTP3:-false}", "", "ENABLE_HTTP3=true", "443"},
+		{"env false", "true", "", "FORGE_PAGES_TLS_HTTP3=false", ""},
+		{"single quotes", "true", "", "FORGE_PAGES_TLS_HTTP3='false'", ""},
+		{"double quotes", "true", "", `FORGE_PAGES_TLS_HTTP3="false"`, ""},
+		{"env true", "false", "", "FORGE_PAGES_TLS_HTTP3='true'\nFORGE_PAGES_PUBLIC_URL='https://pages.acme.test:7443'", "7443"},
+		{"port default", "true", ":${PORT:-9443}/base", "", "9443"},
+		{"path", "true", ":9443/base", "", "9443"},
+		{"query", "true", ":9443?q=:123", "", "9443"},
+		{"fragment", "true", "#section:123", "", "443"},
+		{"path without port", "true", "/base:123", "", "443"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := *h
+			h.t = t
+			setting := ""
+			if tc.http3 != "" {
+				setting = "http3: " + tc.http3
+			}
+			cfg := strings.Replace(config, "http3: true", setting, 1)
+			h.write("server.yml", strings.Replace(cfg, "https://pages.acme.test", "https://pages.acme.test"+tc.urlSuffix, 1))
+			h.write(".env", env+"\n"+tc.overrides+"\n")
+			h.ok("", "config")
+			want := []string{":80:8080/tcp", ":443:8443/tcp"}
+			if tc.udp != "" {
+				want = append(want, ":"+tc.udp+":8443/udp")
+			}
+			wantPublishedPorts(t, h.loadState().ServerPorts, "forge-pages", want...)
+		})
+	}
+}
+
 // An API host apart from the base domain, and settings that older setups kept in .env.
 func TestSetupKeepsPublicURL(t *testing.T) {
 	h := newHost(t, newTag)
@@ -460,8 +504,13 @@ func (h *host) model(overlay string) model {
 
 func wantPorts(t *testing.T, m model, svc string, want ...string) {
 	t.Helper()
+	wantPublishedPorts(t, m.Services[svc].Ports, svc, want...)
+}
+
+func wantPublishedPorts(t *testing.T, ports []port, svc string, want ...string) {
+	t.Helper()
 	var got []string
-	for _, p := range m.Services[svc].Ports {
+	for _, p := range ports {
 		got = append(got, p.String())
 	}
 	if !slices.Equal(got, want) {

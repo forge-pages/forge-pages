@@ -1,0 +1,5 @@
+# fp-infra adds this overlay only when managed HTTPS serves HTTP/3.
+services:
+  forge-pages:
+    ports:
+      - "${FP_HTTP3_PORT:-443}:8443/udp"

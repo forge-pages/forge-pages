@@ -21,7 +21,7 @@ This also disables management cookie authentication and web invites. Viewer logi
 
 ## 1. Prerequisites
 
-- A Linux host with Docker and Compose v2, reachable on ports 80 and 443.
+- A Linux host with Docker and Compose v2, reachable on TCP 80 and 443 and, for HTTP/3, the UDP port in `public_url` (default 443).
 - A domain for pages. Use a **dedicated registered domain** (e.g. `example-pages.com`, or `pages.example.com` only if `example.com` hosts nothing sensitive). Every site is untrusted content and shares this registrable domain, so cookies set on it could reach other sites. For public multi-tenant servers, consider adding it to the Public Suffix List.
 - An OAuth app on every forge you want to support ([forge setup](forges.md)).
 
@@ -48,9 +48,11 @@ git checkout "${tag:-$(git -c versionsort.suffix=- tag --sort=-v:refname | head 
 
 `setup` creates `server.yml` and `.env` (mode 0600), writes the base domain into `server.yml`, generates `FORGE_PAGES_ENCRYPTION_KEY`, asks for the ACME email, Porkbun zone and credentials, and checks ports 80/443. `server.yml` holds every server setting; `.env` holds only secrets (referenced from `server.yml` as `${VAR}`) and values used by `fp-infra`. Remove forges you don't use from `server.yml`. All settings are documented in [spec 5.1](../spec/05-configuration.md#51-server-config); every key can be overridden with `FORGE_PAGES_<KEY>` env vars.
 
+For HTTP/3, `fp-infra` publishes the UDP port from `public_url` (default 443) and maps it to container UDP 8443. All hosts advertise this UDP port, including custom domains served on TCP 443. For TCP only, set `tls.http3: false` in `server.yml` and run `./fp-infra start` to apply the change and remove the UDP mapping. Check for overrides in `.env` first.
+
 ### Without docker compose
 
-Run `forge-pages-server --config /etc/forge-pages/server.yml` as a non-root user. Forward TCP 80 and 443 to its HTTP and HTTPS listeners. Keep the diagnostics listener private and persist the entire data directory.
+Run `forge-pages-server --config /etc/forge-pages/server.yml` as a non-root user. Forward TCP 80 and 443 to its HTTP and HTTPS listeners. For HTTP/3, forward the UDP port in `public_url` (default 443) to the UDP port at `https_listen` (default 8443) for every domain. If UDP is unavailable, set `tls.http3: false` to stop advertising HTTP/3. Keep the diagnostics listener private and persist the entire data directory.
 
 ## 4. Claim the server
 

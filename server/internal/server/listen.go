@@ -15,6 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
+
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/version"
 )
@@ -115,8 +118,35 @@ func (s *Server) Serve(ctx context.Context, l Listeners) error {
 	errorLog := stdlog.New(&serverErrors{log: s.Log}, "", 0)
 	internal := &http.Server{Handler: s.Internal, ReadHeaderTimeout: 5 * time.Second, ErrorLog: errorLog}
 	public := &http.Server{Handler: s.Public, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second, ErrorLog: errorLog}
-	servers := []*http.Server{internal, public}
-	errc := make(chan error, 3)
+	servers := []servingServer{internal, public}
+	errc := make(chan error, 4)
+	if l.HTTPS != nil && cfg.TLS.HTTP3 {
+		addr := l.HTTPS.Addr().String()
+		udp, err := new(net.ListenConfig).ListenPacket(ctx, "udp", addr)
+		if err != nil {
+			return fmt.Errorf("http3 listener %s: %w", addr, err)
+		}
+		defer udp.Close()
+		h3 := &http3.Server{
+			Handler: s.Public, Logger: s.Log,
+			TLSConfig: &tls.Config{GetCertificate: s.tls.GetCertificate, MinVersion: tls.VersionTLS13},
+			// The API accepts writes, so reject replayable early data.
+			QUICConfig:        &quic.Config{Allow0RTT: false},
+			ReadHeaderTimeout: public.ReadHeaderTimeout, IdleTimeout: public.IdleTimeout,
+		}
+		servers = append(servers, h3)
+		go func() { errc <- serveError("http3", h3.Serve(udp)) }()
+		// The externally reachable port can differ from the bound port in Compose.
+		port := publicPort(cfg.PublicHost())
+		if port == "" {
+			port = "443"
+		}
+		altSvc := fmt.Sprintf(`h3=":%s"; ma=86400`, port)
+		public.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Alt-Svc", altSvc)
+			s.Public.ServeHTTP(w, r)
+		})
+	}
 	go func() { errc <- serveError("internal", internal.Serve(l.Internal)) }()
 	if l.HTTPS == nil {
 		go func() { errc <- serveError("http", public.Serve(l.HTTP)) }()
@@ -162,8 +192,13 @@ func (s *Server) Serve(ctx context.Context, l Listeners) error {
 	return errors.Join(err, shutdown(sctx, servers), waitFor(sctx, &workers))
 }
 
+type servingServer interface {
+	Shutdown(context.Context) error
+	Close() error
+}
+
 // shutdown stops all servers at once and cuts the connections still open when ctx ends.
-func shutdown(ctx context.Context, servers []*http.Server) error {
+func shutdown(ctx context.Context, servers []servingServer) error {
 	errs := make([]error, len(servers))
 	var wg sync.WaitGroup
 	for i, srv := range servers {

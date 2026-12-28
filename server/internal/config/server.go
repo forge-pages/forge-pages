@@ -133,10 +133,13 @@ type Access struct {
 
 // TLS configures the managed certificates (spec 10).
 type TLS struct {
+	HTTP3   bool    `yaml:"http3"`
 	Email   string  `yaml:"email"`   // ACME account contact
 	Staging bool    `yaml:"staging"` // use Let's Encrypt staging, with its own storage
 	Porkbun Porkbun `yaml:"porkbun"`
 }
+
+func defaultTLS() TLS { return TLS{HTTP3: true} }
 
 // Porkbun is the DNS zone that contains the base domain, and the API credentials for it.
 type Porkbun struct {
@@ -211,6 +214,7 @@ func Defaults() *Server {
 	c := &Server{
 		Listen:         ":8080",
 		HTTPSListen:    ":8443",
+		TLS:            defaultTLS(),
 		InternalListen: "127.0.0.1:8081",
 		DataDir:        "/data",
 		Limits: Limits{
@@ -663,7 +667,7 @@ func (c *Server) validateTLS() []string {
 	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
 
 	if c.LocalHTTP() {
-		if c.tlsSection || c.TLS != (TLS{}) {
+		if c.tlsSection || c.TLS != defaultTLS() {
 			add("tls is not supported with the local base_domain %q, which is served over plain HTTP; remove the tls section", c.BaseDomain)
 		}
 		return errs
@@ -691,7 +695,7 @@ func (c *Server) validateTLS() []string {
 		seen[l.addr] = l.name
 	}
 
-	if !c.tlsSection && c.TLS == (TLS{}) {
+	if !c.tlsSection && c.TLS == defaultTLS() {
 		add("a tls section is required unless base_domain is localhost or ends in .localhost")
 		return errs
 	}
