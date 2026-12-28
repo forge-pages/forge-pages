@@ -384,7 +384,19 @@ func TestFreshSetup(t *testing.T) {
 	}
 
 	m := h.model("prod.yml")
-	wantPorts(t, m, "forge-pages", ":80:8080/tcp", ":443:8443/tcp", ":443:8443/udp")
+	wantPorts(t, m, "forge-pages", ":80:8080/tcp", ":443:8443/tcp")
+	checkPorts := func(extra ...string) {
+		t.Helper()
+		h.ok("", "config")
+		wantPublishedPorts(t, h.loadState().ServerPorts, "forge-pages", append([]string{":80:8080/tcp", ":443:8443/tcp"}, extra...)...)
+	}
+	checkPorts(":443:8443/udp")
+	h.write("server.yml", strings.Replace(got, "https://pages.acme.test", "https://pages.acme.test:9443", 1))
+	checkPorts(":9443:8443/udp")
+	h.write("server.yml", strings.Replace(got, "http3: true", "http3: false", 1))
+	checkPorts()
+	h.write(".env", h.read(".env")+"\nFORGE_PAGES_TLS_HTTP3=true\nFORGE_PAGES_PUBLIC_URL=https://pages.acme.test:7443\n")
+	checkPorts(":7443:8443/udp")
 	if len(m.Services) != 1 {
 		t.Errorf("production runs more than the server: %v", m.Services)
 	}
@@ -460,8 +472,13 @@ func (h *host) model(overlay string) model {
 
 func wantPorts(t *testing.T, m model, svc string, want ...string) {
 	t.Helper()
+	wantPublishedPorts(t, m.Services[svc].Ports, svc, want...)
+}
+
+func wantPublishedPorts(t *testing.T, ports []port, svc string, want ...string) {
+	t.Helper()
 	var got []string
-	for _, p := range m.Services[svc].Ports {
+	for _, p := range ports {
 		got = append(got, p.String())
 	}
 	if !slices.Equal(got, want) {

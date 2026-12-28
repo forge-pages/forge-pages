@@ -31,8 +31,9 @@ type container struct {
 }
 
 type state struct {
-	Running []container `json:"running"`
-	Calls   []string    `json:"calls"` // compose subcommands that passed interpolation
+	ServerPorts []port      `json:"server_ports"`
+	Running     []container `json:"running"`
+	Calls       []string    `json:"calls"` // compose subcommands that passed interpolation
 }
 
 func loadState(path string) (s state, err error) {
@@ -147,6 +148,7 @@ func (s *state) compose(args []string) error {
 	if err != nil {
 		return err // Compose interpolates the whole project before every subcommand
 	}
+	s.ServerPorts = m.Services["forge-pages"].Ports
 	s.Calls = append(s.Calls, strings.Join(args, " "))
 	switch args[0] {
 	case "config":
