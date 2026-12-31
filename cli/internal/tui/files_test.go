@@ -125,7 +125,7 @@ func TestDownload(t *testing.T) {
 	// It asks before it replaces a file.
 	bodies["guides/a.txt"] = strings.NewReader("second")
 	h.press("d")
-	h.wantView("a.txt already exists", "Replace it?")
+	h.wantView("a.txt already exists", "y yes", "n no") // the folder decides where the rest wraps
 	h.press("n")
 	saved("first")
 	h.press("d", "y")
