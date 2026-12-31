@@ -86,7 +86,7 @@ Via a CI/CD component:
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.8.0
+  - component: $CI_SERVER_FQDN/acme/forge-pages-ci/deploy@0.9.0
     inputs:
       server: https://pages.example.com
       dir: public
