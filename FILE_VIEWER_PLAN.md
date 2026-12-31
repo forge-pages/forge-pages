@@ -97,12 +97,12 @@ Build with Spartan components and SimUI compositions only ([ADR-0017](docs/adr/0
 | `git pages deployment files <project> <id> [path]`              | Lists one folder, with the usual list flags and `--json`        |
 | `git pages deployment download <project> <id> <file> [-o <to>]` | Saves one file under its own name, or writes to stdout (`-o -`) |
 
-- [ ] Add both commands. `download` refuses to overwrite an existing file without `--force` and leaves no partial file after a failure.
-- [ ] Stream downloads in `cli/internal/api`. Normal calls stop at 16 MiB and 60 seconds, and a site file can have 100 MiB or more.
-- [ ] TUI: open a Files screen from the deployment details. `enter` opens a folder and `esc` returns to its parent. An action on a file downloads it to the current directory and shows where it was saved.
-- [ ] Print names through `format.Printable`, because the deployer chooses them.
-- [ ] Explain an older server that doesn't know these operations instead of showing a bare 404.
-- [ ] Test both commands, the TUI screens, hostile names, a large download and an interrupted one.
+- [x] Add both commands. `download` refuses to overwrite an existing file without `--force` and leaves no partial file after a failure.
+- [x] Stream downloads in `cli/internal/api`. Normal calls stop at 16 MiB and 60 seconds, and a site file can have 100 MiB or more.
+- [x] TUI: open a Files screen from the deployment details. `enter` opens a folder and `esc` returns to its parent. An action on a file downloads it to the current directory and shows where it was saved.
+- [x] Print names through `format.Printable`, because the deployer chooses them.
+- [x] Explain an older server that doesn't know these operations instead of showing a bare 404.
+- [x] Test both commands, the TUI screens, hostile names, a large download and an interrupted one.
 
 **Exit**: everything the viewer offers except the preview is available from the terminal.
 

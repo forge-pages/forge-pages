@@ -164,6 +164,7 @@ func deploymentCmd(g *Globals) *cobra.Command {
 			return nil
 		},
 	})
+	cmd.AddCommand(deploymentFilesCmd(g), deploymentDownloadCmd(g))
 	return cmd
 }
 

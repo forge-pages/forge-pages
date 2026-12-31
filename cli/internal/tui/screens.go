@@ -237,7 +237,7 @@ func (m *model) deploymentsScreen(name string) *screen {
 		},
 		enter: func(r row) *group {
 			d, _ := payload[apitypes.Deployment](r)
-			return newGroup("Deployment "+r.key, m.deploymentScreen(name, d.ID))
+			return newGroup("Deployment "+r.key, m.deploymentScreen(name, d.ID), m.filesScreen(name, d.ID, ""))
 		},
 		actions: []action{m.rollbackAction(name)},
 	}

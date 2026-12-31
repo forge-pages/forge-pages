@@ -450,6 +450,17 @@ func Printable(s string) string {
 	}, s)
 }
 
+// DeploymentFile is how a list shows a file or folder of a deployment by its name or path, and its size.
+func DeploymentFile(f apitypes.DeploymentFile, name string) (shown, size string) {
+	if f.Type == wire.DeploymentFileTypeDirectory {
+		return name + "/", "-"
+	}
+	if f.Size == nil {
+		return name, "-"
+	}
+	return name, Bytes(*f.Size)
+}
+
 // Impact summarizes what removing an account does to its project tokens and namespaces.
 func Impact(items []wire.Impact) string {
 	tokens := 0

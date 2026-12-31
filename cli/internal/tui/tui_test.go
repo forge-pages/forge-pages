@@ -196,6 +196,8 @@ func (h *harness) press(keys ...string) tea.Msg {
 			msg = tea.KeyMsg{Type: tea.KeyPgDown}
 		case "tab":
 			msg = tea.KeyMsg{Type: tea.KeyTab}
+		case "home":
+			msg = tea.KeyMsg{Type: tea.KeyHome}
 		default:
 			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 		}

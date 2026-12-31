@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
@@ -45,7 +46,11 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
+	// Leaving cancels downloads, which then remove their partial files.
+	ctx, cancel := context.WithCancel(ctx)
 	m := newModel(ctx, opts, me, info)
+	defer m.downloads.Wait()
+	defer cancel()
 	_, err = tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx)).Run()
 	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
 		return nil //nolint:nilerr // interrupted by a signal: a normal way to leave
@@ -153,7 +158,7 @@ type screen struct {
 	details bool // its rows are fields whose long values wrap: see wrapDetails
 	forges  bool // its dialogs use the login forges: load them along with the rows
 	actions []action
-	enter   func(r row) *group // drill down
+	enter   func(r row) *group // drill down; nil: there is nothing below this row
 	empty   string
 }
 
@@ -357,6 +362,8 @@ type model struct {
 	filterInput textinput.Model
 
 	forges []string // hosts of the forges with login, as last loaded
+
+	downloads sync.WaitGroup // files being saved
 }
 
 type loadedMsg struct {
@@ -703,9 +710,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	case key.Matches(k, keys.enter):
 		if r, ok := st.selected(); ok && st.def.enter != nil {
-			m.stack = append(m.stack, st.def.enter(r))
-			m.setStatus("", false)
-			return m.show()
+			if g := st.def.enter(r); g != nil {
+				m.stack = append(m.stack, g)
+				m.setStatus("", false)
+				return m.show()
+			}
 		}
 		return nil
 	case key.Matches(k, keys.browse):
