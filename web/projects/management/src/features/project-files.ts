@@ -2,8 +2,7 @@ import { Component, computed, effect, inject, input, untracked } from '@angular/
 import { HttpClient } from '@angular/common/http';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideFile, lucideFolder } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { catchError, map, throwError } from 'rxjs';
 import { HlmBreadcrumbImports } from '@spartan-ng/helm/breadcrumb';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -29,6 +28,7 @@ export function siteFile(site: string, path: string) {
 }
 
 // The files of one deployment. The URL has the open folder in `path` and the open file in `file`.
+// i(lucideRocket, lucideFolder, lucideFile, lucideFolderOpen)
 @Component({
   selector: 'fp-project-files',
   host: { class: 'grid min-w-0 gap-4' },
@@ -45,7 +45,6 @@ export function siteFile(site: string, path: string) {
     RouterLink,
     Status,
   ],
-  providers: [provideIcons({ lucideFile, lucideFolder })],
   template: `
     @if (gone()) {
       <fp-empty icon="lucideRocket" title="This deployment no longer exists"

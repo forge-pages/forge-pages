@@ -31,7 +31,8 @@ describe('ViewerApi', () => {
     const req = http.expectOne('/auth/viewer/api/transactions/tx%2F1/password');
     expect(req.request.method).toBe('POST');
     expect(req.request.headers.get('X-Forge-Pages-CSRF')).toBe('c1');
-    expect(req.request.headers.get('Content-Type')).toBe('application/json');
+    // Angular only sends the detected type when no header is set.
+    expect(req.request.headers.get('Content-Type') ?? req.request.detectContentTypeHeader()).toBe('application/json');
     expect(req.request.body).toEqual({ password: 'maple-orbit-sunny' });
     expect(req.request.urlWithParams).not.toContain('maple');
     req.flush({ redirect_url: 'https://site/.forge-pages/auth?code=x' });

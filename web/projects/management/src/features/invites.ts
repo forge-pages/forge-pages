@@ -1,8 +1,7 @@
 import { Component, inject, output, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { form, required } from '@angular/forms/signals';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucidePlus } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -70,10 +69,10 @@ class InviteForm {
 }
 
 // SimUI page header + data table; creating an invite opens a dialog.
+// i(lucideMailPlus)
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
   imports: [HlmButton, HlmTableImports, DatePipe, ListImports, InviteForm, Empty, PageHeader, Status, NgIcon],
-  providers: [provideIcons({ lucidePlus })],
   template: `
     <fp-page-header title="Invites">
       <p description>One-time codes that let a teammate create an account.</p>

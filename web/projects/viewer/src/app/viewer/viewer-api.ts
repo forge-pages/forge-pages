@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/angular-query';
 import { injectApi } from '@shared/api/client';
 import type { Observable } from 'rxjs';
-import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -82,28 +82,25 @@ export class ViewerApi {
     return this.get(this.http.get('/auth/viewer/api/transactions/{tx}', { params: { path: { tx } } }));
   }
   complete(tx: string): Promise<ViewerRedirect> {
-    return this.post((headers, header) =>
+    return this.post((header) =>
       this.http.post('/auth/viewer/api/transactions/{tx}/complete', {
         params: { path: { tx }, header },
-        headers,
         body: {},
       }),
     );
   }
   password(tx: string, password: string): Promise<ViewerRedirect> {
-    return this.post((headers, header) =>
+    return this.post((header) =>
       this.http.post('/auth/viewer/api/transactions/{tx}/password', {
         params: { path: { tx }, header },
-        headers,
         body: { password },
       }),
     );
   }
   startOAuth(tx: string, switchAccount: boolean): Promise<ViewerOAuthStart> {
-    return this.post((headers, header) =>
+    return this.post((header) =>
       this.http.post('/auth/viewer/api/transactions/{tx}/oauth', {
         params: { path: { tx }, header },
-        headers,
         body: { switch_account: switchAccount },
       }),
     );
@@ -113,8 +110,8 @@ export class ViewerApi {
   }
   async logout(scope: ViewerLogoutScope, ticket?: string): Promise<ViewerRedirect> {
     try {
-      return await this.post((headers, header) =>
-        this.http.post('/auth/viewer/api/logout', { params: { header }, headers, body: { scope, ticket } }),
+      return await this.post((header) =>
+        this.http.post('/auth/viewer/api/logout', { params: { header }, body: { scope, ticket } }),
       );
     } finally {
       // Signing out everywhere clears the central cookie, and with it the CSRF token.
@@ -132,13 +129,12 @@ export class ViewerApi {
 
   /** POSTs with the CSRF header. A rejected token is refreshed once, then the error surfaces. */
   private async post<T>(
-    send: (headers: HttpHeaders, header: { 'X-Forge-Pages-CSRF': string }) => Observable<T>,
+    send: (header: { 'X-Forge-Pages-CSRF': string }) => Observable<T>,
     retried = false,
   ): Promise<T> {
     const { csrf_token } = await this.session();
-    const headers = new HttpHeaders({ 'Content-Type': 'application/json', 'X-Forge-Pages-CSRF': csrf_token });
     try {
-      return await firstValueFrom(send(headers, { 'X-Forge-Pages-CSRF': csrf_token }));
+      return await firstValueFrom(send({ 'X-Forge-Pages-CSRF': csrf_token }));
     } catch (err) {
       const e = toApiError(err);
       if (e.code === 'csrf_failed' && !retried) {

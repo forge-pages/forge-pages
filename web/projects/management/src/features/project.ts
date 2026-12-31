@@ -1,8 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideExternalLink } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { message, temporary } from '../core/errors';
 import { RouteTabs } from '../core/route-tabs';
@@ -37,7 +36,6 @@ import { Tokens } from './tokens';
     RouteTabs,
     Tokens,
   ],
-  providers: [provideIcons({ lucideExternalLink })],
   template: `
     @if (project.error()) {
       <fp-alert tone="error">{{ message(project.error()) }}</fp-alert>

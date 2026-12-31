@@ -1,6 +1,5 @@
 import { Component, effect, inject, Injectable, signal } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEye, lucideEyeOff } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmDialog, HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -28,7 +27,6 @@ export class Secrets {
 @Component({
   selector: 'fp-secrets-dialog',
   imports: [Copy, HlmButton, HlmCheckbox, HlmDialogImports, HlmFieldImports, HlmInputGroupImports, NgIcon],
-  providers: [provideIcons({ lucideEye, lucideEyeOff })],
   template: `
     <hlm-dialog
       #dialog="hlmDialog"
@@ -56,9 +54,11 @@ export class Secrets {
               />
               <hlm-input-group-addon align="inline-end">
                 <button hlmInputGroupButton (click)="toggle(i)">
-                  <ng-icon [name]="revealed().includes(i) ? 'lucideEyeOff' : 'lucideEye'" aria-hidden="true" />{{
-                    revealed().includes(i) ? 'Hide' : 'Reveal'
-                  }}
+                  @if (revealed().includes(i)) {
+                    <ng-icon name="lucideEyeOff" aria-hidden="true" />Hide
+                  } @else {
+                    <ng-icon name="lucideEye" aria-hidden="true" />Reveal
+                  }
                 </button>
                 <button hlmInputGroupButton [fpCopy]="secret.value">Copy</button>
               </hlm-input-group-addon>

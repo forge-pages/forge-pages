@@ -1,7 +1,6 @@
 import { Component, computed, ElementRef, input, viewChild } from '@angular/core';
 import { FormField, type FieldTree } from '@angular/forms/signals';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideTriangleAlert } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmField, HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { fieldId, visibleErrors } from './forms';
@@ -11,7 +10,6 @@ import { fieldId, visibleErrors } from './forms';
 @Component({
   selector: 'fp-text-field',
   imports: [FormField, HlmFieldImports, HlmInput, NgIcon],
-  providers: [provideIcons({ lucideTriangleAlert })],
   hostDirectives: [HlmField],
   template: `
     <label hlmFieldLabel [for]="id">{{ label() }}</label>

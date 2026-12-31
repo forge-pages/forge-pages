@@ -14,8 +14,7 @@ import { Alert, Facts, ForgeLink, Loading, PageHeader, Status, initials } from '
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideUserPlus } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 
 // Account settings (SimUI settings page): route tabs, then profile details, identities or sessions.
 @Component({
@@ -37,7 +36,6 @@ import { lucideUserPlus } from '@ng-icons/lucide';
     Status,
     NgIcon,
   ],
-  providers: [provideIcons({ lucideUserPlus })],
   template: `
     <fp-page-header title="Account">
       <p description>Your profile, the forge identities linked to it and where you are signed in.</p>

@@ -1,8 +1,7 @@
 import { Component, computed, inject, input, linkedSignal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { form } from '@angular/forms/signals';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideTrash2 } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -22,7 +21,6 @@ import { AccessMode } from './project-shared';
   selector: 'fp-project-settings',
   host: { class: 'grid min-w-0 gap-5' },
   imports: [Access, AccessMode, Alert, Facts, HlmButton, HlmCardImports, HlmFieldImports, NgIcon, TextField],
-  providers: [provideIcons({ lucideTrash2 })],
   template: `
     @if (project().capabilities.update) {
       <form hlmCard novalidate (submit)="$event.preventDefault(); save()">

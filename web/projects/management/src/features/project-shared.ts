@@ -1,7 +1,6 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideExternalLink } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Wire } from '@shared/api/client';
 import { Server } from '../core/server';
@@ -160,7 +159,6 @@ export class DeployedBy {
 @Component({
   selector: 'fp-open-preview',
   imports: [HlmButton, NgIcon],
-  providers: [provideIcons({ lucideExternalLink })],
   template: `
     <a
       hlmBtn

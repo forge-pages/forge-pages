@@ -1,7 +1,6 @@
 import { Component, inject, input } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideRefreshCw } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
@@ -15,6 +14,7 @@ import { Alert, Empty, Facts, Status } from '../core/ui';
 import { certificatePending } from './project-shared';
 
 // Custom domains: the DNS records to create, whether they are verified, and their certificates.
+// i(lucideGlobe)
 @Component({
   selector: 'fp-project-domains',
   host: { class: 'grid min-w-0 gap-5' },
@@ -31,7 +31,6 @@ import { certificatePending } from './project-shared';
     NgIcon,
     Status,
   ],
-  providers: [provideIcons({ lucideRefreshCw })],
   template: `
     @if (project().domains?.length) {
       <p class="text-muted-foreground text-xs">

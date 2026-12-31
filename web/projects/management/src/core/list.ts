@@ -13,17 +13,7 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideArrowDown,
-  lucideArrowUp,
-  lucideChevronLeft,
-  lucideChevronRight,
-  lucideChevronsLeft,
-  lucideChevronsRight,
-  lucideChevronsUpDown,
-  lucideSearch,
-} from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmPaginationImports, keepPaginationFocus } from '@spartan-ng/helm/pagination';
@@ -121,22 +111,21 @@ export type Listing = Pick<ReturnType<typeof listing>, 'filtered' | 'paginate' |
 @Component({
   selector: 'th[fpSort]',
   imports: [HlmButton, NgIcon],
-  providers: [provideIcons({ lucideArrowUp, lucideArrowDown, lucideChevronsUpDown })],
   host: { scope: 'col', '[attr.aria-sort]': 'direction()' },
   template: `
     <button hlmBtn variant="ghost" size="sm" class="-mx-2 px-2" (click)="list().toggleSort(fpSort())">
       <ng-content />
-      <ng-icon
-        aria-hidden="true"
-        [name]="
-          direction() === 'ascending'
-            ? 'lucideArrowUp'
-            : direction() === 'descending'
-              ? 'lucideArrowDown'
-              : 'lucideChevronsUpDown'
-        "
-        [class.opacity-50]="!direction()"
-      />
+      @switch (direction()) {
+        @case ('ascending') {
+          <ng-icon name="lucideArrowUp" aria-hidden="true" />
+        }
+        @case ('descending') {
+          <ng-icon name="lucideArrowDown" aria-hidden="true" />
+        }
+        @default {
+          <ng-icon name="lucideChevronsUpDown" class="opacity-50" aria-hidden="true" />
+        }
+      }
     </button>
   `,
 })
@@ -151,10 +140,10 @@ export class Sort {
 
 // The visible range, the page size and links to the first, previous, nearby, next and last pages. Pages are
 // links that live in the URL, or are emitted with `local`. With `compact`, short lists go without all of it.
+// i(lucideChevronsLeft, lucideChevronLeft, lucideChevronRight, lucideChevronsRight)
 @Component({
   selector: 'fp-pager',
   imports: [HlmPaginationImports, HlmButton, NgIcon, NgTemplateOutlet, Select],
-  providers: [provideIcons({ lucideChevronsLeft, lucideChevronLeft, lucideChevronRight, lucideChevronsRight })],
   host: { class: '@container block empty:hidden' },
   template: `
     @if (shown(); as d) {
@@ -309,10 +298,10 @@ export class Pager {
 
 // Data table frame (SimUI data table): a toolbar with search, the page's own filters and its main action, the
 // projected table or empty state, then pagination. With `compact`, short lists go without the search.
+// i(lucideSearchX)
 @Component({
   selector: 'fp-list',
   imports: [HlmButton, HlmInputGroupImports, NgIcon, Empty, Loading, Alert, Pager],
-  providers: [provideIcons({ lucideSearch })],
   host: { class: 'grid min-w-0 gap-3' },
   template: `
     <div class="flex flex-wrap items-center gap-2 empty:hidden">

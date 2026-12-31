@@ -23,6 +23,8 @@ Change the [OpenAPI contract](../openapi/forge-pages.yaml) first. Use `make gene
 
 Management pages live in `projects/management/src/features`, one lazy route each, and own their queries. `core` holds what they share: `Server` reads and writes the API, `Session` knows who is signed in, and there is one service each for confirmations, notices, one-time secrets and focus. Every write names the queries it `changes`, by the start of their keys. Use `fp-text-field` for form inputs (Login and the confirmation dialog use a plain `hlmInput`, which keeps Signal Forms out of the initial bundle) and `[fpCopy]` for copy buttons. Colors for both applications belong in `libs/theme`.
 
+Use Lucide icons by name, without `provideIcons`: `<ng-icon name="lucidePlus" />`. [ng-icons-manager](https://github.com/Dafnik/dfts-common/tree/main/libs/ng-icons-manager) copies the ones the applications name to `projects/<app>/public/icons` (not committed) and `libs/icons/loader.ts` loads them from `icons/`. It only finds names written directly in `<ng-icon name="…">`. List any other, such as `<fp-empty icon="…">` or `[name]="…"`, in a comment next to its use: `// i(lucideRocket)`, or `<!-- i(lucideRocket) -->` in a template file. The build fails when one is missing. When an icon changes in place, write one `<ng-icon>` per state with `@if` instead of changing its `[name]`: `NgIcon` shows whichever file arrives last. Spartan components in `libs/ui` keep registering their own icons.
+
 `make web` installs the locked workspace and checks both entry points in `server/internal/{managementui,viewerui}/dist/app`. Build before compiling with Go so both bundles are embedded. `make build-server`, Docker source builds and GoReleaser handle this automatically.
 
 ## Verification

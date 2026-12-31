@@ -11,6 +11,7 @@ import { PreviewAccess } from './preview-access';
 import { OpenPreview } from './project-shared';
 
 // The previews of pull and merge requests: who can read each one, and deleting them early.
+// i(lucideGitPullRequest)
 @Component({
   selector: 'fp-project-previews',
   host: { class: 'grid min-w-0 gap-5' },

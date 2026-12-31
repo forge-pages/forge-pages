@@ -7,8 +7,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCheck, lucidePlus } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { Wire } from '@shared/api/client';
 import { Confirm } from '../core/confirm';
 import { Secrets } from '../core/secrets';
@@ -44,7 +43,6 @@ import { defaultNames } from './project-shared';
     Alert,
     NgIcon,
   ],
-  providers: [provideIcons({ lucidePlus, lucideCheck })],
   templateUrl: 'register.html',
 })
 export class Register {

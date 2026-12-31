@@ -12,8 +12,7 @@ import {
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import { injectQuery } from '@tanstack/angular-query';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideLogOut } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
@@ -35,7 +34,6 @@ export type LogoutView = 'loading' | 'choose' | 'done' | 'error';
 @Component({
   selector: 'fp-logout',
   imports: [Page, NgIcon, HlmAlertImports, HlmButtonImports, HlmCardImports, HlmSpinnerImports],
-  providers: [provideIcons({ lucideCircleAlert, lucideLogOut })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <fp-page>

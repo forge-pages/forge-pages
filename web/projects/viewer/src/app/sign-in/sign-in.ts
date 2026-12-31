@@ -14,14 +14,7 @@ import { FormField, form, maxLengthError, required, submit, validate } from '@an
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import { injectQuery } from '@tanstack/angular-query';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideKeyRound,
-  lucideLockKeyhole,
-  lucideRotateCw,
-  lucideUserRound,
-} from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
@@ -69,7 +62,6 @@ const OAUTH_ERRORS: Record<string, string> = {
     HlmInputImports,
     HlmSpinnerImports,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideKeyRound, lucideLockKeyhole, lucideRotateCw, lucideUserRound })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './sign-in.html',
 })

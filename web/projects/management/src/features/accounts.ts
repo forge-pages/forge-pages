@@ -1,15 +1,7 @@
 import { Component, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { form, validate } from '@angular/forms/signals';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideEllipsis,
-  lucideLogOut,
-  lucidePencil,
-  lucideShieldMinus,
-  lucideShieldPlus,
-  lucideUserMinus,
-} from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
@@ -69,6 +61,7 @@ class Rename {
 }
 
 // SimUI page header + data table with avatars and a row overflow menu.
+// i(lucideShieldMinus, lucideShieldPlus)
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
@@ -85,16 +78,6 @@ class Rename {
     PageHeader,
     Status,
     Alert,
-  ],
-  providers: [
-    provideIcons({
-      lucideEllipsis,
-      lucidePencil,
-      lucideShieldPlus,
-      lucideShieldMinus,
-      lucideLogOut,
-      lucideUserMinus,
-    }),
   ],
   template: `
     <fp-page-header title="Accounts">

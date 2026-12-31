@@ -13,8 +13,7 @@ import { Empty, ForgeLink, FormDialog, pullLabel, Status } from '../core/ui';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucidePlus } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 
 const scopes = ['production:read', 'production:deploy', 'preview:read', 'preview:deploy'];
 
@@ -146,10 +145,10 @@ class TokenForm {
 }
 
 // Data table of project tokens (SimUI data table); creating and replacing open a dialog.
+// i(lucideKeyRound)
 @Component({
   selector: 'fp-tokens',
   imports: [HlmButton, HlmTableImports, ListImports, DatePipe, Empty, ForgeLink, Status, NgIcon, TokenForm],
-  providers: [provideIcons({ lucidePlus })],
   host: { class: 'block min-w-0' },
   template: `
     <fp-list [list]="list" [page]="tokens.data()" [error]="tokens.error()" placeholder="Search tokens…">

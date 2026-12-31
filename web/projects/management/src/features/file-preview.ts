@@ -1,7 +1,6 @@
 import { Component, computed, input, linkedSignal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideDownload, lucideExternalLink } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { size } from '../core/ui';
@@ -86,7 +85,6 @@ export function readableError(e: unknown) {
 @Component({
   selector: 'fp-file-preview',
   imports: [HlmButton, HlmCardImports, NgIcon],
-  providers: [provideIcons({ lucideDownload, lucideExternalLink })],
   host: { class: 'block min-w-0' },
   template: `
     <section hlmCard>

@@ -2,8 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ThemeService } from 'dfx-theme';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronsUpDown, lucideLogOut, lucidePanelLeft, lucideRefreshCw, lucideSearch } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { injectIsFetching } from '@tanstack/angular-query';
 import { HlmAvatarImports } from '@spartan-ng/helm/avatar';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -18,7 +17,7 @@ import { Logo } from '@shared/branding/logo';
 import { Auth } from './auth';
 import { Breadcrumbs, breadcrumbs } from './breadcrumbs';
 import { ConfirmDialog } from './confirm';
-import { Navigation, navigationIcons } from './navigation';
+import { Navigation } from './navigation';
 import { Notices } from './notices';
 import { Palette } from './palette';
 import { SecretsDialog } from './secrets';
@@ -47,16 +46,6 @@ import { initials } from './ui';
     RouterLinkActive,
     RouterOutlet,
     SecretsDialog,
-  ],
-  providers: [
-    provideIcons({
-      ...navigationIcons,
-      lucideChevronsUpDown,
-      lucideLogOut,
-      lucidePanelLeft,
-      lucideRefreshCw,
-      lucideSearch,
-    }),
   ],
   templateUrl: 'app.html',
   host: {

@@ -1,34 +1,12 @@
 import { computed, inject, Injectable } from '@angular/core';
-import {
-  lucideBuilding2,
-  lucideCircleHelp,
-  lucideFingerprint,
-  lucideFolderGit2,
-  lucideMailPlus,
-  lucideMonitorSmartphone,
-  lucideShieldCheck,
-  lucideUser,
-  lucideUsers,
-} from '@ng-icons/lucide';
 import { Server } from './server';
 import { Session } from './session';
 
 // A page to go to; empty states use the same icons for the same things.
 export type Destination = { label: string; url: string; icon: string };
 
-export const navigationIcons = {
-  lucideBuilding2,
-  lucideCircleHelp,
-  lucideFingerprint,
-  lucideFolderGit2,
-  lucideMailPlus,
-  lucideMonitorSmartphone,
-  lucideShieldCheck,
-  lucideUser,
-  lucideUsers,
-};
-
 // The pages in the sidebar, the account menu and quick navigation.
+// i(lucideFolderGit2, lucideBuilding2, lucideUsers, lucideMailPlus, lucideShieldCheck, lucideCircleHelp, lucideUser, lucideFingerprint, lucideMonitorSmartphone)
 @Injectable({ providedIn: 'root' })
 export class Navigation {
   private readonly session = inject(Session);

@@ -7,6 +7,7 @@ import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
 import { provideTheme, withThemeStorage } from 'dfx-theme';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
 import { provideHlmSidebarConfig } from '@spartan-ng/helm/sidebar';
+import { provideIconFiles } from '@shared/icons/loader';
 import { App } from './core/app';
 import { Auth } from './core/auth';
 import { Login } from './core/login';
@@ -56,6 +57,7 @@ bootstrapApplication(App, {
     provideHttpClient(withNoXsrfProtection(), withInterceptors([management])),
     provideTheme(withThemeStorage()),
     provideSpartanHlm(),
+    provideIconFiles(),
     { provide: DATE_PIPE_DEFAULT_OPTIONS, useValue: { dateFormat: 'MMM d, y, HH:mm' } },
     provideHlmSidebarConfig({ mobileBreakpoint: '767px', sidebarCookieName: 'fp_sidebar' }),
     provideTanStackQuery(

@@ -156,7 +156,7 @@ image-cli: ## Build the CLI image (CLI_IMAGE)
 	docker build --build-arg LDFLAGS="$(LDFLAGS)" -f cli/Dockerfile -t $(CLI_IMAGE) .
 
 clean: ## Remove build output (keeps the dev data in ./.data)
-	$(RM) -r dist man server/internal/viewerui/dist/app server/internal/managementui/dist/app web/.angular web/test-results web/playwright-report
+	$(RM) -r dist man server/internal/viewerui/dist/app server/internal/managementui/dist/app web/projects/*/public/icons web/.angular web/test-results web/playwright-report
 
 clean-data: ## Delete the dev data (./.data, shared by `make run` and `make run-container`)
 	$(RM) -r .data

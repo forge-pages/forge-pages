@@ -98,6 +98,7 @@ export class HelpPage {
 })
 export class AboutPage {}
 
+// i(lucideMapPinOff)
 @Component({
   imports: [RouterLink, HlmButton, Empty, PageHeader],
   template: `

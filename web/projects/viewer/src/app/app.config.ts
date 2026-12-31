@@ -4,6 +4,7 @@ import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angu
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { provideSpartanHlm } from '@spartan-ng/helm/utils';
+import { provideIconFiles } from '@shared/icons/loader';
 
 import { routes } from './app.routes';
 
@@ -19,5 +20,6 @@ export const appConfig: ApplicationConfig = {
       withNoXsrfProtection(),
     ),
     provideSpartanHlm(),
+    provideIconFiles(),
   ],
 };
