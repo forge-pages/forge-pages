@@ -1,6 +1,5 @@
 import { Component, computed, inject, Injectable, input, signal } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCheck, lucideCopy } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { Notices } from './notices';
 
 @Injectable({ providedIn: 'root' })
@@ -21,10 +20,10 @@ export class Clipboard {
 }
 
 // Makes a Spartan button copy a value: <button hlmBtn [fpCopy]="address">Copy</button>.
+// i(lucideCheck, lucideCopy)
 @Component({
   selector: 'button[fpCopy]',
   imports: [NgIcon],
-  providers: [provideIcons({ lucideCheck, lucideCopy })],
   host: { type: 'button', '(click)': 'clipboard.copy(fpCopy())' },
   template: `<ng-icon [name]="copied() ? 'lucideCheck' : 'lucideCopy'" aria-hidden="true" /><ng-content />`,
 })

@@ -1,13 +1,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideExternalLink, lucideInfo, lucideKeyRound, lucidePlus, lucideSettings } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmCommandImports } from '@spartan-ng/helm/command';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
 import { Wire } from '@shared/api/client';
 import { Confirm } from './confirm';
-import { type Destination, Navigation, navigationIcons } from './navigation';
+import { type Destination, Navigation } from './navigation';
 import { Secrets } from './secrets';
 import { Server } from './server';
 import { Session } from './session';
@@ -39,12 +38,10 @@ export function searchTerm(typed: string) {
 }
 
 // Quick navigation (Ctrl/⌘ K): pages, projects, namespaces and what can be done with them.
+// i(lucideInfo, lucidePlus)
 @Component({
   selector: 'fp-palette',
   imports: [HlmCommandImports, HlmLabelImports, NgIcon],
-  providers: [
-    provideIcons({ ...navigationIcons, lucideExternalLink, lucideInfo, lucideKeyRound, lucidePlus, lucideSettings }),
-  ],
   host: { '(window:keydown)': 'shortcut($event)' },
   template: `
     <hlm-command-dialog

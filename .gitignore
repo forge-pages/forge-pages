@@ -25,6 +25,7 @@ node_modules/
 
 # Embedded Angular build outputs
 /server/internal/viewerui/dist/app/
+web/projects/*/public/icons/
 web/.angular/
 web/.nx/
 /server/internal/managementui/dist/app/

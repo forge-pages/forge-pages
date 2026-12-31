@@ -1,7 +1,6 @@
 import { Component, computed, inject, input, LOCALE_ID } from '@angular/core';
 import { DatePipe, formatDate } from '@angular/common';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideUndo2 } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -26,6 +25,7 @@ import {
 import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery } from './project-shared';
 
 // Every deployment of a project, or one of them; an earlier production deployment can go live again.
+// i(lucideRocket)
 @Component({
   selector: 'fp-project-deployments',
   host: { class: 'grid min-w-0 gap-5' },
@@ -46,7 +46,6 @@ import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery 
     NgIcon,
     Status,
   ],
-  providers: [provideIcons({ lucideUndo2 })],
   template: `
     @if (selected()) {
       @if (shown(); as d) {

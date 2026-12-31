@@ -4,6 +4,7 @@
 .run
 node_modules
 **/node_modules
+web/projects/*/public/icons
 web/.angular
 web/.nx
 server/internal/viewerui/dist/app

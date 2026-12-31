@@ -6,8 +6,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmCollapsibleImports } from '@spartan-ng/helm/collapsible';
 import { HlmTableImports } from '@spartan-ng/helm/table';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideArrowRight, lucideChevronRight, lucidePlus } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { listing, ListImports, Pager, type Paging } from '../core/list';
 import { Confirm } from '../core/confirm';
 import { current, message, temporary } from '../core/errors';
@@ -16,6 +15,7 @@ import { Alert, Empty, Facts, ForgeLink, Loading, PageHeader, Status } from '../
 import { NamespaceForm } from './namespace-form';
 
 // SimUI page header + data table; enabling and joining open a dialog.
+// i(lucideBuilding2)
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
@@ -30,7 +30,6 @@ import { NamespaceForm } from './namespace-form';
     Status,
     NgIcon,
   ],
-  providers: [provideIcons({ lucidePlus })],
   template: `
     <fp-page-header title="Namespaces">
       <p description>Forge owners and groups whose repositories may deploy sites here.</p>
@@ -106,6 +105,7 @@ class Namespaces {
 
 // Namespace detail (SimUI detail page): header with the membership action, facts, members, then the danger zone
 // with a collapsible list of affected projects.
+// i(lucideUsers)
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
@@ -127,7 +127,6 @@ class Namespaces {
     Alert,
     NgIcon,
   ],
-  providers: [provideIcons({ lucideChevronRight, lucideArrowRight })],
   template: `
     <fp-page-header [title]="name()">
       <a actions hlmBtn variant="outline" routerLink="/projects" [queryParams]="{ namespace: name() }"

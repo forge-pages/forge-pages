@@ -1,8 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink, Routes } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideExternalLink, lucidePlus, lucideTriangleAlert } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { Server } from '../core/server';
@@ -16,6 +15,7 @@ import { needsAttention } from './project-shared';
 import { Register } from './register';
 
 // SimUI page header + data table: register action, toolbar filters, project table, pagination.
+// i(lucideFolderGit2)
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
@@ -33,7 +33,6 @@ import { Register } from './register';
     Status,
     NgIcon,
   ],
-  providers: [provideIcons({ lucidePlus, lucideExternalLink, lucideTriangleAlert })],
   template: `
     <fp-page-header title="Projects">
       <p description>Sites published from your repositories.</p>

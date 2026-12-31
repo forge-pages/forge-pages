@@ -1,8 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideRefreshCw, lucideTriangleAlert } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -12,6 +11,7 @@ import { Server } from '../core/server';
 import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
 
 // SimUI page header + data table, or one certificate as a detail card.
+// i(lucideShieldCheck)
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
@@ -28,7 +28,6 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
     Alert,
     NgIcon,
   ],
-  providers: [provideIcons({ lucideRefreshCw, lucideTriangleAlert })],
   template: `
     <fp-page-header title="Managed certificates">
       <p description>Certificates this server requests and renews for its hostnames and custom domains.</p>

@@ -1,26 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { booleanAttribute, Component, computed, Directive, inject, input, OnDestroy, output } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideBuilding2,
-  lucideExternalLink,
-  lucideFingerprint,
-  lucideFolderGit2,
-  lucideGitBranch,
-  lucideGitPullRequest,
-  lucideGlobe,
-  lucideInfo,
-  lucideKeyRound,
-  lucideMailPlus,
-  lucideMapPinOff,
-  lucideMonitorSmartphone,
-  lucideRocket,
-  lucideSearchX,
-  lucideShieldCheck,
-  lucideTag,
-  lucideTriangleAlert,
-  lucideUsers,
-} from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -39,23 +19,6 @@ import { Notices } from './notices';
 @Component({
   selector: 'fp-empty',
   imports: [NgIcon, HlmEmptyImports],
-  providers: [
-    provideIcons({
-      lucideBuilding2,
-      lucideFingerprint,
-      lucideFolderGit2,
-      lucideGitPullRequest,
-      lucideGlobe,
-      lucideKeyRound,
-      lucideMailPlus,
-      lucideMapPinOff,
-      lucideMonitorSmartphone,
-      lucideRocket,
-      lucideSearchX,
-      lucideShieldCheck,
-      lucideUsers,
-    }),
-  ],
   host: { class: 'block', '[attr.title]': 'null' },
   template: `
     <hlm-empty class="gap-5 px-4 py-8 sm:px-6">
@@ -145,10 +108,10 @@ export class Status {
 }
 
 // A Spartan alert with the matching lucide icon. Errors are announced (role=alert); warnings and notes are not.
+// i(lucideInfo, lucideTriangleAlert)
 @Component({
   selector: 'fp-alert',
   imports: [NgIcon, HlmAlertImports],
-  providers: [provideIcons({ lucideTriangleAlert, lucideInfo })],
   host: { class: 'block', '[attr.title]': 'null' },
   template: `
     <div
@@ -181,7 +144,6 @@ export class Alert {
 @Component({
   selector: 'fp-forge-link',
   imports: [HlmButton, HlmTooltip, NgIcon, NgTemplateOutlet],
-  providers: [provideIcons({ lucideExternalLink, lucideGitBranch, lucideGitPullRequest, lucideTag })],
   template: `
     @if (!url()) {
       @if (!button()) {
@@ -313,6 +275,7 @@ export function short(sha: string | undefined | null) {
 }
 
 // A Git ref by the name people know it: a branch, tag or pull request with its icon. Any other ref stays as it is.
+// i(lucideGitBranch, lucideTag)
 export function refLabel(ref: string | undefined | null): { what?: string; text: string; icon?: string } {
   const [, kind, name] = (ref ?? '').match(/^refs\/(heads|tags)\/(.+)$/) ?? [];
   const pull = (ref ?? '').match(
@@ -323,6 +286,7 @@ export function refLabel(ref: string | undefined | null): { what?: string; text:
   if (kind === 'tags') return { what: 'Tag', text: name, icon: 'lucideTag' };
   return { what: 'Ref', text: ref ?? '' };
 }
+// i(lucideGitPullRequest)
 export function pullLabel(number: number | string) {
   return { text: 'PR ' + number, icon: 'lucideGitPullRequest' };
 }

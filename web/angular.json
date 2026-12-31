@@ -22,6 +22,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "*.svg",
+                "input": "projects/viewer/public/icons",
+                "output": "icons"
               }
             ],
             "styles": ["projects/viewer/src/styles.css"],
@@ -104,6 +109,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "*.svg",
+                "input": "projects/management/public/icons",
+                "output": "icons"
               }
             ],
             "styles": ["projects/management/src/styles.css"],

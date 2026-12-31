@@ -1,8 +1,7 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideArrowRight, lucideExternalLink } from '@ng-icons/lucide';
+import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -23,6 +22,7 @@ import {
 } from './project-shared';
 
 // What production serves, what needs attention, and the latest deployments and previews.
+// i(lucideGitBranch)
 @Component({
   selector: 'fp-project-overview',
   host: { class: 'grid min-w-0 gap-5' },
@@ -43,7 +43,6 @@ import {
     RouterLink,
     Status,
   ],
-  providers: [provideIcons({ lucideArrowRight, lucideExternalLink })],
   template: `
     @for (d of project().domains; track d.domain) {
       @if (needsAttention(d)) {
