@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"os"
@@ -147,9 +146,12 @@ func TestDownload(t *testing.T) {
 func TestCancelDownload(t *testing.T) {
 	h := newHarness(t, "member")
 	r, w := io.Pipe()
-	dir := h.withFiles(map[string]io.Reader{"index.html": io.MultiReader(bytes.NewReader([]byte("half")), r)})
+	dir := h.withFiles(map[string]io.Reader{"index.html": r})
 	h.selectRow("index.html")
 	h.press("d")
+	if _, err := w.Write([]byte("half")); err != nil { // returns once the download has read it
+		t.Fatal(err)
+	}
 	h.wantView("Saving index.html (2.0 KiB) to", "esc to cancel")
 	d, ok := h.m.dialog.(*waitDialog)
 	if !ok {
@@ -159,7 +161,8 @@ func TestCancelDownload(t *testing.T) {
 	cancel := d.cancel
 	d.cancel = func() { cancel(); _ = w.CloseWithError(http.ErrBodyReadAfterClose) }
 	h.press("esc")
-	h.m.downloads.Wait()
+	h.m.saving.Lock() // the download has ended
+	defer h.m.saving.Unlock()
 	if names := dirNames(t, dir); len(names) != 0 {
 		t.Fatalf("folder holds %q", names)
 	}

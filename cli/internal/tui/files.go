@@ -66,8 +66,8 @@ func (m *model) download(name string, deployment int64, f apitypes.DeploymentFil
 	return result{wait: &wait{
 		title: "Download", text: fmt.Sprintf("Saving %s (%s) to %s", shown, size, format.Printable(folder)),
 		run: func(ctx context.Context) (result, error) {
-			m.downloads.Add(1)
-			defer m.downloads.Done()
+			m.saving.Lock()
+			defer m.saving.Unlock()
 			_, err := download.Save(dst, overwrite, func() (io.ReadCloser, error) {
 				return m.api().DeploymentFile(ctx, name, deployment, f.Path)
 			})

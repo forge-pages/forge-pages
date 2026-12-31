@@ -49,7 +49,7 @@ func Run(ctx context.Context, opts Options) error {
 	// Leaving cancels downloads, which then remove their partial files.
 	ctx, cancel := context.WithCancel(ctx)
 	m := newModel(ctx, opts, me, info)
-	defer m.downloads.Wait()
+	defer m.saving.Lock() // for good: nothing may start writing any more
 	defer cancel()
 	_, err = tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx)).Run()
 	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
@@ -363,7 +363,7 @@ type model struct {
 
 	forges []string // hosts of the forges with login, as last loaded
 
-	downloads sync.WaitGroup // files being saved
+	saving sync.Mutex // held while a download writes to disk
 }
 
 type loadedMsg struct {
