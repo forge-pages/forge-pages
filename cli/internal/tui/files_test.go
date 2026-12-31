@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -192,17 +193,31 @@ func TestHostileFileNames(t *testing.T) {
 	h.selectRow("harmless")
 	h.press("d")
 	clean()
-	if names := dirNames(t, dir); !slices.Equal(names, []string{"evil\x1b[2J"}) {
-		t.Fatalf("folder holds %q", names)
+	if runtime.GOOS != "windows" { // which refuses such a name
+		if names := dirNames(t, dir); !slices.Equal(names, []string{"evil\x1b[2J"}) {
+			t.Fatalf("folder holds %q", names)
+		}
+		h.press("d") // it exists now
+		clean()
+		h.press("n")
 	}
-	h.press("d") // it exists now
-	clean()
-	h.press("n")
 	h.selectRow("..")
 	h.press("d")
 	if !h.m.statusErr || !strings.Contains(h.m.status, "can't be a file name") {
 		t.Fatalf("status %q", h.m.status)
 	}
+
+	// The error of a system that refuses a name holds it as it is.
+	h.c.responses[filesAPI] = []map[string]any{
+		{"name": "refused", "path": "\x1b[2J\u202e" + strings.Repeat("x", 300), "type": "file", "size": 1},
+	}
+	h.press("r")
+	h.selectRow("refused")
+	h.press("d")
+	if !h.m.statusErr {
+		t.Fatalf("status %q", h.m.status)
+	}
+	clean()
 }
 
 func TestFilesErrors(t *testing.T) {

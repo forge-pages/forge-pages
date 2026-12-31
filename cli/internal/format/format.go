@@ -439,9 +439,16 @@ func Truncate(s string, width int) string {
 // Printable makes text that others chose safe to show on one line of a terminal. A deployer picks the
 // commit and ref freely, so they may contain escape sequences or reorder the text around them.
 func Printable(s string) string {
+	return PrintableText(strings.NewReplacer("\n", " ", "\t", " ").Replace(s))
+}
+
+// PrintableText is Printable for a text of several lines: it keeps line breaks and tabs.
+func PrintableText(s string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
-		case r == '\n' || r == '\r' || r == '\t':
+		case r == '\n' || r == '\t':
+			return r
+		case r == '\r':
 			return ' '
 		case unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r):
 			return unicode.ReplacementChar

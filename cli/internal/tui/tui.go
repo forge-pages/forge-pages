@@ -472,14 +472,16 @@ func (m *model) setStatus(msg string, isErr bool) {
 	m.status, m.statusErr = msg, isErr
 }
 
+// errText is what to show of an error. It may name a file that someone else named.
 func errText(err error) string {
+	text := err.Error()
 	if e, ok := apierr.As(err); ok {
+		text = e.Message
 		if e.Hint != "" {
-			return e.Message + " — " + e.Hint
+			text += " — " + e.Hint
 		}
-		return e.Message
 	}
-	return err.Error()
+	return format.PrintableText(text)
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

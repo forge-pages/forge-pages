@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/forge-pages/forge-pages/cli/internal/format"
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/fpenv"
@@ -115,13 +116,14 @@ func printError(g *Globals, err error) {
 		_ = enc.Encode(apitypes.ErrorResponse{Error: *e})
 		return
 	}
+	// An error may name a file that someone else named.
 	var e *apierr.Error
 	if errors.As(err, &e) {
-		fmt.Fprintf(g.Stderr, "error: %s\n", e.Message)
+		fmt.Fprintf(g.Stderr, "error: %s\n", format.PrintableText(e.Message))
 		if e.Hint != "" {
-			fmt.Fprintf(g.Stderr, "       %s\n", strings.ReplaceAll(e.Hint, "\n", "\n       "))
+			fmt.Fprintf(g.Stderr, "       %s\n", strings.ReplaceAll(format.PrintableText(e.Hint), "\n", "\n       "))
 		}
 		return
 	}
-	fmt.Fprintf(g.Stderr, "error: %s\n", err)
+	fmt.Fprintf(g.Stderr, "error: %s\n", format.PrintableText(err.Error()))
 }
