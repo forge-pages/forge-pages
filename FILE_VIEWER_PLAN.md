@@ -72,11 +72,11 @@ The repo config's own headers and redirects don't apply.
 
 Build with Spartan components and SimUI compositions only ([ADR-0017](docs/adr/0017-frontend-architecture.md)).
 
-- [ ] Add the page `/projects/:project/deployments/:id/files`. Add it to the Angular routes, the Go route pattern in `managementui/ui.go`, the breadcrumb labels and both route tests.
-- [ ] Add **Browse files** to the deployment detail when `view_files` is set. Without it, opening the page directly shows the permission error.
-- [ ] Show a folder table with name and size, and the current path as links to each parent. Reuse `fp-list` for paging, sorting and search.
-- [ ] Keep the folder in `path` and the open file in `file`, so links, reload and Back work. Changing folder resets page and search. `listing()` needs a small change for this: its `clear()` drops unknown parameters, which would jump to the root, and `path` must not count as a filter.
-- [ ] Show the open file with its name, size, **Download** and, on active deployments, **Open on site**. That link leads to the public address, where redirects and access rules apply.
+- [x] Add the page `/projects/:project/deployments/:id/files`. Add it to the Angular routes, the Go route pattern in `managementui/ui.go`, the breadcrumb labels and both route tests.
+- [x] Add **Browse files** to the deployment detail when `view_files` is set. Without it, opening the page directly shows the permission error.
+- [x] Show a folder table with name and size, and the current path as links to each parent. Reuse `fp-list` for paging, sorting and search.
+- [x] Keep the folder in `path` and the open file in `file`, so links, reload and Back work. Changing folder resets page and search. `listing()` needs a small change for this: its `clear()` drops unknown parameters, which would jump to the root, and `path` must not count as a filter.
+- [x] Show the open file with its name, size, **Download** and, on active deployments, **Open on site**. That link leads to the public address, where redirects and access rules apply.
 
 | File                                 | Shown as                                                                                          |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------- |
@@ -84,9 +84,9 @@ Build with Spartan components and SimUI compositions only ([ADR-0017](docs/adr/0
 | PNG, JPEG, GIF, WebP, AVIF, ICO, SVG | An `<img>` with a `data:` URL up to 5 MiB, which the current CSP allows. SVG can switch to source |
 | Anything else, or a larger image     | Name, size and Download                                                                           |
 
-- [ ] Request the first part with `Range` and decide from the bytes: a NUL byte or invalid UTF-8 means binary. Allow for a character cut off at the end of the range. Use `HttpClient` directly for content, since the typed client covers JSON.
-- [ ] When the deployment no longer exists, say that a newer deployment may have replaced it and link to the project's deployments.
-- [ ] Vitest: file type detection, truncation and path links. Playwright: browsing, deep links, Back, a script in HTML and SVG that must not run, download, no permission, a removed deployment, 320 pixels, both themes and axe.
+- [x] Request the first part with `Range` and decide from the bytes: a NUL byte or invalid UTF-8 means binary. Allow for a character cut off at the end of the range. Use `HttpClient` directly for content, since the typed client covers JSON.
+- [x] When the deployment no longer exists, say that a newer deployment may have replaced it and link to the project's deployments.
+- [x] Vitest: file type detection, truncation and path links. Playwright: browsing, deep links, Back, a script in HTML and SVG that must not run, download, no permission, a removed deployment, 320 pixels, both themes and axe.
 
 **Exit**: a writer can find and read a file on desktop and mobile without downloading it.
 

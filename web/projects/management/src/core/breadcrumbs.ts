@@ -11,6 +11,7 @@ const labels: Record<string, string> = {
   register: 'Register',
   new: 'New project',
   deployments: 'Deployments',
+  files: 'Files',
   previews: 'Previews',
   domains: 'Domains',
   tokens: 'Tokens',

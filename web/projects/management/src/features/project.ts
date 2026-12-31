@@ -10,6 +10,7 @@ import { Server } from '../core/server';
 import { Alert, ForgeLink, Loading, PageHeader } from '../core/ui';
 import { ProjectDeployments } from './project-deployments';
 import { ProjectDomains } from './project-domains';
+import { ProjectFiles } from './project-files';
 import { ProjectOverview } from './project-overview';
 import { ProjectPreviews } from './project-previews';
 import { ProjectSettings } from './project-settings';
@@ -28,6 +29,7 @@ import { Tokens } from './tokens';
     PageHeader,
     ProjectDeployments,
     ProjectDomains,
+    ProjectFiles,
     ProjectOverview,
     ProjectPreviews,
     ProjectSettings,
@@ -73,6 +75,9 @@ import { Tokens } from './tokens';
           }
           @case ('deployments') {
             <fp-project-deployments [project]="p" [selected]="id()" />
+          }
+          @case ('files') {
+            <fp-project-files [project]="p" [deployment]="id() ?? 0" />
           }
           @case ('previews') {
             <fp-project-previews [project]="p" />
@@ -126,7 +131,7 @@ export class Project {
     ].map((tab) => ({
       label: tab.charAt(0).toUpperCase() + tab.slice(1),
       url: projectUrl(this.name(), tab),
-      active: tab === this.section,
+      active: tab === (this.section === 'files' ? 'deployments' : this.section),
     })),
   );
   readonly message = message;

@@ -14,7 +14,7 @@ var dist embed.FS
 
 var app = webui.New(dist, "management", "/", Route)
 
-var routes = regexp.MustCompile(`^/(login|help|about|account(/(identities|sessions))?|admin/(accounts|invites|tls(/[^/]+)?)|namespaces(/[^/]+(/[^/]+)+)?|projects(/register/new|/[^/]+(/(deployments(/[0-9]+)?|previews|domains|tokens|settings))?)?)/?$`)
+var routes = regexp.MustCompile(`^/(login|help|about|account(/(identities|sessions))?|admin/(accounts|invites|tls(/[^/]+)?)|namespaces(/[^/]+(/[^/]+)+)?|projects(/register/new|/[^/]+(/(deployments(/[0-9]+(/files)?)?|previews|domains|tokens|settings))?)?)/?$`)
 
 // Route reports whether path is a page of the dashboard.
 func Route(path string) bool { return path == "/" || routes.MatchString(path) }

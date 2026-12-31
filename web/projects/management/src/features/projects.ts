@@ -178,4 +178,5 @@ export const routes: Routes = [
     data: { section },
   })),
   { path: ':project/deployments/:id', component: Project, data: { section: 'deployments' } },
+  { path: ':project/deployments/:id/files', component: Project, data: { section: 'files' } },
 ];

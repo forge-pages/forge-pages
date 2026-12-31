@@ -42,6 +42,7 @@ type Filters = Record<string, Filter<unknown>>;
 type Values<F extends Filters> = { [K in keyof F]: ReturnType<F[K]> };
 
 export const text: Filter<string> = (raw) => raw.trim() || undefined;
+export const exact: Filter<string> = (raw) => raw || undefined;
 export const flag: Filter<true> = (raw) => (raw === 'true' ? true : undefined);
 export function oneOf<const T extends string>(...values: T[]): Filter<T> {
   return (raw) => values.find((v) => v === raw);
@@ -65,15 +66,17 @@ export function normalize<S extends string, F extends Filters = Record<never, ne
   };
 }
 
-// A list whose page, page size, search, sort and filters live in the URL. `query` is what the API gets.
-export function listing<const S extends string, F extends Filters = Record<never, never>>(
-  sorts: readonly S[],
-  filters = {} as F,
-) {
+// A list whose page, page size, search, sort and filters live in the URL. `query` is what the API gets. `place` names
+// parameters that say which list this is, such as a folder: they don't narrow it, and clearing the filters keeps them.
+export function listing<
+  const S extends string,
+  F extends Filters = Record<never, never>,
+  P extends Filters = Record<never, never>,
+>(sorts: readonly S[], filters = {} as F, place = {} as P) {
   const route = inject(ActivatedRoute),
     router = inject(Router);
   const params = toSignal(route.queryParams, { initialValue: route.snapshot.queryParams });
-  const query = computed(() => normalize(params(), sorts, filters));
+  const query = computed(() => normalize(params(), sorts, { ...filters, ...place }));
   // Corrections and typing replace the history entry, so Back still leaves the list.
   function update(queryParams: Record<string, string | number | null>, replaceUrl = false) {
     void router.navigate([], {
@@ -94,17 +97,18 @@ export function listing<const S extends string, F extends Filters = Record<never
     change: (key: 'page' | 'q' | (keyof F & string), value: string | number, replaceUrl = false) =>
       update({ [key]: value || null }, replaceUrl),
     paginate: ({ page, page_size }: Paging) => update({ page: page > 1 ? page : null, page_size: page_size ?? null }),
-    // Numbers and dates start with the highest or latest; a third click returns to the default order.
+    // Numbers, sizes and dates start with the highest or latest; a third click returns to the default order.
     toggleSort(key: string) {
       const { sort, order } = query();
-      const first = /^(id|number)$|_at$/.test(key) ? 'desc' : 'asc';
+      const first = /^(id|number|size)$|_at$/.test(key) ? 'desc' : 'asc';
       if (sort !== key) update({ sort: key, order: first });
       else if ((order ?? 'asc') === first) update({ sort: key, order: first === 'asc' ? 'desc' : 'asc' });
       else update({ sort: null, order: null });
     },
     clear() {
-      const { sort, order, page_size } = query();
-      void router.navigate([], { relativeTo: route, queryParams: { sort, order, page_size } });
+      const { sort, order, page_size, ...rest } = query();
+      const kept = Object.fromEntries(Object.entries(rest).filter(([key]) => key in place));
+      void router.navigate([], { relativeTo: route, queryParams: { ...kept, sort, order, page_size } });
     },
   };
 }
