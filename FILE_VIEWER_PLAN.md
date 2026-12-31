@@ -1,6 +1,6 @@
 # Deployment file viewer implementation plan
 
-**Status: planned.** The baseline is 0.8.0. The checkboxes track implementation and verification.
+**Status: in progress.** The baseline is 0.8.0. The checkboxes track implementation and verification.
 
 forge-pages shows how many files a deployment has and how large they are, but not which ones. This plan lets people browse the files of every retained deployment, preview text and images, and download single files from the dashboard, the CLI and the TUI.
 
@@ -55,12 +55,12 @@ The repo config's own headers and redirects don't apply.
 
 ## 1. Server
 
-- [ ] Add both operations, `DeploymentFile`, `Capabilities.view_files`, `Deployment.site_url` and the error codes to `openapi/forge-pages.yaml`, with examples. Run `make generate`.
-- [ ] Give `api.API` the site store. Add the handlers in `server/internal/api/files.go`. Share the lookup in `getDeployment`, which checks that the deployment belongs to the project.
-- [ ] Require `forge.Write` in both handlers. Set `view_files` in `deploymentFor` with the same condition.
-- [ ] Fill `site_url` for active deployments: `ProductionURLOf` for production, `EnvironmentURL` for a preview.
-- [ ] A deployment can be removed during a request. Answer `deployment_not_found` when its row is gone. A missing directory with an existing row is a logged `500`.
-- [ ] Test:
+- [x] Add both operations, `DeploymentFile`, `Capabilities.view_files`, `Deployment.site_url` and the error codes to `openapi/forge-pages.yaml`, with examples. Run `make generate`.
+- [x] Add the handlers in `server/internal/api/files.go`. Share the lookup in `getDeployment`, which checks that the deployment belongs to the project.
+- [x] Require `forge.Write` in both handlers. Set `view_files` in `deploymentFor` with the same condition.
+- [x] Fill `site_url` for active deployments: `ProductionURLOf` for production, `EnvironmentURL` for a preview.
+- [x] A deployment can be removed during a request. Answer `deployment_not_found` when its row is gone. A missing directory with an existing row is a logged `500`.
+- [x] Test:
   - permissions: read gives 403, write works, no access gives 404, machine tokens are refused, and another project's deployment ID gives 404
   - paths: `..`, absolute, backslash, NUL, a symlink planted in the directory, a file used as a folder and the reverse
   - content: HTML and SVG get the fixed headers, ranges, an empty file, names with quotes, line breaks and Unicode
