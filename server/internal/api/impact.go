@@ -16,23 +16,44 @@ import (
 func (a *API) deploymentFor(p db.Project, d db.Deployment, perm forge.Permission) apitypes.Deployment {
 	v := a.deploymentView(p, d)
 	v.Capabilities.Rollback = perm >= forge.Write && d.Environment == projects.Production && d.Status != apitypes.DeploymentActive
+	v.Capabilities.ViewFiles = perm >= filesPermission
 	return v
 }
 
-func (a *API) getDeployment(r *request) (any, error) {
-	p, perm, err := a.projectWithPermission(r, forge.Read)
-	if err != nil {
-		return nil, err
+// projectDeployment reads deployment {id} of a project the caller has the permission need on.
+func (a *API) projectDeployment(r *request, need forge.Permission) (p db.Project, d db.Deployment, perm forge.Permission, err error) {
+	if p, perm, err = a.projectWithPermission(r, need); err != nil {
+		return p, d, perm, err
 	}
 	id, err := r.intPath("id")
 	if err != nil {
+		return p, d, perm, err
+	}
+	d, err = a.Store.GetDeployment(r.ctx(), id)
+	if store.IsNotFound(err) || err == nil && d.ProjectID != p.ID {
+		err = deploymentNotFound()
+	}
+	return p, d, perm, err
+}
+
+func deploymentNotFound() error {
+	return apierr.NotFound("deployment_not_found", "deployment not found")
+}
+
+func (a *API) getDeployment(r *request) (any, error) {
+	p, d, perm, err := a.projectDeployment(r, forge.Read)
+	if err != nil {
 		return nil, err
 	}
-	d, err := a.Store.GetDeployment(r.ctx(), id)
-	if store.IsNotFound(err) || err == nil && d.ProjectID != p.ID {
-		return nil, apierr.NotFound("deployment_not_found", "deployment not found")
+	v := a.deploymentFor(p, d, perm)
+	switch {
+	case d.Status != apitypes.DeploymentActive:
+	case d.PreviewNumber != nil:
+		v.SiteURL = a.Deploy.EnvironmentURL(p.Name, int(*d.PreviewNumber))
+	default:
+		v.SiteURL, err = a.Deploy.ProductionURLOf(r.ctx(), p)
 	}
-	return a.deploymentFor(p, d, perm), err
+	return v, err
 }
 
 func (a *API) listMembers(r *request) (any, error) {

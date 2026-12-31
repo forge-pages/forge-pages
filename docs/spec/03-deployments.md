@@ -86,6 +86,7 @@ Gitea is treated like Forgejo, but only on versions that issue GitHub-format tok
 - **Production retention**: keep the last **3** deployments (configurable). Older ones are deleted by the GC.
 - **Rollback**: `git pages rollback <project> [<deployment-id>]` reactivates a retained production deployment. The next production deploy supersedes it as usual.
 - **Preview retention**: only the latest deployment per preview.
+- **Files**: accounts with write permission can browse and download the files of every retained deployment, active or not ([ADR-0020](../adr/0020-deployment-files.md)). They go when the deployment goes. Browsing never extends retention.
 
 ## 3.6 Preview cleanup
 

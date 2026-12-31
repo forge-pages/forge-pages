@@ -28,6 +28,12 @@ const (
 	ViewerScopes     = "viewer.Scopes"
 )
 
+// Defines values for DeploymentFileType.
+const (
+	DeploymentFileTypeDirectory DeploymentFileType = "directory"
+	DeploymentFileTypeFile      DeploymentFileType = "file"
+)
+
 // Defines values for ImpactAction.
 const (
 	ImpactActionDisable                    ImpactAction = "disable"
@@ -140,6 +146,18 @@ const (
 const (
 	ListDeploymentsParamsOrderAsc  ListDeploymentsParamsOrder = "asc"
 	ListDeploymentsParamsOrderDesc ListDeploymentsParamsOrder = "desc"
+)
+
+// Defines values for ListDeploymentFilesParamsSort.
+const (
+	ListDeploymentFilesParamsSortName ListDeploymentFilesParamsSort = "name"
+	ListDeploymentFilesParamsSortSize ListDeploymentFilesParamsSort = "size"
+)
+
+// Defines values for ListDeploymentFilesParamsOrder.
+const (
+	ListDeploymentFilesParamsOrderAsc  ListDeploymentFilesParamsOrder = "asc"
+	ListDeploymentFilesParamsOrderDesc ListDeploymentFilesParamsOrder = "desc"
 )
 
 // Defines values for ListPreviewsParamsSort.
@@ -271,6 +289,9 @@ type Capabilities struct {
 	ManageTokens   bool `json:"manage_tokens"`
 	Rollback       bool `json:"rollback"`
 	Update         bool `json:"update"`
+
+	// ViewFiles On a deployment. List and download its files.
+	ViewFiles bool `json:"view_files"`
 }
 
 // DefaultAccess The server's default modes, which projects follow with `inherit`.
@@ -327,9 +348,12 @@ type Deployment struct {
 	ID          int64         `json:"id"`
 
 	// Links Pages on the forge, like ProjectLinks. The run, workflow and actor need `ci`.
-	Links  DeploymentLinks `json:"links"`
-	Ref    string          `json:"ref,omitempty"`
-	Status string          `json:"status"`
+	Links DeploymentLinks `json:"links"`
+	Ref   string          `json:"ref,omitempty"`
+
+	// SiteURL Where visitors reach this deployment. Only on the detail of an active one.
+	SiteURL string `json:"site_url,omitempty"`
+	Status  string `json:"status"`
 }
 
 // DeploymentCI The CI run that deployed, from its verified identity token. Absent for project tokens and for deployments from before the server recorded it.
@@ -349,6 +373,29 @@ type DeploymentCI struct {
 
 	// Workflow The workflow's name or file.
 	Workflow string `json:"workflow,omitempty"`
+}
+
+// DeploymentFile defines model for DeploymentFile.
+type DeploymentFile struct {
+	Name string `json:"name"`
+
+	// Path The path from the root of the deployment, as the `path` parameter takes it.
+	Path string `json:"path"`
+
+	// Size In bytes. Absent for a directory.
+	Size *int64             `json:"size,omitempty"`
+	Type DeploymentFileType `json:"type"`
+}
+
+// DeploymentFileType defines model for DeploymentFile.Type.
+type DeploymentFileType string
+
+// DeploymentFilePage defines model for DeploymentFilePage.
+type DeploymentFilePage struct {
+	Items    []DeploymentFile `json:"items"`
+	Page     int              `json:"page"`
+	PageSize int              `json:"page_size"`
+	Total    int              `json:"total"`
 }
 
 // DeploymentLinks Pages on the forge, like ProjectLinks. The run, workflow and actor need `ci`.
@@ -423,10 +470,10 @@ type Error = apierr.Error
 // ErrorCode What went wrong, for programs. `message` explains it and `hint` says what to do. New releases can add codes,
 // so treat an unknown one by its HTTP status. The statuses each code comes with:
 //
-// - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
+// - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `not_a_directory`, `not_a_file`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
 // - 401: `forge_login_expired`, `forge_token_expired`, `forge_token_invalid`, `forge_token_missing`, `invalid_password`, `invalid_token`, `login_required`, `password_required`, `session_invalid`, `unauthenticated`
 // - 403: `access_denied`, `admin_required`, `ci_token_required`, `cross_site`, `csrf_failed`, `deploy_repo_transferred`, `deploy_repo_unverified`, `forbidden`, `invalid_csrf`, `invalid_origin`, `invite_invalid`, `login_failed`, `namespace_not_enabled`, `no_forge_identity`, `not_invited`, `not_namespace_admin`, `not_production_branch`, `preview_mismatch`, `preview_not_allowed`, `production_from_pr`, `production_not_allowed`, `scope_missing`, `session_required`, `transaction_browser_mismatch`
-// - 404: `deployment_not_found`, `identity_not_found`, `invite_not_found`, `login_expired`, `logout_ticket_not_found`, `member_not_found`, `namespace_not_found`, `no_domain`, `not_found`, `project_not_found`, `session_not_found`, `token_not_found`, `transaction_not_found`, `unknown_certificate`, `user_not_found`
+// - 404: `deployment_not_found`, `file_not_found`, `identity_not_found`, `invite_not_found`, `login_expired`, `logout_ticket_not_found`, `member_not_found`, `namespace_not_found`, `no_domain`, `not_found`, `project_not_found`, `session_not_found`, `token_not_found`, `transaction_not_found`, `unknown_certificate`, `user_not_found`
 // - 409: `already_active`, `dns_conflict`, `domain_claim_changed`, `identity_linked`, `last_admin`, `last_identity`, `mode_changed`, `name_taken`, `not_member`, `nothing_to_roll_back`, `partial_deletion`, `personal_namespace`, `project_exists`, `superseded`
 // - 413: `file_too_large`, `request_too_large`, `too_large`, `too_many_files`, `upload_too_large`
 // - 429: `login_busy`, `too_many_attempts`
@@ -1192,6 +1239,32 @@ type ListDeploymentsParamsSort string
 // ListDeploymentsParamsOrder defines parameters for ListDeployments.
 type ListDeploymentsParamsOrder string
 
+// ListDeploymentFilesParams defines parameters for ListDeploymentFiles.
+type ListDeploymentFilesParams struct {
+	// Path The folder, relative to the root of the deployment. Omit it for the root.
+	Path     *string `form:"path,omitempty" json:"path,omitempty"`
+	Page     *int    `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int    `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// Q Part of a name in this folder.
+	Q     *string                         `form:"q,omitempty" json:"q,omitempty"`
+	Sort  *ListDeploymentFilesParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
+	Order *ListDeploymentFilesParamsOrder `form:"order,omitempty" json:"order,omitempty"`
+}
+
+// ListDeploymentFilesParamsSort defines parameters for ListDeploymentFiles.
+type ListDeploymentFilesParamsSort string
+
+// ListDeploymentFilesParamsOrder defines parameters for ListDeploymentFiles.
+type ListDeploymentFilesParamsOrder string
+
+// GetDeploymentFileParams defines parameters for GetDeploymentFile.
+type GetDeploymentFileParams struct {
+	// Path The file, relative to the root of the deployment.
+	Path  string  `form:"path" json:"path"`
+	Range *string `json:"Range,omitempty"`
+}
+
 // DomainRecheckParams defines parameters for DomainRecheck.
 type DomainRecheckParams struct {
 	// XForgePagesCSRF Required with a session cookie. Send the session csrf_token and the exact public Origin.
@@ -1635,6 +1708,12 @@ type ClientInterface interface {
 
 	// GetDeployment request
 	GetDeployment(ctx context.Context, p string, id int64, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListDeploymentFiles request
+	ListDeploymentFiles(ctx context.Context, p string, id int64, params *ListDeploymentFilesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetDeploymentFile request
+	GetDeploymentFile(ctx context.Context, p string, id int64, params *GetDeploymentFileParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DomainStatus request
 	DomainStatus(ctx context.Context, p string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2226,6 +2305,30 @@ func (c *Client) ListDeployments(ctx context.Context, p string, params *ListDepl
 
 func (c *Client) GetDeployment(ctx context.Context, p string, id int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetDeploymentRequest(c.Server, p, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListDeploymentFiles(ctx context.Context, p string, id int64, params *ListDeploymentFilesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListDeploymentFilesRequest(c.Server, p, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetDeploymentFile(ctx context.Context, p string, id int64, params *GetDeploymentFileParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetDeploymentFileRequest(c.Server, p, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4753,6 +4856,223 @@ func NewGetDeploymentRequest(server string, p string, id int64) (*http.Request, 
 	return req, nil
 }
 
+// NewListDeploymentFilesRequest generates requests for ListDeploymentFiles
+func NewListDeploymentFilesRequest(server string, p string, id int64, params *ListDeploymentFilesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "p", runtime.ParamLocationPath, p)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/deployments/%s/files", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Path != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "path", runtime.ParamLocationQuery, *params.Path); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Page != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "page", runtime.ParamLocationQuery, *params.Page); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "page_size", runtime.ParamLocationQuery, *params.PageSize); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Q != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "q", runtime.ParamLocationQuery, *params.Q); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Sort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "sort", runtime.ParamLocationQuery, *params.Sort); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Order != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "order", runtime.ParamLocationQuery, *params.Order); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetDeploymentFileRequest generates requests for GetDeploymentFile
+func NewGetDeploymentFileRequest(server string, p string, id int64, params *GetDeploymentFileParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "p", runtime.ParamLocationPath, p)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/projects/%s/deployments/%s/files/content", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithLocation("form", true, "path", runtime.ParamLocationQuery, params.Path); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.Range != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "Range", runtime.ParamLocationHeader, *params.Range)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Range", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewDomainStatusRequest generates requests for DomainStatus
 func NewDomainStatusRequest(server string, p string) (*http.Request, error) {
 	var err error
@@ -6861,6 +7181,12 @@ type ClientWithResponsesInterface interface {
 	// GetDeploymentWithResponse request
 	GetDeploymentWithResponse(ctx context.Context, p string, id int64, reqEditors ...RequestEditorFn) (*GetDeploymentResponse, error)
 
+	// ListDeploymentFilesWithResponse request
+	ListDeploymentFilesWithResponse(ctx context.Context, p string, id int64, params *ListDeploymentFilesParams, reqEditors ...RequestEditorFn) (*ListDeploymentFilesResponse, error)
+
+	// GetDeploymentFileWithResponse request
+	GetDeploymentFileWithResponse(ctx context.Context, p string, id int64, params *GetDeploymentFileParams, reqEditors ...RequestEditorFn) (*GetDeploymentFileResponse, error)
+
 	// DomainStatusWithResponse request
 	DomainStatusWithResponse(ctx context.Context, p string, reqEditors ...RequestEditorFn) (*DomainStatusResponse, error)
 
@@ -7695,6 +8021,51 @@ func (r GetDeploymentResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetDeploymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListDeploymentFilesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *DeploymentFilePage
+	JSONDefault  *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListDeploymentFilesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListDeploymentFilesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetDeploymentFileResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSONDefault  *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetDeploymentFileResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetDeploymentFileResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -8717,6 +9088,24 @@ func (c *ClientWithResponses) GetDeploymentWithResponse(ctx context.Context, p s
 		return nil, err
 	}
 	return ParseGetDeploymentResponse(rsp)
+}
+
+// ListDeploymentFilesWithResponse request returning *ListDeploymentFilesResponse
+func (c *ClientWithResponses) ListDeploymentFilesWithResponse(ctx context.Context, p string, id int64, params *ListDeploymentFilesParams, reqEditors ...RequestEditorFn) (*ListDeploymentFilesResponse, error) {
+	rsp, err := c.ListDeploymentFiles(ctx, p, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListDeploymentFilesResponse(rsp)
+}
+
+// GetDeploymentFileWithResponse request returning *GetDeploymentFileResponse
+func (c *ClientWithResponses) GetDeploymentFileWithResponse(ctx context.Context, p string, id int64, params *GetDeploymentFileParams, reqEditors ...RequestEditorFn) (*GetDeploymentFileResponse, error) {
+	rsp, err := c.GetDeploymentFile(ctx, p, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetDeploymentFileResponse(rsp)
 }
 
 // DomainStatusWithResponse request returning *DomainStatusResponse
@@ -10088,6 +10477,65 @@ func ParseGetDeploymentResponse(rsp *http.Response) (*GetDeploymentResponse, err
 	return response, nil
 }
 
+// ParseListDeploymentFilesResponse parses an HTTP response from a ListDeploymentFilesWithResponse call
+func ParseListDeploymentFilesResponse(rsp *http.Response) (*ListDeploymentFilesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListDeploymentFilesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeploymentFilePage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetDeploymentFileResponse parses an HTTP response from a GetDeploymentFileWithResponse call
+func ParseGetDeploymentFileResponse(rsp *http.Response) (*GetDeploymentFileResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetDeploymentFileResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseDomainStatusResponse parses an HTTP response from a DomainStatusWithResponse call
 func ParseDomainStatusResponse(rsp *http.Response) (*DomainStatusResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -11071,6 +11519,12 @@ type ServerInterface interface {
 
 	// (GET /api/v1/projects/{p}/deployments/{id})
 	GetDeployment(w http.ResponseWriter, r *http.Request, p string, id int64)
+
+	// (GET /api/v1/projects/{p}/deployments/{id}/files)
+	ListDeploymentFiles(w http.ResponseWriter, r *http.Request, p string, id int64, params ListDeploymentFilesParams)
+
+	// (GET /api/v1/projects/{p}/deployments/{id}/files/content)
+	GetDeploymentFile(w http.ResponseWriter, r *http.Request, p string, id int64, params GetDeploymentFileParams)
 
 	// (GET /api/v1/projects/{p}/domain)
 	DomainStatus(w http.ResponseWriter, r *http.Request, p string)
@@ -12782,6 +13236,180 @@ func (siw *ServerInterfaceWrapper) GetDeployment(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListDeploymentFiles operation middleware
+func (siw *ServerInterfaceWrapper) ListDeploymentFiles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "p" -------------
+	var p string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "p", r.PathValue("p"), &p, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "p", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	ctx = context.WithValue(ctx, ManagementScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDeploymentFilesParams
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "path", r.URL.Query(), &params.Path)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "page", r.URL.Query(), &params.Page)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "page_size", r.URL.Query(), &params.PageSize)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "q", r.URL.Query(), &params.Q)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "sort", r.URL.Query(), &params.Sort)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "order", r.URL.Query(), &params.Order)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDeploymentFiles(w, r, p, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDeploymentFile operation middleware
+func (siw *ServerInterfaceWrapper) GetDeploymentFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "p" -------------
+	var p string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "p", r.PathValue("p"), &p, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "p", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerScopes, []string{})
+
+	ctx = context.WithValue(ctx, ManagementScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetDeploymentFileParams
+
+	// ------------- Required query parameter "path" -------------
+
+	if paramValue := r.URL.Query().Get("path"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "path", r.URL.Query(), &params.Path)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Range")]; found {
+		var Range string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Range", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Range", valueList[0], &Range, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Range", Err: err})
+			return
+		}
+
+		params.Range = &Range
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDeploymentFile(w, r, p, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DomainStatus operation middleware
 func (siw *ServerInterfaceWrapper) DomainStatus(w http.ResponseWriter, r *http.Request) {
 
@@ -14471,6 +15099,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("PUT "+options.BaseURL+"/api/v1/projects/{p}/access/production", wrapper.PutProductionAccess)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects/{p}/deployments", wrapper.ListDeployments)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects/{p}/deployments/{id}", wrapper.GetDeployment)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects/{p}/deployments/{id}/files", wrapper.ListDeploymentFiles)
+	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects/{p}/deployments/{id}/files/content", wrapper.GetDeploymentFile)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects/{p}/domain", wrapper.DomainStatus)
 	m.HandleFunc("POST "+options.BaseURL+"/api/v1/projects/{p}/domain/recheck", wrapper.DomainRecheck)
 	m.HandleFunc("GET "+options.BaseURL+"/api/v1/projects/{p}/previews", wrapper.ListPreviews)

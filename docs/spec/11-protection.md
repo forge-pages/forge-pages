@@ -29,9 +29,12 @@ Only human management sessions may change policies. Use existing forge-derived p
 | ------------------------------------------------------------------------------------------ | ------------------ |
 | Inspect modes, inheritance and effective policy                                            | Read               |
 | Set, reset or rotate access for one PR, including making it public                         | Write              |
+| Browse and download the files of any retained deployment                                   | Write              |
 | Configure production or the preview default, rotate their passwords, manage project tokens | Admin              |
 
 Store policies separately from deployments. Reject access keys in `forge-pages.yml`. CI identities, project tokens, redeploys and rollbacks cannot edit policies. Allow admins to register a project with policies before upload. Allow writers to configure a PR before publication. Serialize configuration and activation so a committed policy applies from the first served byte. A pending policy alone publishes nothing.
+
+Policies govern visitors of a site. [Browsing a deployment's files](../adr/0020-deployment-files.md) in management ignores them, so writers and server admins can read a protected environment without its password or a viewer session. Read permission isn't enough, because on a public repository every account on the forge has it.
 
 A pending PR expires after the configured preview TTL (default 14 days). First deployment starts normal preview retention. Updates preserve overrides. Explicit deletion and expiry remove the override, grants and PR-bound tokens, including pending ones. A reopened PR starts with inheritance. Delete all associated state on project deletion. Bind state to immutable project and environment identities so reusing a hostname or PR number cannot resurrect grants.
 

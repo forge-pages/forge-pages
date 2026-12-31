@@ -1,4 +1,13 @@
-import { flag, normalize, oneOf, text } from './list';
+import { Component } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { exact, flag, listing, normalize, oneOf, text } from './list';
+
+@Component({ template: '' })
+class Folder {
+  readonly list = listing(['name', 'size'], { type: text }, { path: exact });
+}
 
 describe('List', () => {
   it('normalizes URL paging without passing unsupported sort keys', () => {
@@ -26,5 +35,19 @@ describe('List', () => {
       access: 'private',
       eligible: true,
     });
+  });
+  it('keeps the place of a list when its filters are cleared', async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([{ path: '', component: Folder }])] });
+    const harness = await RouterTestingHarness.create();
+    const { list } = await harness.navigateByUrl('/?path=%20a&sort=size', Folder);
+    expect(list.query()).toMatchObject({ path: ' a', sort: 'size', page: 1 });
+    expect(list.filtered()).toBe(false);
+    list.change('q', 'x');
+    await harness.fixture.whenStable();
+    expect(list.filtered()).toBe(true);
+    list.clear();
+    await harness.fixture.whenStable();
+    expect(list.filtered()).toBe(false);
+    expect(TestBed.inject(Router).url).toBe('/?path=%20a&sort=size');
   });
 });

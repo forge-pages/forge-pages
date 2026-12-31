@@ -12,7 +12,7 @@ import (
 
 func TestManagementRoutes(t *testing.T) {
 	handler := Handler()
-	for _, path := range []string{"/", "/account/sessions", "/projects/register/new", "/projects/docs/deployments/9", "/namespaces/gitlab.com/org/sub", "/admin/tls/*.pages.test", "/login"} {
+	for _, path := range []string{"/", "/account/sessions", "/projects/register/new", "/projects/docs/deployments/9", "/projects/docs/deployments/9/files", "/namespaces/gitlab.com/org/sub", "/admin/tls/*.pages.test", "/login"} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if !Built() {

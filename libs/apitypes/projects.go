@@ -55,6 +55,10 @@ type (
 // DeploymentCI is the CI run a deployment came from. Deployments by project token have none.
 type DeploymentCI = wire.DeploymentCI
 
+// DeploymentFile is a file or folder of a deployment, as
+// GET /projects/{p}/deployments/{id}/files lists it.
+type DeploymentFile = wire.DeploymentFile
+
 // RollbackRequest picks the production deployment to reactivate (POST /projects/{p}/rollback);
 // zero means the one before the active one.
 type RollbackRequest = wire.RollbackRequest

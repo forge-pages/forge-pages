@@ -674,6 +674,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/projects/{p}/deployments/{id}/files': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Lists one folder of a retained deployment. Needs write permission on the repository, whatever the access policy of the environment. In the default order folders come before files. */
+    get: operations['listDeploymentFiles'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/projects/{p}/deployments/{id}/files/content': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Downloads one file of a retained deployment. Needs write permission on the repository, whatever the access policy of the environment. Site files are untrusted, so the media type never tells what the file is and the response is always an attachment. */
+    get: operations['getDeploymentFile'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/memberships': {
     parameters: {
       query?: never;
@@ -908,6 +942,7 @@ export interface components {
      *         "manage_tokens": false,
      *         "manage_access": false,
      *         "manage_previews": false,
+     *         "view_files": false,
      *         "deploy": false
      *       }
      *     }
@@ -1303,6 +1338,7 @@ export interface components {
      *         "manage_tokens": true,
      *         "manage_access": true,
      *         "manage_previews": true,
+     *         "view_files": false,
      *         "deploy": true
      *       },
      *       "production_password": "maple-orbit-sunny"
@@ -1354,6 +1390,7 @@ export interface components {
      *         "manage_tokens": false,
      *         "manage_access": false,
      *         "manage_previews": false,
+     *         "view_files": false,
      *         "deploy": false
      *       },
      *       "member_count": 2,
@@ -1492,6 +1529,7 @@ export interface components {
      *         "manage_tokens": true,
      *         "manage_access": true,
      *         "manage_previews": true,
+     *         "view_files": false,
      *         "deploy": true
      *       },
      *       "links": {
@@ -1635,6 +1673,7 @@ export interface components {
      *         "manage_tokens": false,
      *         "manage_access": false,
      *         "manage_previews": false,
+     *         "view_files": true,
      *         "deploy": false
      *       },
      *       "ci": {
@@ -1673,6 +1712,8 @@ export interface components {
       capabilities: components['schemas']['Capabilities'];
       ci?: components['schemas']['DeploymentCI'];
       links: components['schemas']['DeploymentLinks'];
+      /** @description Where visitors reach this deployment. Only on the detail of an active one. */
+      site_url?: string;
     };
     RollbackRequest: {
       /** Format: int64 */
@@ -1701,6 +1742,7 @@ export interface components {
      *           "manage_tokens": false,
      *           "manage_access": false,
      *           "manage_previews": false,
+     *           "view_files": false,
      *           "deploy": false
      *         }
      *       },
@@ -1759,6 +1801,7 @@ export interface components {
      *         "manage_tokens": false,
      *         "manage_access": false,
      *         "manage_previews": false,
+     *         "view_files": false,
      *         "deploy": false
      *       },
      *       "token": "fp_…"
@@ -1848,10 +1891,10 @@ export interface components {
      * @description What went wrong, for programs. `message` explains it and `hint` says what to do. New releases can add codes,
      *     so treat an unknown one by its HTTP status. The statuses each code comes with:
      *
-     *     - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
+     *     - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `not_a_directory`, `not_a_file`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
      *     - 401: `forge_login_expired`, `forge_token_expired`, `forge_token_invalid`, `forge_token_missing`, `invalid_password`, `invalid_token`, `login_required`, `password_required`, `session_invalid`, `unauthenticated`
      *     - 403: `access_denied`, `admin_required`, `ci_token_required`, `cross_site`, `csrf_failed`, `deploy_repo_transferred`, `deploy_repo_unverified`, `forbidden`, `invalid_csrf`, `invalid_origin`, `invite_invalid`, `login_failed`, `namespace_not_enabled`, `no_forge_identity`, `not_invited`, `not_namespace_admin`, `not_production_branch`, `preview_mismatch`, `preview_not_allowed`, `production_from_pr`, `production_not_allowed`, `scope_missing`, `session_required`, `transaction_browser_mismatch`
-     *     - 404: `deployment_not_found`, `identity_not_found`, `invite_not_found`, `login_expired`, `logout_ticket_not_found`, `member_not_found`, `namespace_not_found`, `no_domain`, `not_found`, `project_not_found`, `session_not_found`, `token_not_found`, `transaction_not_found`, `unknown_certificate`, `user_not_found`
+     *     - 404: `deployment_not_found`, `file_not_found`, `identity_not_found`, `invite_not_found`, `login_expired`, `logout_ticket_not_found`, `member_not_found`, `namespace_not_found`, `no_domain`, `not_found`, `project_not_found`, `session_not_found`, `token_not_found`, `transaction_not_found`, `unknown_certificate`, `user_not_found`
      *     - 409: `already_active`, `dns_conflict`, `domain_claim_changed`, `identity_linked`, `last_admin`, `last_identity`, `mode_changed`, `name_taken`, `not_member`, `nothing_to_roll_back`, `partial_deletion`, `personal_namespace`, `project_exists`, `superseded`
      *     - 413: `file_too_large`, `request_too_large`, `too_large`, `too_many_files`, `upload_too_large`
      *     - 429: `login_busy`, `too_many_attempts`
@@ -1877,6 +1920,7 @@ export interface components {
       | 'dns_conflict'
       | 'dns_unavailable'
       | 'domain_claim_changed'
+      | 'file_not_found'
       | 'file_too_large'
       | 'forbidden'
       | 'forge_error'
@@ -1933,6 +1977,8 @@ export interface components {
       | 'namespace_not_found'
       | 'no_domain'
       | 'no_forge_identity'
+      | 'not_a_directory'
+      | 'not_a_file'
       | 'not_found'
       | 'not_invited'
       | 'not_member'
@@ -1983,6 +2029,8 @@ export interface components {
       manage_access: boolean;
       /** @description On a project. Set the access of previews and delete them. */
       manage_previews: boolean;
+      /** @description On a deployment. List and download its files. */
+      view_files: boolean;
       deploy: boolean;
     };
     BrowserStartRequest: {
@@ -2137,6 +2185,7 @@ export interface components {
      *             "manage_tokens": true,
      *             "manage_access": true,
      *             "manage_previews": true,
+     *             "view_files": false,
      *             "deploy": true
      *           }
      *         }
@@ -2148,6 +2197,52 @@ export interface components {
      */
     ProjectPage: {
       items: components['schemas']['Project'][];
+      page: number;
+      page_size: number;
+      total: number;
+    };
+    /**
+     * @example {
+     *       "name": "app.js",
+     *       "path": "assets/app.js",
+     *       "type": "file",
+     *       "size": 48213
+     *     }
+     */
+    DeploymentFile: {
+      name: string;
+      /** @description The path from the root of the deployment, as the `path` parameter takes it. */
+      path: string;
+      /** @enum {string} */
+      type: 'directory' | 'file';
+      /**
+       * Format: int64
+       * @description In bytes. Absent for a directory.
+       */
+      size?: number;
+    };
+    /**
+     * @example {
+     *       "items": [
+     *         {
+     *           "name": "assets",
+     *           "path": "assets",
+     *           "type": "directory"
+     *         },
+     *         {
+     *           "name": "index.html",
+     *           "path": "index.html",
+     *           "type": "file",
+     *           "size": 5120
+     *         }
+     *       ],
+     *       "page": 1,
+     *       "page_size": 25,
+     *       "total": 2
+     *     }
+     */
+    DeploymentFilePage: {
+      items: components['schemas']['DeploymentFile'][];
       page: number;
       page_size: number;
       total: number;
@@ -2176,6 +2271,7 @@ export interface components {
      *             "manage_tokens": false,
      *             "manage_access": false,
      *             "manage_previews": false,
+     *             "view_files": false,
      *             "deploy": false
      *           }
      *         }
@@ -2213,6 +2309,7 @@ export interface components {
      *             "manage_tokens": false,
      *             "manage_access": true,
      *             "manage_previews": false,
+     *             "view_files": false,
      *             "deploy": false
      *           }
      *         }
@@ -2249,6 +2346,7 @@ export interface components {
      *             "manage_tokens": false,
      *             "manage_access": false,
      *             "manage_previews": false,
+     *             "view_files": false,
      *             "deploy": false
      *           }
      *         }
@@ -2283,6 +2381,7 @@ export interface components {
      *             "manage_tokens": false,
      *             "manage_access": false,
      *             "manage_previews": false,
+     *             "view_files": false,
      *             "deploy": false
      *           },
      *           "member_count": 2
@@ -2371,6 +2470,7 @@ export interface components {
      *             "manage_tokens": false,
      *             "manage_access": false,
      *             "manage_previews": false,
+     *             "view_files": false,
      *             "deploy": false
      *           }
      *         }
@@ -4287,6 +4387,100 @@ export interface operations {
         content: {
           'application/json': components['schemas']['Deployment'];
         };
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  listDeploymentFiles: {
+    parameters: {
+      query?: {
+        /** @description The folder, relative to the root of the deployment. Omit it for the root. */
+        path?: string;
+        page?: number;
+        page_size?: number;
+        /** @description Part of a name in this folder. */
+        q?: string;
+        sort?: 'name' | 'size';
+        order?: 'asc' | 'desc';
+      };
+      header?: never;
+      path: {
+        p: string;
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DeploymentFilePage'];
+        };
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getDeploymentFile: {
+    parameters: {
+      query: {
+        /** @description The file, relative to the root of the deployment. */
+        path: string;
+      };
+      header?: {
+        Range?: string;
+      };
+      path: {
+        p: string;
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The whole file */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
+        };
+      };
+      /** @description The requested range */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
+        };
+      };
+      /** @description The file has no such range */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Request failed */
       default: {

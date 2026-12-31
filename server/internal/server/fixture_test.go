@@ -70,7 +70,8 @@ func (e *env) withTLS(tls *fakeTLS) {
 // on a second, display-only forge host gitlab.example the nested groups "acme", "acme/web team" and
 // "acme/web team/ops" (no members; only admins see their projects).
 //
-// Projects: docs (production password, previews private, two production deployments, previews 3
+// Projects: docs (production password, previews private, two production deployments
+// (varietyFiles), previews 3
 // and 4, a pending password override for preview 7, a project token), spa (production private),
 // blog (public), demo-001… (60 projects without deployments, the even ones private on the
 // forge), handbook and runbook on gitlab.example. 30 open invites, an alice session that expires
@@ -128,9 +129,8 @@ func varietySetup(t *testing.T) (*env, string) {
 		}
 	})
 
-	for _, body := range []string{"first", "second"} {
-		e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"index.html": body})
-	}
+	e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, site{"index.html": "first"})
+	e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, varietyFiles())
 	e.mustDeploy(e.mint("acme/docs", pr(3)), apitypes.DeployRequest{}, site{"index.html": "pr3"})
 	e.mustDeploy(e.mint("acme/docs", pr(4)), apitypes.DeployRequest{}, site{"index.html": "pr4"})
 	e.mustDeploy(e.mint("acme/spa", main), apitypes.DeployRequest{}, site{"index.html": "spa"})
@@ -179,6 +179,24 @@ func varietySetup(t *testing.T) (*env, string) {
 		t.Fatal(err)
 	}
 	return e, alice
+}
+
+// varietyFiles is what docs serves: a folder with more than one page of files, and for the file viewer
+// an image, binary data, more text than it shows, an awkward name, and scripts that must never run.
+func varietyFiles() site {
+	files := site{
+		"index.html":                        "<!doctype html><title>second</title><script>top.hacked = true</script><h1>second</h1>",
+		"assets/pixel.png":                  "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\xdac\xfc\xcf\xc0P\x0f\x00\x04\x85\x01\x80\x84\xa9\x8c!\x00\x00\x00\x00IEND\xaeB`\x82",
+		"assets/logo.svg":                   `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" onload="top.hacked = true"><script>top.hacked = true</script><rect width="80" height="80" fill="#fc5d34"/></svg>`,
+		"assets/data.bin":                   "\x00\x01\x02",
+		"assets/bundle.js":                  strings.Repeat("console.log('forge-pages');\n", 50_000),
+		"notes/50% done; q&a #1 + more.txt": "awkward",
+		"notes/a-rather-long-name-that-has-to-wrap-on-a-narrow-screen-because-it-does-not-fit-0123456789abcdef.txt": "",
+	}
+	for n := range 30 {
+		files[fmt.Sprintf("guides/chapter-%02d.html", n+1)] = "chapter"
+	}
+	return files
 }
 
 // TestVarietyFixture keeps the Playwright variety fixture working: everything its documentation

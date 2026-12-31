@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -284,5 +285,88 @@ func TestCLIPicksMissingArguments(t *testing.T) {
 	}
 	if strings.Join(prompts, ",") != "Select a project,Select a project,Select a preview" {
 		t.Fatalf("prompts %q", prompts)
+	}
+}
+
+func TestCLIDeploymentFiles(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	e.enable(alice, "fakeforge/acme")
+	large := strings.Repeat("0123456789abcdef", 17<<16) // more than an ordinary response may have
+	files := site{"index.html": "<h1>home</h1>", "guides/a b.txt": "guide", "guides/bad\x1b[2J.txt": "x", "media/large.bin": large}
+	id := strconv.FormatInt(e.mustDeploy(e.mint("acme/docs", main), apitypes.DeployRequest{}, files).DeploymentID, 10)
+	vars := e.loggedInVars(alice)
+	run := func(args ...string) string {
+		t.Helper()
+		out, errOut, err := e.runCLI(vars, append([]string{"deployment"}, args...)...)
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", args, err, errOut)
+		}
+		return out
+	}
+	fails := func(code string, args ...string) (message string) {
+		t.Helper()
+		out, _, err := e.runCLI(vars, append([]string{"deployment"}, args...)...)
+		if cliCode(err) != code || out != "" {
+			t.Fatalf("%q: %v, want %s\n%s", args, err, code, out)
+		}
+		return err.Error()
+	}
+
+	if out := run("files", "docs", id); out != "PATH        SIZE\nguides/     -\nmedia/      -\nindex.html  13 B\n" {
+		t.Fatalf("root:\n%s", out)
+	}
+	if out := run("files", "docs", id, "guides"); !strings.Contains(out, "guides/a b.txt") || strings.Contains(out, "\x1b") {
+		t.Fatalf("folder:\n%q", out)
+	}
+	if out := run("files", "docs", id, "guides", "--search", "A B", "--json"); !strings.Contains(out, `"path": "guides/a b.txt"`) || strings.Contains(out, "bad") {
+		t.Fatalf("JSON:\n%s", out)
+	}
+	if out := run("files", "docs", id, "--sort", "size", "--order", "desc", "--page-size", "1"); !strings.Contains(out, "index.html") || strings.Contains(out, "guides") {
+		t.Fatalf("one page:\n%s", out)
+	}
+	fails("file_not_found", "files", "docs", id, "nope")
+	fails("not_a_directory", "files", "docs", id, "index.html")
+	fails("missing_argument", "files", "docs")
+
+	dir := t.TempDir()
+	t.Chdir(dir)
+	want := func(name, content string) {
+		t.Helper()
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != content {
+			t.Fatalf("%s holds %d bytes, want %d: %v", name, len(b), len(content), err)
+		}
+	}
+	if out := run("download", "docs", id, "guides/a b.txt"); out != "Saved a b.txt (5 B).\n" {
+		t.Fatalf("download: %q", out)
+	}
+	want("a b.txt", "guide")
+	run("download", "docs", id, "media/large.bin")
+	want("large.bin", large)
+
+	if msg := fails("file_exists", "download", "docs", id, "index.html", "-o", "a b.txt"); !strings.Contains(msg, "--force") {
+		t.Fatalf("no hint: %s", msg)
+	}
+	want("a b.txt", "guide")
+	run("download", "docs", id, "index.html", "-o", "a b.txt", "--force")
+	want("a b.txt", files["index.html"])
+
+	if err := os.Mkdir("sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out := run("download", "docs", id, "index.html", "-o", "sub", "--json"); !strings.Contains(out, `"path": "index.html"`) || !strings.Contains(out, `"size": 13`) {
+		t.Fatalf("JSON: %s", out)
+	}
+	want("sub/index.html", files["index.html"])
+	if out := run("download", "docs", id, "index.html", "-o", "-"); out != files["index.html"] {
+		t.Fatalf("stdout %q", out)
+	}
+	fails("not_a_file", "download", "docs", id, "guides")
+	fails("file_not_found", "download", "docs", id, "nope.txt")
+	fails("missing_argument", "download", "docs", id)
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 3 {
+		t.Fatalf("folder holds %v, %v", entries, err)
 	}
 }
