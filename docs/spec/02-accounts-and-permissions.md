@@ -80,7 +80,7 @@ Projects have **no owner inside forge-pages**. Each human action is authorized b
 | Action                                                                     | Required forge permission on the repo                   |
 | -------------------------------------------------------------------------- | ------------------------------------------------------- |
 | `project list` / `project show`, `preview list`                            | read                                                    |
-| `preview delete`, `rollback`                                               | write (push)                                            |
+| `preview delete`, `rollback`, `deployment files` / `deployment download`   | write (push)                                            |
 | `project set --production-branch`, `token create/revoke`, `domain recheck` | admin (GitHub admin, GitLab Maintainer+, Forgejo admin) |
 | `project delete`                                                           | admin                                                   |
 | any action                                                                 | server **admin** (override)                             |
