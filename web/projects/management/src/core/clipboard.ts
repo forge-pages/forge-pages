@@ -20,12 +20,16 @@ export class Clipboard {
 }
 
 // Makes a Spartan button copy a value: <button hlmBtn [fpCopy]="address">Copy</button>.
-// i(lucideCheck, lucideCopy)
 @Component({
   selector: 'button[fpCopy]',
   imports: [NgIcon],
   host: { type: 'button', '(click)': 'clipboard.copy(fpCopy())' },
-  template: `<ng-icon [name]="copied() ? 'lucideCheck' : 'lucideCopy'" aria-hidden="true" /><ng-content />`,
+  template: `@if (copied()) {
+      <ng-icon name="lucideCheck" aria-hidden="true" />
+    } @else {
+      <ng-icon name="lucideCopy" aria-hidden="true" />
+    }
+    <ng-content />`,
 })
 export class Copy {
   readonly clipboard = inject(Clipboard);

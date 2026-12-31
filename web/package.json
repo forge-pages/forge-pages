@@ -6,7 +6,7 @@
     "icons": "ng-icons-manager && node check-icons.mjs",
     "start": "pnpm icons && (ng-icons-manager --watch --job management & ng serve management; kill $!)",
     "build": "pnpm icons && ng build viewer && ng build management",
-    "watch": "pnpm icons && ng build management --watch --configuration development",
+    "watch": "pnpm icons && (ng-icons-manager --watch --job management & ng build management --watch --configuration development; kill $!)",
     "test": "ng test viewer --watch=false && ng test management --watch=false",
     "start:viewer": "pnpm icons && (ng-icons-manager --watch --job viewer & ng serve viewer --port 4201; kill $!)",
     "e2e": "tsc -p tsconfig.e2e.json && playwright test",

@@ -108,7 +108,6 @@ export type Listing = Pick<ReturnType<typeof listing>, 'filtered' | 'paginate' |
 };
 
 // A sortable column header (SimUI data table): <th hlmTh fpSort="name" [list]="list">Project</th>.
-// i(lucideArrowUp, lucideArrowDown, lucideChevronsUpDown)
 @Component({
   selector: 'th[fpSort]',
   imports: [HlmButton, NgIcon],
@@ -116,17 +115,17 @@ export type Listing = Pick<ReturnType<typeof listing>, 'filtered' | 'paginate' |
   template: `
     <button hlmBtn variant="ghost" size="sm" class="-mx-2 px-2" (click)="list().toggleSort(fpSort())">
       <ng-content />
-      <ng-icon
-        aria-hidden="true"
-        [name]="
-          direction() === 'ascending'
-            ? 'lucideArrowUp'
-            : direction() === 'descending'
-              ? 'lucideArrowDown'
-              : 'lucideChevronsUpDown'
-        "
-        [class.opacity-50]="!direction()"
-      />
+      @switch (direction()) {
+        @case ('ascending') {
+          <ng-icon name="lucideArrowUp" aria-hidden="true" />
+        }
+        @case ('descending') {
+          <ng-icon name="lucideArrowDown" aria-hidden="true" />
+        }
+        @default {
+          <ng-icon name="lucideChevronsUpDown" class="opacity-50" aria-hidden="true" />
+        }
+      }
     </button>
   `,
 })

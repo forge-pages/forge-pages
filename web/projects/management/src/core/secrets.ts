@@ -24,7 +24,6 @@ export class Secrets {
 
 // Only the acknowledgement closes it: Escape and outside presses are ignored, and it reopens after the browser's
 // Back, which removes every overlay.
-// i(lucideEyeOff, lucideEye)
 @Component({
   selector: 'fp-secrets-dialog',
   imports: [Copy, HlmButton, HlmCheckbox, HlmDialogImports, HlmFieldImports, HlmInputGroupImports, NgIcon],
@@ -55,9 +54,11 @@ export class Secrets {
               />
               <hlm-input-group-addon align="inline-end">
                 <button hlmInputGroupButton (click)="toggle(i)">
-                  <ng-icon [name]="revealed().includes(i) ? 'lucideEyeOff' : 'lucideEye'" aria-hidden="true" />{{
-                    revealed().includes(i) ? 'Hide' : 'Reveal'
-                  }}
+                  @if (revealed().includes(i)) {
+                    <ng-icon name="lucideEyeOff" aria-hidden="true" />Hide
+                  } @else {
+                    <ng-icon name="lucideEye" aria-hidden="true" />Reveal
+                  }
                 </button>
                 <button hlmInputGroupButton [fpCopy]="secret.value">Copy</button>
               </hlm-input-group-addon>
