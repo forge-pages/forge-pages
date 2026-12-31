@@ -30,9 +30,10 @@ func Target(file, to string) (string, error) {
 }
 
 // Save writes what open returns to the file dst and returns its size. dst only ever holds a complete
-// file: a failed download leaves it as it was. An existing file is replaced only with overwrite.
+// file (a new one is empty for the moment between claiming its name and moving it there): a failed
+// download leaves it as it was. An existing file is replaced only with overwrite.
 func Save(dst string, overwrite bool, open func() (io.ReadCloser, error)) (size int64, err error) {
-	mode, err := writable(dst, overwrite)
+	mode, replaces, err := writable(dst, overwrite)
 	if err != nil {
 		return 0, err
 	}
@@ -45,9 +46,14 @@ func Save(dst string, overwrite bool, open func() (io.ReadCloser, error)) (size 
 	if target, err := filepath.EvalSymlinks(dst); err == nil {
 		dst = target
 	}
-	// Not CreateTemp: it makes files that only the owner can read.
+	// A new file gets the usual permissions, so not CreateTemp. One that replaces another may hold what
+	// only the owner may read, so it is private until it is complete.
+	perm := fs.FileMode(0o644)
+	if replaces {
+		perm = 0o600
+	}
 	part := filepath.Join(filepath.Dir(dst), ".forge-pages-"+rand.Text()+".part")
-	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // An ordinary file of the user; umask applies.
+	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return 0, err
 	}
@@ -60,7 +66,7 @@ func Save(dst string, overwrite bool, open func() (io.ReadCloser, error)) (size 
 	if size, err = io.Copy(f, src); err != nil {
 		return 0, err
 	}
-	if mode != 0 {
+	if replaces {
 		if err = f.Chmod(mode); err != nil {
 			return 0, err
 		}
@@ -68,32 +74,55 @@ func Save(dst string, overwrite bool, open func() (io.ReadCloser, error)) (size 
 	if err = f.Close(); err != nil {
 		return 0, err
 	}
-	// It may have appeared during the download.
-	if _, err = writable(dst, overwrite); err != nil {
+	// dst may have appeared or changed during the download.
+	if overwrite {
+		_, _, err = writable(dst, true)
+	} else {
+		err = claim(dst)
+	}
+	if err != nil {
 		return 0, err
 	}
 	if err = os.Rename(part, dst); err != nil {
+		if !overwrite {
+			_ = os.Remove(dst) // the claim
+		}
 		return 0, err
 	}
 	return size, nil
 }
 
-// writable checks that dst can be saved to, and returns the permissions of the file it replaces.
-func writable(dst string, overwrite bool) (fs.FileMode, error) {
+// claim creates dst, or fails if it exists. Renaming alone would replace a file that another program
+// just created. Hard links would do too, but not every filesystem has them.
+func claim(dst string) error {
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return exists(dst)
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func exists(dst string) error { return apierr.New(Exists, "%q already exists", dst) }
+
+// writable checks that dst can be saved to, and returns whether that replaces a file, and its permissions.
+func writable(dst string, overwrite bool) (mode fs.FileMode, replaces bool, err error) {
 	info, err := os.Stat(dst)
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, err := os.Lstat(dst); err == nil {
-			return 0, apierr.New("not_a_file", "%q is a link to a file that doesn't exist", dst)
+			return 0, false, apierr.New("not_a_file", "%q is a link to a file that doesn't exist", dst)
 		}
-		return 0, nil
+		return 0, false, nil
 	}
 	switch {
 	case err != nil:
-		return 0, err
+		return 0, false, err
 	case !info.Mode().IsRegular():
-		return 0, apierr.New("not_a_file", "%q exists and isn't a regular file", dst)
+		return 0, false, apierr.New("not_a_file", "%q exists and isn't a regular file", dst)
 	case !overwrite:
-		return 0, apierr.New(Exists, "%q already exists", dst)
+		return 0, false, exists(dst)
 	}
-	return info.Mode().Perm(), nil
+	return info.Mode().Perm(), true, nil
 }

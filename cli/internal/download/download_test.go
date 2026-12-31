@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"testing/iotest"
 
@@ -126,6 +127,79 @@ func TestSaveFailures(t *testing.T) {
 	}
 	wantFiles(t, dir, map[string]string{"a.txt": "old", "b.txt": "mine"})
 }
+
+// Only one of several saves to the same new name wins, and the others say so.
+func TestSaveSimultaneously(t *testing.T) {
+	for range 50 {
+		dir := t.TempDir()
+		dst := filepath.Join(dir, "a.txt")
+		contents := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+		errs := make([]error, len(contents))
+		var ready, done sync.WaitGroup
+		ready.Add(len(contents))
+		for i, content := range contents {
+			done.Go(func() {
+				_, errs[i] = Save(dst, false, func() (io.ReadCloser, error) {
+					ready.Done()
+					ready.Wait() // all have found the name free
+					return io.NopCloser(strings.NewReader(content)), nil
+				})
+			})
+		}
+		done.Wait()
+		winners := []string{}
+		for i, err := range errs {
+			if err == nil {
+				winners = append(winners, contents[i])
+			} else if code(err) != Exists {
+				t.Fatal(err)
+			}
+		}
+		if len(winners) != 1 {
+			t.Fatalf("%q were all saved", winners)
+		}
+		wantFiles(t, dir, map[string]string{"a.txt": winners[0]})
+	}
+}
+
+// The new contents are as private as the file they replace, from the first byte on.
+func TestSaveKeepsPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs permissions")
+	}
+	for _, mode := range []os.FileMode{0o600, 0o400, 0} {
+		dir := t.TempDir()
+		dst := write(t, filepath.Join(dir, "a.txt"), "old")
+		if err := os.Chmod(dst, mode); err != nil {
+			t.Fatal(err)
+		}
+		looked := false
+		look := readerFunc(func([]byte) (int, error) {
+			parts, _ := filepath.Glob(filepath.Join(dir, ".forge-pages-*.part"))
+			for _, part := range parts {
+				info, err := os.Stat(part)
+				if err != nil || info.Mode().Perm()&0o077 != 0 {
+					t.Errorf("replacing %v: partial file %v, %v", mode, info.Mode(), err)
+				}
+				looked = true
+			}
+			return 0, io.EOF
+		})
+		if _, err := Save(dst, true, opens(io.MultiReader(strings.NewReader("new"), look))); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(dst); err != nil || info.Mode().Perm() != mode {
+			t.Errorf("replacing %v: %v, %v", mode, info.Mode(), err)
+		}
+		if !looked {
+			t.Error("saw no partial file")
+		}
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
 func TestSaveKeepsLinksAndPermissions(t *testing.T) {
 	if runtime.GOOS == "windows" {
