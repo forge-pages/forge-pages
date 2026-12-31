@@ -18,6 +18,23 @@ In the dashboard, an arrow icon marks links that open the forge: repositories, c
 
 Disabling a namespace stops new deployments and keeps existing sites available. Deleting its projects also removes site content. Check nested groups and affected projects first with `git pages namespace impact <host>/<path>`. List members and their verification state with `git pages namespace member list <host>/<path>`.
 
+### Browse the files of a deployment
+
+With write permission on the repository you can look into every deployment the server still has, also those that no site serves any more:
+
+- In the dashboard, open a deployment and choose **Browse files**. Text and images show a preview. HTML is shown as source.
+- In `git pages tui`, open a deployment and switch to **Files**. Press `enter` to open a folder and `d` to download a file.
+- On the command line, use `git pages deployment files docs 12 assets` and `git pages deployment download docs 12 assets/app.js`.
+
+You see the files as they were uploaded. Access policies apply to visitors, not here, so writers and server admins can read a protected site's files without its password. If someone uploads a secret by mistake, replace the secret. Deploying again doesn't remove it from earlier deployments.
+
+What happens to the previous files when you deploy again depends on the environment:
+
+| Environment | Earlier deployments                                                                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Production  | The server keeps the newest three, always including the active one, for browsing and rollback. The operator can change the number with `production.keep_deployments`. |
+| Preview     | Only the latest deployment stays. It is deleted 14 days after the last deploy by default (`previews.ttl`), or when someone or your CI deletes the preview.            |
+
 ## Sessions and account recovery
 
 Review active logins under Account or run `git pages session list`. Each login is named after the client that last used it, such as `Chrome 143 on desktop` or `forge-pages CLI v0.6.0`. The name comes from the client's `User-Agent`, so use it as a hint, not as proof. Revoke a lost device with `git pages session revoke <id>`. Use `git pages session revoke-others` to keep only the current login. Tabs in the same browser profile share a session. The TUI uses the CLI session.

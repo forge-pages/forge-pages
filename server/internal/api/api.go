@@ -106,6 +106,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("DELETE /api/v1/projects/{p}/previews/{n}", a.wrap(a.deletePreview))
 
 	m.HandleFunc("GET /api/v1/projects/{p}/deployments/{id}", a.wrap(a.getDeployment))
+	m.HandleFunc("GET /api/v1/projects/{p}/deployments/{id}/files", a.wrap(a.listDeploymentFiles))
+	m.HandleFunc("GET /api/v1/projects/{p}/deployments/{id}/files/content", a.wrap(a.getDeploymentFile))
 	m.HandleFunc("GET /api/v1/memberships", a.wrap(a.listMembers))
 	m.HandleFunc("GET /api/v1/namespace-impact", a.wrap(a.namespaceImpact))
 	m.HandleFunc("GET /api/v1/users/{id}/impact", a.wrap(a.userImpact))

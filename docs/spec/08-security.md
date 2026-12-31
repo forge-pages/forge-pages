@@ -57,6 +57,9 @@ Only configured hosts, authorized projects and verified domain claims determine 
 **Links to the forge.**
 → The server builds them from the configured `url` and stored values ([ADR-0019](../adr/0019-server-built-forge-links.md)). Whoever deploys with a project token chooses the commit and ref freely, so only 7 to 64 hexadecimal digits count as a commit and only full refs as a branch, tag or pull request. Escape each path segment and refuse empty and dot segments. Clients never build a forge URL. The dashboard opens links with `noopener noreferrer`. The CLI and TUI replace control characters and bidirectional overrides in what they print, and pass only `http` and `https` URLs to the system's URL handler, as one argument without a shell.
 
+**Site files on the management origin.**
+→ The API can list and send the files of a deployment ([ADR-0020](../adr/0020-deployment-files.md)). A browser must never render one there. Send every file as an `application/octet-stream` attachment with `nosniff`, `sandbox; default-src 'none'` and `no-store`, whatever its name, and never apply the repo config's headers. The dashboard shows bytes only as text or in an `<img>` with a `data:` URL. Validate paths like archive entries and open them confined to the deployment's directory, without following links. Require write permission and a management session. Refuse CI identity and project tokens. The CLI and TUI replace control characters in names and errors, save only under the last part of a path and never overwrite a file without being asked to.
+
 **What a deployment reveals about its CI run.**
 → Store the [claims for display](03-deployments.md#32-authentication) with the deployment, never the token. Everyone who can read the repository sees them, including the username of whoever triggered the run, also where a GitLab project hides its pipelines from them.
 

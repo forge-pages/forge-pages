@@ -15,6 +15,7 @@ type list[T any] struct {
 	use, short     string
 	projectFilters bool
 	picks          []argPick // positional arguments, picked when missing
+	optional       int       // how many more arguments fetch takes; they can be left out
 	fetch          func(ctx context.Context, c *api.Client, args []string, opts api.ListOptions) (api.List[T], error)
 	header         string // tab-separated column titles
 	row            func(T) []string
@@ -22,8 +23,8 @@ type list[T any] struct {
 
 func listCmd[T any](g *Globals, l list[T]) *cobra.Command {
 	args := cobra.NoArgs
-	if len(l.picks) > 0 {
-		args = cobra.MaximumNArgs(len(l.picks))
+	if n := len(l.picks) + l.optional; n > 0 {
+		args = cobra.MaximumNArgs(n)
 	}
 	var opts api.ListOptions
 	cmd := &cobra.Command{

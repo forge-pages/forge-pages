@@ -8,6 +8,12 @@ describe('Breadcrumbs', () => {
       { label: 'Deployments', url: '/projects/settings/deployments' },
       { label: '7', url: null },
     ]);
+    expect(breadcrumbs('/projects/files/deployments/7/files').slice(1)).toEqual([
+      { label: 'files', url: '/projects/files' },
+      { label: 'Deployments', url: '/projects/files/deployments' },
+      { label: '7', url: '/projects/files/deployments/7' },
+      { label: 'Files', url: null },
+    ]);
     expect(breadcrumbs('/projects/register/new').map((c) => c.url)).toEqual(['/projects', null, null]);
     expect(breadcrumbs('/namespaces/fakeforge/tls/sub%20group')).toEqual([
       { label: 'Namespaces', url: '/namespaces' },

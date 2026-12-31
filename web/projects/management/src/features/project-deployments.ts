@@ -1,7 +1,8 @@
 import { Component, computed, inject, input, LOCALE_ID } from '@angular/core';
 import { DatePipe, formatDate } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideUndo2 } from '@ng-icons/lucide';
+import { lucideFolderOpen, lucideUndo2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmTableImports } from '@spartan-ng/helm/table';
@@ -44,9 +45,10 @@ import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery 
     ListImports,
     Loading,
     NgIcon,
+    RouterLink,
     Status,
   ],
-  providers: [provideIcons({ lucideUndo2 })],
+  providers: [provideIcons({ lucideFolderOpen, lucideUndo2 })],
   template: `
     @if (selected()) {
       @if (shown(); as d) {
@@ -132,7 +134,19 @@ import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery 
               <dt>Created</dt>
               <dd>{{ d.created_at | date }}</dd>
               <dt>Contents</dt>
-              <dd>{{ d.files }} {{ d.files === 1 ? 'file' : 'files' }} · {{ size(d.bytes) }}</dd>
+              <dd class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                {{ d.files }} {{ d.files === 1 ? 'file' : 'files' }} · {{ size(d.bytes) }}
+                @if (d.capabilities.view_files) {
+                  <a
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    [routerLink]="['/projects', project().name, 'deployments', d.id, 'files']"
+                  >
+                    <ng-icon name="lucideFolderOpen" aria-hidden="true" />Browse files
+                  </a>
+                }
+              </dd>
             </dl>
           </div>
         </section>

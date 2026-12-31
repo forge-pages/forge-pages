@@ -27,9 +27,10 @@ Both server defaults start at `public`, so nothing changes on upgrade. `inherit`
 | --------------------------------------------------------------------------- | ---------------------------- |
 | See modes, inheritance and warnings                                         | read                         |
 | Set, rotate or reset one PR's access (including making it public)           | write                        |
+| Browse and download the files of any deployment, protected or not           | write                        |
 | Set production or the preview access, rotate their passwords, manage tokens | admin                        |
 
-Only people signed in to the CLI or TUI can change access. CI identity tokens, project tokens, redeploys and rollbacks never change it.
+Only people signed in to the dashboard, CLI or TUI can change access. CI identity tokens, project tokens, redeploys and rollbacks never change it.
 
 ## Publish documentation with private previews
 

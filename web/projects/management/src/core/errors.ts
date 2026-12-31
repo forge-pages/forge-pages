@@ -9,6 +9,10 @@ export function current<T>(query: { data: () => T; error: () => unknown }) {
   const error = query.error();
   return error && !temporary(error) ? undefined : query.data();
 }
+// The server's code for what went wrong.
+export function errorCode(e: unknown): string | undefined {
+  return e instanceof HttpErrorResponse ? e.error?.error?.code : undefined;
+}
 export function message(e: unknown) {
   const detail = e instanceof HttpErrorResponse ? e.error?.error : undefined;
   return detail?.message

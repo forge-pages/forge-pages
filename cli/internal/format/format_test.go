@@ -83,6 +83,9 @@ func TestPrintable(t *testing.T) {
 	if got := Printable("a\nb\tc é 日\x1b[2J\u009b\x9b\u202e"); got != "a b c é 日\ufffd[2J\ufffd\ufffd\ufffd" {
 		t.Fatalf("%q", got)
 	}
+	if got := PrintableText("a\r\n\tb\x1b[2J\u202e"); got != "a \n\tb\ufffd[2J\ufffd" {
+		t.Fatalf("%q", got)
+	}
 	if got := ShortSHA("\x1b[2Jabcdefghijkl"); got != "\ufffd[2Jabcdefgh" {
 		t.Fatalf("%q", got)
 	}
