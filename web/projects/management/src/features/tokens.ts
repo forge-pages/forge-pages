@@ -1,3 +1,5 @@
+import { Expiry } from '../core/expiry';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { form, pattern, required, validate } from '@angular/forms/signals';
@@ -37,10 +39,10 @@ export function lifetime(created: string, expires: string) {
   return seconds + 's';
 }
 
-// Creates a token, or with `replaces` one like it; the old one keeps working until it is revoked.
+// Creates a token, or with `replaces` one like it; replacement does not revoke the original.
 @Component({
   selector: 'fp-token-form',
-  imports: [FormDialog, HlmButton, HlmCheckbox, HlmFieldImports, TextField],
+  imports: [Expiry, FormDialog, HlmButton, HlmCheckbox, HlmFieldImports, TextField],
   template: `
     <fp-dialog
       [title]="replaces() ? 'Replace token #' + replaces()?.id : 'Create a project token'"
@@ -55,8 +57,14 @@ export function lifetime(created: string, expires: string) {
     >
       <div hlmFieldGroup class="grid gap-4 sm:grid-cols-2">
         <fp-text-field class="sm:col-span-2" label="Description" [field]="fields.description" />
-        <fp-text-field label="Expiry duration" placeholder="90d or never…" [field]="fields.expires" />
-        <fp-text-field label="Restrict to PR (optional)" inputmode="numeric" [field]="fields.preview" />
+        <fp-text-field label="Expiry duration" placeholder="90d or never…" [field]="fields.expires"
+          ><fp-expiry [duration]="model().expires"
+        /></fp-text-field>
+        <fp-text-field label="Restrict to PR (optional)" inputmode="numeric" [field]="fields.preview">
+          @if (model().preview) {
+            <p hlmFieldDescription>Restricted to this preview. Production scopes do not apply.</p>
+          }
+        </fp-text-field>
         <fieldset hlmFieldSet class="sm:col-span-2">
           <legend hlmFieldLegend variant="label" data-variant="label">Scopes</legend>
           @for (group of ['production', 'preview']; track group) {
@@ -134,7 +142,18 @@ class TokenForm {
       {
         changes: tokenChanges(this.project()),
         done: ({ token }) => {
-          if (token) this.secrets.show([{ label: 'Project token', value: token }]);
+          if (token)
+            this.secrets.show([
+              {
+                label: 'Project token',
+                value: token,
+                note: this.replaces()
+                  ? 'Move the pipeline to this token, then revoke token #' +
+                    this.replaces()?.id +
+                    '. Creating this token does not revoke the old token.'
+                  : undefined,
+              },
+            ]);
           this.closed.emit();
         },
         toFields: (e) =>
@@ -148,7 +167,19 @@ class TokenForm {
 // i(lucideKeyRound)
 @Component({
   selector: 'fp-tokens',
-  imports: [HlmButton, HlmTableImports, ListImports, DatePipe, Empty, ForgeLink, Status, NgIcon, TokenForm],
+  imports: [
+    HlmButton,
+    Expiry,
+    HlmDropdownMenuImports,
+    HlmTableImports,
+    ListImports,
+    DatePipe,
+    Empty,
+    ForgeLink,
+    Status,
+    NgIcon,
+    TokenForm,
+  ],
   host: { class: 'block min-w-0' },
   template: `
     <fp-list [list]="list" [page]="tokens.data()" [error]="tokens.error()" placeholder="Search tokens…">
@@ -195,7 +226,7 @@ class TokenForm {
                   </td>
                   <td hlmTd data-label="Created" class="tabular-nums">{{ t.created_at | date }}</td>
                   <td hlmTd data-label="Expires" class="tabular-nums">
-                    {{ t.expires_at ? (t.expires_at | date) : 'Never' }}
+                    {{ t.expires_at ? (t.expires_at | date) : 'Never' }}<fp-expiry [expires]="t.expires_at" />
                   </td>
                   <td hlmTd data-label="Last used" class="tabular-nums">
                     {{ t.last_used_at ? (t.last_used_at | date) : 'Never' }}
@@ -204,7 +235,20 @@ class TokenForm {
                     <div class="flex justify-end gap-2">
                       <button hlmBtn variant="outline" size="sm" (click)="editing.set(t)">Replace</button>
                       @if (t.capabilities.delete) {
-                        <button hlmBtn variant="destructive" size="sm" (click)="revoke(t)">Revoke</button>
+                        <button
+                          hlmBtn
+                          size="icon-sm"
+                          variant="ghost"
+                          align="end"
+                          [hlmDropdownMenuTrigger]="more"
+                          [attr.aria-label]="'Actions for token ' + t.id"
+                        >
+                          <ng-icon name="lucideEllipsis" aria-hidden="true" /></button
+                        ><ng-template #more
+                          ><div hlmDropdownMenu>
+                            <button hlmDropdownMenuItem variant="destructive" (triggered)="revoke(t)">Revoke</button>
+                          </div></ng-template
+                        >
                       }
                     </div>
                   </td>
@@ -245,6 +289,7 @@ export class Tokens {
   async revoke(t: Wire['ProjectToken']) {
     if (
       await this.confirm.ask(
+        'Revoke token',
         'Revoke token #' + t.id + ' of ' + this.project() + '?',
         'Pipelines using this token will stop working.',
         { danger: true },

@@ -31,6 +31,17 @@ import { Access, consequences, passwordFields, sessionsNote } from './access';
       @if (override.error() || project.error(); as error) {
         <fp-alert tone="error">{{ message(error) }}</fp-alert>
       }
+      @if (number() && override.isFetching()) {
+        <p role="status">Checking access…</p>
+      } @else if (number() && override.isSuccess()) {
+        <p>
+          {{
+            override.data()?.configured && override.data()?.configured !== 'inherit'
+              ? 'Editing an existing override'
+              : 'Using the preview default. Saving a different mode creates an override.'
+          }}
+        </p>
+      }
       <fp-access
         label="Preview"
         parent="preview default"
@@ -84,7 +95,7 @@ export class PreviewAccess {
       body = access.value(),
       n = this.number();
     const lines = [...consequences(access, { repoPrivate: this.project.data()?.repo_private }), sessionsNote];
-    if (!body || !(await this.confirm.ask('Change access of PR ' + n + '?', lines.join('\n')))) return;
+    if (!body || !(await this.confirm.ask('Change access', 'Change access of PR ' + n + '?', lines.join('\n')))) return;
     const fields = { ...passwordFields(access), invalid_preview: this.fields.number };
     access.clearSecrets();
     await this.server.write(

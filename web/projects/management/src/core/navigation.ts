@@ -1,4 +1,5 @@
 import { computed, inject, Injectable } from '@angular/core';
+import { Subject } from 'rxjs';
 import { Server } from './server';
 import { Session } from './session';
 
@@ -9,6 +10,7 @@ export type Destination = { label: string; url: string; icon: string };
 // i(lucideFolderGit2, lucideBuilding2, lucideUsers, lucideMailPlus, lucideShieldCheck, lucideCircleHelp, lucideUser, lucideFingerprint, lucideMonitorSmartphone)
 @Injectable({ providedIn: 'root' })
 export class Navigation {
+  readonly quickNavigation = new Subject<void>();
   private readonly session = inject(Session);
   private readonly server = inject(Server);
   readonly main: Destination[] = [

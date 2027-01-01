@@ -83,12 +83,12 @@ test('shows text and images without running anything in them', async ({ page, se
   await expect(content.getByRole('region', { name: 'Contents of index.html' })).toContainText('<h1>second</h1>');
   await open('assets/logo.svg');
   await expect.poll(loaded).toBe(80);
-  await content.getByRole('button', { name: 'Show source' }).click();
+  await content.getByRole('tab', { name: 'Source' }).click();
   await expect(content.getByRole('region')).toContainText('<script>top.hacked');
   await expect(image).toHaveCount(0);
   await open('assets/pixel.png');
   await expect.poll(loaded).toBe(1);
-  await expect(content.getByRole('button', { name: 'Show source' })).toHaveCount(0);
+  await expect(content.getByRole('tab', { name: 'Source' })).toHaveCount(0);
   await open('assets/data.bin');
   await expect(content).toContainText('No preview for this file.');
   await open('assets/bundle.js');

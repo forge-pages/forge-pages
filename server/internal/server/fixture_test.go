@@ -302,6 +302,14 @@ func TestVarietyFixture(t *testing.T) {
 	if invites.Total != 3+varietyInvites {
 		t.Fatalf("%d invites", invites.Total)
 	}
+	// Filtering must happen before the page limit, including when search is also set.
+	e.must(e.call(http.MethodGet, apitypes.InvitesPath+"?status=redeemed&page_size=1&page=2&q=alice", alice, nil, &invites))
+	if invites.Total != 3 || len(invites.Items) != 1 || invites.Items[0].Status != apitypes.InviteRedeemed {
+		t.Fatalf("unexpected redeemed invite page %+v", invites)
+	}
+	if err := e.call(http.MethodGet, apitypes.InvitesPath+"?status=unknown", alice, nil, nil); err == nil {
+		t.Fatal("accepted an unknown invite status")
+	}
 	var sessions []wire.Session
 	e.must(e.call(http.MethodGet, "/api/v1/me/sessions", alice, nil, &sessions))
 	if !slices.ContainsFunc(sessions, func(s wire.Session) bool { return s.ExpiresAt.Sub(e.clock.Now()) < time.Hour }) {

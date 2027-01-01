@@ -83,7 +83,7 @@ test.describe('private', () => {
     await page.goto(custom + logout);
     await see('Sign out of');
     await see('docs.example.org');
-    await click('Sign out everywhere');
+    await click('Sign out of all sites in this browser');
     await see('Sign in to continue');
     await page.goto(preview);
     await see('Sign in to continue');

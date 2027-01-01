@@ -87,7 +87,7 @@ export type LogoutView = 'loading' | 'choose' | 'done' | 'error';
                 [disabled]="busy()"
                 (click)="logout('all')"
               >
-                Sign out everywhere
+                Sign out of all sites in this browser
               </button>
             </div>
           }

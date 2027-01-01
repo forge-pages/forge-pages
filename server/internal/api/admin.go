@@ -267,12 +267,16 @@ func (a *API) listInvites(r *request) (any, error) {
 		return nil, err
 	}
 	now := a.Now().Unix()
-	total, err := a.Store.CountInvitesPage(r.ctx(), db.CountInvitesPageParams{Search: p.search, Now: now})
+	status := r.URL.Query().Get("status")
+	if status != "" && status != "open" && status != "redeemed" && status != "expired" {
+		return nil, apierr.BadRequest("invalid_status", "Unknown invite status.")
+	}
+	total, err := a.Store.CountInvitesPage(r.ctx(), db.CountInvitesPageParams{Search: p.search, Status: status, Now: now})
 	if err != nil {
 		return nil, err
 	}
 	is, err := a.Store.ListInvitesPage(r.ctx(), db.ListInvitesPageParams{
-		Sort: p.sort, Descending: p.descInt(), Search: p.search, Now: now, PageOffset: p.offset(), PageLimit: p.limit(),
+		Sort: p.sort, Descending: p.descInt(), Search: p.search, Status: status, Now: now, PageOffset: p.offset(), PageLimit: p.limit(),
 	})
 	if err != nil {
 		return nil, err

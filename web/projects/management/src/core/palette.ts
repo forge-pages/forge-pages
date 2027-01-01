@@ -149,6 +149,7 @@ export class Palette {
     ...this.navigation.account,
   ]);
   constructor() {
+    this.navigation.quickNavigation.pipe(takeUntilDestroyed()).subscribe(() => this.open());
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
       if (event instanceof NavigationEnd) this.opened.set(false);
     });

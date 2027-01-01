@@ -8,7 +8,7 @@ import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { Copy } from './clipboard';
 import { Focus } from './focus';
 
-export type Secret = { label: string; value: string };
+export type Secret = { label: string; value: string; note?: string };
 
 // Generated credentials the server returns once. They stay in memory until the person says they saved them.
 @Injectable({ providedIn: 'root' })
@@ -41,6 +41,9 @@ export class Secrets {
           <p hlmDialogDescription>Shown once. If lost, rotate the password or replace and revoke the credential.</p>
         </hlm-dialog-header>
         @for (secret of secrets.shown(); track secret.label; let i = $index) {
+          @if (secret.note) {
+            <p>{{ secret.note }}</p>
+          }
           <div hlmField>
             <label hlmFieldLabel [for]="'secret-' + i">{{ secret.label }}</label>
             <hlm-input-group>
@@ -60,7 +63,14 @@ export class Secrets {
                     <ng-icon name="lucideEye" aria-hidden="true" />Reveal
                   }
                 </button>
-                <button hlmInputGroupButton [fpCopy]="secret.value">Copy</button>
+                <button
+                  hlmInputGroupButton
+                  [fpCopy]="secret.value"
+                  [copyLabel]="secret.label"
+                  [attr.aria-label]="'Copy ' + secret.label"
+                >
+                  Copy
+                </button>
               </hlm-input-group-addon>
             </hlm-input-group>
           </div>

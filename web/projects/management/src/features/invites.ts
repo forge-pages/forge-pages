@@ -1,3 +1,4 @@
+import { Expiry } from '../core/expiry';
 import { Component, inject, output, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { form, required } from '@angular/forms/signals';
@@ -7,7 +8,8 @@ import { HlmCheckbox } from '@spartan-ng/helm/checkbox';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { applyServerErrors } from '../core/forms';
-import { listing, ListImports } from '../core/list';
+import { Select } from '../core/select';
+import { oneOf, listing, ListImports } from '../core/list';
 import { Confirm } from '../core/confirm';
 import { type Secret, Secrets } from '../core/secrets';
 import { Server } from '../core/server';
@@ -16,7 +18,7 @@ import { Empty, FormDialog, PageHeader, Status } from '../core/ui';
 
 @Component({
   selector: 'fp-invite-form',
-  imports: [FormDialog, HlmButton, HlmCheckbox, HlmFieldImports, TextField],
+  imports: [Expiry, FormDialog, HlmButton, HlmCheckbox, HlmFieldImports, TextField],
   template: `
     <fp-dialog
       title="Create an invite"
@@ -25,7 +27,9 @@ import { Empty, FormDialog, PageHeader, Status } from '../core/ui';
       (closed)="closed.emit()"
       (submitted)="create()"
     >
-      <fp-text-field label="Expires in" placeholder="7d" [field]="fields.expires" />
+      <fp-text-field label="Expires in" placeholder="7d" [field]="fields.expires"
+        ><fp-expiry [duration]="model().expires"
+      /></fp-text-field>
       <div hlmField orientation="horizontal">
         <hlm-checkbox
           inputId="invite-admin"
@@ -34,6 +38,7 @@ import { Empty, FormDialog, PageHeader, Status } from '../core/ui';
         />
         <label hlmFieldLabel for="invite-admin">Make them an admin</label>
       </div>
+      <p>Role {{ model().admin ? 'Administrator' : 'Member' }}</p>
       <button actions hlmBtn type="submit" [disabled]="fields().invalid()">Create invite</button>
     </fp-dialog>
   `,
@@ -48,7 +53,11 @@ class InviteForm {
   async create() {
     if (
       this.model().admin &&
-      !(await this.confirm.ask('Invite an admin?', 'Admins manage every account, invite and project on this server.'))
+      !(await this.confirm.ask(
+        'Invite admin',
+        'Invite an admin?',
+        'Admins manage every account, invite and project on this server.',
+      ))
     )
       return;
     void this.server.write(this.server.api.post('/api/v1/invites', { body: this.model() }), {
@@ -72,7 +81,7 @@ class InviteForm {
 // i(lucideMailPlus)
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
-  imports: [HlmButton, HlmTableImports, DatePipe, ListImports, InviteForm, Empty, PageHeader, Status, NgIcon],
+  imports: [Select, HlmButton, HlmTableImports, DatePipe, ListImports, InviteForm, Empty, PageHeader, Status, NgIcon],
   template: `
     <fp-page-header title="Invites">
       <p description>One-time codes that let a teammate create an account.</p>
@@ -80,7 +89,20 @@ class InviteForm {
         <ng-icon name="lucidePlus" aria-hidden="true" />Create invite
       </button>
     </fp-page-header>
-    <fp-list [list]="list" [page]="invites.data()" [error]="invites.error()" placeholder="Search invites…">
+    <fp-list [list]="list" [page]="invites.data()" [error]="invites.error()" placeholder="Search invites…"
+      ><fp-select
+        filters
+        hideLabel
+        label="Status"
+        [options]="[
+          { label: 'All statuses', value: '' },
+          { label: 'Open', value: 'open' },
+          { label: 'Redeemed', value: 'redeemed' },
+          { label: 'Expired', value: 'expired' },
+        ]"
+        [value]="list.query().status ?? ''"
+        (valueChange)="list.change('status', $event)"
+      />
       @if (invites.data()?.items?.length) {
         <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
           <table hlmTable>
@@ -143,13 +165,17 @@ export class Invites {
   private readonly confirm = inject(Confirm);
   private readonly server = inject(Server);
   readonly creating = signal(false);
-  readonly list = listing(['id', 'expires_at']);
+  readonly list = listing(['id', 'expires_at'], { status: oneOf('open', 'redeemed', 'expired') });
   readonly invites = this.server.query(
     () => ['invites', this.list.query()],
     () => this.server.api.get('/api/v1/invites', { params: { query: this.list.query() } }),
   );
   async revoke(id: number) {
-    if (await this.confirm.ask('Revoke invite #' + id + '?', 'This code will stop working.', { danger: true }))
+    if (
+      await this.confirm.ask('Revoke invite', 'Revoke invite #' + id + '?', 'This code will stop working.', {
+        danger: true,
+      })
+    )
       void this.server.write(this.server.api.delete('/api/v1/invites/{id}', { params: { path: { id } } }), {
         changes: [['invites']],
         done: () => 'Revoked invite #' + id + '.',

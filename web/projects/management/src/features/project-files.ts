@@ -1,3 +1,5 @@
+import { Copy } from '../core/clipboard';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -33,6 +35,8 @@ export function siteFile(site: string, path: string) {
   selector: 'fp-project-files',
   host: { class: 'grid min-w-0 gap-4' },
   imports: [
+    Copy,
+    HlmDropdownMenuImports,
     Alert,
     Empty,
     FilePreview,
@@ -61,7 +65,11 @@ export function siteFile(site: string, path: string) {
       @if (!d.capabilities.view_files) {
         <fp-alert tone="error">You need write permission on the repository to see the files of a deployment.</fp-alert>
       } @else {
-        <nav hlmBreadcrumb aria-label="Folder">
+        <nav
+          hlmBreadcrumb
+          class="flex flex-wrap items-center gap-3 [&_a]:inline-flex [&_a]:min-h-6 [&_a]:items-center"
+          aria-label="Folder"
+        >
           <ol hlmBreadcrumbList>
             <li hlmBreadcrumbItem>
               @if (parts().length) {
@@ -70,7 +78,33 @@ export function siteFile(site: string, path: string) {
                 <span hlmBreadcrumbPage>All files</span>
               }
             </li>
-            @for (part of parts(); track part.path) {
+            @if (parts().length > 3) {
+              <li hlmBreadcrumbSeparator></li>
+              <li hlmBreadcrumbItem>
+                <button
+                  hlmBtn
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Parent folders"
+                  [hlmDropdownMenuTrigger]="folders"
+                >
+                  …</button
+                ><ng-template #folders
+                  ><div hlmDropdownMenu>
+                    @for (parent of parts().slice(0, -2); track parent.path) {
+                      <a
+                        hlmDropdownMenuItem
+                        [routerLink]="[]"
+                        [queryParams]="folder(parent.path)"
+                        queryParamsHandling="merge"
+                        >{{ parent.name }}</a
+                      >
+                    }
+                  </div></ng-template
+                >
+              </li>
+            }
+            @for (part of parts().length > 3 ? parts().slice(-2) : parts(); track part.path) {
               <li hlmBreadcrumbSeparator></li>
               <li hlmBreadcrumbItem class="min-w-0" translate="no">
                 @if ($last) {
@@ -88,6 +122,9 @@ export function siteFile(site: string, path: string) {
               </li>
             }
           </ol>
+          @if (file() || list.query().path; as path) {
+            <button hlmBtn size="sm" variant="ghost" [fpCopy]="path" copyLabel="path">Copy path</button>
+          }
         </nav>
         @if (file(); as path) {
           @if (content.error()) {

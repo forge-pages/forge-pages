@@ -180,8 +180,14 @@ export class Access {
     if (this.setsPassword()) return generate ? { mode, generate_password: true } : { mode, password };
     return mode === this.configured() ? undefined : { mode };
   });
+  summary() {
+    const mode = this.model().mode;
+    return mode === 'inherit'
+      ? this.parent() + ' (' + (this.inherited() || 'unknown') + ')'
+      : mode + (this.setsPassword() ? ' (new password)' : '');
+  }
   clear() {
-    this.model.set({ mode: this.configured(), rotate: false, generate: true, password: '', repeat: '' });
+    this.fields().reset({ mode: this.configured(), rotate: false, generate: true, password: '', repeat: '' });
   }
   // Typed passwords leave memory as soon as a request is sent; the chosen policy stays for a retry.
   clearSecrets() {

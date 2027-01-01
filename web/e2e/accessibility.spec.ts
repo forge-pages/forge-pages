@@ -68,6 +68,8 @@ async function unreachable(page: Page) {
 test.use({ mode: 'variety' });
 test.setTimeout(120000);
 for (const { name, width, scheme } of [
+  { name: 'tablet light', width: 900, scheme: 'light' },
+  { name: 'tablet dark', width: 1100, scheme: 'dark' },
   { name: 'wide light', width: 1400, scheme: 'light' },
   { name: 'wide dark', width: 1400, scheme: 'dark' },
   { name: 'narrow light', width: 320, scheme: 'light' },

@@ -52,7 +52,7 @@ describe('Logout', () => {
     });
     api.logout.mockResolvedValue({ redirect_url: 'https://docs.example.com/' });
     const fixture = await open('/logout?ticket=tk');
-    button(fixture, 'Sign out everywhere').click();
+    button(fixture, 'Sign out of all sites in this browser').click();
     await settle(fixture);
     expect(api.logout).toHaveBeenCalledWith('all', 'tk');
     expect(location.assign).toHaveBeenCalledWith('https://docs.example.com/');
@@ -63,7 +63,7 @@ describe('Logout', () => {
     const fixture = await open('/logout');
     expect(api.logoutInfo).not.toHaveBeenCalled();
     expect(text(fixture)).not.toContain('Sign out of this site');
-    button(fixture, 'Sign out everywhere').click();
+    button(fixture, 'Sign out of all sites in this browser').click();
     await settle(fixture);
     expect(api.logout).toHaveBeenCalledWith('all', undefined);
     expect(text(fixture)).toContain('Every forge-pages viewer session');
@@ -74,7 +74,7 @@ describe('Logout', () => {
     const fixture = await open('/logout?ticket=gone');
     expect(text(fixture)).toContain('you may still be signed in');
     expect(text(fixture)).not.toContain('Sign out of this site');
-    expect(text(fixture)).toContain('Sign out everywhere');
+    expect(text(fixture)).toContain('Sign out of all sites in this browser');
   });
 
   it('says so when the ticket expires while the page is open', async () => {
@@ -89,7 +89,7 @@ describe('Logout', () => {
     await settle(fixture);
     expect(text(fixture)).not.toContain("You're signed out");
     expect(text(fixture)).toContain('you may still be signed in');
-    expect(text(fixture)).toContain('Sign out everywhere');
+    expect(text(fixture)).toContain('Sign out of all sites in this browser');
   });
 
   it('shows an error and retries', async () => {
@@ -98,6 +98,6 @@ describe('Logout', () => {
     expect(text(fixture)).toContain("Couldn't sign out");
     button(fixture, 'Try again').click();
     await settle(fixture);
-    expect(text(fixture)).toContain('Sign out everywhere');
+    expect(text(fixture)).toContain('Sign out of all sites in this browser');
   });
 });

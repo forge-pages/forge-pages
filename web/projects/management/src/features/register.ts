@@ -91,18 +91,25 @@ export class Register {
     const domain = '.' + this.server.info.data()?.base_domain;
     const [first, second] = name ? [name] : this.suggested();
     const site = first
-      ? 'Its site will be ' + first + domain + (second ? ', or ' + second + domain + ' if that is taken.' : '.')
+      ? first + domain + (second ? ' or ' + second + domain + ' if taken' : '')
       : 'The server shortens the name of its site.';
-    const access = [this.prod(), this.preview()].flatMap((editor) => {
-      const inherited = editor.inherited();
-      return editor.value()
-        ? consequences(editor)
-        : [
-            editor.label() + ': ' + editor.parent() + (inherited ? ' (' + inherited + ')' : '') + '.',
-            ...(inherited === 'public' ? [publicNote] : []),
-          ];
-    });
-    if (!(await this.confirm.ask('Register ' + repo + '?', [site, ...access].join('\n')))) return;
+    const warnings = new Set(
+      [this.prod(), this.preview()].flatMap((editor) =>
+        editor.value() ? consequences(editor).slice(1) : editor.inherited() === 'public' ? [publicNote] : [],
+      ),
+    );
+    if (
+      !(await this.confirm.ask('Register project', 'Register ' + repo + '?', Array.from(warnings).join('\n'), {
+        facts: [
+          ['Repository', repo],
+          ['Site', site],
+          ['Branch', branch],
+          ['Production', this.prod().summary()],
+          ['Preview', this.preview().summary()],
+        ],
+      }))
+    )
+      return;
     const body = {
       repo,
       name: name || undefined,

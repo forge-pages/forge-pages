@@ -312,13 +312,16 @@ export class Pager {
             #search
             hlmInputGroupInput
             type="search"
-            aria-label="Search"
+            [attr.aria-label]="placeholder().replace('…', '')"
             [placeholder]="placeholder()"
             (input)="type(search.value)"
             (keydown.enter)="flush(search.value)"
           />
         </div>
         <ng-content select="[filters]" />
+        @if (list().filtered() && shown()?.total) {
+          <button hlmBtn variant="ghost" size="sm" (click)="clear()">Clear filters</button>
+        }
       }
       <ng-content select="[actions]" />
     </div>
@@ -329,7 +332,7 @@ export class Pager {
       @if (!data.total && list().filtered()) {
         <fp-empty icon="lucideSearchX" title="No matches"
           >Nothing matches this search and these filters.
-          <button actions hlmBtn variant="outline" (click)="list().clear()">Clear filters</button>
+          <button actions hlmBtn variant="outline" (click)="clear()">Clear filters</button>
         </fp-empty>
       } @else {
         <ng-content />
@@ -358,6 +361,15 @@ export class List {
   readonly shown = computed(() => (!this.error() || temporary(this.error()) ? this.page() : undefined));
   private timer?: ReturnType<typeof setTimeout>;
   // Search follows typing after a short pause; Enter searches at once.
+  clear() {
+    clearTimeout(this.timer);
+    this.list().clear();
+    const field = this.search()?.nativeElement;
+    if (field) {
+      field.value = '';
+      field.focus();
+    }
+  }
   type(value: string) {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(value), 250);

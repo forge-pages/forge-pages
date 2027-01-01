@@ -48,11 +48,16 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
             <h2 hlmCardTitle class="flex flex-wrap items-center gap-2">
               <span translate="no">{{ t.hostname }}</span><fp-status [value]="t.state" />
             </h2>
-            <div hlmCardAction>
-              <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">
-                <ng-icon name="lucideRefreshCw" aria-hidden="true" />Retry TLS
-              </button>
-            </div>
+            @if (t.last_error || t.renewal_error) {
+              <div hlmCardAction>
+                @if (t.next_attempt) {
+                  <p class="text-xs">Automatic retry {{ t.next_attempt | date }}</p>
+                }
+                <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">
+                  <ng-icon name="lucideRefreshCw" aria-hidden="true" />Retry TLS
+                </button>
+              </div>
+            }
           </div>
           <div hlmCardContent class="grid gap-4">
             <dl fpFacts>
@@ -68,11 +73,18 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
               </dd>
               <dt>Expires</dt>
               <dd>{{ (t.expires_at | date) || 'Unknown' }}</dd>
-              <dt>Next attempt</dt>
-              <dd>{{ (t.next_attempt | date) || 'Unscheduled' }}</dd>
+              @if (!t.last_error && !t.renewal_error) {
+                <dt>Next attempt</dt>
+                <dd>{{ (t.next_attempt | date) || 'Unscheduled' }}</dd>
+              }
             </dl>
             @if (t.last_error || t.renewal_error) {
-              <fp-alert>{{ t.last_error }} {{ t.renewal_error }}</fp-alert>
+              <details class="wrap-anywhere">
+                <summary class="cursor-pointer font-medium">
+                  {{ t.renewal_error ? 'Renewal failed' : 'Issuance failed' }} · Show details
+                </summary>
+                <fp-alert>{{ t.last_error }} {{ t.renewal_error }}</fp-alert>
+              </details>
             }
           </div>
         </section>
@@ -114,7 +126,9 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
                               size="14"
                               class="mt-px shrink-0"
                               aria-hidden="true"
-                            />{{ t.last_error }} {{ t.renewal_error }}</span
+                            /><a [routerLink]="['/admin/tls', t.hostname]">{{
+                              t.renewal_error ? 'Renewal failed' : 'Issuance failed'
+                            }}</a></span
                           >
                         }
                       </div>
@@ -132,9 +146,11 @@ import { Alert, Empty, Facts, PageHeader, Status } from '../core/ui';
                       {{ (t.next_attempt | date) || 'Unscheduled' }}
                     </td>
                     <td hlmTd class="pe-3 text-end">
-                      <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">
-                        <ng-icon name="lucideRefreshCw" aria-hidden="true" />Retry TLS
-                      </button>
+                      @if (t.last_error || t.renewal_error) {
+                        <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">
+                          <ng-icon name="lucideRefreshCw" aria-hidden="true" />Retry TLS
+                        </button>
+                      }
                     </td>
                   </tr>
                 }
