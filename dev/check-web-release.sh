@@ -41,8 +41,12 @@ for mode in default disabled; do
   curl -4fsS "$base/" -o "$tmp/root"
   if [[ $mode == default ]]; then
     curl -4fsS "$base/projects/example/settings" -o "$tmp/deep"
-    grep -q '<fp-root' "$tmp/deep"
-    cmp "$tmp/root" "$tmp/deep"
+    # Only the Angular style nonce varies between requests.
+    for page in root deep; do
+      grep -Eq '<fp-root ngcspnonce="[^"]+"' "$tmp/$page"
+      sed -E 's/(<fp-root ngcspnonce=")[^"]+"/\1"/' "$tmp/$page" > "$tmp/$page.normalized"
+    done
+    cmp "$tmp/root.normalized" "$tmp/deep.normalized"
   else
     grep -q 'git pages login' "$tmp/root"
     test "$(curl -4sS -o /dev/null -w '%{http_code}' "$base/projects")" = 404
