@@ -39,7 +39,7 @@ export function lifetime(created: string, expires: string) {
   return seconds + 's';
 }
 
-// Creates a token, or with `replaces` one like it; the old one keeps working until it is revoked.
+// Creates a token, or with `replaces` one like it; replacement does not revoke the original.
 @Component({
   selector: 'fp-token-form',
   imports: [Expiry, FormDialog, HlmButton, HlmCheckbox, HlmFieldImports, TextField],
@@ -150,7 +150,7 @@ class TokenForm {
                 note: this.replaces()
                   ? 'Move the pipeline to this token, then revoke token #' +
                     this.replaces()?.id +
-                    '. The old token is still active.'
+                    '. Creating this token does not revoke the old token.'
                   : undefined,
               },
             ]);
