@@ -25,6 +25,10 @@ func TestManagementRoutes(t *testing.T) {
 			t.Fatalf("%s: %d", path, rec.Code)
 		}
 		policy := rec.Header().Get("Content-Security-Policy")
+		match := regexp.MustCompile(`ngcspnonce="([A-Za-z0-9]+)"`).FindStringSubmatch(rec.Body.String())
+		if match == nil || !strings.Contains(policy, "'nonce-"+match[1]+"'") || !strings.HasSuffix(policy, "img-src 'self' data:") {
+			t.Fatalf("unexpected embedded app CSP: %s", policy)
+		}
 		if !strings.Contains(policy, "frame-ancestors 'none'") || strings.Contains(policy, "script-src 'self' 'unsafe-inline'") {
 			t.Fatal(policy)
 		}

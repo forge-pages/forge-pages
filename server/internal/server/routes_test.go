@@ -57,11 +57,15 @@ func TestRouteReservation(t *testing.T) {
 
 	built := managementui.Built()
 	index := e.answer(http.MethodGet, "", "/")
+	nonce := regexp.MustCompile(`ngcspnonce="[^"]+"`)
+	sameIndex := func(a answer) bool {
+		return nonce.ReplaceAllString(a.body, "") == nonce.ReplaceAllString(index.body, "")
+	}
 	isApp := func(a answer) bool {
 		if !built {
 			return a.status == http.StatusServiceUnavailable
 		}
-		return a.status == http.StatusOK && a.body == index.body && strings.Contains(a.body, "<fp-root")
+		return a.status == http.StatusOK && sameIndex(a) && strings.Contains(a.body, "<fp-root")
 	}
 	if !isApp(index) {
 		t.Fatalf("root: %d %.80s", index.status, index.body)
@@ -100,10 +104,10 @@ func TestRouteReservation(t *testing.T) {
 			// The OAuth callback answers itself: without a login in progress it sends you back to log in.
 			"/auth/fakeforge/callback": func(a answer) bool { return a.status == http.StatusSeeOther || a.status == http.StatusBadRequest },
 			"/auth/fakeforge/start":    func(a answer) bool { return a.status != 200 || !strings.Contains(a.body, "<fp-root") },
-			"/auth/viewer/":            func(a answer) bool { return a.status == 200 && a.body != index.body },
+			"/auth/viewer/":            func(a answer) bool { return a.status == 200 && !sameIndex(a) },
 			"/auth/viewer/api/nope":    func(a answer) bool { return a.status == 404 && strings.Contains(a.contentType, "json") },
 		} {
-			if a := e.answer(http.MethodGet, "", path); !want(a) || (built && a.body == index.body) {
+			if a := e.answer(http.MethodGet, "", path); !want(a) || (built && sameIndex(a)) {
 				t.Errorf("%s: %d %s %.80s", path, a.status, a.contentType, a.body)
 			}
 		}

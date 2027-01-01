@@ -42,6 +42,11 @@ export const test = base.extend<{ mode: string; server: Server }>({
       const page = await context.newPage();
       page.setDefaultTimeout(7500);
       const issues: string[] = [];
+      await context.addInitScript(() => {
+        document.addEventListener('securitypolicyviolation', (event) => {
+          console.error('CSP violation in ' + event.effectiveDirective);
+        });
+      });
       page.on('pageerror', (error) =>
         issues.push(new URL(page.url()).pathname + ' ' + error.name + ' ' + error.message.slice(0, 10)),
       );

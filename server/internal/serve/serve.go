@@ -23,6 +23,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/viewer"
+	"github.com/forge-pages/forge-pages/server/internal/webui"
 )
 
 // Guard decides whether a request may see an environment, see viewer.Service.Guard.
@@ -403,14 +404,17 @@ func serveFile(w http.ResponseWriter, r *http.Request, s *Site, root *os.Root, u
 	return true
 }
 
+const notFoundCSS = `body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#333}main{text-align:center}h1{font-size:3rem;margin:0}`
+
 const notFoundPage = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>404 Not Found</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#333}main{text-align:center}h1{font-size:3rem;margin:0}</style>
+<style>` + notFoundCSS + `</style>
 </head><body><main><h1>404</h1><p>There's nothing here.</p></main></body></html>
 `
 
 func builtin404(w http.ResponseWriter, r *http.Request) {
+	w.Header().Add("Content-Security-Policy", webui.StaticPolicy(notFoundCSS))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusNotFound)

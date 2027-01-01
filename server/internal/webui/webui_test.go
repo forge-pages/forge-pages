@@ -18,7 +18,7 @@ func testApp(t *testing.T) *App {
 		"dist/app/styles-4DNQIWVL.css":     {Data: []byte("body{}")},
 		"dist/app/favicon.ico":             {Data: []byte("\x00\x00\x01\x00")},
 		"dist/app/media/logo-ABCDEFGH.png": {Data: []byte("\x89PNG\r\n\x1a\n")},
-	}, "viewer sign-in", "/auth/viewer/", testRoute)
+	}, "viewer sign-in", "/auth/viewer/", testRoute, LocalImages)
 	if !a.Built() {
 		t.Fatal("a complete build isn't recognized")
 	}
@@ -40,7 +40,7 @@ func TestRoutesServeIndex(t *testing.T) {
 	h := testApp(t)
 	for _, target := range []string{"/auth/viewer/", "/auth/viewer/?t=abc", "/auth/viewer/logout", "/auth/viewer/logout/", "/auth/viewer/logout?host=x"} {
 		rec := get(t, h, http.MethodGet, target)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<fp-root>") {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<fp-root ") {
 			t.Fatalf("%s: %d %q", target, rec.Code, rec.Body.String())
 		}
 		if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
@@ -115,7 +115,7 @@ func TestNoFallbackOutsideRoutes(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", target, rec.Code)
 		}
-		if strings.Contains(rec.Body.String(), "<fp-root>") {
+		if strings.Contains(rec.Body.String(), "<fp-root ") {
 			t.Errorf("%s: served the app", target)
 		}
 		if rec.Header().Get("Cache-Control") != "private, no-store" {
@@ -135,7 +135,7 @@ func TestMethods(t *testing.T) {
 }
 
 func TestNotBuilt(t *testing.T) {
-	h := New(fstest.MapFS{"dist/README.md": {Data: []byte("x")}}, "viewer sign-in", "/auth/viewer/", testRoute)
+	h := New(fstest.MapFS{"dist/README.md": {Data: []byte("x")}}, "viewer sign-in", "/auth/viewer/", testRoute, LocalImages)
 	if h.Built() {
 		t.Fatal("a tree without index.html counts as built")
 	}
@@ -144,5 +144,31 @@ func TestNotBuilt(t *testing.T) {
 	}
 	if rec := get(t, h, http.MethodGet, "/auth/viewer/main.js"); rec.Code != http.StatusNotFound {
 		t.Errorf("asset without build: %d", rec.Code)
+	}
+}
+
+func TestIndexPolicy(t *testing.T) {
+	app := testApp(t)
+	previous := ""
+	for _, method := range []string{http.MethodGet, http.MethodGet, http.MethodHead} {
+		rec := get(t, app, method, "/auth/viewer/")
+		policy := rec.Header().Get("Content-Security-Policy")
+		_, rest, _ := strings.Cut(policy, "'nonce-")
+		nonce, _, ok := strings.Cut(rest, "'")
+		if !ok || len(nonce) < 22 || nonce == previous || rec.Header().Get("ETag") != "" {
+			t.Fatalf("expected fresh nonce and no ETag: %v", rec.Header())
+		}
+		previous = nonce
+		want := "default-src 'none'; script-src 'self'; style-src 'self' 'nonce-" + nonce + "'; style-src-attr 'none'; connect-src 'self'; worker-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'self'; img-src 'self'"
+		if policy != want {
+			t.Fatal(policy)
+		}
+		if method == http.MethodHead {
+			if rec.Body.Len() != 0 {
+				t.Fatal("HEAD returned HTML")
+			}
+		} else if !strings.Contains(rec.Body.String(), `ngcspnonce="`+nonce+`"`) {
+			t.Fatal("nonce mismatch")
+		}
 	}
 }

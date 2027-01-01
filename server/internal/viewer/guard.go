@@ -17,6 +17,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/tokenscope"
+	"github.com/forge-pages/forge-pages/server/internal/webui"
 )
 
 // maxReturnPath bounds the local path and query a sign-in returns to.
@@ -405,17 +406,19 @@ func (v *Service) retry(w http.ResponseWriter, r *http.Request, status int, wait
 	v.page(w, r, status, "Try again in a moment", msg+" Please try again shortly.", returnPath(r), "Try again")
 }
 
+const pageCSS = `:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;background:Canvas;color:CanvasText}main{text-align:center;max-width:32rem;padding:1rem}h1{font-size:1.5rem}a.button{display:inline-block;padding:.5rem 1rem;border-radius:.5rem;border:1px solid currentColor;text-decoration:none;color:inherit}footer{margin-top:2rem;font-size:.8rem;opacity:.6}`
+
 var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
-<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;background:Canvas;color:CanvasText}main{text-align:center;max-width:32rem;padding:1rem}h1{font-size:1.5rem}a.button{display:inline-block;padding:.5rem 1rem;border-radius:.5rem;border:1px solid currentColor;text-decoration:none;color:inherit}footer{margin-top:2rem;font-size:.8rem;opacity:.6}</style>
+<style>` + pageCSS + `</style>
 </head><body><main><h1>{{.Title}}</h1><p>{{.Message}}</p>{{if .Link}}<p><a class="button" href="{{.Link}}">{{.LinkText}}</a></p>{{end}}<footer>forge-pages</footer></main></body></html>
 `))
 
 func (v *Service) page(w http.ResponseWriter, r *http.Request, status int, title, msg, link, linkText string) {
+	w.Header().Set("Content-Security-Policy", webui.StaticPolicy(pageCSS))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 	w.WriteHeader(status)
 	if r.Method == http.MethodHead {
 		return
