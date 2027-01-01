@@ -44,6 +44,11 @@ func TestEmbeddedBuild(t *testing.T) {
 		t.Fatalf("index: %d", rec.Code)
 	}
 	body := rec.Body.String()
+	policy := rec.Header().Get("Content-Security-Policy")
+	match := regexp.MustCompile(`ngcspnonce="([A-Za-z0-9]+)"`).FindStringSubmatch(rec.Body.String())
+	if match == nil || !strings.Contains(policy, "'nonce-"+match[1]+"'") || !strings.HasSuffix(policy, "img-src 'self'") {
+		t.Fatalf("unexpected embedded app CSP: %s", policy)
+	}
 	if !strings.Contains(body, `<base href="/auth/viewer/"`) {
 		t.Errorf("index.html lacks the /auth/viewer/ base href")
 	}

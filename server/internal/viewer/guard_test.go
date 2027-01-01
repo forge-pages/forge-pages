@@ -1,7 +1,10 @@
 package viewer
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -32,4 +35,16 @@ func FuzzReturnPath(f *testing.F) {
 			t.Fatalf("return path %q, want %q", got, want)
 		}
 	})
+}
+
+func TestViewerErrorCSP(t *testing.T) {
+	rec := httptest.NewRecorder()
+	new(Service).page(rec, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusForbidden, "Denied", "", "", "")
+	_, rest, found := strings.Cut(rec.Body.String(), "<style>")
+	css, _, closed := strings.Cut(rest, "</style>")
+	digest := sha256.Sum256([]byte(css))
+	want := "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(digest[:]) + "'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	if got := rec.Header().Get("Content-Security-Policy"); !found || !closed || got != want {
+		t.Fatalf("unexpected page CSP: %q", got)
+	}
 }

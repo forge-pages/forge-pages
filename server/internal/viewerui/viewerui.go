@@ -27,7 +27,7 @@ var Routes = []string{"", "logout"}
 //go:embed dist
 var dist embed.FS
 
-var app = webui.New(dist, "viewer sign-in", Prefix, route)
+var app = webui.New(dist, "viewer sign-in", Prefix, route, webui.LocalImages)
 
 func route(path string) bool {
 	return slices.Contains(Routes, strings.TrimSuffix(strings.TrimPrefix(path, Prefix), "/"))

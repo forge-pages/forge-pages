@@ -11,6 +11,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 	"github.com/forge-pages/forge-pages/server/internal/viewer"
+	"github.com/forge-pages/forge-pages/server/internal/webui"
 )
 
 const loginBodyLimit = 2048
@@ -103,13 +104,16 @@ func (a *API) logout(r *request) (any, error) {
 	return nil, nil
 }
 
+const resultCSS = `body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#222}main{max-width:32rem;text-align:center;padding:1rem}`
+
 var resultPage = template.Must(template.New("r").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>forge-pages login</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#222}main{max-width:32rem;text-align:center;padding:1rem}</style>
+<style>` + resultCSS + `</style>
 </head><body><main>{{if .Confirmation}}<h1>Confirm sign-in</h1><p>Paste this code into the terminal where you started this login. Keep the code private.</p><p><code>{{.Confirmation}}</code></p>{{else}}<h1>Login failed</h1><p>{{.Msg}}</p>{{end}}</main></body></html>`))
 
 func renderResult(w http.ResponseWriter, status int, confirmation, msg string) {
+	w.Header().Set("Content-Security-Policy", webui.StaticPolicy(resultCSS))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")

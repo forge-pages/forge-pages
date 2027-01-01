@@ -84,3 +84,9 @@ Apply [protection](11-protection.md) before serving untrusted files. Protect cen
 - Refuse every cookie-authenticated API request whose `Sec-Fetch-Site` header is present and is neither `same-origin` nor `none`, reads included: sibling sites are same-site, so SameSite=Strict still sends them the cookie. Bearer requests are unaffected.
 - Require the exact configured Origin and a session-bound CSRF header for cookie-authenticated mutations, including logout. Supply the CSRF value through a no-store same-origin session response. Reject missing or mismatched values. Browser bootstrap uses origin validation and a browser-bound transaction before a session exists. No credentialed cross-origin access. Never mutate via GET outside validated OAuth transitions.
 - Keep secrets out of logs, referrers, caches and telemetry. Scrub invite fragments immediately. Use restrictive CSP, same-origin scripts, no inline executable content, no framing and no-store for sensitive responses. Test hostile sibling origins, stale sessions and explicit invalid bearer headers. Recheck permissions on every operation.
+
+## Content Security Policy
+
+The dashboard and viewer sign-in page deny resource loads by default. Allow same-origin scripts, stylesheets, images and API connections. Only the dashboard needs `data:` images for file previews. Block workers, framing, native form submissions and inline style attributes. The apps handle forms through their APIs.
+
+Go hashes the embedded Angular import map and gives each HTML response a fresh style nonce. It sets `ngCspNonce` on the root element after the build so Angular can add component styles without changing the import map. Keep the HTML out of caches. The CLI login result, viewer error pages and built-in 404 allow only their own stylesheet by hash. Deployed sites control their own policies through repository headers.

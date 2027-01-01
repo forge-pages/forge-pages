@@ -12,7 +12,7 @@ import (
 //go:embed dist
 var dist embed.FS
 
-var app = webui.New(dist, "management", "/", Route)
+var app = webui.New(dist, "management", "/", Route, webui.PreviewImages)
 
 var routes = regexp.MustCompile(`^/(login|help|about|account(/(identities|sessions))?|admin/(accounts|invites|tls(/[^/]+)?)|namespaces(/[^/]+(/[^/]+)+)?|projects(/register/new|/[^/]+(/(deployments(/[0-9]+(/files)?)?|previews|domains|tokens|settings))?)?)/?$`)
 

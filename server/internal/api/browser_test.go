@@ -1,7 +1,12 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -33,5 +38,17 @@ func TestLocalRoute(t *testing.T) {
 		if got := localRoute(dest); got != want {
 			t.Errorf("localRoute(%q) = %v", dest, got)
 		}
+	}
+}
+
+func TestLoginResultCSP(t *testing.T) {
+	rec := httptest.NewRecorder()
+	renderResult(rec, http.StatusOK, "confirmation", "")
+	_, rest, found := strings.Cut(rec.Body.String(), "<style>")
+	css, _, closed := strings.Cut(rest, "</style>")
+	digest := sha256.Sum256([]byte(css))
+	want := "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(digest[:]) + "'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	if got := rec.Header().Get("Content-Security-Policy"); !found || !closed || got != want {
+		t.Fatalf("unexpected page CSP: %q", got)
 	}
 }

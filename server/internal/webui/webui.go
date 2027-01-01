@@ -5,6 +5,7 @@ package webui
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"io/fs"
@@ -27,8 +28,8 @@ type App struct {
 
 // New prepares the app whose build output is in dist/app of files. It answers below prefix; route reports
 // which paths are client-side routes, and label names the app in the message shown without a build.
-func New(files fs.FS, label, prefix string, route func(path string) bool) *App {
-	a := &App{label: label, prefix: prefix, route: route, policy: contentSecurityPolicy, bundle: load(files)}
+func New(files fs.FS, label, prefix string, route func(path string) bool, images ImagePolicy) *App {
+	a := &App{label: label, prefix: prefix, route: route, policy: contentSecurityPolicy + string(images), bundle: load(files)}
 	if a.bundle != nil {
 		// Angular emits an integrity map for lazy chunks. Bind the exception to the exact embedded bytes.
 		if match := importMap.FindSubmatch(a.bundle.index.body); match != nil {
@@ -46,7 +47,7 @@ func (a *App) Built() bool { return a.bundle != nil }
 
 // ServeHTTP expects the full request path, starting with the prefix.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	setSecurityHeaders(w.Header(), a.policy)
+	setSecurityHeaders(w.Header())
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		plain(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -62,7 +63,15 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// The page itself is never cached: it carries no secrets, but people sign in on it.
 		w.Header().Set("Cache-Control", "private, no-store")
-		serve(w, r, a.bundle.index)
+		// The HTML varies per response. Only static assets get an ETag and range support.
+		nonce := rand.Text()
+		w.Header().Set("Content-Security-Policy", strings.Replace(a.policy, noncePlaceholder, nonce, 1))
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.Method == http.MethodGet {
+			// Add ngCspNonce after the Angular build so the CLI leaves the hashed import map alone.
+			root := `<fp-root ngcspnonce="` + nonce + `">`
+			_, _ = w.Write(bytes.Replace(a.bundle.index.body, []byte("<fp-root>"), []byte(root), 1))
+		}
 		return
 	case a.bundle != nil && a.bundle.files[name] != nil:
 		file := a.bundle.files[name]
@@ -144,14 +153,26 @@ func plain(w http.ResponseWriter, status int, msg string) {
 	_, _ = w.Write([]byte(msg + "\n"))
 }
 
-// contentSecurityPolicy allows only the embedded bundle. Angular adds component styles at runtime,
-// hence 'unsafe-inline' for styles; scripts stay limited to the same origin.
-const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; " +
-	"form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+// ImagePolicy limits data URLs to the dashboard's deployment file previews.
+type ImagePolicy string
 
-func setSecurityHeaders(h http.Header, policy string) {
-	h.Set("Content-Security-Policy", policy)
+const (
+	LocalImages           ImagePolicy = "img-src 'self'"
+	PreviewImages         ImagePolicy = "img-src 'self' data:"
+	noncePlaceholder                  = "__CSP_NONCE__"
+	contentSecurityPolicy             = "default-src 'none'; script-src 'self'; style-src 'self' 'nonce-" + noncePlaceholder + "'; " +
+		"style-src-attr 'none'; connect-src 'self'; worker-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'self'; "
+)
+
+// StaticPolicy allows only the exact inline stylesheet of a server-rendered page.
+func StaticPolicy(css string) string {
+	digest := sha256.Sum256([]byte(css))
+	return "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(digest[:]) +
+		"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+}
+
+func setSecurityHeaders(h http.Header) {
+	h.Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")
