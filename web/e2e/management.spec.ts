@@ -101,7 +101,7 @@ for (const { name, mobile, scheme } of variants)
     await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
     await expect(page.getByText('No projects yet')).toBeVisible();
     await check(page, info, 'projects');
-    await page.getByText('Register project', { exact: true }).first().click();
+    await page.getByRole('link', { name: 'Register project', exact: true }).click();
     // Bound values appear after the first change detection; typing earlier reaches unbound controls.
     await expect(page.getByLabel('Production branch')).toHaveValue('main');
     await page.getByLabel('Repository', { exact: true }).fill('fakeforge/acme/docs');
@@ -120,7 +120,7 @@ for (const { name, mobile, scheme } of variants)
     await page.getByRole('button', { name: 'Register project' }).click();
     await expect(page.getByRole('alertdialog', { name: 'Register fakeforge/acme/docs?' })).toBeVisible();
     await check(page, info, 'confirm');
-    await page.getByRole('button', { name: 'Confirm' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Register project', exact: true }).click();
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Reveal' })).toHaveCount(2);
     await page.getByText('I saved these credentials').click();
     await page.getByRole('button', { name: 'Done' }).click();
@@ -170,7 +170,7 @@ test('owner selection, deployments, rollback, PR override, token replacement and
 }) => {
   const visit = (path: string) => page.goto(server.url + path);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
-  const confirm = () => button('Confirm').click();
+  const confirm = (name: string) => page.getByRole('alertdialog').getByRole('button', { name, exact: true }).click();
   const done = async () => {
     await page.getByText('I saved these credentials').click();
     await button('Done').click();
@@ -187,7 +187,7 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await expect(member).toBeVisible();
   // The last member can leave and a verified owner can join again.
   await button('Leave').click();
-  await confirm();
+  await confirm('Leave namespace');
   await expect(member).toHaveCount(0);
   await expect(button('Leave')).toHaveCount(0);
   await button('Join').click();
@@ -199,7 +199,7 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await button('Roll back').first().click();
   await expect(page.getByRole('alertdialog', { name: 'Roll back docs production?' })).toContainText('Then: #');
   const target = (await page.getByRole('alertdialog').textContent())!.match(/Then: #(\d+)/)![1];
-  await confirm();
+  await confirm('Roll back production');
   await expect(toasts(page)).toContainText('Production serves #' + target);
   // Production now serves the chosen deployment.
   await visit('/projects/docs');
@@ -212,10 +212,11 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await page.getByLabel('PR or MR number').fill('9');
   await choose(page, 'Preview access', 'Private');
   await button('Update access').click();
-  await confirm();
+  await confirm('Change access');
   await expect(page.getByRole('row').filter({ hasText: 'PR 9' })).toContainText('Not deployed yet');
-  await button('Delete').first().click();
-  await confirm();
+  await page.getByRole('button', { name: 'Actions for preview 3' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await confirm('Delete preview');
   await expect(page.getByRole('row').filter({ hasText: 'PR 3' })).toHaveCount(0);
   await visit('/projects/docs/tokens');
   await button('New token').click();
@@ -226,22 +227,35 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await button('Replace').click();
   await button('Create token').click();
   await done();
-  await expect(button('Revoke')).toHaveCount(2);
-  await button('Revoke').first().click();
-  await confirm();
-  await expect(button('Revoke')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /Actions for token/ })).toHaveCount(2);
+  await page
+    .getByRole('button', { name: /Actions for token/ })
+    .first()
+    .click();
+  await page.getByRole('menuitem', { name: 'Revoke' }).click();
+  await confirm('Revoke token');
+  await expect(page.getByRole('button', { name: /Actions for token/ })).toHaveCount(1);
   await visit('/projects/docs/settings');
   await page.getByLabel('Production branch').fill('release');
   await choose(page, 'Production access', 'Password');
   // The Spartan checkbox renders its new state on the next change detection, so assert rather than uncheck().
   await page.getByLabel('Generate password').click();
   await expect(page.getByLabel('Generate password')).not.toBeChecked();
+  await page.getByLabel('New password').fill('discard this password');
+  await expect(page.getByText('Unsaved changes').locator('..')).not.toContainText('discard this password');
+  await button('Discard changes').click();
+  await expect(page.getByLabel('Production branch')).toHaveValue('main');
+  await expect(page.getByLabel('New password')).toHaveCount(0);
+  await page.getByLabel('Production branch').fill('release');
+  await choose(page, 'Production access', 'Password');
+  await page.getByLabel('Generate password').click();
+  await expect(page.getByLabel('New password')).toHaveValue('');
   await page.getByLabel('New password').fill('manual test password');
   await page.getByLabel('Repeat password').fill('different');
   await expect(button('Save settings')).toBeDisabled();
   await page.getByLabel('Repeat password').fill('manual test password');
   await button('Save settings').click();
-  await confirm();
+  await confirm('Change access');
   await expect(page.getByRole('combobox', { name: 'Production access' })).toHaveText('Password');
   await expect(page.getByLabel('Set a new password')).not.toBeChecked();
   // Nothing left to save.
@@ -254,21 +268,25 @@ test('owner selection, deployments, rollback, PR override, token replacement and
   await visit('/projects/docs/settings');
   await page.getByLabel('Set a new password').click();
   await button('Save settings').click();
-  await confirm();
+  await confirm('Change access');
   await done();
   await page.goto(server.site);
   await expect(page.getByRole('heading', { name: 'Enter the password' })).toBeVisible();
   await visit('/projects/docs/settings');
   await button('Delete project').click();
-  await expect(button('Confirm')).toBeDisabled();
+  await expect(
+    page.getByRole('alertdialog').getByRole('button', { name: 'Delete project', exact: true }),
+  ).toBeDisabled();
   await page.getByLabel('Type docs to confirm').fill('docs');
-  await confirm();
+  await confirm('Delete project');
   await expect(page).toHaveURL(server.url + '/projects');
   await visit('/namespaces/fakeforge/acme');
   await button('Disable and delete projects').click();
-  await expect(button('Confirm')).toBeDisabled();
+  await expect(
+    page.getByRole('alertdialog').getByRole('button', { name: 'Disable and delete projects', exact: true }),
+  ).toBeDisabled();
   await page.getByLabel('Type fakeforge/acme to confirm').fill('fakeforge/acme');
-  await confirm();
+  await confirm('Disable and delete projects');
   await expect(page).toHaveURL(server.url + '/namespaces');
 });
 test('administrator creates and revokes an invite, signs out other clients and ends current session', async ({
@@ -292,7 +310,7 @@ test('administrator creates and revokes an invite, signs out other clients and e
   await dialog.getByText('I saved these credentials').click();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Revoke' }).click();
-  await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke invite', exact: true }).click();
   await expect(page.getByText('No invites yet')).toBeVisible();
 
   // A second browser signed in as the same account loses its session; it signs in again where it was.
@@ -303,11 +321,11 @@ test('administrator creates and revokes an invite, signs out other clients and e
     await login(other);
     await expect(other.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
     await page.goto(server.url + '/account/sessions');
-    await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(1);
     await expect(page.getByRole('cell', { name: /^Chrome \d+ on desktop/ })).toHaveCount(2);
     await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
-    await page.getByRole('button', { name: 'Confirm' }).click();
-    await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(1);
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out everywhere else', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(0);
     await other.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Namespaces' }).click();
     await expect(other.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await expect(other).toHaveURL(server.url + '/namespaces');
@@ -324,12 +342,12 @@ test('administrator creates and revokes an invite, signs out other clients and e
 
   // Revoking the current session is an explicit sign-out and opens Login.
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(2);
-  await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
-  await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Revoke' }).click();
-  await page.getByRole('button', { name: 'Confirm' }).click();
+  await page.getByRole('button', { name: 'Sign out everywhere else' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out everywhere else', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(server.url + '/login');
   await expect(page.getByText('Your session ended.', { exact: false })).toHaveCount(0);
 });
@@ -353,8 +371,8 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await createInvite(page);
     const dialog = page.getByRole('dialog', { name: 'Save your credentials' });
     await dialog.getByRole('button', { name: 'Reveal' }).last().click();
-    await expect(dialog.getByLabel('Browser link')).toHaveAttribute('type', 'text');
-    const link = await dialog.getByLabel('Browser link').inputValue();
+    await expect(dialog.getByLabel('Browser link', { exact: true })).toHaveAttribute('type', 'text');
+    const link = await dialog.getByLabel('Browser link', { exact: true }).inputValue();
     await dialog.getByText('I saved these credentials').click();
     await dialog.getByRole('button', { name: 'Done' }).click();
     await member.goto(link);
@@ -395,19 +413,19 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await expect(more).toBeFocused();
     await more.click();
     await menu.getByRole('menuitem', { name: 'Promote to admin' }).click();
-    await page.getByRole('button', { name: 'Confirm' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Promote to admin', exact: true }).click();
     await expect(role).toHaveText('admin');
     await member.reload();
     await expect(member.getByRole('link', { name: 'Accounts' })).toBeVisible();
     await more.click();
     await menu.getByRole('menuitem', { name: 'Demote to member' }).click();
-    await page.getByRole('button', { name: 'Confirm' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Demote to member', exact: true }).click();
     await expect(role).toHaveText('member');
     await member.reload();
     await expect(member.getByRole('link', { name: 'Accounts' })).toHaveCount(0);
     await more.click();
     await menu.getByRole('menuitem', { name: 'Revoke all sessions' }).click();
-    await page.getByRole('button', { name: 'Confirm' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke all sessions', exact: true }).click();
     await expect(toasts(page)).toContainText('Signed out robert.');
     await member.reload();
     await expect(member.getByRole('heading', { name: 'Sign in' })).toBeVisible();
@@ -418,7 +436,7 @@ test('concurrent bootstrap claims only one admin, then invite admits a member', 
     await menu.getByRole('menuitem', { name: 'Review removal' }).click();
     await page.getByRole('button', { name: 'Remove account' }).click();
     await page.getByLabel('Type robert to confirm').fill('robert');
-    await page.getByRole('button', { name: 'Confirm' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove account', exact: true }).click();
     await expect(account).toHaveCount(0);
     await member.reload();
     await expect(member.getByRole('heading', { name: 'Sign in' })).toBeVisible();
@@ -433,16 +451,16 @@ test('interleaved viewer and dashboard cookies remain independent', async ({ pag
   await page.getByRole('button', { name: 'Link with fakeforge' }).click();
   await page.getByText('bob').first().click();
   await expect(page.getByText('fakeforge/bob')).toBeVisible();
-  await page.getByRole('button', { name: 'Unlink' }).last().click();
-  await page.getByRole('button', { name: 'Confirm' }).click();
-  await expect(page.getByRole('button', { name: 'Unlink' })).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Unlink' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Unlink', exact: true }).last().click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Unlink identity', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Unlink', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Unlink', exact: true })).toBeDisabled();
   // Linking that fails returns here and says why.
   await page.goto(server.url + '/login?error=identity_linked');
   await expect(page).toHaveURL(/\/account\/identities\?error=/);
   await expect(page.getByRole('alert').filter({ hasText: 'already linked to another account' })).toBeVisible();
   await page.goto(server.url + '/auth/viewer/logout');
-  await page.getByText('Sign out everywhere').click();
+  await page.getByText('Sign out of all sites in this browser').click();
   await page.goto(server.url + '/account');
   await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
 });
@@ -460,8 +478,19 @@ test.describe('DNS', () => {
     await expect(page.getByRole('button', { name: 'Retry TLS' })).toHaveCount(0);
     await server.command('verify');
     const primary = page.locator('section[data-slot=card]').filter({ hasText: 'docs.example.org' });
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.url });
+    const cname = primary.getByRole('row').filter({ hasText: 'CNAME' });
+    for (const field of ['name', 'value']) {
+      await cname.getByRole('button', { name: 'Copy ' + field }).click();
+      const expected = await cname
+        .locator('code')
+        .nth(field === 'name' ? 0 : 1)
+        .innerText();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+      await expect(toasts(page)).toContainText('Copied DNS ' + field + '.');
+    }
     await primary.getByRole('button', { name: 'Recheck DNS' }).click();
-    await expect(primary).toContainText('Verified');
+    await expect(primary).toContainText('DNS verified');
     await expect(page.getByText('Awaiting verification', { exact: false })).toHaveCount(1);
   });
 });
@@ -512,7 +541,7 @@ test('keyboard-only navigation, dialog focus, breadcrumbs, titles, reduced motio
   await page.keyboard.press('Enter');
   await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(confirm.getByRole('button', { name: 'Confirm' })).toBeFocused();
+  await expect(confirm.getByRole('button', { name: 'Sign out everywhere else', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(toasts(page)).toContainText('Signed out everywhere else.');
   await expect(others).toBeFocused();
@@ -530,6 +559,10 @@ test('keyboard-only navigation, dialog focus, breadcrumbs, titles, reduced motio
   });
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await expectAccessible(page);
+  await page.getByRole('button', { name: 'Quick navigation' }).click();
+  await expect(palette).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
   await page.getByRole('link', { name: 'Open projects' }).click();
   await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
 
@@ -549,7 +582,7 @@ test('keyboard-only navigation, dialog focus, breadcrumbs, titles, reduced motio
   await expect(toggle).toBeFocused();
   await page.goto(server.url + '/help');
   await expect(page.getByRole('heading', { name: 'Keyboard' })).toBeVisible();
-  await expect(page.getByText('Version dev', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'forge-pages · dev' })).toBeVisible();
   await expectAccessible(page);
 });
 
@@ -596,7 +629,7 @@ test('list page, filters and sort live in the URL and survive login, reload and 
   await login(page);
   await expect(page).toHaveURL(server.url + '/projects?q=site&page=2&sort=name&order=desc');
   await expect(page.getByText('21–40 of 45')).toBeVisible();
-  await expect(page.getByLabel('Search', { exact: true })).toHaveValue('site');
+  await expect(page.getByRole('searchbox')).toHaveValue('site');
   await expect(page.getByRole('columnheader', { name: 'Project' })).toHaveAttribute('aria-sort', 'descending');
   expect(Object.fromEntries(requests.at(-1)!)).toMatchObject({ q: 'site', page: '2', sort: 'name', order: 'desc' });
 
@@ -653,7 +686,7 @@ test('managed certificate inventory, hostname detail and retry', async ({ page, 
   await login(page);
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'TLS' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Managed certificates' })).toBeVisible();
-  await expect(page.getByText('DNS challenge failed')).toBeVisible();
+  await expect(page.getByText('Issuance failed')).toBeVisible();
   await expectAccessible(page);
   await page.getByRole('link', { name: 'docs.example.org' }).click();
   await expect(page).toHaveURL(server.url + '/admin/tls/docs.example.org');
@@ -675,6 +708,58 @@ test.describe('variety', () => {
       history.pushState(null, '', path);
       dispatchEvent(new PopStateEvent('popstate'));
     }, path);
+
+  test('filters invites before pagination and clears nonempty results', async ({ page, server }) => {
+    await page.goto(server.url + '/admin/invites');
+    await signIn(page, 'alice');
+    await choose(page, 'Status', 'Open');
+    await expect(page).toHaveURL(/status=open/);
+    await expect(page.getByText('1–25 of 30')).toBeVisible();
+    await choose(page, 'Status', 'Redeemed');
+    await expect(page.getByText('1–3 of 3')).toBeVisible();
+    await choose(page, 'Status', 'Expired');
+    await expect(page.getByText('No matches')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page.locator('tbody tr')).toHaveCount(25);
+    await choose(page, 'Status', 'Open');
+    await expect(page).toHaveURL(/status=open/);
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(server.url + '/admin/invites');
+  });
+  for (const { name, mobile, scheme } of variants)
+    test('populated ' + name, async ({ page, server }, info) => {
+      await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1400, height: 950 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.route(
+        (url) => ['/api/v1/projects', '/api/v1/projects/docs/previews', '/api/v1/tls'].includes(url.pathname),
+        async (route) => {
+          const response = await route.fetch();
+          const data = await response.json();
+          for (const row of data.items ?? [])
+            for (const key of ['updated_at', 'expires_at', 'next_attempt'])
+              if (row[key]) row[key] = '2026-01-01T12:00:00Z';
+          await route.fulfill({ response, json: data });
+        },
+      );
+      await page.goto(server.url + '/projects?q=docs');
+      await signIn(page, 'alice');
+      await expect(page.locator('tbody tr').first()).toBeVisible();
+      await check(page, info, 'projects');
+      await page.goto(server.url + '/projects/docs/previews');
+      await expect(page.getByText(/Not deployed yet/)).toBeVisible();
+      await check(page, info, 'previews');
+      await page.goto(server.url + '/admin/tls');
+      await expect(page.getByText('Renewal failed')).toBeVisible();
+      await check(page, info, 'tls');
+      await page.goto(server.url + '/projects/docs/settings');
+      const branch = page.getByLabel('Production branch');
+      await branch.fill('release');
+      await expect(page.getByText('Unsaved changes')).toBeVisible();
+      await check(page, info, 'settings');
+      await page.getByRole('button', { name: 'Discard changes' }).click();
+      await expect(branch).toHaveValue('main');
+      await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+    });
 
   test('pages long lists, sorts certificates and links them to their project', async ({ page, server }) => {
     await page.goto(server.url + '/projects?q=demo');
@@ -730,17 +815,17 @@ test.describe('variety', () => {
     await project.getByRole('button').click();
     await expect(page).toHaveURL(server.url + '/projects?q=demo');
     // Typing searches after a pause, without a button.
-    await page.getByLabel('Search', { exact: true }).fill('demo-04');
+    await page.getByRole('searchbox').fill('demo-04');
     await expect(page).toHaveURL(server.url + '/projects?q=demo-04');
     await expect(page.locator('tbody tr')).toHaveCount(10);
 
     // Certificates needing attention come first by default: failed, pending, renewal errors, then healthy ones.
     await page.goto(server.url + '/admin/tls');
-    const hosts = page.locator('tbody tr td:first-child a');
+    const hosts = page.locator('tbody tr td:first-child a.font-medium');
     await expect(hosts).toHaveText([/^\*\.docs\./, 'docs.example.org', 'www.spa.example', /^\*\./]);
     const failed = page.getByRole('row').filter({ has: page.getByRole('link', { name: /^\*\.docs\./ }) });
     await expect(failed).toContainText('Preview wildcard');
-    await expect(page.getByRole('row').filter({ hasText: 'www.spa.example' })).toContainText('rate limited');
+    await expect(page.getByRole('row').filter({ hasText: 'www.spa.example' })).toContainText('Renewal failed');
     await expect(page.getByRole('row').last()).toContainText('Server certificate');
     await page.getByRole('columnheader', { name: 'Project' }).getByRole('button').click();
     await expect(page).toHaveURL(/sort=project/);
@@ -783,7 +868,7 @@ test.describe('variety', () => {
     await carol.getByRole('button', { name: 'Remove fakeforge/carol' }).click();
     await page
       .getByRole('alertdialog', { name: 'Remove fakeforge/carol?' })
-      .getByRole('button', { name: 'Confirm' })
+      .getByRole('button', { name: 'Remove member', exact: true })
       .click();
     await expect(carol).toHaveCount(0);
     await expect(page.locator('tbody tr')).toHaveCount(1);
@@ -795,7 +880,7 @@ test.describe('variety', () => {
     await page.getByRole('button', { name: 'Remove fakeforge/alice' }).click();
     await page
       .getByRole('alertdialog', { name: 'Remove fakeforge/alice?' })
-      .getByRole('button', { name: 'Confirm' })
+      .getByRole('button', { name: 'Remove member', exact: true })
       .click();
     await expect(page.getByText('Not enabled or unavailable.', { exact: false })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Danger zone' })).toHaveCount(0);
@@ -852,6 +937,7 @@ test.describe('variety', () => {
     await link('#3').click();
     await expect(page).toHaveURL(server.url + '/projects/docs/deployments/3');
     await expect(page.getByRole('heading', { name: 'CI identity' })).toBeVisible();
+    await page.getByRole('button', { name: 'CI identity' }).click();
     await expect(page.locator('dl').last()).toContainText('repo:acme/docs:ref:refs/pull/3/merge');
     expect(await links()).toMatchObject({
       'PR 3 on fakeforge': repo + '/pull/3',
@@ -1006,7 +1092,7 @@ test.describe('variety', () => {
     // The confirmation names the change.
     const change = page.getByRole('alertdialog', { name: 'Change access of spa?' });
     await expect(change).toContainText('Production: private → public.');
-    await change.getByRole('button', { name: 'Confirm' }).click();
+    await change.getByRole('button', { name: 'Change access', exact: true }).click();
     await expect(branch).toHaveAttribute('aria-invalid', 'true');
     await expect(branch).toBeFocused();
     // The message is the control's description, not part of its name.
@@ -1054,7 +1140,7 @@ test.describe('variety', () => {
     await page.getByRole('button', { name: 'Register project' }).click();
     await page
       .getByRole('alertdialog', { name: 'Register fakeforge/acme/docs?' })
-      .getByRole('button', { name: 'Confirm' })
+      .getByRole('button', { name: 'Register project', exact: true })
       .click();
     await expect(repo).toHaveAttribute('aria-invalid', 'true');
     await expect(repo).toHaveAccessibleDescription(/already has a project/);
@@ -1168,11 +1254,19 @@ test.describe('variety', () => {
     // Back answers a question with no, and the next one appears.
     await reordered();
     const question = page.getByRole('alertdialog', { name: /^Revoke token/ });
-    await page.getByRole('button', { name: 'Revoke' }).first().click();
+    await page
+      .getByRole('button', { name: /Actions for token/ })
+      .first()
+      .click();
+    await page.getByRole('menuitem', { name: 'Revoke' }).click();
     await expect(question).toBeVisible();
     await page.goBack();
     await expect(question).toHaveCount(0);
-    await page.getByRole('button', { name: 'Revoke' }).first().click();
+    await page
+      .getByRole('button', { name: /Actions for token/ })
+      .first()
+      .click();
+    await page.getByRole('menuitem', { name: 'Revoke' }).click();
     await expect(question).toBeVisible();
     await question.getByRole('button', { name: 'Cancel' }).click();
 

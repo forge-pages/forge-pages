@@ -74,7 +74,7 @@ describe('Server', () => {
       Object.assign(document.createElement('main'), { id: 'content', tabIndex: -1 }),
     );
     opener.focus();
-    const answer = confirm.ask('Revoke?', '');
+    const answer = confirm.ask('Revoke', 'Revoke?', '');
     opener.blur();
     confirm.answer(true);
     expect(await answer).toBe(true);
@@ -82,7 +82,7 @@ describe('Server', () => {
     TestBed.tick();
     expect(document.activeElement).toBe(opener);
     opener.focus();
-    void confirm.ask('Delete?', '');
+    void confirm.ask('Delete', 'Delete?', '');
     confirm.answer(true);
     opener.remove();
     await server.write(of(null), { changes: [] });

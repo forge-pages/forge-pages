@@ -1,3 +1,4 @@
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { Component, inject, input } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { NgIcon } from '@ng-icons/core';
@@ -6,7 +7,7 @@ import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmTableImports } from '@spartan-ng/helm/table';
 import { Wire } from '@shared/api/client';
-import { Copy } from '../core/clipboard';
+import { Clipboard, Copy } from '../core/clipboard';
 import { message } from '../core/errors';
 import { Server } from '../core/server';
 import { Session } from '../core/session';
@@ -19,6 +20,7 @@ import { certificatePending } from './project-shared';
   selector: 'fp-project-domains',
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
+    HlmDropdownMenuImports,
     Alert,
     Copy,
     DatePipe,
@@ -75,7 +77,7 @@ import { certificatePending } from './project-shared';
             }
             <fp-status
               [value]="d.verified ? 'verified' : 'awaiting verification'"
-              [label]="d.verified ? 'Verified' : 'Awaiting verification'"
+              [label]="d.verified ? 'DNS verified' : 'DNS awaiting verification'"
             />
           </h2>
           @if (!d.verified) {
@@ -108,21 +110,50 @@ import { certificatePending } from './project-shared';
               @for (record of records(d); track record.type) {
                 <tr hlmTr>
                   <td hlmTd data-label="Name" class="ps-4">
-                    <code translate="no">{{ record.name }}</code>
+                    <code translate="no">{{ record.name }}</code><button
+                      hlmBtn
+                      variant="ghost"
+                      size="sm"
+                      [fpCopy]="record.name"
+                      copyLabel="DNS name"
+                    >
+                      Copy name
+                    </button>
                   </td>
                   <td hlmTd data-label="Type">{{ record.type }}</td>
                   <td hlmTd data-label="Value">
-                    <code translate="no">{{ record.value }}</code>
+                    <code translate="no">{{ record.value }}</code><button
+                      hlmBtn
+                      variant="ghost"
+                      size="sm"
+                      [fpCopy]="record.value"
+                      copyLabel="DNS value"
+                    >
+                      Copy value
+                    </button>
                   </td>
                   <td hlmTd class="pe-4 text-end">
                     <button
                       hlmBtn
-                      variant="outline"
-                      size="sm"
-                      [fpCopy]="record.name + ' ' + record.type + ' ' + record.value"
+                      size="icon-sm"
+                      variant="ghost"
+                      align="end"
+                      [hlmDropdownMenuTrigger]="more"
+                      [attr.aria-label]="'Actions for record ' + record.type + ' ' + record.name"
                     >
-                      Copy
-                    </button>
+                      <ng-icon name="lucideEllipsis" aria-hidden="true" /></button
+                    ><ng-template #more
+                      ><div hlmDropdownMenu>
+                        <button
+                          hlmDropdownMenuItem
+                          (triggered)="
+                            clipboard.copy(record.name + ' ' + record.type + ' ' + record.value, 'DNS record')
+                          "
+                        >
+                          Copy record
+                        </button>
+                      </div></ng-template
+                    >
                   </td>
                 </tr>
               }
@@ -142,7 +173,7 @@ import { certificatePending } from './project-shared';
             @if (t.last_error || t.renewal_error) {
               <fp-alert>{{ t.last_error }} {{ t.renewal_error }}</fp-alert>
             }
-            @if (session.admin() && d.verified) {
+            @if (session.admin() && d.verified && (t.last_error || t.renewal_error)) {
               <div>
                 <button hlmBtn variant="outline" size="sm" (click)="retry(t.hostname)">
                   <ng-icon name="lucideRefreshCw" aria-hidden="true" />Retry TLS
@@ -164,6 +195,7 @@ import { certificatePending } from './project-shared';
 })
 export class ProjectDomains {
   private readonly server = inject(Server);
+  readonly clipboard = inject(Clipboard);
   readonly session = inject(Session);
   readonly project = input.required<Wire['Project']>();
   readonly dns = this.server.query(

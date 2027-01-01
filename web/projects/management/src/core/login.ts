@@ -68,7 +68,13 @@ import { Alert } from './ui';
             </button>
           }
         </div>
-        <div hlmCardFooter class="border-t pt-6"><fp-about class="w-full" /></div>
+        <div hlmCardFooter class="border-t pt-6">
+          <details class="w-full sm:hidden">
+            <summary class="cursor-pointer">Sign in from a terminal</summary>
+            <fp-about commandId="mobile-command" class="mt-3 block" />
+          </details>
+          <fp-about class="hidden w-full sm:block" />
+        </div>
       </section>
     </main>
   `,

@@ -36,11 +36,17 @@ import { Register } from './register';
   template: `
     <fp-page-header title="Projects">
       <p description>Sites published from your repositories.</p>
-      <a actions hlmBtn routerLink="/projects/register/new"
+      <a actions hlmBtn [hidden]="projects.data()?.total === 0 && !list.filtered()" routerLink="/projects/register/new"
         ><ng-icon name="lucidePlus" aria-hidden="true" />Register project</a
       >
     </fp-page-header>
-    <fp-list [list]="list" [page]="projects.data()" [error]="projects.error()" placeholder="Search projects…">
+    <fp-list
+      [compact]="projects.data()?.total === 0 && !list.filtered()"
+      [list]="list"
+      [page]="projects.data()"
+      [error]="projects.error()"
+      placeholder="Search projects…"
+    >
       <fp-forge-filter filters [value]="list.query().forge" (changed)="list.change('forge', $event)" />
       <fp-namespace-filter filters [value]="list.query().namespace" (changed)="list.change('namespace', $event)" />
       <fp-select
@@ -71,7 +77,23 @@ import { Register } from './register';
                   <td hlmTd class="min-w-44 ps-3 whitespace-normal">
                     <!-- The links are 24 px apart, the smallest target WCAG 2.2 allows. -->
                     <div class="grid justify-items-start gap-2">
-                      <a class="font-medium" [routerLink]="['/projects', p.name]">{{ p.name }}</a>
+                      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <a class="font-medium" [routerLink]="['/projects', p.name]">{{ p.name }}</a>
+                        @if (!p.namespace_enabled) {
+                          <a
+                            class="text-warning! inline-flex items-center gap-1"
+                            [routerLink]="'/namespaces/' + p.namespace"
+                            ><ng-icon name="lucideTriangleAlert" size="14" aria-hidden="true" />Namespace not enabled</a
+                          >
+                        }
+                        @if (attention(p.domains)) {
+                          <a
+                            class="text-warning! inline-flex items-center gap-1"
+                            [routerLink]="['/projects', p.name, 'domains']"
+                            ><ng-icon name="lucideTriangleAlert" size="14" aria-hidden="true" />Check domains</a
+                          >
+                        }
+                      </div>
                       <fp-forge-link
                         class="text-muted-foreground"
                         what="Repository"
@@ -79,20 +101,6 @@ import { Register } from './register';
                         [url]="p.links.repository"
                         [text]="p.forge + '/' + p.repo"
                       />
-                      @if (!p.namespace_enabled) {
-                        <a
-                          class="text-warning! inline-flex items-center gap-1"
-                          [routerLink]="'/namespaces/' + p.namespace"
-                          ><ng-icon name="lucideTriangleAlert" size="14" aria-hidden="true" />Namespace not enabled</a
-                        >
-                      }
-                      @if (attention(p.domains)) {
-                        <a
-                          class="text-warning! inline-flex items-center gap-1"
-                          [routerLink]="['/projects', p.name, 'domains']"
-                          ><ng-icon name="lucideTriangleAlert" size="14" aria-hidden="true" />Check domains</a
-                        >
-                      }
                     </div>
                   </td>
                   <td hlmTd data-label="Production">
@@ -105,7 +113,17 @@ import { Register } from './register';
                     }
                   </td>
                   <td hlmTd data-label="Access"><fp-status [value]="p.production_access?.effective" /></td>
-                  <td hlmTd data-label="Previews" class="text-end tabular-nums">{{ p.previews }}</td>
+                  <td hlmTd data-label="Previews" class="text-end tabular-nums">
+                    @if (p.previews) {
+                      <a
+                        [routerLink]="['/projects', p.name, 'previews']"
+                        [attr.aria-label]="p.previews + ' previews for ' + p.name"
+                        >{{ p.previews }}</a
+                      >
+                    } @else {
+                      0
+                    }
+                  </td>
                   <td hlmTd data-label="Updated" class="tabular-nums">{{ p.updated_at | date }}</td>
                   <td hlmTd class="pe-3 text-end">
                     @if (p.active_deployment) {
@@ -134,12 +152,19 @@ import { Register } from './register';
           >
           <ng-container links>
             <a routerLink="/account/identities">Link an identity</a>
-            <a routerLink="/namespaces">Enable a namespace</a>
-            @if (session.admin()) {
-              <a routerLink="/admin/invites">Invite teammates</a>
-              <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md">Operator guide</a>
-            }
-          </ng-container>
+            <details>
+              <summary class="cursor-pointer">More setup options</summary>
+              <div class="grid gap-2 pt-2">
+                <a routerLink="/namespaces">Enable a namespace</a>
+                @if (session.admin()) {
+                  <a routerLink="/admin/invites">Invite teammates</a>
+                  <a href="https://github.com/forge-pages/forge-pages/blob/main/docs/guides/operator.md"
+                    >Operator guide</a
+                  >
+                }
+              </div>
+            </details></ng-container
+          >
         </fp-empty>
       }
     </fp-list>

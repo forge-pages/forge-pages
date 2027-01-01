@@ -27,6 +27,7 @@ import { Alert, ForgeLink, FormDialog, PageHeader, Status, initials } from '../c
       (closed)="closed.emit()"
       (submitted)="rename()"
     >
+      <p class="wrap-anywhere">{{ account().name }} → {{ model().name }}</p>
       <fp-text-field label="Account name" [field]="fields.name" />
       <button actions hlmBtn type="submit" [disabled]="fields().invalid()">Save name</button>
     </fp-dialog>
@@ -85,10 +86,13 @@ class Rename {
     </fp-page-header>
     @if (server.me.data()?.admins === 1) {
       <fp-alert tone="info"
-        >This server has one admin. Promote a second one so losing an account can't lock you out.</fp-alert
+        >This server has one admin. Promote a second one so losing an account can't lock you out.
+        <button hlmBtn size="sm" variant="link" (click)="table.search()?.nativeElement?.focus()">
+          Find an account
+        </button></fp-alert
       >
     }
-    <fp-list [list]="list" [page]="accounts.data()" [error]="accounts.error()" placeholder="Search accounts…">
+    <fp-list #table [list]="list" [page]="accounts.data()" [error]="accounts.error()" placeholder="Search accounts…">
       <div hlmTableContainer class="bg-card ring-foreground/10 ring-1">
         <table hlmTable>
           <thead hlmTHead>
@@ -264,6 +268,7 @@ export class Accounts {
     const role = a.role === 'admin' ? 'member' : 'admin';
     if (
       await this.confirm.ask(
+        role === 'admin' ? 'Promote to admin' : 'Demote to member',
         role === 'admin'
           ? 'Promote ' + a.name + ' #' + a.id + ' to admin?'
           : 'Demote ' + a.name + ' #' + a.id + ' to member?',
@@ -284,7 +289,13 @@ export class Accounts {
       );
   }
   async revoke(a: Wire['User']) {
-    if (await this.confirm.ask('Sign out ' + a.name + ' #' + a.id + '?', 'All browser and CLI sessions will end.'))
+    if (
+      await this.confirm.ask(
+        'Revoke all sessions',
+        'Sign out ' + a.name + ' #' + a.id + '?',
+        'All browser and CLI sessions will end.',
+      )
+    )
       void this.server.write(
         this.server.api.delete('/api/v1/users/{id}/sessions', { params: { path: { id: a.id } } }),
         { changes: [], done: () => 'Signed out ' + a.name + '.' },
@@ -293,6 +304,7 @@ export class Accounts {
   async remove(a: Wire['User']) {
     if (
       await this.confirm.ask(
+        'Remove account',
         'Remove ' + a.name + ' #' + a.id + '?',
         'This permanently removes the account and revokes its tokens.',
         { name: a.name },

@@ -4,7 +4,15 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { Focus } from './focus';
 
-type Question = { title: string; detail: string; name: string; danger: boolean; resolve: (ok: boolean) => void };
+type Question = {
+  action: string;
+  facts?: [string, string][];
+  title: string;
+  detail: string;
+  name: string;
+  danger: boolean;
+  resolve: (ok: boolean) => void;
+};
 
 // Asks before something consequential happens. One question at a time.
 @Injectable({ providedIn: 'root' })
@@ -12,11 +20,18 @@ export class Confirm {
   private readonly focus = inject(Focus);
   readonly question = signal<Question | undefined>(undefined);
   // With `name`, the person has to type it. `danger` marks what can't be undone.
-  ask(title: string, detail: string, options: { name?: string; danger?: boolean } = {}) {
+  ask(
+    action: string,
+    title: string,
+    detail: string,
+    options: { facts?: [string, string][]; name?: string; danger?: boolean } = {},
+  ) {
     const name = options.name ?? '';
     const danger = options.danger ?? !!name;
     this.focus.remember();
-    return new Promise<boolean>((resolve) => this.question.set({ title, detail, name, danger, resolve }));
+    return new Promise<boolean>((resolve) =>
+      this.question.set({ action, facts: options.facts, title, detail, name, danger, resolve }),
+    );
   }
   answer(ok: boolean) {
     if (!ok) this.focus.forget();
@@ -34,12 +49,20 @@ export class Confirm {
       (stateChanged)="closed($event)"
       (closed)="closed('closed')"
     >
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
+      <hlm-alert-dialog-content class="max-h-[90dvh] overflow-y-auto wrap-anywhere" *hlmAlertDialogPortal="let ctx">
         @if (confirm.question(); as q) {
           <hlm-alert-dialog-header>
             <h2 hlmAlertDialogTitle>{{ q.title }}</h2>
             <p hlmAlertDialogDescription class="whitespace-pre-line">{{ q.detail }}</p>
           </hlm-alert-dialog-header>
+          @if (q.facts; as facts) {
+            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+              @for (pair of facts; track pair[0]) {
+                <dt class="text-muted-foreground">{{ pair[0] }}</dt>
+                <dd class="min-w-0 wrap-anywhere">{{ pair[1] }}</dd>
+              }
+            </dl>
+          }
           @if (q.name) {
             <div hlmField>
               <label hlmFieldLabel for="confirm-name">Type {{ q.name }} to confirm</label>
@@ -61,7 +84,7 @@ export class Confirm {
               [disabled]="typed() !== q.name"
               (click)="confirm.answer(true)"
             >
-              Confirm
+              {{ q.action }}
             </button>
           </hlm-alert-dialog-footer>
         }

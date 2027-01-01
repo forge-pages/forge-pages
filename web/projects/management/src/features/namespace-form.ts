@@ -22,7 +22,15 @@ import { FormDialog } from '../core/ui';
     >
       @if (!namespace()) {
         <fp-text-field label="Namespace" placeholder="host/owner or host/group/subgroup" [field]="fields.namespace">
-          <p hlmFieldDescription>You need to own or administer it on the forge.</p>
+          <p hlmFieldDescription>
+            You need to own or administer it on the forge.
+            @if (fields.namespace().valid()) {
+              <span class="block wrap-anywhere"
+                >Forge {{ model().namespace.trim().split('/')[0] }} · Owner
+                {{ model().namespace.trim().split('/').slice(1).join('/') }}</span
+              >
+            }
+          </p>
         </fp-text-field>
       }
       @if (identities().length > 1) {
@@ -32,7 +40,12 @@ import { FormDialog } from '../core/ui';
           Joining as <span translate="no">{{ identities()[0] }}</span>.
         </p>
       }
-      <button actions hlmBtn type="submit" [disabled]="fields().invalid()">{{ verb() }}</button>
+      <button actions hlmBtn type="submit" [disabled]="fields().invalid()">
+        {{ verb() }}
+        @if (identities().includes(model().identity)) {
+          as {{ model().identity }}
+        }
+      </button>
     </fp-dialog>
   `,
 })

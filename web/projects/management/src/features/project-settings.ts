@@ -32,23 +32,50 @@ import { AccessMode } from './project-shared';
             <fp-alert tone="error" class="mb-5">{{ message(access.error()) }}</fp-alert>
           }
           <div hlmFieldGroup class="grid gap-5 sm:grid-cols-2">
-            <fp-text-field label="Production branch" [field]="fields.branch" />
-            <div class="hidden sm:block"></div>
-            <fp-access
-              #prod
-              label="Production"
-              [current]="project().production_access"
-              [parentMode]="server.info.data()?.default_access?.production"
-            />
-            <fp-access
-              #preview
-              label="Preview"
-              [current]="project().preview_access"
-              [parentMode]="server.info.data()?.default_access?.previews"
-            />
+            <fieldset hlmFieldSet class="sm:col-span-2 sm:max-w-md">
+              <legend hlmFieldLegend>Deployment</legend>
+              <fp-text-field label="Production branch" [field]="fields.branch" />
+            </fieldset>
+            <fieldset hlmFieldSet class="sm:col-span-2 grid gap-5 sm:grid-cols-2">
+              <legend hlmFieldLegend>Site access</legend>
+              <fp-access
+                #prod
+                label="Production"
+                [current]="project().production_access"
+                [parentMode]="server.info.data()?.default_access?.production"
+              />
+              <fp-access
+                #preview
+                label="Preview"
+                [current]="project().preview_access"
+                [parentMode]="server.info.data()?.default_access?.previews"
+              />
+            </fieldset>
           </div>
         </div>
-        <div hlmCardFooter class="justify-end">
+        <div hlmCardFooter class="flex-wrap justify-end gap-3">
+          @if (model().branch.trim() !== project().production_branch || prod.value() || preview.value()) {
+            <div class="me-auto min-w-0 wrap-anywhere text-sm" role="status">
+              <strong>Unsaved changes</strong>
+              @if (model().branch.trim() !== project().production_branch) {
+                <p>Branch {{ project().production_branch }} → {{ model().branch.trim() }}</p>
+              }
+              @if (prod.value()) {
+                <p>Production {{ project().production_access?.effective }} → {{ prod.summary() }}</p>
+              }
+              @if (preview.value()) {
+                <p>Preview {{ project().preview_access?.effective }} → {{ preview.summary() }}</p>
+              }
+            </div>
+            <button
+              hlmBtn
+              type="button"
+              variant="outline"
+              (click)="fields().reset({ branch: savedBranch() }); prod.clear(); preview.clear()"
+            >
+              Discard changes
+            </button>
+          }
           <button
             hlmBtn
             type="submit"
@@ -89,7 +116,7 @@ import { AccessMode } from './project-shared';
       </section>
     }
     @if (project().capabilities.delete) {
-      <section hlmCard class="ring-destructive/40">
+      <section hlmCard class="mt-4 ring-destructive/40">
         <div hlmCardHeader>
           <h2 hlmCardTitle class="text-destructive">Danger zone</h2>
           <p hlmCardDescription>Delete the project with all deployments, previews, credentials and domain bindings.</p>
@@ -119,7 +146,7 @@ export class ProjectSettings {
   readonly prod = viewChild<Access>('prod');
   readonly preview = viewChild<Access>('preview');
   // Edits last until the saved branch changes, not until the next refetch.
-  private readonly savedBranch = computed(() => this.project().production_branch ?? '');
+  readonly savedBranch = computed(() => this.project().production_branch ?? '');
   readonly model = linkedSignal(() => ({ branch: this.savedBranch() }));
   readonly fields = form(this.model, (p) => branchName(p.branch));
   readonly message = message;
@@ -139,7 +166,7 @@ export class ProjectSettings {
     ];
     if (
       lines.length &&
-      !(await this.confirm.ask('Change access of ' + name + '?', [...lines, sessionsNote].join('\n')))
+      !(await this.confirm.ask('Change access', 'Change access of ' + name + '?', [...lines, sessionsNote].join('\n')))
     )
       return;
     const body = { production_branch: branch, production_access: prod.value(), preview_access: preview.value() };
@@ -160,6 +187,7 @@ export class ProjectSettings {
     const { name } = this.project();
     if (
       await this.confirm.ask(
+        'Delete project',
         'Delete project?',
         'All deployments, previews, credentials and domain bindings will be removed.',
         { name },

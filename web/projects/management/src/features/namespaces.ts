@@ -59,7 +59,12 @@ import { NamespaceForm } from './namespace-form';
                     }}</a>
                   </td>
                   <td hlmTd data-label="Kind">{{ n.kind }}</td>
-                  <td hlmTd data-label="Members" class="text-end tabular-nums">{{ n.member_count }}</td>
+                  <td hlmTd data-label="Members" class="text-end tabular-nums">
+                    {{ n.member_count }}
+                    @if (!n.member_count) {
+                      <a class="block" [routerLink]="'/namespaces/' + n.namespace">Review membership</a>
+                    }
+                  </td>
                   <td hlmTd data-label="Enabled" class="tabular-nums">
                     <div class="grid">
                       {{ n.enabled_at | date }}
@@ -207,6 +212,9 @@ class Namespaces {
                       <tr hlmTr>
                         <td hlmTd class="ps-3 font-medium">
                           <fp-forge-link what="User" [forge]="forge()" [url]="m.forge_url" [text]="m.identity" />
+                          @if (m.status === 'not_owner') {
+                            <ng-icon class="text-warning" name="lucideTriangleAlert" aria-label="Ownership lost" />
+                          }
                         </td>
                         <td hlmTd data-label="Account">
                           {{ m.account_name }} <span class="text-muted-foreground">#{{ m.account_id }}</span>
@@ -261,7 +269,7 @@ class Namespaces {
                   Also removes every project whose repository is in it, with its sites.
                 </p>
               </div>
-              <button hlmBtn variant="destructive" [disabled]="impact.isError()" (click)="disable(true)">
+              <button hlmBtn variant="destructive" [disabled]="!affected()" (click)="disable(true)">
                 Disable and delete projects
               </button>
             </div>
@@ -370,6 +378,7 @@ class Namespace {
     const personal = this.current()?.kind === 'user';
     if (
       await this.confirm.ask(
+        identity ? 'Remove member' : 'Leave namespace',
         identity ? 'Remove ' + identity + '?' : 'Leave ' + this.name() + '?',
         personal
           ? 'This disables the namespace: existing sites stay online and new deployments stop.'
@@ -389,9 +398,11 @@ class Namespace {
   async disable(cascade: boolean) {
     if (
       !(await this.confirm.ask(
+        cascade ? 'Disable and delete projects' : 'Disable namespace',
         cascade ? 'Disable ' + this.name() + ' and delete its projects?' : 'Disable ' + this.name() + '?',
         cascade
-          ? 'This permanently removes its sites, including nested groups. If some deletions fail, review it again.'
+          ? this.affected()?.total +
+              ' affected projects. This permanently removes its sites, including nested groups. If some deletions fail, review it again.'
           : 'Existing sites stay online. New deployments stop.',
         { name: cascade ? this.name() : '' },
       ))

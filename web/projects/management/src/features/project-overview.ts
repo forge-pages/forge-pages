@@ -59,74 +59,6 @@ import {
         <fp-alert title="Certificate for {{ t?.hostname }}">{{ t?.last_error || t?.renewal_error }}</fp-alert>
       }
     }
-    <section hlmCard>
-      <div hlmCardHeader>
-        <h2 hlmCardTitle>Production</h2>
-      </div>
-      <div hlmCardContent>
-        <dl fpFacts>
-          <dt>URL</dt>
-          <dd>
-            @if (project().active_deployment) {
-              <a [href]="project().url" target="_blank" rel="noopener noreferrer"
-                ><code translate="no">{{ project().url }}</code></a
-              >
-            } @else {
-              <code class="text-muted-foreground" translate="no">{{ project().url }}</code>
-            }
-          </dd>
-          <dt>Branch</dt>
-          <dd>
-            <code
-              ><fp-forge-link
-                what="Branch"
-                icon="lucideGitBranch"
-                [forge]="project().forge"
-                [url]="project().links.production_branch"
-                [text]="project().production_branch"
-            /></code>
-          </dd>
-          @if (project().namespace; as namespace) {
-            <dt>Namespace</dt>
-            <dd>
-              <fp-forge-link
-                what="Namespace"
-                [forge]="project().forge"
-                [url]="project().links.namespace"
-                [text]="namespace"
-              />
-            </dd>
-          }
-          <dt>Access</dt>
-          <dd class="flex flex-wrap items-center gap-2">
-            <fp-access-mode [access]="project().production_access" />
-            @if (project().capabilities.update) {
-              <a [routerLink]="url('settings')">Change</a>
-            }
-          </dd>
-          <dt>Preview access</dt>
-          <dd class="flex flex-wrap items-center gap-2">
-            <fp-access-mode [access]="project().preview_access" />
-          </dd>
-          <dt>Active deployment</dt>
-          <!-- Wrapped lines keep their links 24 px apart, the smallest target WCAG 2.2 allows. -->
-          <dd class="flex flex-wrap gap-2">
-            @if (current(active); as a) {
-              <fp-deployment-link [project]="project()" [deployment]="a" />
-              <span class="text-muted-foreground">{{ a.created_at | date }}</span>
-              <fp-deployed-by [project]="project()" [deployment]="a" />
-            } @else if (project().active_deployment) {
-              <a [routerLink]="[url('deployments'), project().active_deployment]">#{{ project().active_deployment }}</a>
-            } @else {
-              <span class="text-muted-foreground">None yet</span>
-            }
-            @if (active.error()) {
-              <span class="text-muted-foreground">{{ message(active.error()) }}</span>
-            }
-          </dd>
-        </dl>
-      </div>
-    </section>
     @if (!project().active_deployment) {
       <section hlmCard>
         <div hlmCardHeader>
@@ -169,6 +101,74 @@ import {
         </div>
       </section>
     }
+    <section hlmCard>
+      <div hlmCardHeader>
+        <h2 hlmCardTitle>Production</h2>
+      </div>
+      <div hlmCardContent>
+        <dl fpFacts>
+          <dt>URL</dt>
+          <dd>
+            @if (project().active_deployment) {
+              <a [href]="project().url" target="_blank" rel="noopener noreferrer"
+                ><code translate="no">{{ project().url }}</code></a
+              >
+            } @else {
+              <code class="text-muted-foreground" translate="no">{{ project().url }}</code>
+            }
+          </dd>
+          <dt>Access</dt>
+          <dd class="flex flex-wrap items-center gap-2">
+            <fp-access-mode [access]="project().production_access" />
+            @if (project().capabilities.update) {
+              <a [routerLink]="url('settings')">Change</a>
+            }
+          </dd>
+          <dt>Preview access</dt>
+          <dd class="flex flex-wrap items-center gap-2">
+            <fp-access-mode [access]="project().preview_access" />
+          </dd>
+          <dt>Active deployment</dt>
+          <!-- Wrapped lines keep their links 24 px apart, the smallest target WCAG 2.2 allows. -->
+          <dd class="flex flex-wrap gap-2">
+            @if (current(active); as a) {
+              <fp-deployment-link [project]="project()" [deployment]="a" />
+              <span class="text-muted-foreground">{{ a.created_at | date }}</span>
+              <fp-deployed-by [project]="project()" [deployment]="a" />
+            } @else if (project().active_deployment) {
+              <a [routerLink]="[url('deployments'), project().active_deployment]">#{{ project().active_deployment }}</a>
+            } @else {
+              <span class="text-muted-foreground">None yet</span>
+            }
+            @if (active.error()) {
+              <span class="text-muted-foreground">{{ message(active.error()) }}</span>
+            }
+          </dd>
+          <dt>Branch</dt>
+          <dd>
+            <code
+              ><fp-forge-link
+                what="Branch"
+                icon="lucideGitBranch"
+                [forge]="project().forge"
+                [url]="project().links.production_branch"
+                [text]="project().production_branch"
+            /></code>
+          </dd>
+          @if (project().namespace; as namespace) {
+            <dt>Namespace</dt>
+            <dd>
+              <fp-forge-link
+                what="Namespace"
+                [forge]="project().forge"
+                [url]="project().links.namespace"
+                [text]="namespace"
+              />
+            </dd>
+          }
+        </dl>
+      </div>
+    </section>
     @if (deployments.error() || previews.error(); as error) {
       <fp-alert tone="error">{{ message(error) }}</fp-alert>
     }
@@ -197,6 +197,9 @@ import {
                 <tr hlmTr>
                   <td hlmTd class="ps-4">
                     <fp-deployment-link [project]="project()" [deployment]="d" />
+                    @if (d.id === project().active_deployment) {
+                      <fp-status value="active" label="Live" />
+                    }
                   </td>
                   <td hlmTd data-label="Environment">{{ d.environment }}</td>
                   <td hlmTd data-label="Status"><fp-status [value]="d.status" /></td>
@@ -216,7 +219,7 @@ import {
           </h2>
           <div hlmCardAction>
             <a hlmBtn variant="outline" size="sm" [routerLink]="url('previews')"
-              >View all<ng-icon name="lucideArrowRight" aria-hidden="true"
+              >All previews and overrides<ng-icon name="lucideArrowRight" aria-hidden="true"
             /></a>
           </div>
         </div>

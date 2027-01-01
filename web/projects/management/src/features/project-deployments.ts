@@ -1,3 +1,4 @@
+import { HlmCollapsibleImports } from '@spartan-ng/helm/collapsible';
 import { Component, computed, inject, input, LOCALE_ID } from '@angular/core';
 import { DatePipe, formatDate } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -31,6 +32,7 @@ import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery 
   selector: 'fp-project-deployments',
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
+    HlmCollapsibleImports,
     Alert,
     Creator,
     DatePipe,
@@ -150,12 +152,16 @@ import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery 
           </div>
         </section>
         @if (d.ci; as ci) {
-          <section hlmCard>
+          <section hlmCard hlmCollapsible>
             <div hlmCardHeader>
-              <h2 hlmCardTitle>CI identity</h2>
+              <h2 hlmCardTitle>
+                <button hlmBtn variant="outline" hlmCollapsibleTrigger>
+                  CI identity <ng-icon name="lucideChevronDown" aria-hidden="true" />
+                </button>
+              </h2>
               <p hlmCardDescription>What the CI identity token of this deployment proved.</p>
             </div>
-            <div hlmCardContent>
+            <div hlmCardContent hlmCollapsibleContent>
               <dl fpFacts>
                 @if (ci.issuer) {
                   <dt>Issuer</dt>
@@ -211,6 +217,12 @@ import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery 
                   <tr hlmTr>
                     <td hlmTd class="ps-3">
                       <fp-deployment-link [project]="project()" [deployment]="d" />
+                      <div class="hidden md:max-xl:grid text-xs text-muted-foreground">
+                        @if (d.ref) {
+                          <code class="lg:hidden whitespace-normal break-all">{{ refLabel(d.ref).text }}</code>
+                        }
+                        <span>{{ size(d.bytes) }} · {{ d.files }} files</span>
+                      </div>
                     </td>
                     <td hlmTd data-label="Environment">{{ d.environment }}</td>
                     <td hlmTd data-label="Status"><fp-status [value]="d.status" /></td>
@@ -299,7 +311,14 @@ export class ProjectDeployments {
         .join(' · ');
     const active = current(this.active);
     const now = active ? 'Now: ' + describe(active) : id ? 'Now: #' + id : 'Production serves nothing now.';
-    if (!(await this.confirm.ask('Roll back ' + name + ' production?', now + '\nThen: ' + describe(d)))) return;
+    if (
+      !(await this.confirm.ask(
+        'Roll back production',
+        'Roll back ' + name + ' production?',
+        now + '\nThen: ' + describe(d),
+      ))
+    )
+      return;
     void this.server.write(
       this.server.api.post('/api/v1/projects/{p}/rollback', {
         params: { path: { p: name } },

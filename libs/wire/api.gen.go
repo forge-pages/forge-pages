@@ -57,6 +57,13 @@ const (
 	RegistrationBlockNamespaceDisabled RegistrationBlock = "namespace_disabled"
 )
 
+// Defines values for ListInvitesParamsStatus.
+const (
+	ListInvitesParamsStatusExpired  ListInvitesParamsStatus = "expired"
+	ListInvitesParamsStatusOpen     ListInvitesParamsStatus = "open"
+	ListInvitesParamsStatusRedeemed ListInvitesParamsStatus = "redeemed"
+)
+
 // Defines values for ListInvitesParamsSort.
 const (
 	ListInvitesParamsSortCreatedAt ListInvitesParamsSort = "created_at"
@@ -470,7 +477,7 @@ type Error = apierr.Error
 // ErrorCode What went wrong, for programs. `message` explains it and `hint` says what to do. New releases can add codes,
 // so treat an unknown one by its HTTP status. The statuses each code comes with:
 //
-// - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `not_a_directory`, `not_a_file`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
+// - 400: `conflicting_password_sources`, `device_flow_unsupported`, `forge_required`, `invalid_access_mode`, `invalid_archive`, `invalid_branch`, `invalid_config`, `invalid_entry`, `invalid_expiry`, `invalid_identity`, `invalid_intent`, `invalid_login_confirmation`, `invalid_meta`, `invalid_name`, `invalid_namespace`, `invalid_pagination`, `invalid_password`, `invalid_path`, `invalid_preview`, `invalid_repo`, `invalid_request`, `invalid_return`, `invalid_role`, `invalid_scope`, `invalid_status`, `invalid_state`, `invalid_target`, `invalid_token_scopes`, `invite_invalid`, `login_disabled`, `not_a_directory`, `not_a_file`, `nothing_to_change`, `obsolete_production_flag`, `password_not_allowed`, `password_required`, `password_too_long`, `password_too_short`, `path_too_long`, `unknown_forge`
 // - 401: `forge_login_expired`, `forge_token_expired`, `forge_token_invalid`, `forge_token_missing`, `invalid_password`, `invalid_token`, `login_required`, `password_required`, `session_invalid`, `unauthenticated`
 // - 403: `access_denied`, `admin_required`, `ci_token_required`, `cross_site`, `csrf_failed`, `deploy_repo_transferred`, `deploy_repo_unverified`, `forbidden`, `invalid_csrf`, `invalid_origin`, `invite_invalid`, `login_failed`, `namespace_not_enabled`, `no_forge_identity`, `not_invited`, `not_namespace_admin`, `not_production_branch`, `preview_mismatch`, `preview_not_allowed`, `production_from_pr`, `production_not_allowed`, `scope_missing`, `session_required`, `transaction_browser_mismatch`
 // - 404: `deployment_not_found`, `file_not_found`, `identity_not_found`, `invite_not_found`, `login_expired`, `logout_ticket_not_found`, `member_not_found`, `namespace_not_found`, `no_domain`, `not_found`, `project_not_found`, `session_not_found`, `token_not_found`, `transaction_not_found`, `unknown_certificate`, `user_not_found`
@@ -1045,12 +1052,16 @@ type LogoutParams struct {
 
 // ListInvitesParams defines parameters for ListInvites.
 type ListInvitesParams struct {
-	Page     *int                    `form:"page,omitempty" json:"page,omitempty"`
-	PageSize *int                    `form:"page_size,omitempty" json:"page_size,omitempty"`
-	Q        *string                 `form:"q,omitempty" json:"q,omitempty"`
-	Sort     *ListInvitesParamsSort  `form:"sort,omitempty" json:"sort,omitempty"`
-	Order    *ListInvitesParamsOrder `form:"order,omitempty" json:"order,omitempty"`
+	Page     *int                     `form:"page,omitempty" json:"page,omitempty"`
+	PageSize *int                     `form:"page_size,omitempty" json:"page_size,omitempty"`
+	Q        *string                  `form:"q,omitempty" json:"q,omitempty"`
+	Status   *ListInvitesParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Sort     *ListInvitesParamsSort   `form:"sort,omitempty" json:"sort,omitempty"`
+	Order    *ListInvitesParamsOrder  `form:"order,omitempty" json:"order,omitempty"`
 }
+
+// ListInvitesParamsStatus defines parameters for ListInvites.
+type ListInvitesParamsStatus string
 
 // ListInvitesParamsSort defines parameters for ListInvites.
 type ListInvitesParamsSort string
@@ -3124,6 +3135,22 @@ func NewListInvitesRequest(server string, params *ListInvitesParams) (*http.Requ
 		if params.Q != nil {
 
 			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "q", runtime.ParamLocationQuery, *params.Q); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "status", runtime.ParamLocationQuery, *params.Status); err != nil {
 				return nil, err
 			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
 				return nil, err
@@ -11842,6 +11869,14 @@ func (siw *ServerInterfaceWrapper) ListInvites(w http.ResponseWriter, r *http.Re
 	err = runtime.BindQueryParameter("form", true, false, "q", r.URL.Query(), &params.Q)
 	if err != nil {
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "status", r.URL.Query(), &params.Status)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
 		return
 	}
 

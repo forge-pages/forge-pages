@@ -1,3 +1,4 @@
+import { Expiry } from '../core/expiry';
 import { Component, inject } from '@angular/core';
 import { ActivatedRoute, RouterLink, Routes } from '@angular/router';
 import { DatePipe } from '@angular/common';
@@ -20,6 +21,7 @@ import { NgIcon } from '@ng-icons/core';
 @Component({
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
+    Expiry,
     RouterLink,
     HlmButton,
     HlmTableImports,
@@ -89,6 +91,13 @@ import { NgIcon } from '@ng-icons/core';
                         />
                       </td>
                       <td hlmTd class="pe-4 text-end">
+                        @if (!i.logged_in) {
+                          @for (f of server.loginForges(); track f.host) {
+                            @if (f.host === i.forge) {
+                              <button hlmBtn variant="link" (click)="auth.login(f.host, true)">Reconnect</button>
+                            }
+                          }
+                        }
                         <button
                           hlmBtn
                           variant="outline"
@@ -156,9 +165,13 @@ import { NgIcon } from '@ng-icons/core';
                           </td>
                           <td hlmTd data-label="Signed in" class="tabular-nums">{{ row.created_at | date }}</td>
                           <td hlmTd data-label="Last used" class="tabular-nums">{{ row.last_used_at | date }}</td>
-                          <td hlmTd data-label="Expires" class="tabular-nums">{{ row.expires_at | date }}</td>
+                          <td hlmTd data-label="Expires" class="tabular-nums">
+                            {{ row.expires_at | date }}<fp-expiry [expires]="row.expires_at" />
+                          </td>
                           <td hlmTd class="pe-3 text-end">
-                            <button hlmBtn variant="outline" size="sm" (click)="revoke(row)">Revoke</button>
+                            <button hlmBtn variant="outline" size="sm" (click)="revoke(row)">
+                              {{ row.current ? 'Sign out' : 'Revoke' }}
+                            </button>
                           </td>
                         </tr>
                       }
@@ -176,7 +189,14 @@ import { NgIcon } from '@ng-icons/core';
               <p hlmCardDescription>How you appear to other people on this server.</p>
               @if (session.admin()) {
                 <div hlmCardAction>
-                  <a hlmBtn variant="outline" size="sm" routerLink="/admin/accounts">Rename in Accounts</a>
+                  <a
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    routerLink="/admin/accounts"
+                    [queryParams]="{ q: me.account.name }"
+                    >Rename in Accounts</a
+                  >
                 </div>
               }
             </div>
@@ -232,6 +252,7 @@ class Account {
   async unlink(i: Wire['Identity']) {
     if (
       await this.confirm.ask(
+        'Unlink identity',
         'Unlink ' + i.forge + '/' + i.username + '?',
         'This can disable its personal namespace, remove memberships and orphan groups without another owner.',
       )
@@ -244,7 +265,8 @@ class Account {
   async revoke(row: Wire['Session']) {
     if (
       await this.confirm.ask(
-        row.current ? 'Revoke this session?' : 'Revoke ' + row.client + '?',
+        row.current ? 'Sign out' : 'Revoke session',
+        row.current ? 'Sign out of this session?' : 'Revoke ' + row.client + '?',
         row.current ? 'This signs you out now.' : 'This client must sign in again.',
       )
     )
@@ -259,6 +281,7 @@ class Account {
   async others() {
     if (
       await this.confirm.ask(
+        'Sign out everywhere else',
         'Sign out everywhere else?',
         'All other browsers and CLI sessions will need to sign in again.',
       )

@@ -13,6 +13,9 @@
       @case ('redirecting') {
         <div hlmCardHeader>
           <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">Opening the site…</h1>
+          @if (host()) {
+            <p hlmCardDescription class="break-all">{{ host() }}</p>
+          }
         </div>
         <div hlmCardContent class="flex justify-center py-4" role="status">
           <hlm-spinner aria-label="Redirecting" />
@@ -174,8 +177,8 @@
         <div hlmCardHeader>
           <h1 hlmCardTitle #heading tabindex="-1" class="outline-none">Sign-in is not available</h1>
           <p hlmCardDescription>
-            This site is private, but sign-in with {{ forgeName() }} is not set up on this server. Contact the server's
-            operator.
+            {{ host() || 'This site' }} is private, but sign-in with {{ forgeName() }} is not set up on this server.
+            Contact the server's operator.
           </p>
         </div>
       }

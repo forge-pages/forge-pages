@@ -12,7 +12,7 @@ import { Page } from '../shell/page';
       <section hlmCard>
         <div hlmCardHeader>
           <h1 hlmCardTitle>Page not found</h1>
-          <p hlmCardDescription>Open the site you wanted to visit again to sign in.</p>
+          <p hlmCardDescription>Reopen the original protected site to get a fresh sign-in link.</p>
         </div>
       </section>
     </fp-page>

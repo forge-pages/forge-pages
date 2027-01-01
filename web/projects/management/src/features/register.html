@@ -1,7 +1,8 @@
 <fp-page-header title="Register project">
   <p description>Choose a repository you administer, or enter its path below. Registration uploads nothing.</p>
 </fp-page-header>
-<fp-list [list]="list" [page]="repos.data()" [error]="repos.error()" placeholder="Search repositories…">
+<button hlmBtn variant="link" class="justify-self-start" (click)="repository.focus()">Enter repository manually</button>
+<fp-list #picker [list]="list" [page]="repos.data()" [error]="repos.error()" placeholder="Search repositories…">
   <fp-forge-filter filters [value]="list.query().forge" (changed)="list.change('forge', $event)" />
   <fp-namespace-filter filters [value]="list.query().namespace" (changed)="list.change('namespace', $event)" />
   <div filters hlmField orientation="horizontal" class="h-8 w-auto flex-none items-center">
@@ -68,11 +69,15 @@
 <form hlmCard #details class="scroll-mt-4" novalidate (submit)="$event.preventDefault(); register()">
   <div hlmCardHeader>
     <h2 hlmCardTitle>Project details</h2>
+    <button type="button" hlmBtn hlmCardAction variant="link" (click)="picker.search()?.nativeElement?.focus()">
+      Change repository
+    </button>
   </div>
   <div hlmCardContent>
     <div hlmFieldGroup class="grid gap-5 sm:grid-cols-2">
       <fp-text-field
         class="sm:col-span-2"
+        #repository
         label="Repository"
         placeholder="host/owner/repository"
         [field]="fields.repo"

@@ -1,3 +1,5 @@
+import { NgIcon } from '@ng-icons/core';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -16,6 +18,8 @@ import { OpenPreview } from './project-shared';
   selector: 'fp-project-previews',
   host: { class: 'grid min-w-0 gap-5' },
   imports: [
+    NgIcon,
+    HlmDropdownMenuImports,
     Alert,
     DatePipe,
     Empty,
@@ -61,7 +65,7 @@ import { OpenPreview } from './project-shared';
                         [icon]="pull.icon"
                       />
                       @if (!v.url) {
-                        <span class="text-muted-foreground">Not deployed yet</span>
+                        <span class="text-muted-foreground">Access set · Not deployed yet</span>
                       }
                     </div>
                   </td>
@@ -72,7 +76,7 @@ import { OpenPreview } from './project-shared';
                     </div>
                   </td>
                   <td hlmTd data-label="Expires" class="min-w-24 whitespace-normal tabular-nums">
-                    {{ v.expires_at | date }}
+                    {{ (v.expires_at | date) || 'No expiry scheduled' }}
                   </td>
                   <td hlmTd class="pe-3">
                     <div class="flex flex-wrap justify-end gap-2">
@@ -85,7 +89,22 @@ import { OpenPreview } from './project-shared';
                         </button>
                       }
                       @if (v.capabilities.delete) {
-                        <button hlmBtn variant="destructive" size="sm" (click)="deletePreview(v.number)">Delete</button>
+                        <button
+                          hlmBtn
+                          size="icon-sm"
+                          variant="ghost"
+                          align="end"
+                          [hlmDropdownMenuTrigger]="more"
+                          [attr.aria-label]="'Actions for preview ' + v.number"
+                        >
+                          <ng-icon name="lucideEllipsis" aria-hidden="true" /></button
+                        ><ng-template #more
+                          ><div hlmDropdownMenu>
+                            <button hlmDropdownMenuItem variant="destructive" (triggered)="deletePreview(v.number)">
+                              Delete
+                            </button>
+                          </div></ng-template
+                        >
                       }
                     </div>
                   </td>
@@ -138,6 +157,7 @@ export class ProjectPreviews {
     const { name } = this.project();
     if (
       await this.confirm.ask(
+        'Delete preview',
         'Delete PR ' + n + ' preview of ' + name + '?',
         'The site, its own access setting and tokens restricted to it will be removed.',
         { danger: true },

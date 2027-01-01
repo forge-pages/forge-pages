@@ -1,3 +1,5 @@
+import { HlmTabsImports } from '@spartan-ng/helm/tabs';
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, input, linkedSignal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { NgIcon } from '@ng-icons/core';
@@ -84,7 +86,7 @@ export function readableError(e: unknown) {
 // One file: a preview when it is text or an image, and always its download.
 @Component({
   selector: 'fp-file-preview',
-  imports: [HlmButton, HlmCardImports, NgIcon],
+  imports: [HlmTabsImports, NgTemplateOutlet, HlmButton, HlmCardImports, NgIcon],
   host: { class: 'block min-w-0' },
   template: `
     <section hlmCard>
@@ -102,31 +104,46 @@ export function readableError(e: unknown) {
               >Open on site<ng-icon name="lucideExternalLink" aria-hidden="true"
             /></a>
           }
-          @if (image() && file().text !== undefined) {
-            <button hlmBtn variant="outline" size="sm" [attr.aria-pressed]="source()" (click)="source.set(!source())">
-              Show source
-            </button>
-          }
         </div>
-        @if (image() && !source()) {
+        <ng-template #picture>
           <img class="mx-auto max-h-[70vh] max-w-full" [src]="image()" [alt]="name()" (error)="broken.set(true)" />
-        } @else if (file().text === '') {
-          <p class="text-muted-foreground text-xs">This file is empty.</p>
-        } @else if (file().text; as text) {
-          @if (file().cut) {
-            <p class="text-muted-foreground text-xs">Only the start is shown. Download the file to see all of it.</p>
-          }
-          <!-- Scrolls on its own, so the keyboard has to reach it. -->
-          <pre
-            class="bg-muted/50 focus-visible:ring-ring/50 max-h-[70vh] overflow-auto border p-3 text-xs outline-none focus-visible:ring-2"
-            role="region"
-            tabindex="0"
-            translate="no"
-            [attr.aria-label]="'Contents of ' + name()"
-          ><code>{{ text }}</code></pre>
+        </ng-template>
+        @if (image() && file().text !== undefined) {
+          <hlm-tabs tab="preview"
+            ><hlm-tabs-list aria-label="File view"
+              ><button hlmTabsTrigger="preview">Preview</button
+              ><button hlmTabsTrigger="source">Source</button></hlm-tabs-list
+            >
+            <div class="focus-visible:ring-2 focus-visible:ring-ring" hlmTabsContent="preview">
+              <ng-container *ngTemplateOutlet="picture" />
+            </div>
+            <div class="focus-visible:ring-2 focus-visible:ring-ring" hlmTabsContent="source">
+              <ng-container *ngTemplateOutlet="contents" /></div
+          ></hlm-tabs>
+        } @else if (image()) {
+          <ng-container *ngTemplateOutlet="picture" />
         } @else {
-          <p class="text-muted-foreground text-xs">No preview for this file. Download it to open it.</p>
+          <ng-container *ngTemplateOutlet="contents" />
         }
+        <ng-template #contents>
+          @if (file().text === '') {
+            <p class="text-muted-foreground text-xs">This file is empty.</p>
+          } @else if (file().text; as text) {
+            @if (file().cut) {
+              <p class="text-muted-foreground text-xs">Only the start is shown. Download the file to see all of it.</p>
+            }
+            <!-- Scrolls on its own, so the keyboard has to reach it. -->
+            <pre
+              class="bg-muted/50 focus-visible:ring-ring/50 max-h-[70vh] overflow-auto border p-3 text-xs outline-none focus-visible:ring-2"
+              role="region"
+              tabindex="0"
+              translate="no"
+              [attr.aria-label]="'Contents of ' + name()"
+            ><code>{{ text }}</code></pre>
+          } @else {
+            <p class="text-muted-foreground text-xs">No preview for this file. Download it to open it.</p>
+          }
+        </ng-template>
       </div>
     </section>
   `,
@@ -140,7 +157,7 @@ export class FilePreview {
   readonly name = computed(() => baseName(this.path()));
   // Each file starts as an image again, until the browser can't read it.
   readonly broken = linkedSignal({ source: this.path, computation: () => false });
-  readonly source = linkedSignal({ source: this.path, computation: () => false });
+
   readonly image = computed(() => (this.broken() ? undefined : this.file().image));
   readonly size = size;
 }
