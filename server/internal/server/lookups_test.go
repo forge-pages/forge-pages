@@ -11,6 +11,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/dev/fakeforge"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/libs/wire"
 	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
@@ -22,8 +23,8 @@ type forgeCalls struct {
 	running, most int
 }
 
-// countForgeCalls counts from now on. A call to a repository or an organization takes a moment, so
-// that concurrent ones overlap.
+// countForgeCalls counts from now on. Every call takes a moment, so that concurrent ones
+// overlap.
 func (e *env) countForgeCalls() *forgeCalls {
 	c := &forgeCalls{paths: map[string]int{}}
 	ff := e.forge.h
@@ -33,9 +34,7 @@ func (e *env) countForgeCalls() *forgeCalls {
 		c.running++
 		c.most = max(c.most, c.running)
 		c.mu.Unlock()
-		if r.Method == http.MethodGet {
-			time.Sleep(20 * time.Millisecond)
-		}
+		time.Sleep(20 * time.Millisecond)
 		ff.ServeHTTP(w, r)
 		c.mu.Lock()
 		c.running--
@@ -230,4 +229,81 @@ func TestTokenCreationUpdatesPermissions(t *testing.T) {
 	setBob("read")
 	e.wantErr(e.call("POST", path, bob, apitypes.TokenCreateRequest{}, nil), 403, "forbidden")
 	e.wantErr(e.call("GET", path, bob, nil, nil), 403, "forbidden")
+}
+
+// Discovery counts refreshing the tokens of many identities towards its limit too.
+func TestDiscoveryLimitsForgeCalls(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	const n = 2 * creds.MaxLookups
+	e.ff.UpdateState(func(s *fakeforge.State) {
+		for i := range n {
+			s.Users = append(s.Users, fakeforge.User{ID: int64(73000 + i), Login: fmt.Sprintf("alt%02d", i)})
+		}
+	})
+	for i := range n {
+		if _, err := e.loginAs(fmt.Sprintf("alt%02d", i), "", alice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.srv.Store.DB.Exec(`UPDATE forge_identities SET token_expiry = 1`); err != nil {
+		t.Fatal(err)
+	}
+	calls := e.countForgeCalls()
+	var repos wire.RepositoryPage
+	e.must(e.call("GET", "/api/v1/repositories?q=nothing-matches", alice, nil, &repos))
+	paths, most := calls.take()
+	if got := paths["POST /login/oauth/access_token"]; got != n+1 || (repos.Failures != nil && len(*repos.Failures) != 0) {
+		t.Errorf("%d token refreshes, want %d; failures: %v", got, n+1, repos.Failures)
+	}
+	if most < 2 || most > creds.MaxLookups {
+		t.Errorf("%d forge calls at once, want 2 to %d", most, creds.MaxLookups)
+	}
+}
+
+// The ID of an unlinked identity may be reused. A refresh that reads the row again never hands out
+// the token of the identity that has it now.
+func TestRefreshRejectsReusedIdentityID(t *testing.T) {
+	for _, c := range []struct{ name, replace string }{
+		{"another user", `UPDATE forge_identities SET forge_user_id = '999', token_expiry = NULL, access_token = ? WHERE id = ?`},
+		{"another forge", `UPDATE forge_identities SET forge = 'other', token_expiry = NULL, access_token = ? WHERE id = ?`},
+		{"another account", `UPDATE forge_identities SET account_id = (SELECT max(id) FROM accounts), token_expiry = NULL, access_token = ? WHERE id = ?`},
+	} {
+		for _, during := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, during the refresh %v", c.name, during), func(t *testing.T) {
+				e := newEnv(t, "")
+				alice := e.mustLogin("alice", "")
+				var inv apitypes.Invite
+				e.must(e.call("POST", apitypes.InvitesPath, alice, apitypes.InviteCreateRequest{}, &inv))
+				e.mustLogin("bob", inv.Code)
+				if _, err := e.srv.Store.DB.Exec(`UPDATE forge_identities SET token_expiry = 1`); err != nil {
+					t.Fatal(err)
+				}
+				var me apitypes.Me
+				e.must(e.call("GET", apitypes.MePath, alice, nil, &me))
+				stale, err := e.srv.Store.GetIdentityByID(t.Context(), me.Identities[0].ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				replace := func() {
+					if _, err := e.srv.Store.DB.Exec(c.replace, e.srv.Accounts.Box.Seal("not yours"), stale.ID); err != nil {
+						t.Error(err)
+					}
+				}
+				if during {
+					ff := e.forge.h
+					e.forge.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						replace()
+						ff.ServeHTTP(w, r)
+					})
+				} else {
+					replace()
+				}
+				cred, err := e.srv.Perms.Creds.IdentityToken(t.Context(), stale)
+				if cred.Token != "" || err == nil || !strings.Contains(err.Error(), "no stored token") {
+					t.Fatalf("got token %q, %v", cred.Token, err)
+				}
+			})
+		}
+	}
 }

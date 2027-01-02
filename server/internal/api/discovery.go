@@ -56,13 +56,17 @@ func (a *API) discoveryCaches() {
 }
 
 // discover lists the repositories an identity sees. At most one crawl per credential runs at a
-// time; concurrent requests share its result. slots limits the request's crawls together.
-func (a *API) discover(r *request, i db.ForgeIdentity, slots chan struct{}) ([]forge.Repo, bool) {
+// time; concurrent requests share its result. slots limits all forge calls of the request.
+func (a *API) discover(r *request, i db.ForgeIdentity, slots slots) ([]forge.Repo, bool) {
 	provider, ok := a.Forges[i.Forge].(forge.Discovery)
 	if !ok {
 		return nil, false
 	}
+	if slots.take(r.ctx()) != nil { // an expired token is refreshed
+		return nil, false
+	}
 	cred, err := a.Auth.Creds.IdentityToken(r.ctx(), i)
+	slots.release()
 	if err != nil {
 		return nil, false
 	}
@@ -88,20 +92,33 @@ func (a *API) discover(r *request, i db.ForgeIdentity, slots chan struct{}) ([]f
 	return d.rows, d.ok
 }
 
+// slots are the forge calls that may run at once.
+type slots chan struct{}
+
+// take waits for a free slot. Unless it fails, release must follow.
+func (s slots) take(ctx context.Context) error {
+	select {
+	case s <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s slots) release() { <-s }
+
 // limited is a provider whose calls each take one of the slots.
 type limited struct {
 	forge.Discovery
-	slots chan struct{}
+	slots slots
 }
 
 func (l limited) Repositories(ctx context.Context, token string, page int) ([]forge.Repo, error) {
-	select {
-	case l.slots <- struct{}{}:
-		defer func() { <-l.slots }()
-		return l.Discovery.Repositories(ctx, token, page)
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if err := l.slots.take(ctx); err != nil {
+		return nil, err
 	}
+	defer l.slots.release()
+	return l.Discovery.Repositories(ctx, token, page)
 }
 
 // maxCrawlAhead is how many provider pages a crawl requests at a time.
@@ -252,10 +269,10 @@ func (a *API) listRepositories(r *request) (any, error) {
 		}
 	}
 	found := make([]discovered, len(asked))
-	slots := make(chan struct{}, creds.MaxLookups)
+	free := make(slots, creds.MaxLookups)
 	var wg sync.WaitGroup
 	for n, i := range asked {
-		wg.Go(func() { found[n].rows, found[n].ok = a.discover(r, i, slots) })
+		wg.Go(func() { found[n].rows, found[n].ok = a.discover(r, i, free) })
 	}
 	wg.Wait()
 	for n, i := range asked {

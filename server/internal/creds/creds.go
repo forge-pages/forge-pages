@@ -107,11 +107,11 @@ func (s *Service) IdentityToken(ctx context.Context, ident db.ForgeIdentity) (Cr
 	if c, ok, err := s.storedToken(ident); ok || err != nil {
 		return c, err
 	}
-	v, err, _ := s.refreshes.Do(fmt.Sprintf("%d/%d", ident.AccountID, ident.ID), func() (any, error) {
+	v, err, _ := s.refreshes.Do(fmt.Sprintf("%d/%d/%s/%s", ident.ID, ident.AccountID, ident.Forge, ident.ForgeUserID), func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
 		defer cancel()
 		now, err := s.Store.GetIdentityByID(ctx, ident.ID)
-		if store.IsNotFound(err) || (err == nil && now.AccountID != ident.AccountID) {
+		if store.IsNotFound(err) || (err == nil && !sameIdentity(now, ident)) {
 			return Cred{}, tokenMissing(ident)
 		}
 		if err != nil {
@@ -180,7 +180,10 @@ func (s *Service) refresh(ctx context.Context, ident db.ForgeIdentity) (Cred, er
 // is none when the account signed out everywhere meanwhile.
 func (s *Service) replacedToken(ctx context.Context, ident db.ForgeIdentity) (Cred, error) {
 	now, err := s.Store.GetIdentityByID(ctx, ident.ID)
-	if err != nil && !store.IsNotFound(err) {
+	if store.IsNotFound(err) || (err == nil && !sameIdentity(now, ident)) {
+		return Cred{}, tokenMissing(ident)
+	}
+	if err != nil {
 		return Cred{}, err
 	}
 	access, err := s.Box.Open(now.AccessToken)
@@ -191,6 +194,12 @@ func (s *Service) replacedToken(ctx context.Context, ident db.ForgeIdentity) (Cr
 		return Cred{}, tokenMissing(ident)
 	}
 	return Cred{Token: access, User: forge.User{ID: now.ForgeUserID, Username: now.Username}, IdentityID: now.ID}, nil
+}
+
+// sameIdentity reports whether a row read again by ID is still the same identity: the ID of an unlinked
+// one may be reused, and another identity's token must never stand in for it.
+func sameIdentity(a, b db.ForgeIdentity) bool {
+	return a.ID == b.ID && a.AccountID == b.AccountID && a.Forge == b.Forge && a.ForgeUserID == b.ForgeUserID
 }
 
 func tokenMissing(ident db.ForgeIdentity) error {
