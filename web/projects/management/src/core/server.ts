@@ -73,7 +73,8 @@ export class Server {
     });
   }
   // Like query, for something that prefetch reads too. `seed` is what to show until the first answer arrives, such as
-  // the row of a list (row).
+  // the row of a list (row). After a failure it stays away: what the server refused must not come back while it is asked
+  // again.
   read<T>(
     read: () => Read<T>,
     { enabled, poll, seed }: { enabled?: () => boolean; poll?: (v: T) => boolean; seed?: () => T | undefined } = {},
@@ -87,7 +88,11 @@ export class Server {
         queryFn: () => firstValueFrom(request()),
         // Searching, sorting and paging keep the rows on screen until the new ones arrive.
         placeholderData: (previous: unknown, query?: { queryKey: readonly unknown[] }) =>
-          (query && sameList(query.queryKey, queryKey) ? previous : seed?.()) as never,
+          (query && sameList(query.queryKey, queryKey)
+            ? previous
+            : this.cache.getQueryState(queryKey)?.errorUpdateCount
+              ? undefined
+              : seed?.()) as never,
         refetchInterval: (q: { state: { data?: T } }) => (q.state.data && poll?.(q.state.data) ? 15000 : false),
       };
     });
@@ -103,7 +108,8 @@ export class Server {
         staleTime: 10_000,
       });
   }
-  // The newest row that matches in the lists read so far whose keys start with `lists`.
+  // The newest row that matches in the lists read so far whose keys start with `lists`. A list that failed
+  // to refresh is invalidated too.
   row<T>(lists: Key, matches: (row: T) => boolean): T | undefined {
     return this.cache
       .getQueryCache()
@@ -145,7 +151,14 @@ export class Server {
             : ' Check the result before retrying. Rotate any lost password or replace and revoke a lost credential.'),
       );
     } finally {
-      await Promise.all(changes.map((key) => this.cache.invalidateQueries({ queryKey: [account, ...key] })));
+      await Promise.all(
+        changes.map(async (key) => {
+          const affected = { queryKey: [account, ...key] };
+          // An answer still on its way may be from before the change, and would pass for a current one.
+          await this.cache.cancelQueries(affected);
+          await this.cache.invalidateQueries(affected);
+        }),
+      );
       this.pending.set(false);
       // The credentials dialog restores focus itself when it closes.
       if (this.secrets.shown().length) this.focus.remember(opener);

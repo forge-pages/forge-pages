@@ -199,6 +199,7 @@ type screen struct {
 	columns []col
 	load    func(ctx context.Context, opts api.ListOptions) (rowPage, error)
 	seed    []row // rows to show until the first load, from the list that led here
+	refused bool  // the server will refuse to load it: ask only when it's shown
 	details bool  // its rows are fields whose long values wrap: see wrapDetails
 	forges  bool  // its dialogs use the login forges: load them along with the rows
 	actions []action
@@ -234,6 +235,7 @@ type screenState struct {
 	loaded                  bool
 	loading                 bool
 	stale                   bool // an action may have changed it: reload when it's shown again
+	early                   bool // its rows are from before it was shown: actions wait for newer ones
 	err                     error
 	width                   int
 	height                  int
@@ -247,7 +249,7 @@ func newScreenState(s *screen) *screenState {
 	ss := &screenState{def: s, table: t}
 	ss.layout(100, 20) // the table needs columns before rows; resized on the first WindowSizeMsg
 	if s.seed != nil {
-		ss.loaded, ss.stale = true, true
+		ss.loaded, ss.stale, ss.early = true, true, true
 		ss.setRows(s.seed)
 	}
 	return ss
@@ -489,13 +491,16 @@ func (m *model) loadForges() tea.Cmd {
 	}
 }
 
-// openGroup opens a view. Its other tabs load along with the first, so that switching to one doesn't wait.
+// openGroup opens a view. Its other tabs load along with the first, so that switching to one doesn't wait,
+// except those the server will refuse.
 func (m *model) openGroup(g *group) tea.Cmd {
 	m.stack = append(m.stack, g)
 	m.setStatus("", false)
 	cmds := []tea.Cmd{m.show()}
 	for _, st := range g.screens[1:] {
-		cmds = append(cmds, m.load(st))
+		if !st.def.refused {
+			cmds = append(cmds, m.load(st))
+		}
 	}
 	return tea.Batch(cmds...)
 }
@@ -571,7 +576,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		st.loading, st.loaded, st.err = false, true, msg.err
 		// Nobody has seen it yet: it is shown at once later, and loads again then.
-		st.stale = st.stale || st != m.current()
+		st.early = st != m.current()
+		st.stale = st.stale || st.early
 		if msg.err == nil {
 			sel, _ := st.selected()
 			st.setRows(msg.loaded.rows)
@@ -892,6 +898,10 @@ func (m *model) clearFilter(st *screenState) {
 // trigger starts an action: input or choice dialog → confirm dialog → run.
 func (m *model) trigger(st *screenState, a action) tea.Cmd {
 	r, ok := st.selected()
+	if ok && st.early {
+		m.setStatus("Still loading. Try again in a moment.", false)
+		return nil
+	}
 	if a.needRow && !ok {
 		m.setStatus("Nothing selected.", true)
 		return nil

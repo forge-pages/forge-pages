@@ -1,9 +1,9 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query';
-import { firstValueFrom, of, Subject, throwError } from 'rxjs';
+import { firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
 import { Confirm } from './confirm';
 import { Read, Server } from './server';
 import { management, Session } from './session';
@@ -115,6 +115,44 @@ describe('Server', () => {
     TestBed.tick();
     expect(page.data()).toBe(1);
     await vi.waitFor(() => expect(page.data()).toBe(2)); // read again as usual
+  });
+  it('does not show a row of a list again after the server refused the detail', async () => {
+    cache.setQueryData([4, 'projects', { page: 1 }], { items: [{ name: 'docs' }] });
+    type Row = { name: string };
+    const row = () => server.row<Row>(['projects'], (p) => p.name === 'docs');
+    let request = (): Observable<Row> => throwError(() => new HttpErrorResponse({ status: 403 }));
+    const read = { key: ['project', 'docs'], request: () => request() } satisfies Read<Row>;
+    server.prefetch(read);
+    await vi.waitFor(() => expect(cache.getQueryState([4, 'project', 'docs'])?.status).toBe('error'));
+    request = () => new Subject<Row>();
+    const project = TestBed.runInInjectionContext(() => server.read<Row>(() => read, { seed: row }));
+    TestBed.tick();
+    expect(project.isFetching()).toBe(true);
+    expect(project.data()).toBeUndefined();
+
+    // Nor from a list that is refused itself.
+    expect(row()).toEqual({ name: 'docs' });
+    await cache.prefetchQuery({
+      queryKey: [4, 'projects', { page: 1 }],
+      queryFn: () => Promise.reject(new HttpErrorResponse({ status: 403 })),
+    });
+    expect(row()).toBeUndefined();
+  });
+  it('does not keep what was asked before a write and answered after it', async () => {
+    const before = new Subject<string>();
+    let request = (): Observable<string> => before;
+    const read: Read<string> = { key: ['project', 'docs', 'previews'], request: () => request() };
+    server.prefetch(read);
+    await vi.waitFor(() => expect(before.observed).toBe(true));
+    await server.write(of(null), { changes: [['project', 'docs']] });
+    before.next('before');
+    before.complete();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(cache.getQueryData([4, 'project', 'docs', 'previews'])).toBeUndefined();
+    request = () => of('after');
+    const previews = TestBed.runInInjectionContext(() => server.read(() => read));
+    TestBed.tick();
+    await vi.waitFor(() => expect(previews.data()).toBe('after'));
   });
   it('returns focus to the opener after a confirmed write, or to the main region when it is gone', async () => {
     const confirm = TestBed.inject(Confirm);

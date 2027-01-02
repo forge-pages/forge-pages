@@ -112,7 +112,9 @@ func (m *model) projectGroup(p apitypes.Project) *group {
 	name := p.Name
 	overview := m.overviewScreen(name)
 	overview.seed = overviewRows(p)
-	return newGroup(name, overview, m.deploymentsScreen(name), m.previewsScreen(name), m.tokensScreen(name), m.domainScreen(name))
+	tokens := m.tokensScreen(name)
+	tokens.refused = !p.Capabilities.ManageTokens
+	return newGroup(name, overview, m.deploymentsScreen(name), m.previewsScreen(name), tokens, m.domainScreen(name))
 }
 
 // overviewRows are the fields of a project.
@@ -251,7 +253,9 @@ func (m *model) deploymentsScreen(name string) *screen {
 			d, _ := payload[apitypes.Deployment](r)
 			detail := m.deploymentScreen(name, d.ID)
 			detail.seed = deploymentRows(d) // the list has all of it except the address of its site
-			return newGroup("Deployment "+r.key, detail, m.filesScreen(name, d.ID, ""))
+			files := m.filesScreen(name, d.ID, "")
+			files.refused = !d.Capabilities.ViewFiles
+			return newGroup("Deployment "+r.key, detail, files)
 		},
 		actions: []action{m.rollbackAction(name)},
 	}

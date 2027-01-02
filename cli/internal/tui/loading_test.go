@@ -64,6 +64,49 @@ func TestProjectOpensAtOnce(t *testing.T) {
 	}
 }
 
+// What was loaded before a screen was shown can be out of date: nothing is changed from it.
+func TestActionsWaitForCurrentRows(t *testing.T) {
+	h := newHarness(t, "admin")
+	update := func(k string) tea.Cmd {
+		_, cmd := h.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+		return cmd
+	}
+	_, load := h.m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	update("b") // the branch in the list
+	if h.m.dialog != nil {
+		t.Fatal("the branch was edited from the project list's row")
+	}
+	h.wantView("Still loading")
+	h.exec(load)
+
+	again := update("3")
+	h.wantView("https://pr-4.docs-acme.pages.test")
+	update("d")
+	if h.m.dialog != nil {
+		t.Fatal("a preview was deleted from a row loaded earlier")
+	}
+	h.exec(again)
+	update("d")
+	h.wantView("Delete preview pr-4 of docs-acme?")
+}
+
+// Tabs that the server will refuse aren't loaded ahead.
+func TestLoadsOnlyPermittedTabsAhead(t *testing.T) {
+	const tokens = "GET /api/v1/projects/docs-acme/tokens"
+	for _, admin := range []bool{false, true} {
+		h := newHarness(t, "member")
+		h.c.responses["GET /api/v1/projects"].([]map[string]any)[0]["capabilities"] = map[string]any{"manage_tokens": admin}
+		h.press("r", "enter")
+		if got := h.c.called(tokens); got != admin {
+			t.Fatalf("manage_tokens %v: tokens loaded ahead: %v", admin, got)
+		}
+		h.press("4")
+		if !h.c.called(tokens) {
+			t.Fatal("the tab didn't load when it was shown")
+		}
+	}
+}
+
 // The account, the server and the first projects are asked for together.
 func TestStartLoadsTogether(t *testing.T) {
 	h := newHarness(t, "admin")

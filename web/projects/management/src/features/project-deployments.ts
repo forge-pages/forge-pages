@@ -67,7 +67,7 @@ import {
             </h2>
             @if (d.capabilities.rollback) {
               <div hlmCardAction>
-                <button hlmBtn size="sm" (click)="rollback(d)">
+                <button hlmBtn size="sm" [disabled]="detail.isPlaceholderData()" (click)="rollback(d)">
                   <ng-icon name="lucideUndo2" aria-hidden="true" />Roll back
                 </button>
               </div>

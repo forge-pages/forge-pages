@@ -115,8 +115,12 @@ export class Project {
       !p.active_deployment ||
       [p.production_tls, p.preview_tls].some(certificatePending) ||
       (this.section !== 'domains' && !!p.domains?.some((d) => !d.verified || certificatePending(d.tls))),
-    // A row of the project list has all of it except the warnings about a private repository.
-    seed: () => this.server.row<Wire['Project']>(['projects'], (p) => p.name === this.name()),
+    // A row of the project list has all of it except the warnings about a private repository. It may be out of date,
+    // so only Overview shows it: the other sections edit the project or compare with it.
+    seed: () =>
+      this.section === 'overview'
+        ? this.server.row<Wire['Project']>(['projects'], (p) => p.name === this.name())
+        : undefined,
   });
   // What the sections show first.
   private readonly reads: Record<string, () => Read<unknown>[]> = {
