@@ -586,6 +586,27 @@ test('keyboard-only navigation, dialog focus, breadcrumbs, titles, reduced motio
   await expectAccessible(page);
 });
 
+test('opening a page leaves the focus to someone who already uses it', async ({ page, server }) => {
+  await page.goto(server.url + '/account');
+  await login(page);
+  const sessions = page.getByRole('navigation', { name: 'Account sections' }).getByRole('link', { name: 'Sessions' });
+  await expect(sessions).toBeVisible();
+  // As on a busy computer: what the app does a moment later comes much later.
+  await page.evaluate(() => {
+    const original = window.setTimeout;
+    window.setTimeout = ((run: () => void, ms = 0, ...args: unknown[]) =>
+      original(run, ms || 1500, ...args)) as typeof window.setTimeout;
+  });
+  await sessions.click();
+  const others = page.getByRole('button', { name: 'Sign out everywhere else' });
+  await others.focus();
+  await page.waitForTimeout(2000);
+  await expect(others).toBeFocused();
+  // Without that the focus moves to the new page.
+  await page.getByRole('navigation', { name: 'Account sections' }).getByRole('link', { name: 'Identities' }).click();
+  await expect(page.locator('#content')).toBeFocused();
+});
+
 test('list page, filters and sort live in the URL and survive login, reload and an out-of-range page', async ({
   page,
   server,

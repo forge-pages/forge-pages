@@ -86,8 +86,14 @@ export class App {
         this.sidebar.setOpenMobile(false);
         const labels = this.crumbs().map((c) => c.label);
         title.setTitle([...labels.reverse(), 'forge-pages'].join(' · '));
-        // Move focus to the new page so screen readers announce it; filters and paging keep focus.
-        if (moved && event.id > 1) setTimeout(() => this.skip());
+        // Move focus to the new page so screen readers announce it; filters and paging keep focus. So does someone
+        // who is quicker and already uses the page or a dialog it opened.
+        const before = document.activeElement;
+        if (moved && event.id > 1)
+          setTimeout(() => {
+            const now = document.activeElement;
+            if (now === before || !now?.closest('router-outlet ~ *, [role=dialog], [role=alertdialog]')) this.skip();
+          });
       }
     });
     // Notices become toasts in Sonner's polite live region, except problems that a form dialog shows.
