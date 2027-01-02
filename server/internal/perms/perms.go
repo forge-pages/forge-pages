@@ -52,16 +52,56 @@ type Result struct {
 	Observed *projects.RepoRef
 }
 
+// Outcome is what Of returns for one repository.
+type Outcome struct {
+	Result
+	Err error
+}
+
+// OfAll is Of for several repositories. It asks the forges about those that aren't cached concurrently.
+func (s *Service) OfAll(ctx context.Context, acc db.Account, repos []Repo) []Outcome {
+	out := make([]Outcome, len(repos))
+	var ask []int // indexes of repos
+	var hosts []string
+	for i, r := range repos {
+		res, ok := s.known(acc, r)
+		if !ok {
+			ask, hosts = append(ask, i), append(hosts, r.Forge)
+		}
+		out[i].Result = res
+	}
+	s.Creds.Concurrently(ctx, acc.ID, hosts, func(n int) {
+		i := ask[n]
+		out[i].Result, out[i].Err = s.Of(ctx, acc, repos[i])
+	})
+	return out
+}
+
+// known answers without asking the forge: for server admins, and from the cache.
+func (s *Service) known(acc db.Account, r Repo) (Result, bool) {
+	if acc.Role == accounts.RoleAdmin {
+		return Result{Permission: forge.Admin}, true
+	}
+	p, ok := s.cache.Get(key{acc.ID, r.Forge, r.RepoID})
+	return Result{Permission: p}, ok
+}
+
+type liveKey struct{}
+
+// Live returns a context in which every permission is asked from the forge, not taken from the cache.
+// Writes use it, so an earlier snapshot never authorizes one.
+func Live(ctx context.Context) context.Context { return context.WithValue(ctx, liveKey{}, true) }
+
 // Of returns the account's permission on a repo (Admin for server admins): the most that any of
 // its identities on the forge may do. When some identities couldn't be asked (e.g. no stored
 // token), err says why, alongside the best permission the others gave.
 func (s *Service) Of(ctx context.Context, acc db.Account, r Repo) (Result, error) {
-	if acc.Role == accounts.RoleAdmin {
-		return Result{Permission: forge.Admin}, nil
-	}
 	k := key{acc.ID, r.Forge, r.RepoID}
-	if p, ok := s.cache.Get(k); ok {
-		return Result{Permission: p}, nil
+	if ctx.Value(liveKey{}) != nil {
+		s.cache.Delete(k) // also when the forge can't be asked now
+	}
+	if res, ok := s.known(acc, r); ok {
+		return res, nil
 	}
 	look, err := s.Creds.BestRepo(ctx, acc.ID, r.Forge, func(ctx context.Context, f forge.Forge, token string) (forge.Repo, error) {
 		return f.RepoByID(ctx, token, r.RepoID)

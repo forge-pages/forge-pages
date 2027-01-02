@@ -17,6 +17,7 @@ import (
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/oidc"
+	"github.com/forge-pages/forge-pages/server/internal/perms"
 	"github.com/forge-pages/forge-pages/server/internal/projects"
 	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
@@ -139,8 +140,13 @@ func (a *API) listProjects(r *request) (any, error) {
 	rows := []apitypes.Project{}
 	var lastErr error
 	readable := 0 // before filters: a filter that matches nothing is an empty page, not an error
-	for _, p := range ps {
-		res, err := a.Perms.Of(r.ctx(), *pr.Account, repoOf(p))
+	repos := make([]perms.Repo, len(ps))
+	for i, p := range ps {
+		repos[i] = repoOf(p)
+	}
+	permissions := a.Perms.OfAll(r.ctx(), *pr.Account, repos)
+	for i, p := range ps {
+		res, err := permissions[i].Result, permissions[i].Err
 		p = a.observed(r, p, res)
 		if res.Permission < forge.Read {
 			if err != nil {

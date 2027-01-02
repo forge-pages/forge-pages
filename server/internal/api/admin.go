@@ -148,10 +148,14 @@ func (a *API) listNamespaces(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]apitypes.Namespace, 0, len(rows))
-	for _, row := range rows {
-		n := db.Namespace{ID: row.ID, Forge: row.Forge, ForgeNamespaceID: row.ForgeNamespaceID, Path: row.Path, Kind: row.Kind, EnabledBy: row.EnabledBy, EnabledAt: row.EnabledAt, CheckedAt: row.CheckedAt}
-		out = append(out, a.namespaceRow(n, names, int(row.MemberCount), a.Namespaces.CanDisable(r.ctx(), *r.principal.Account, n)))
+	nss := make([]db.Namespace, len(rows))
+	for i, row := range rows {
+		nss[i] = db.Namespace{ID: row.ID, Forge: row.Forge, ForgeNamespaceID: row.ForgeNamespaceID, Path: row.Path, Kind: row.Kind, EnabledBy: row.EnabledBy, EnabledAt: row.EnabledAt, CheckedAt: row.CheckedAt}
+	}
+	canDisable := a.Namespaces.CanDisableAll(r.ctx(), *r.principal.Account, nss)
+	out := make([]apitypes.Namespace, len(rows))
+	for i, row := range rows {
+		out[i] = a.namespaceRow(nss[i], names, int(row.MemberCount), canDisable[i])
 	}
 	return sqlPage(p, out, total), nil
 }

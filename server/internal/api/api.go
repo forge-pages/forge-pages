@@ -251,7 +251,7 @@ func (a *API) wrap(h handlerFunc) http.HandlerFunc {
 		}
 		// Do not authorize writes using an earlier permission snapshot.
 		if p.IsHuman() && hr.Method != http.MethodGet && hr.Method != http.MethodHead {
-			a.Perms.Invalidate(p.Account.ID)
+			req.Request = hr.WithContext(perms.Live(hr.Context()))
 		}
 		req.principal = p
 		out, err := h(req)

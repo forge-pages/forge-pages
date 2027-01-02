@@ -5,6 +5,9 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
@@ -39,6 +42,27 @@ func (ids Identities) Deny(denied error) error {
 		return ids.Unusable
 	}
 	return denied
+}
+
+// MaxLookups is how many questions one request asks the forges at a time.
+const MaxLookups = 10
+
+// Concurrently calls fn(i) for every hosts[i], at most MaxLookups at a time, and waits for all of them.
+// fn asks that forge something as the account. Expired tokens are refreshed up front: otherwise the
+// calls would each do it, and a refresh token works once.
+func (s *Service) Concurrently(ctx context.Context, accountID int64, hosts []string, fn func(i int)) {
+	for _, host := range slices.Compact(slices.Sorted(slices.Values(hosts))) {
+		_, _ = s.ForgeTokens(ctx, accountID, host) // fn finds out about problems itself
+	}
+	var g errgroup.Group
+	g.SetLimit(MaxLookups)
+	for i := range hosts {
+		g.Go(func() error {
+			fn(i)
+			return nil
+		})
+	}
+	_ = g.Wait()
 }
 
 // RepoLookup is a repository as the account's identities see it.

@@ -75,7 +75,7 @@ A namespace is a forge user or organization/group, stored as `(forge host, immut
 
 ## 2.4 Projects and permissions
 
-Projects have **no owner inside forge-pages**. Each human action is authorized by asking the forge, live, what the caller's permission on the project's repository is: with several identities on the forge, the highest of theirs. Results are cached for 60 seconds, and dropped when an identity is linked or unlinked.
+Projects have **no owner inside forge-pages**. Each human action is authorized by asking the forge, live, what the caller's permission on the project's repository is: with several identities on the forge, the highest of theirs. Results are cached for 60 seconds, and dropped when an identity is linked or unlinked. Only reads use the cache: a write always asks again about its own repository.
 
 | Action                                                                     | Required forge permission on the repo                   |
 | -------------------------------------------------------------------------- | ------------------------------------------------------- |

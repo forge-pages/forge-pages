@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/forge-pages/forge-pages/server/internal/compress"
 )
 
 // App is one embedded web application.
@@ -143,6 +145,12 @@ func load(fsys fs.FS) *bundle {
 func serve(w http.ResponseWriter, r *http.Request, a *asset) {
 	w.Header().Set("Content-Type", a.contentType)
 	w.Header().Set("ETag", a.etag)
+	size := int64(len(a.body))
+	if encoding := compress.Negotiate(r, w.Header(), size); encoding >= 0 {
+		cw := compress.NewWriter(w, encoding, http.StatusOK)
+		defer cw.Finish(size)
+		w = cw
+	}
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(a.body))
 }
 

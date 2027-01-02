@@ -313,11 +313,16 @@ func (s *Service) MembersOf(ctx context.Context, ns db.Namespace) ([]Member, err
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Member, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, s.member(ctx, ns, r))
+	out := make([]Member, len(rows))
+	var g errgroup.Group // every member is asked about with its own token
+	g.SetLimit(creds.MaxLookups)
+	for i, r := range rows {
+		g.Go(func() error {
+			out[i] = s.member(ctx, ns, r)
+			return nil
+		})
 	}
-	return out, nil
+	return out, g.Wait()
 }
 
 func (s *Service) member(ctx context.Context, ns db.Namespace, r db.ListNamespaceMembersOfRow) Member {
@@ -413,7 +418,7 @@ func (s *Service) projectsNow(ctx context.Context, acc db.Account, ns db.Namespa
 	}
 	in := make([]bool, len(stored))
 	g, ctx := errgroup.WithContext(ctx)
-	g.SetLimit(8)
+	g.SetLimit(creds.MaxLookups)
 	for i, p := range stored {
 		g.Go(func() error {
 			look, err := s.findRepo(ctx, acc.ID, p, fresh)
@@ -609,13 +614,10 @@ func (s *Service) mayDisable(ctx context.Context, acc db.Account, ns db.Namespac
 // CanDisable reports whether AuthorizeDisable would let the account disable the enabled namespace.
 // The answer is cached like a member's status; a failed check answers no and isn't cached.
 func (s *Service) CanDisable(ctx context.Context, acc db.Account, ns db.Namespace) bool {
-	if acc.Role == accounts.RoleAdmin {
-		return true
+	if can, known := s.knownDisabler(acc, ns); known {
+		return can
 	}
 	k := disableKey{ns.ID, acc.ID}
-	if ok, cached := s.disablers.Get(k); cached {
-		return ok
-	}
 	err := s.mayDisable(ctx, acc, ns)
 	var e *apierr.Error
 	if err != nil && (!errors.As(err, &e) || e.Status != http.StatusForbidden) {
@@ -623,4 +625,31 @@ func (s *Service) CanDisable(ctx context.Context, acc db.Account, ns db.Namespac
 	}
 	s.disablers.Set(k, err == nil)
 	return err == nil
+}
+
+// CanDisableAll is CanDisable for several namespaces. It asks the forges about those that aren't cached
+// concurrently.
+func (s *Service) CanDisableAll(ctx context.Context, acc db.Account, nss []db.Namespace) []bool {
+	out := make([]bool, len(nss))
+	var ask []int // indexes of nss
+	var hosts []string
+	for i, ns := range nss {
+		can, known := s.knownDisabler(acc, ns)
+		if !known {
+			ask, hosts = append(ask, i), append(hosts, ns.Forge)
+		}
+		out[i] = can
+	}
+	s.Creds.Concurrently(ctx, acc.ID, hosts, func(n int) {
+		out[ask[n]] = s.CanDisable(ctx, acc, nss[ask[n]])
+	})
+	return out
+}
+
+// knownDisabler answers CanDisable without asking the forge: for server admins, and from the cache.
+func (s *Service) knownDisabler(acc db.Account, ns db.Namespace) (can, known bool) {
+	if acc.Role == accounts.RoleAdmin {
+		return true, true
+	}
+	return s.disablers.Get(disableKey{ns.ID, acc.ID})
 }
