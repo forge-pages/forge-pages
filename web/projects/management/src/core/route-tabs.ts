@@ -2,13 +2,14 @@ import { afterRenderEffect, booleanAttribute, Component, computed, ElementRef, i
 import { Router, RouterLink } from '@angular/router';
 import { listVariants, triggerClasses } from '@spartan-ng/helm/tabs';
 import { hlm } from '@spartan-ng/helm/utils';
+import { Prefetch } from './prefetch';
 import { Select } from './select';
 
 // Route tabs: router links that open in a new tab, styled as the Spartan line tabs list and triggers.
-export type RouteTab = { label: string; url: string; active: boolean };
+export type RouteTab = { label: string; url: string; active: boolean; prefetch?: () => void };
 @Component({
   selector: 'fp-route-tabs',
-  imports: [RouterLink, Select],
+  imports: [Prefetch, RouterLink, Select],
   host: { class: '-mt-2 block' },
   template: `
     @if (compact()) {
@@ -33,6 +34,7 @@ export type RouteTab = { label: string; url: string; active: boolean };
           <a
             [class]="trigger"
             [routerLink]="tab.url"
+            (fpPrefetch)="tab.prefetch?.()"
             [attr.data-active]="tab.active ? '' : null"
             [attr.aria-current]="tab.active ? 'page' : null"
             >{{ tab.label }}</a

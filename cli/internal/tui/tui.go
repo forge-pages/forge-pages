@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/cli/internal/format"
@@ -38,17 +40,13 @@ type Options struct {
 
 // Run starts the TUI and blocks until the user quits.
 func Run(ctx context.Context, opts Options) error {
-	me, err := opts.Client.Me(ctx)
-	if err != nil {
-		return err
-	}
-	info, err := opts.Client.ServerInfo(ctx)
-	if err != nil {
-		return err
-	}
 	// Leaving cancels downloads, which then remove their partial files.
 	ctx, cancel := context.WithCancel(ctx)
-	m := newModel(ctx, opts, me, info)
+	m, err := start(ctx, opts)
+	if err != nil {
+		cancel()
+		return err
+	}
 	defer m.saving.Lock() // for good: nothing may start writing any more
 	defer cancel()
 	_, err = tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx)).Run()
@@ -56,6 +54,52 @@ func Run(ctx context.Context, opts Options) error {
 		return nil //nolint:nilerr // interrupted by a signal: a normal way to leave
 	}
 	return err
+}
+
+// start loads what the first screen needs, all at once.
+func start(ctx context.Context, opts Options) (*model, error) {
+	var me apitypes.Me
+	var info apitypes.ServerInfo
+	g, both := errgroup.WithContext(ctx)
+	g.Go(func() (err error) {
+		me, err = opts.Client.Me(both)
+		return err
+	})
+	g.Go(func() (err error) {
+		info, err = opts.Client.ServerInfo(both)
+		return err
+	})
+	// The projects can take longer than the rest, which the screen needn't wait for.
+	type answer struct {
+		page rowPage
+		err  error
+	}
+	first := make(chan answer, 1)
+	go func() {
+		page, err := (&model{opts: opts}).projectsScreen().load(ctx, api.ListOptions{Page: 1})
+		first <- answer{page, err}
+	}()
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	m := newModel(ctx, opts, me, info)
+	projects := m.current().def
+	load := projects.load
+	projects.load = func(ctx context.Context, opts api.ListOptions) (rowPage, error) {
+		if opts == (api.ListOptions{Page: 1}) {
+			select {
+			case a, ok := <-first:
+				if ok {
+					close(first) // later loads ask again
+					return a.page, a.err
+				}
+			case <-ctx.Done():
+				return rowPage{}, ctx.Err()
+			}
+		}
+		return load(ctx, opts)
+	}
+	return m, nil
 }
 
 // pageSize is how many rows the server returns per page.
@@ -155,8 +199,10 @@ type screen struct {
 	title   string
 	columns []col
 	load    func(ctx context.Context, opts api.ListOptions) (rowPage, error)
-	details bool // its rows are fields whose long values wrap: see wrapDetails
-	forges  bool // its dialogs use the login forges: load them along with the rows
+	seed    []row // rows to show until the first load, from the list that led here
+	refused bool  // the server will refuse to load it: ask only when it's shown
+	details bool  // its rows are fields whose long values wrap: see wrapDetails
+	forges  bool  // its dialogs use the login forges: load them along with the rows
 	actions []action
 	enter   func(r row) *group // drill down; nil: there is nothing below this row
 	empty   string
@@ -189,7 +235,11 @@ type screenState struct {
 	filter                  string
 	loaded                  bool
 	loading                 bool
-	stale                   bool // an action may have changed it: reload when it's shown again
+	stale                   bool         // an action may have changed it: reload when it's shown again
+	early                   bool         // its rows were asked for before it was shown: actions wait for newer ones
+	ahead                   bool         // the last load started before it was shown
+	from                    *screenState // the list with the row that seeded it
+	fromKey                 string
 	err                     error
 	width                   int
 	height                  int
@@ -202,7 +252,18 @@ func newScreenState(s *screen) *screenState {
 	t := table.New(table.WithFocused(true), table.WithKeyMap(keys.table), table.WithStyles(st))
 	ss := &screenState{def: s, table: t}
 	ss.layout(100, 20) // the table needs columns before rows; resized on the first WindowSizeMsg
+	if s.seed != nil {
+		ss.loaded, ss.stale, ss.early = true, true, true
+		ss.setRows(s.seed)
+	}
 	return ss
+}
+
+// forget drops a row that the server refuses by now, and has the list load again.
+func (s *screenState) forget(key string) {
+	s.stale = true
+	s.rows = slices.DeleteFunc(s.rows, func(r row) bool { return r.key == key })
+	s.applyFilter()
 }
 
 // selected is the row under the cursor. After a failed load none is: the rows aren't shown then.
@@ -409,6 +470,7 @@ func (m *model) load(st *screenState) tea.Cmd { return m.loadPage(st, st.page) }
 // loadPage loads one page of a screen. The screen moves to it only when it loads.
 func (m *model) loadPage(st *screenState, page int) tea.Cmd {
 	st.loading, st.stale = true, false
+	st.ahead = st != m.current()
 	st.generation++
 	generation := st.generation
 	opts := st.filters
@@ -441,6 +503,20 @@ func (m *model) loadForges() tea.Cmd {
 	}
 }
 
+// openGroup opens a view. Its other tabs load along with the first, so that switching to one doesn't wait,
+// except those the server will refuse.
+func (m *model) openGroup(g *group) tea.Cmd {
+	m.stack = append(m.stack, g)
+	m.setStatus("", false)
+	cmds := []tea.Cmd{m.show()}
+	for _, st := range g.screens[1:] {
+		if !st.def.refused {
+			cmds = append(cmds, m.load(st))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
 // show makes sure the current screen is loaded and sized.
 func (m *model) show() tea.Cmd {
 	st := m.current()
@@ -471,6 +547,15 @@ func (m *model) resize() {
 func (m *model) setStatus(msg string, isErr bool) {
 	m.status, m.statusErr = msg, isErr
 }
+
+// refused reports whether the server answered and said no, unlike when it can't be reached or fails.
+func refused(err error) bool {
+	e, ok := apierr.As(err)
+	return ok && e.Status < http.StatusInternalServerError
+}
+
+// stillLoading is the status after an action on rows that are about to be replaced.
+const stillLoading = "Still loading. Try again in a moment."
 
 // errText is what to show of an error. It may name a file that someone else named.
 func errText(err error) string {
@@ -511,6 +596,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		st.loading, st.loaded, st.err = false, true, msg.err
+		// What was asked for before the screen was shown is shown at once, and loaded again when it is.
+		st.early = st.ahead || st != m.current()
+		st.stale = st.stale || st.early
 		if msg.err == nil {
 			sel, _ := st.selected()
 			st.setRows(msg.loaded.rows)
@@ -519,6 +607,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				st.table.GotoTop()
 			}
 			st.layout(st.width, st.height) // column widths follow the content
+		}
+		if st.from != nil && refused(msg.err) {
+			st.from.forget(st.fromKey)
+		}
+		if st == m.current() && !st.early && m.status == stillLoading {
+			m.setStatus("", false)
+		}
+		if m.current().stale {
+			return m, m.show()
 		}
 		return m, nil
 	case forgesLoadedMsg:
@@ -713,9 +810,12 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	case key.Matches(k, keys.enter):
 		if r, ok := st.selected(); ok && st.def.enter != nil {
 			if g := st.def.enter(r); g != nil {
-				m.stack = append(m.stack, g)
-				m.setStatus("", false)
-				return m.show()
+				for _, s := range g.screens {
+					if s.def.seed != nil {
+						s.from, s.fromKey = st, r.key
+					}
+				}
+				return m.openGroup(g)
 			}
 		}
 		return nil
@@ -833,6 +933,10 @@ func (m *model) clearFilter(st *screenState) {
 // trigger starts an action: input or choice dialog → confirm dialog → run.
 func (m *model) trigger(st *screenState, a action) tea.Cmd {
 	r, ok := st.selected()
+	if ok && st.early {
+		m.setStatus(stillLoading, false)
+		return nil
+	}
 	if a.needRow && !ok {
 		m.setStatus("Nothing selected.", true)
 		return nil

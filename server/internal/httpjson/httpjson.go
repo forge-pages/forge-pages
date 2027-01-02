@@ -3,6 +3,7 @@
 package httpjson
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
+	"github.com/forge-pages/forge-pages/server/internal/compress"
 )
 
 // Write sends v as indented JSON with status.
@@ -23,6 +25,24 @@ func Write(w http.ResponseWriter, status int, v any) {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(v)
+}
+
+// WriteCompressed is Write for a successful read, in the content coding the client prefers. Don't use it
+// for responses with secrets: their compressed size may give something away.
+func WriteCompressed(w http.ResponseWriter, r *http.Request, v any) {
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
+	size := int64(body.Len())
+	w.Header().Set("Content-Type", "application/json")
+	if encoding := compress.Negotiate(r, w.Header(), size); encoding >= 0 {
+		cw := compress.NewWriter(w, encoding, http.StatusOK)
+		defer cw.Finish(size)
+		w = cw
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = body.WriteTo(w)
 }
 
 // WriteError sends what the client may learn about err, unless the client is gone.

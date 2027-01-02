@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { hashKey, injectQuery, QueryClient } from '@tanstack/angular-query';
 import { Observable, firstValueFrom } from 'rxjs';
 import { injectApi } from '@shared/api/client';
-import { message } from './errors';
+import { message, temporary } from './errors';
 import { Focus } from './focus';
 import { Notices } from './notices';
 import { Secrets } from './secrets';
@@ -24,6 +24,14 @@ export const namespaceChanges: Key[] = [
   ['repositories'],
   ['accounts'],
 ];
+
+// One thing the server can be asked for.
+export type Read<T> = {
+  key: Key;
+  request: () => Observable<T>;
+  // The start of the keys of the lists that have a row for it. A refusal means that they are out of date.
+  lists?: Key;
+};
 
 export type Write<T> = {
   // The start of the keys whose data the request changes. They are read again, also after a failure: the request
@@ -64,18 +72,69 @@ export class Server {
   readonly loginCommand = computed(() => 'git pages login --server ' + this.url());
   readonly me = this.query(['me'], () => this.api.get('/api/v1/me'));
   query<T>(resource: Key | (() => Key), request: () => Observable<T>, enabled = () => true, poll?: (v: T) => boolean) {
+    return this.read(() => ({ key: typeof resource === 'function' ? resource() : resource, request }), {
+      enabled,
+      poll,
+    });
+  }
+  // Like query, for something that prefetch reads too. `seed` is what to show until the first answer arrives, such as
+  // the row of a list (row).
+  read<T>(
+    read: () => Read<T>,
+    { enabled, poll, seed }: { enabled?: () => boolean; poll?: (v: T) => boolean; seed?: () => T | undefined } = {},
+  ) {
     return injectQuery(() => {
-      const queryKey = [this.session.account()?.id, ...(typeof resource === 'function' ? resource() : resource)];
+      const { key, ...rest } = read();
+      const account = this.session.account()?.id;
+      const queryKey = [account, ...key];
       return {
         queryKey,
-        enabled: !!this.session.account() && enabled(),
-        queryFn: () => firstValueFrom(request()),
+        enabled: !!account && (enabled?.() ?? true),
+        queryFn: () => this.ask(account, rest),
         // Searching, sorting and paging keep the rows on screen until the new ones arrive.
         placeholderData: (previous: unknown, query?: { queryKey: readonly unknown[] }) =>
-          (query && sameList(query.queryKey, queryKey) ? previous : undefined) as never,
+          (query && sameList(query.queryKey, queryKey) ? previous : seed?.()) as never,
         refetchInterval: (q: { state: { data?: T } }) => (q.state.data && poll?.(q.state.data) ? 15000 : false),
       };
     });
+  }
+  // Reads what is likely to be on screen next, unless it was read moments ago. The page that shows it checks as usual
+  // whether it is current, and reports a failure.
+  prefetch(...reads: Read<unknown>[]) {
+    const account = this.session.account()?.id;
+    for (const { key, ...rest } of reads)
+      void this.cache.prefetchQuery({
+        queryKey: [account, ...key],
+        queryFn: () => this.ask(account, rest),
+        staleTime: 10_000,
+      });
+  }
+  private async ask<T>(account: number | undefined, { request, lists }: Omit<Read<T>, 'key'>) {
+    try {
+      return await firstValueFrom(request());
+    } catch (e) {
+      // What the server refuses must not come back from a list's row (row) while it is asked again.
+      if (lists && !temporary(e)) void this.outdated(account, lists);
+      throw e;
+    }
+  }
+  // Has everything whose key starts with `key` read again.
+  private async outdated(account: number | undefined, key: Key) {
+    const affected = { queryKey: [account, ...key] };
+    // An answer still on its way may be from before the change, and would pass for a current one.
+    await this.cache.cancelQueries(affected);
+    await this.cache.invalidateQueries(affected);
+  }
+  // The newest row that matches in the lists read so far whose keys start with `lists`. A list that failed
+  // to refresh is invalidated too.
+  row<T>(lists: Key, matches: (row: T) => boolean): T | undefined {
+    return this.cache
+      .getQueryCache()
+      .findAll({ queryKey: [this.session.account()?.id, ...lists] })
+      .filter((list) => !list.state.isInvalidated)
+      .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+      .flatMap((list) => (list.state.data as { items?: T[] } | undefined)?.items ?? [])
+      .find(matches);
   }
   // Reads everything on screen again.
   refresh() {
@@ -109,7 +168,7 @@ export class Server {
             : ' Check the result before retrying. Rotate any lost password or replace and revoke a lost credential.'),
       );
     } finally {
-      await Promise.all(changes.map((key) => this.cache.invalidateQueries({ queryKey: [account, ...key] })));
+      await Promise.all(changes.map((key) => this.outdated(account, key)));
       this.pending.set(false);
       // The credentials dialog restores focus itself when it closes.
       if (this.secrets.shown().length) this.focus.remember(opener);

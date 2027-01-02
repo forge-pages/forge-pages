@@ -24,7 +24,7 @@
                 "input": "public"
               },
               {
-                "glob": "*.svg",
+                "glob": "*.{svg,json}",
                 "input": "projects/viewer/public/icons",
                 "output": "icons"
               }
@@ -111,7 +111,7 @@
                 "input": "public"
               },
               {
-                "glob": "*.svg",
+                "glob": "*.{svg,json}",
                 "input": "projects/management/public/icons",
                 "output": "icons"
               }

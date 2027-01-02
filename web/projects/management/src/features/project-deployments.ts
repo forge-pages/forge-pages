@@ -24,7 +24,14 @@ import {
   size,
   Status,
 } from '../core/ui';
-import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery } from './project-shared';
+import {
+  activeDeployment,
+  Creator,
+  DeployedBy,
+  DeploymentLink,
+  deploymentQuery,
+  deploymentsRead,
+} from './project-shared';
 
 // Every deployment of a project, or one of them; an earlier production deployment can go live again.
 // i(lucideRocket)
@@ -60,7 +67,7 @@ import { activeDeployment, Creator, DeployedBy, DeploymentLink, deploymentQuery 
             </h2>
             @if (d.capabilities.rollback) {
               <div hlmCardAction>
-                <button hlmBtn size="sm" (click)="rollback(d)">
+                <button hlmBtn size="sm" [disabled]="detail.isPlaceholderData()" (click)="rollback(d)">
                   <ng-icon name="lucideUndo2" aria-hidden="true" />Roll back
                 </button>
               </div>
@@ -281,15 +288,10 @@ export class ProjectDeployments {
   // The deployment to show instead of the list.
   readonly selected = input<number>();
   readonly list = listing(['created_at', 'id', 'status', 'environment']);
-  readonly deployments = this.server.query(
-    () => ['project', this.project().name, 'deployments', this.list.query()],
-    () =>
-      this.server.api.get('/api/v1/projects/{p}/deployments', {
-        params: { path: { p: this.project().name }, query: this.list.query() },
-      }),
-    () => !this.selected(),
-    () => !this.project().active_deployment, // until the first deployment, like the project itself
-  );
+  readonly deployments = this.server.read(() => deploymentsRead(this.server, this.project().name, this.list.query()), {
+    enabled: () => !this.selected(),
+    poll: () => !this.project().active_deployment, // until the first deployment, like the project itself
+  });
   readonly detail = deploymentQuery(() => this.project().name, this.selected);
   readonly shown = computed(() => current(this.detail));
   readonly active = activeDeployment(this.project);

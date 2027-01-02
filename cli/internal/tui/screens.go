@@ -93,7 +93,10 @@ func (m *model) projectsScreen() *screen {
 			}
 			return pageOf(ps, rows), err
 		},
-		enter: func(r row) *group { return m.projectGroup(r.key) },
+		enter: func(r row) *group {
+			p, _ := payload[apitypes.Project](r)
+			return m.projectGroup(p)
+		},
 	}
 }
 
@@ -103,9 +106,56 @@ func projectLinks(p apitypes.Project) []link {
 		link{"Production branch", p.Links.ProductionBranch})
 }
 
-func (m *model) projectGroup(name string) *group {
-	return newGroup(name,
-		m.overviewScreen(name), m.deploymentsScreen(name), m.previewsScreen(name), m.tokensScreen(name), m.domainScreen(name))
+// projectGroup opens a project from its row in the list, which has all of the overview except the warnings
+// about a private repository.
+func (m *model) projectGroup(p apitypes.Project) *group {
+	name := p.Name
+	overview := m.overviewScreen(name)
+	overview.seed = overviewRows(p)
+	tokens := m.tokensScreen(name)
+	tokens.refused = !p.Capabilities.ManageTokens
+	return newGroup(name, overview, m.deploymentsScreen(name), m.previewsScreen(name), tokens, m.domainScreen(name))
+}
+
+// overviewRows are the fields of a project.
+func overviewRows(p apitypes.Project) []row {
+	kv := [][2]string{
+		{"Name", p.Name},
+		{"Repository", p.RepoRef()},
+		{"Namespace", format.NamespaceState(p)},
+		{"URL", p.URL},
+		{"Production branch", p.ProductionBranch},
+		{"Active deployment", format.ActiveDeployment(p)},
+		{"Previews", strconv.Itoa(p.Previews)},
+	}
+	domainStart := len(kv)
+	label := "Custom domains"
+	for _, domain := range format.DomainStates(p.Domains) {
+		kv = append(kv, [2]string{label, domain})
+		label = ""
+	}
+	kv = append(kv,
+		[2]string{"Production access", format.AccessLong(p.ProductionAccess)},
+		[2]string{"Preview access", format.AccessLong(p.PreviewAccess)},
+	)
+	for _, w := range format.AccessWarnings(p.ProductionAccess, p.PreviewAccess) {
+		kv = append(kv, [2]string{"⚠ Warning", w})
+	}
+	kv = append(kv, [2]string{"Your permission", p.Permission}, [2]string{"Created", format.Date(p.CreatedAt)})
+	if p.ProductionTLS != nil {
+		kv = append(kv, [2]string{"Production TLS", format.TLSSummary(*p.ProductionTLS)})
+	}
+	if p.PreviewTLS != nil {
+		kv = append(kv, [2]string{"Preview TLS", format.PreviewTLS(*p.PreviewTLS)})
+	}
+	rows := fieldRows(kv, projectLinks(p), p)
+	for i := range rows {
+		rows[i].links = leadWith(rows[i].links, rows[i].key) // the fields are named like their links
+	}
+	for i, domain := range p.Domains {
+		rows[domainStart+i].key = domain.Domain
+	}
+	return rows
 }
 
 func (m *model) overviewScreen(name string) *screen {
@@ -126,43 +176,7 @@ func (m *model) overviewScreen(name string) *screen {
 			if err != nil {
 				return rowPage{}, err
 			}
-			kv := [][2]string{
-				{"Name", p.Name},
-				{"Repository", p.RepoRef()},
-				{"Namespace", format.NamespaceState(p)},
-				{"URL", p.URL},
-				{"Production branch", p.ProductionBranch},
-				{"Active deployment", format.ActiveDeployment(p)},
-				{"Previews", strconv.Itoa(p.Previews)},
-			}
-			domainStart := len(kv)
-			label := "Custom domains"
-			for _, domain := range format.DomainStates(p.Domains) {
-				kv = append(kv, [2]string{label, domain})
-				label = ""
-			}
-			kv = append(kv,
-				[2]string{"Production access", format.AccessLong(p.ProductionAccess)},
-				[2]string{"Preview access", format.AccessLong(p.PreviewAccess)},
-			)
-			for _, w := range format.AccessWarnings(p.ProductionAccess, p.PreviewAccess) {
-				kv = append(kv, [2]string{"⚠ Warning", w})
-			}
-			kv = append(kv, [2]string{"Your permission", p.Permission}, [2]string{"Created", format.Date(p.CreatedAt)})
-			if p.ProductionTLS != nil {
-				kv = append(kv, [2]string{"Production TLS", format.TLSSummary(*p.ProductionTLS)})
-			}
-			if p.PreviewTLS != nil {
-				kv = append(kv, [2]string{"Preview TLS", format.PreviewTLS(*p.PreviewTLS)})
-			}
-			rows := fieldRows(kv, projectLinks(p), p)
-			for i := range rows {
-				rows[i].links = leadWith(rows[i].links, rows[i].key) // the fields are named like their links
-			}
-			for i, domain := range p.Domains {
-				rows[domainStart+i].key = domain.Domain
-			}
-			return rowPage{rows: rows}, nil
+			return rowPage{rows: overviewRows(p)}, nil
 		},
 		actions: []action{
 			{
@@ -237,10 +251,23 @@ func (m *model) deploymentsScreen(name string) *screen {
 		},
 		enter: func(r row) *group {
 			d, _ := payload[apitypes.Deployment](r)
-			return newGroup("Deployment "+r.key, m.deploymentScreen(name, d.ID), m.filesScreen(name, d.ID, ""))
+			detail := m.deploymentScreen(name, d.ID)
+			detail.seed = deploymentRows(d) // the list has all of it except the address of its site
+			files := m.filesScreen(name, d.ID, "")
+			files.refused = !d.Capabilities.ViewFiles
+			return newGroup("Deployment "+r.key, detail, files)
 		},
 		actions: []action{m.rollbackAction(name)},
 	}
+}
+
+// deploymentRows are the fields of a deployment.
+func deploymentRows(d apitypes.Deployment) []row {
+	var rows []row
+	for _, f := range format.DeploymentFields(d) {
+		rows = append(rows, fieldRows([][2]string{{f.Name, f.Value}}, newLinks(link{f.Name, f.URL}), d)...)
+	}
+	return rows
 }
 
 // deploymentScreen shows everything about one deployment. Each row leads to its own page only.
@@ -254,11 +281,7 @@ func (m *model) deploymentScreen(name string, deployment int64) *screen {
 			if err != nil {
 				return rowPage{}, err
 			}
-			var rows []row
-			for _, f := range format.DeploymentFields(d) {
-				rows = append(rows, fieldRows([][2]string{{f.Name, f.Value}}, newLinks(link{f.Name, f.URL}), d)...)
-			}
-			return rowPage{rows: rows}, nil
+			return rowPage{rows: deploymentRows(d)}, nil
 		},
 		actions: []action{m.rollbackAction(name)},
 	}

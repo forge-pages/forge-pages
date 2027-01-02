@@ -16,8 +16,11 @@ import {
   activeDeployment,
   DeployedBy,
   DeploymentLink,
+  deploymentsRead,
   needsAttention,
+  online,
   OpenPreview,
+  previewsRead,
   projectUrl,
 } from './project-shared';
 
@@ -260,21 +263,11 @@ import {
 export class ProjectOverview {
   private readonly server = inject(Server);
   readonly project = input.required<Wire['Project']>();
-  private readonly path = computed(() => ({ p: this.project().name }));
   readonly active = activeDeployment(this.project);
-  readonly deployments = this.server.query(
-    () => ['project', this.project().name, 'deployments', {}],
-    () => this.server.api.get('/api/v1/projects/{p}/deployments', { params: { path: this.path() } }),
-    () => true,
-    () => !this.project().active_deployment, // until the first deployment, like the project itself
-  );
-  readonly previews = this.server.query(
-    () => ['project', this.project().name, 'previews', { deployed: true }],
-    () =>
-      this.server.api.get('/api/v1/projects/{p}/previews', {
-        params: { path: this.path(), query: { deployed: true } },
-      }),
-  );
+  readonly deployments = this.server.read(() => deploymentsRead(this.server, this.project().name), {
+    poll: () => !this.project().active_deployment, // until the first deployment, like the project itself
+  });
+  readonly previews = this.server.read(() => previewsRead(this.server, this.project().name, online));
   readonly deployed = computed(() => current(this.previews)?.items ?? []);
   readonly warnings = computed(() => {
     const { production_access, preview_access } = this.project();

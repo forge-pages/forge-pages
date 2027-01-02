@@ -3,9 +3,10 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { Wire } from '@shared/api/client';
 import { message, temporary } from '../core/errors';
 import { RouteTabs } from '../core/route-tabs';
-import { Server } from '../core/server';
+import { Read, Server } from '../core/server';
 import { Alert, ForgeLink, Loading, PageHeader } from '../core/ui';
 import { ProjectDeployments } from './project-deployments';
 import { ProjectDomains } from './project-domains';
@@ -13,7 +14,7 @@ import { ProjectFiles } from './project-files';
 import { ProjectOverview } from './project-overview';
 import { ProjectPreviews } from './project-previews';
 import { ProjectSettings } from './project-settings';
-import { certificatePending, projectUrl } from './project-shared';
+import { certificatePending, deploymentsRead, online, previewsRead, projectRead, projectUrl } from './project-shared';
 import { Tokens } from './tokens';
 
 // One project's pages (SimUI detail page): the header and tabs around the section the route names.
@@ -109,15 +110,24 @@ export class Project {
   readonly name = computed<string>(() => this.params()['project'].toLowerCase());
   readonly id = computed(() => Number(this.params()['id']) || undefined);
   // Read again while a deployment, certificate or domain is still on its way; Domains does that for its own.
-  readonly project = this.server.query(
-    () => ['project', this.name()],
-    () => this.server.api.get('/api/v1/projects/{p}', { params: { path: { p: this.name() } } }),
-    () => true,
-    (p) =>
+  readonly project = this.server.read(() => projectRead(this.server, this.name()), {
+    poll: (p) =>
       !p.active_deployment ||
       [p.production_tls, p.preview_tls].some(certificatePending) ||
       (this.section !== 'domains' && !!p.domains?.some((d) => !d.verified || certificatePending(d.tls))),
-  );
+    // A row of the project list has all of it except the warnings about a private repository. It may be out of date,
+    // so only Overview shows it: the other sections edit the project or compare with it.
+    seed: () =>
+      this.section === 'overview'
+        ? this.server.row<Wire['Project']>(['projects'], (p) => p.name === this.name())
+        : undefined,
+  });
+  // What the sections show first.
+  private readonly reads: Record<string, () => Read<unknown>[]> = {
+    overview: () => [deploymentsRead(this.server, this.name()), previewsRead(this.server, this.name(), online)],
+    deployments: () => [deploymentsRead(this.server, this.name())],
+    previews: () => [previewsRead(this.server, this.name())],
+  };
   readonly tabs = computed(() =>
     [
       'overview',
@@ -130,8 +140,14 @@ export class Project {
       label: tab.charAt(0).toUpperCase() + tab.slice(1),
       url: projectUrl(this.name(), tab),
       active: tab === (this.section === 'files' ? 'deployments' : this.section),
+      prefetch: () => this.server.prefetch(...(this.reads[tab]?.() ?? [])),
     })),
   );
+  constructor() {
+    // The section asks for its data once the project is there. Opened by its address, nothing of either is.
+    if (!this.project.data() && !this.id() && !Object.keys(this.route.snapshot.queryParams).length)
+      this.server.prefetch(...(this.reads[this.section]?.() ?? []));
+  }
   readonly message = message;
   readonly temporary = temporary;
 }
