@@ -4,6 +4,7 @@ import { RouterLink, Routes } from '@angular/router';
 import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmTableImports } from '@spartan-ng/helm/table';
+import { Prefetch } from '../core/prefetch';
 import { Server } from '../core/server';
 import { Session } from '../core/session';
 import { listing, ListImports, oneOf, text } from '../core/list';
@@ -11,7 +12,7 @@ import { Select, type Option } from '../core/select';
 import { Empty, ForgeLink, PageHeader, Status } from '../core/ui';
 import { ForgeFilter, NamespaceFilter } from './filters';
 import { Project } from './project';
-import { needsAttention } from './project-shared';
+import { deploymentsRead, needsAttention, online, previewsRead, projectRead } from './project-shared';
 import { Register } from './register';
 
 // SimUI page header + data table: register action, toolbar filters, project table, pagination.
@@ -30,6 +31,7 @@ import { Register } from './register';
     ForgeLink,
     PageHeader,
     Select,
+    Prefetch,
     Status,
     NgIcon,
   ],
@@ -78,7 +80,9 @@ import { Register } from './register';
                     <!-- The links are 24 px apart, the smallest target WCAG 2.2 allows. -->
                     <div class="grid justify-items-start gap-2">
                       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-                        <a class="font-medium" [routerLink]="['/projects', p.name]">{{ p.name }}</a>
+                        <a class="font-medium" [routerLink]="['/projects', p.name]" (fpPrefetch)="prefetch(p.name)">{{
+                          p.name
+                        }}</a>
                         @if (!p.namespace_enabled) {
                           <a
                             class="text-warning! inline-flex items-center gap-1"
@@ -188,6 +192,14 @@ class Projects {
     () => ['projects', this.list.query()],
     () => this.server.api.get('/api/v1/projects', { params: { query: this.list.query() } }),
   );
+  // What the overview shows.
+  prefetch(name: string) {
+    this.server.prefetch(
+      projectRead(this.server, name),
+      deploymentsRead(this.server, name),
+      previewsRead(this.server, name, online),
+    );
+  }
   attention(domains: Parameters<typeof needsAttention>[0][] | undefined) {
     return !!domains?.some(needsAttention);
   }

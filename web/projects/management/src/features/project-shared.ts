@@ -3,7 +3,8 @@ import { RouterLink } from '@angular/router';
 import { NgIcon } from '@ng-icons/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Wire } from '@shared/api/client';
-import { Server } from '../core/server';
+import type { paths } from '@shared/api/schema';
+import { Read, Server } from '../core/server';
 import { ForgeLink, runLabel, short, Status } from '../core/ui';
 
 export function projectUrl(name: string, tab: string) {
@@ -37,13 +38,45 @@ export function defaultNames(repo: string) {
   return [label(path.slice(0, 1)), label(path)];
 }
 
+// What the pages of a project read. Links to them read it ahead (Server.prefetch).
+type Query<P extends 'deployments' | 'previews'> = NonNullable<
+  paths[`/api/v1/projects/{p}/${P}`]['get']['parameters']['query']
+>;
+export function projectRead({ api }: Server, name: string) {
+  return {
+    key: ['project', name],
+    request: () => api.get('/api/v1/projects/{p}', { params: { path: { p: name } } }),
+  } satisfies Read<Wire['Project']>;
+}
+export function deploymentsRead({ api }: Server, name: string, query: Query<'deployments'> = { page: 1 }) {
+  return {
+    key: ['project', name, 'deployments', query],
+    request: () => api.get('/api/v1/projects/{p}/deployments', { params: { path: { p: name }, query } }),
+  } satisfies Read<unknown>;
+}
+export function previewsRead({ api }: Server, name: string, query: Query<'previews'> = { page: 1 }) {
+  return {
+    key: ['project', name, 'previews', query],
+    request: () => api.get('/api/v1/projects/{p}/previews', { params: { path: { p: name }, query } }),
+  } satisfies Read<unknown>;
+}
+// Overview lists the previews that are online.
+export const online = { deployed: true };
+
 // One deployment; nothing while there is no id. Call it where inject() works.
 export function deploymentQuery(name: () => string, id: () => number | undefined) {
   const server = inject(Server);
-  return server.query(
-    () => ['project', name(), 'deployment', id()],
-    () => server.api.get('/api/v1/projects/{p}/deployments/{id}', { params: { path: { p: name(), id: id() ?? 0 } } }),
-    () => !!id(),
+  return server.read(
+    () => ({
+      key: ['project', name(), 'deployment', id()],
+      request: () =>
+        server.api.get('/api/v1/projects/{p}/deployments/{id}', { params: { path: { p: name(), id: id() ?? 0 } } }),
+    }),
+    {
+      enabled: () => !!id(),
+      // A list has all of it except the address of its site.
+      seed: () => server.row<Wire['Deployment']>(['project', name(), 'deployments'], (d) => d.id === id()),
+    },
   );
 }
 

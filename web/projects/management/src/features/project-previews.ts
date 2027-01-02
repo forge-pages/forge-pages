@@ -10,7 +10,7 @@ import { listing, ListImports } from '../core/list';
 import { Server } from '../core/server';
 import { Alert, Empty, ForgeLink, pullLabel, Status } from '../core/ui';
 import { PreviewAccess } from './preview-access';
-import { OpenPreview } from './project-shared';
+import { OpenPreview, previewsRead } from './project-shared';
 
 // The previews of pull and merge requests: who can read each one, and deleting them early.
 // i(lucideGitPullRequest)
@@ -134,13 +134,7 @@ export class ProjectPreviews {
   private readonly confirm = inject(Confirm);
   readonly project = input.required<Wire['Project']>();
   readonly list = listing(['number', 'expires_at']);
-  readonly previews = this.server.query(
-    () => ['project', this.project().name, 'previews', this.list.query()],
-    () =>
-      this.server.api.get('/api/v1/projects/{p}/previews', {
-        params: { path: { p: this.project().name }, query: this.list.query() },
-      }),
-  );
+  readonly previews = this.server.read(() => previewsRead(this.server, this.project().name, this.list.query()));
   // Overview warns about the preview default; these are about previews with their own setting.
   readonly warnings = computed(
     () => this.previews.data()?.items.flatMap((v) => (v.access?.source === 'preview' && v.access.warnings) || []) ?? [],

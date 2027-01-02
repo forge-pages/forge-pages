@@ -64,6 +64,7 @@ type API struct {
 	canEnableCache  *ttlcache.Cache[canEnableKey, bool]
 	privacyOnce     sync.Once
 	privacyCache    *ttlcache.Cache[string, bool]
+	privacyFlight   singleflight.Group
 }
 
 // privacyTTL bounds how long a repository's visibility is reused for warnings.
@@ -268,6 +269,11 @@ func (a *API) wrap(h handlerFunc) http.HandlerFunc {
 		}
 		if out == nil {
 			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		// The session's responses hold its CSRF token.
+		if status == http.StatusOK && hr.Method == http.MethodGet && !strings.HasPrefix(hr.URL.Path, "/api/v1/auth/") {
+			httpjson.WriteCompressed(w, hr, out)
 			return
 		}
 		writeJSON(w, status, out)

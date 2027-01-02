@@ -38,16 +38,20 @@ func (a *API) repoPrivate(ctx context.Context, p db.Project) *bool {
 	if !ok {
 		return nil
 	}
-	_, err := f.RepoByID(ctx, "", p.ForgeRepoID)
-	var private bool
-	switch {
-	case err == nil:
-	case errors.Is(err, forge.ErrNotFound), errors.Is(err, forge.ErrUnauthorized):
-		private = true
-	default:
+	// The dashboard opens several views of a project at once, and each of them may ask.
+	v, err, _ := a.privacyFlight.Do(key, func() (any, error) {
+		_, err := f.RepoByID(context.WithoutCancel(ctx), "", p.ForgeRepoID)
+		private := errors.Is(err, forge.ErrNotFound) || errors.Is(err, forge.ErrUnauthorized)
+		if err != nil && !private {
+			return nil, err
+		}
+		a.privacy().Set(key, private)
+		return private, nil
+	})
+	if err != nil {
 		return nil
 	}
-	a.privacy().Set(key, private)
+	private := v.(bool)
 	return &private
 }
 

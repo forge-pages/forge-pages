@@ -145,7 +145,9 @@ type Writer struct {
 func NewWriter(w http.ResponseWriter, encoding, ok int) *Writer {
 	h := w.Header()
 	h.Set("Content-Encoding", encoders[encoding].name)
-	h.Set("ETag", weakETag(h.Get("ETag")))
+	if tag := h.Get("ETag"); tag != "" {
+		h.Set("ETag", weakETag(tag))
+	}
 	return &Writer{ResponseWriter: w, encoding: encoding, ok: ok}
 }
 

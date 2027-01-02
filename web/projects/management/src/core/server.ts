@@ -25,6 +25,9 @@ export const namespaceChanges: Key[] = [
   ['accounts'],
 ];
 
+// One thing the server can be asked for.
+export type Read<T> = { key: Key; request: () => Observable<T> };
+
 export type Write<T> = {
   // The start of the keys whose data the request changes. They are read again, also after a failure: the request
   // may have worked, or have been refused because the page was out of date.
@@ -64,18 +67,51 @@ export class Server {
   readonly loginCommand = computed(() => 'git pages login --server ' + this.url());
   readonly me = this.query(['me'], () => this.api.get('/api/v1/me'));
   query<T>(resource: Key | (() => Key), request: () => Observable<T>, enabled = () => true, poll?: (v: T) => boolean) {
+    return this.read(() => ({ key: typeof resource === 'function' ? resource() : resource, request }), {
+      enabled,
+      poll,
+    });
+  }
+  // Like query, for something that prefetch reads too. `seed` is what to show until the first answer arrives, such as
+  // the row of a list (row).
+  read<T>(
+    read: () => Read<T>,
+    { enabled, poll, seed }: { enabled?: () => boolean; poll?: (v: T) => boolean; seed?: () => T | undefined } = {},
+  ) {
     return injectQuery(() => {
-      const queryKey = [this.session.account()?.id, ...(typeof resource === 'function' ? resource() : resource)];
+      const { key, request } = read();
+      const queryKey = [this.session.account()?.id, ...key];
       return {
         queryKey,
-        enabled: !!this.session.account() && enabled(),
+        enabled: !!this.session.account() && (enabled?.() ?? true),
         queryFn: () => firstValueFrom(request()),
         // Searching, sorting and paging keep the rows on screen until the new ones arrive.
         placeholderData: (previous: unknown, query?: { queryKey: readonly unknown[] }) =>
-          (query && sameList(query.queryKey, queryKey) ? previous : undefined) as never,
+          (query && sameList(query.queryKey, queryKey) ? previous : seed?.()) as never,
         refetchInterval: (q: { state: { data?: T } }) => (q.state.data && poll?.(q.state.data) ? 15000 : false),
       };
     });
+  }
+  // Reads what is likely to be on screen next, unless it was read moments ago. The page that shows it checks as usual
+  // whether it is current, and reports a failure.
+  prefetch(...reads: Read<unknown>[]) {
+    const account = this.session.account()?.id;
+    for (const { key, request } of reads)
+      void this.cache.prefetchQuery({
+        queryKey: [account, ...key],
+        queryFn: () => firstValueFrom(request()),
+        staleTime: 10_000,
+      });
+  }
+  // The newest row that matches in the lists read so far whose keys start with `lists`.
+  row<T>(lists: Key, matches: (row: T) => boolean): T | undefined {
+    return this.cache
+      .getQueryCache()
+      .findAll({ queryKey: [this.session.account()?.id, ...lists] })
+      .filter((list) => !list.state.isInvalidated)
+      .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+      .flatMap((list) => (list.state.data as { items?: T[] } | undefined)?.items ?? [])
+      .find(matches);
   }
   // Reads everything on screen again.
   refresh() {
