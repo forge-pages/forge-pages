@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -234,8 +235,11 @@ type screenState struct {
 	filter                  string
 	loaded                  bool
 	loading                 bool
-	stale                   bool // an action may have changed it: reload when it's shown again
-	early                   bool // its rows are from before it was shown: actions wait for newer ones
+	stale                   bool         // an action may have changed it: reload when it's shown again
+	early                   bool         // its rows were asked for before it was shown: actions wait for newer ones
+	ahead                   bool         // the last load started before it was shown
+	from                    *screenState // the list with the row that seeded it
+	fromKey                 string
 	err                     error
 	width                   int
 	height                  int
@@ -253,6 +257,13 @@ func newScreenState(s *screen) *screenState {
 		ss.setRows(s.seed)
 	}
 	return ss
+}
+
+// forget drops a row that the server refuses by now, and has the list load again.
+func (s *screenState) forget(key string) {
+	s.stale = true
+	s.rows = slices.DeleteFunc(s.rows, func(r row) bool { return r.key == key })
+	s.applyFilter()
 }
 
 // selected is the row under the cursor. After a failed load none is: the rows aren't shown then.
@@ -459,6 +470,7 @@ func (m *model) load(st *screenState) tea.Cmd { return m.loadPage(st, st.page) }
 // loadPage loads one page of a screen. The screen moves to it only when it loads.
 func (m *model) loadPage(st *screenState, page int) tea.Cmd {
 	st.loading, st.stale = true, false
+	st.ahead = st != m.current()
 	st.generation++
 	generation := st.generation
 	opts := st.filters
@@ -536,6 +548,15 @@ func (m *model) setStatus(msg string, isErr bool) {
 	m.status, m.statusErr = msg, isErr
 }
 
+// refused reports whether the server answered and said no, unlike when it can't be reached or fails.
+func refused(err error) bool {
+	e, ok := apierr.As(err)
+	return ok && e.Status < http.StatusInternalServerError
+}
+
+// stillLoading is the status after an action on rows that are about to be replaced.
+const stillLoading = "Still loading. Try again in a moment."
+
 // errText is what to show of an error. It may name a file that someone else named.
 func errText(err error) string {
 	text := err.Error()
@@ -575,8 +596,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		st.loading, st.loaded, st.err = false, true, msg.err
-		// Nobody has seen it yet: it is shown at once later, and loads again then.
-		st.early = st != m.current()
+		// What was asked for before the screen was shown is shown at once, and loaded again when it is.
+		st.early = st.ahead || st != m.current()
 		st.stale = st.stale || st.early
 		if msg.err == nil {
 			sel, _ := st.selected()
@@ -586,6 +607,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				st.table.GotoTop()
 			}
 			st.layout(st.width, st.height) // column widths follow the content
+		}
+		if st.from != nil && refused(msg.err) {
+			st.from.forget(st.fromKey)
+		}
+		if st == m.current() && !st.early && m.status == stillLoading {
+			m.setStatus("", false)
+		}
+		if m.current().stale {
+			return m, m.show()
 		}
 		return m, nil
 	case forgesLoadedMsg:
@@ -780,6 +810,11 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 	case key.Matches(k, keys.enter):
 		if r, ok := st.selected(); ok && st.def.enter != nil {
 			if g := st.def.enter(r); g != nil {
+				for _, s := range g.screens {
+					if s.def.seed != nil {
+						s.from, s.fromKey = st, r.key
+					}
+				}
 				return m.openGroup(g)
 			}
 		}
@@ -899,7 +934,7 @@ func (m *model) clearFilter(st *screenState) {
 func (m *model) trigger(st *screenState, a action) tea.Cmd {
 	r, ok := st.selected()
 	if ok && st.early {
-		m.setStatus("Still loading. Try again in a moment.", false)
+		m.setStatus(stillLoading, false)
 		return nil
 	}
 	if a.needRow && !ok {

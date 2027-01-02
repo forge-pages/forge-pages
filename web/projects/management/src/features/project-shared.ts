@@ -45,6 +45,7 @@ type Query<P extends 'deployments' | 'previews'> = NonNullable<
 export function projectRead({ api }: Server, name: string) {
   return {
     key: ['project', name],
+    lists: ['projects'],
     request: () => api.get('/api/v1/projects/{p}', { params: { path: { p: name } } }),
   } satisfies Read<Wire['Project']>;
 }
@@ -69,6 +70,7 @@ export function deploymentQuery(name: () => string, id: () => number | undefined
   return server.read(
     () => ({
       key: ['project', name(), 'deployment', id()],
+      lists: ['project', name(), 'deployments'],
       request: () =>
         server.api.get('/api/v1/projects/{p}/deployments/{id}', { params: { path: { p: name(), id: id() ?? 0 } } }),
     }),

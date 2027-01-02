@@ -120,10 +120,17 @@ describe('Server', () => {
     cache.setQueryData([4, 'projects', { page: 1 }], { items: [{ name: 'docs' }] });
     type Row = { name: string };
     const row = () => server.row<Row>(['projects'], (p) => p.name === 'docs');
-    let request = (): Observable<Row> => throwError(() => new HttpErrorResponse({ status: 403 }));
-    const read = { key: ['project', 'docs'], request: () => request() } satisfies Read<Row>;
-    server.prefetch(read);
-    await vi.waitFor(() => expect(cache.getQueryState([4, 'project', 'docs'])?.status).toBe('error'));
+    let request = (): Observable<Row> => throwError(() => new HttpErrorResponse({ status: 503 }));
+    const read = { key: ['project', 'docs'], lists: ['projects'], request: () => request() } satisfies Read<Row>;
+    const refused = async () => {
+      server.prefetch(read);
+      await vi.waitFor(() => expect(cache.getQueryState([4, 'project', 'docs'])?.status).toBe('error'));
+      cache.removeQueries({ queryKey: [4, 'project', 'docs'] }); // as after a while without use
+    };
+    await refused();
+    expect(row()).toEqual({ name: 'docs' }); // the server couldn't say
+    request = () => throwError(() => new HttpErrorResponse({ status: 403 }));
+    await refused();
     request = () => new Subject<Row>();
     const project = TestBed.runInInjectionContext(() => server.read<Row>(() => read, { seed: row }));
     TestBed.tick();
@@ -131,6 +138,7 @@ describe('Server', () => {
     expect(project.data()).toBeUndefined();
 
     // Nor from a list that is refused itself.
+    cache.setQueryData([4, 'projects', { page: 1 }], { items: [{ name: 'docs' }] });
     expect(row()).toEqual({ name: 'docs' });
     await cache.prefetchQuery({
       queryKey: [4, 'projects', { page: 1 }],

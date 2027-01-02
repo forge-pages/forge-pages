@@ -12,6 +12,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/cli/internal/api"
 	"github.com/forge-pages/forge-pages/libs/apierr"
+	"github.com/forge-pages/forge-pages/libs/apitypes"
 )
 
 // count is how often a request was made.
@@ -76,8 +77,11 @@ func TestActionsWaitForCurrentRows(t *testing.T) {
 	if h.m.dialog != nil {
 		t.Fatal("the branch was edited from the project list's row")
 	}
-	h.wantView("Still loading")
+	h.wantView(stillLoading)
 	h.exec(load)
+	if h.m.status != "" {
+		t.Fatalf("status %q after loading", h.m.status)
+	}
 
 	again := update("3")
 	h.wantView("https://pr-4.docs-acme.pages.test")
@@ -88,6 +92,43 @@ func TestActionsWaitForCurrentRows(t *testing.T) {
 	h.exec(again)
 	update("d")
 	h.wantView("Delete preview pr-4 of docs-acme?")
+}
+
+// An answer to what was asked before a tab was shown is shown, but actions wait for the next one.
+func TestTabOpenedWhileLoadingAhead(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.m.openGroup(h.m.projectGroup(apitypes.Project{Name: "docs-acme"}))
+	st := h.m.group().screens[2]
+	ahead := h.m.load(st)
+	h.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
+	_, again := h.m.Update(ahead())
+	h.wantView("https://pr-4.docs-acme.pages.test")
+	h.m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	if h.m.dialog != nil || again == nil {
+		t.Fatal("an action used what was asked before the tab was shown")
+	}
+	h.exec(again)
+	h.press("d")
+	h.wantView("Delete preview pr-4 of docs-acme?")
+}
+
+// What the server refused doesn't come back from the list that led there.
+func TestRefusedProjectStaysAway(t *testing.T) {
+	h := newHarness(t, "admin")
+	h.c.responses["GET /api/v1/projects/docs-acme"] = apierr.Unavailable("unavailable", "the forge is down")
+	h.press("enter")
+	h.wantView("the forge is down")
+	h.press("esc")
+	h.wantView("docs-acme")
+
+	h.c.responses["GET /api/v1/projects/docs-acme"] = apierr.NotFound("not_found", "no such project")
+	h.press("enter")
+	h.wantView("no such project")
+	_, reload := h.m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if reload == nil || strings.Contains(h.m.View(), "docs-acme") {
+		t.Fatalf("the list still shows a refused project:\n%s", h.m.View())
+	}
+	h.wantView("spa-acme")
 }
 
 // Tabs that the server will refuse aren't loaded ahead.
