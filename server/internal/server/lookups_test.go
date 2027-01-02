@@ -3,13 +3,16 @@ package server_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/forge-pages/forge-pages/dev/fakeforge"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/server/internal/creds"
+	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
 // forgeCalls counts requests to the fake forge by method and path, and how many run at once.
@@ -147,4 +150,84 @@ func TestListsAskTheForgeConcurrently(t *testing.T) {
 			t.Errorf("%s: can disable %v, want %v", ns.Path, ns.Capabilities.Delete, want)
 		}
 	}
+}
+
+// Calls that found the same expired token share one refresh, also those that come after it with what
+// they read before. A refresh that fails leaves the next one to succeed.
+func TestExpiredTokenIsRefreshedOnce(t *testing.T) {
+	e := newEnv(t, "")
+	e.mustLogin("alice", "")
+	if _, err := e.srv.Store.DB.Exec(`UPDATE forge_identities SET token_expiry = 1`); err != nil {
+		t.Fatal(err)
+	}
+	var stale db.ForgeIdentity
+	if ids, err := e.srv.Store.ListAccountIdentities(t.Context(), 1); err != nil || len(ids) != 1 {
+		t.Fatalf("%d identities, %v", len(ids), err)
+	} else {
+		stale = ids[0]
+	}
+	var refreshes atomic.Int64
+	var down atomic.Bool
+	ff := e.forge.h
+	e.forge.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/access_token") {
+			refreshes.Add(1)
+			if down.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+		}
+		ff.ServeHTTP(w, r)
+	})
+
+	down.Store(true)
+	if _, err := e.srv.Perms.Creds.IdentityToken(t.Context(), stale); err == nil {
+		t.Fatal("got a token while the forge was down")
+	}
+	down.Store(false)
+	refreshes.Store(0)
+
+	const n = 30 // more than run at once, so some start after the refresh
+	var tokens [n]string
+	creds.Concurrently(n, func(i int) {
+		c, err := e.srv.Perms.Creds.IdentityToken(t.Context(), stale)
+		if err != nil {
+			t.Error(err)
+		}
+		tokens[i] = c.Token
+	})
+	for _, token := range tokens {
+		if token == "" || token != tokens[0] {
+			t.Fatal("the calls got different tokens")
+		}
+	}
+	if got := refreshes.Load(); got != 1 {
+		t.Errorf("%d token refreshes, want 1", got)
+	}
+}
+
+// Creating a token asks the forge itself; reads afterwards don't fall back to an older cached permission.
+func TestTokenCreationUpdatesPermissions(t *testing.T) {
+	e := newEnv(t, "")
+	alice := e.mustLogin("alice", "")
+	e.enable(alice, "fakeforge/acme")
+	e.mustDeploy(e.mint("acme/docs", "refs/heads/main"), apitypes.DeployRequest{}, site{"index.html": "docs"})
+	setBob := func(permission string) {
+		e.ff.UpdateState(func(s *fakeforge.State) {
+			for i := range s.Repos {
+				if s.Repos[i].Owner == "acme" && s.Repos[i].Name == "docs" {
+					s.Repos[i].Permissions = map[string]string{"alice": "admin", "bob": permission}
+				}
+			}
+		})
+	}
+	setBob("admin")
+	var inv apitypes.Invite
+	e.must(e.call("POST", apitypes.InvitesPath, alice, apitypes.InviteCreateRequest{}, &inv))
+	bob := e.mustLogin("bob", inv.Code)
+	path := projectTokensPath("docs")
+	e.must(e.call("GET", path, bob, nil, nil)) // now cached
+	setBob("read")
+	e.wantErr(e.call("POST", path, bob, apitypes.TokenCreateRequest{}, nil), 403, "forbidden")
+	e.wantErr(e.call("GET", path, bob, nil, nil), 403, "forbidden")
 }

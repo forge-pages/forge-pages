@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 )
 
@@ -14,10 +17,24 @@ import (
 type pagedForge struct {
 	pages, fail int
 	calls       atomic.Int64
+	delay       time.Duration
+
+	mu            sync.Mutex
+	running, most int
 }
 
 func (f *pagedForge) Repositories(_ context.Context, _ string, n int) ([]forge.Repo, error) {
 	f.calls.Add(1)
+	f.mu.Lock()
+	f.running++
+	f.most = max(f.most, f.running)
+	f.mu.Unlock()
+	time.Sleep(f.delay)
+	defer func() {
+		f.mu.Lock()
+		f.running--
+		f.mu.Unlock()
+	}()
 	if n == f.fail {
 		return nil, errors.New("down")
 	}
@@ -55,5 +72,29 @@ func TestCrawl(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The crawls of one request, one per identity, share its limit.
+func TestCrawlsShareSlots(t *testing.T) {
+	f := &pagedForge{pages: 40, delay: 2 * time.Millisecond}
+	slots := make(chan struct{}, creds.MaxLookups)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if rows, ok := crawl(t.Context(), limited{f, slots}, ""); len(rows) != 80 || !ok {
+				t.Errorf("%d rows, ok %v", len(rows), ok)
+			}
+		})
+	}
+	wg.Wait()
+	if f.most < 2 || f.most > creds.MaxLookups {
+		t.Errorf("%d calls at once, want 2 to %d", f.most, creds.MaxLookups)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := (limited{f, make(chan struct{})}).Repositories(ctx, "", 1); !errors.Is(err, context.Canceled) {
+		t.Errorf("waiting for a slot after the crawl ended: %v", err)
 	}
 }

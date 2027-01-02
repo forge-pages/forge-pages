@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"slices"
 
 	"golang.org/x/sync/errgroup"
 
@@ -47,16 +46,11 @@ func (ids Identities) Deny(denied error) error {
 // MaxLookups is how many questions one request asks the forges at a time.
 const MaxLookups = 10
 
-// Concurrently calls fn(i) for every hosts[i], at most MaxLookups at a time, and waits for all of them.
-// fn asks that forge something as the account. Expired tokens are refreshed up front: otherwise the
-// calls would each do it, and a refresh token works once.
-func (s *Service) Concurrently(ctx context.Context, accountID int64, hosts []string, fn func(i int)) {
-	for _, host := range slices.Compact(slices.Sorted(slices.Values(hosts))) {
-		_, _ = s.ForgeTokens(ctx, accountID, host) // fn finds out about problems itself
-	}
+// Concurrently calls fn(0) to fn(n-1), at most MaxLookups at a time, and waits for all of them.
+func Concurrently(n int, fn func(i int)) {
 	var g errgroup.Group
 	g.SetLimit(MaxLookups)
-	for i := range hosts {
+	for i := range n {
 		g.Go(func() error {
 			fn(i)
 			return nil

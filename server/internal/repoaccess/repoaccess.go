@@ -4,6 +4,7 @@
 package repoaccess
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -92,6 +93,7 @@ func (s *Service) forgeRepo(ctx context.Context, acc db.Account, action, host, i
 		}
 		return repo, err
 	})
+	s.Perms.Forget(acc.ID, host, cmp.Or(id, look.Repo.ID)) // this answer is newer
 	if errors.Is(err, creds.ErrNoForgeIdentity) {
 		return Repo{}, projects.NotFound()
 	}

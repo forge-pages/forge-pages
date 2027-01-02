@@ -10,6 +10,7 @@ import (
 
 	"github.com/forge-pages/forge-pages/libs/wire"
 	"github.com/forge-pages/forge-pages/server/internal/accounts"
+	"github.com/forge-pages/forge-pages/server/internal/creds"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 	"github.com/forge-pages/forge-pages/server/internal/secretbox"
 	"github.com/forge-pages/forge-pages/server/internal/store"
@@ -55,8 +56,8 @@ func (a *API) discoveryCaches() {
 }
 
 // discover lists the repositories an identity sees. At most one crawl per credential runs at a
-// time; concurrent requests share its result.
-func (a *API) discover(r *request, i db.ForgeIdentity) ([]forge.Repo, bool) {
+// time; concurrent requests share its result. slots limits the request's crawls together.
+func (a *API) discover(r *request, i db.ForgeIdentity, slots chan struct{}) ([]forge.Repo, bool) {
 	provider, ok := a.Forges[i.Forge].(forge.Discovery)
 	if !ok {
 		return nil, false
@@ -77,7 +78,7 @@ func (a *API) discover(r *request, i db.ForgeIdentity) ([]forge.Repo, bool) {
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx()), discoveryTimeout)
 		defer cancel()
-		rows, ok := crawl(ctx, provider, cred.Token)
+		rows, ok := crawl(ctx, limited{provider, slots}, cred.Token)
 		d := discovered{rows, ok}
 		// Incomplete results too: searching and paging must not crawl a failing or huge forge again.
 		a.discoveryCache.Set(key, d)
@@ -85,6 +86,22 @@ func (a *API) discover(r *request, i db.ForgeIdentity) ([]forge.Repo, bool) {
 	})
 	d := v.(discovered)
 	return d.rows, d.ok
+}
+
+// limited is a provider whose calls each take one of the slots.
+type limited struct {
+	forge.Discovery
+	slots chan struct{}
+}
+
+func (l limited) Repositories(ctx context.Context, token string, page int) ([]forge.Repo, error) {
+	select {
+	case l.slots <- struct{}{}:
+		defer func() { <-l.slots }()
+		return l.Discovery.Repositories(ctx, token, page)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // maxCrawlAhead is how many provider pages a crawl requests at a time.
@@ -176,7 +193,6 @@ func (e *eligibility) canEnable(rows []wire.Repository, repos []forge.Repo) {
 	answers := map[canEnableKey]bool{}
 	keys := make([]canEnableKey, len(rows))
 	var ask []int // indexes of rows, one per namespace
-	var hosts []string
 	for i, v := range rows {
 		if v.Reason == nil || *v.Reason != wire.RegistrationBlockNamespaceDisabled {
 			continue
@@ -189,11 +205,11 @@ func (e *eligibility) canEnable(rows []wire.Repository, repos []forge.Repo) {
 		can, cached := e.a.canEnableCache.Get(k)
 		answers[k] = can
 		if !cached {
-			ask, hosts = append(ask, i), append(hosts, v.Forge)
+			ask = append(ask, i)
 		}
 	}
 	asked := make([]bool, len(ask))
-	e.a.Auth.Creds.Concurrently(e.r.ctx(), e.account.ID, hosts, func(n int) {
+	creds.Concurrently(len(ask), func(n int) {
 		v, repo := rows[ask[n]], repos[ask[n]]
 		check, err := e.a.Auth.Creds.NamespaceAdmins(e.r.ctx(), e.account.ID, v.Forge, v.Namespace, func(ctx context.Context, f forge.Forge, token string) (forge.Namespace, error) {
 			return f.Namespace(ctx, token, repo.NamespacePath)
@@ -236,9 +252,10 @@ func (a *API) listRepositories(r *request) (any, error) {
 		}
 	}
 	found := make([]discovered, len(asked))
+	slots := make(chan struct{}, creds.MaxLookups)
 	var wg sync.WaitGroup
 	for n, i := range asked {
-		wg.Go(func() { found[n].rows, found[n].ok = a.discover(r, i) })
+		wg.Go(func() { found[n].rows, found[n].ok = a.discover(r, i, slots) })
 	}
 	wg.Wait()
 	for n, i := range asked {

@@ -412,10 +412,6 @@ func (s *Service) projectsNow(ctx context.Context, acc db.Account, ns db.Namespa
 	if err != nil {
 		return nil, err
 	}
-	// Refreshes an expired token once. The lookups below would each do it, and a refresh token works once.
-	if len(stored) > 0 {
-		_, _ = s.Creds.ForgeTokens(ctx, acc.ID, ns.Forge)
-	}
 	in := make([]bool, len(stored))
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(creds.MaxLookups)
@@ -632,15 +628,14 @@ func (s *Service) CanDisable(ctx context.Context, acc db.Account, ns db.Namespac
 func (s *Service) CanDisableAll(ctx context.Context, acc db.Account, nss []db.Namespace) []bool {
 	out := make([]bool, len(nss))
 	var ask []int // indexes of nss
-	var hosts []string
 	for i, ns := range nss {
 		can, known := s.knownDisabler(acc, ns)
 		if !known {
-			ask, hosts = append(ask, i), append(hosts, ns.Forge)
+			ask = append(ask, i)
 		}
 		out[i] = can
 	}
-	s.Creds.Concurrently(ctx, acc.ID, hosts, func(n int) {
+	creds.Concurrently(len(ask), func(n int) {
 		out[ask[n]] = s.CanDisable(ctx, acc, nss[ask[n]])
 	})
 	return out
