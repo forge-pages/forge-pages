@@ -27,6 +27,8 @@ var migrations embed.FS
 // FileName is the database file name inside the data dir.
 const FileName = "forge-pages.db"
 
+const maxConns = 8
+
 // Store wraps the database handle and the generated queries.
 type Store struct {
 	DB *sql.DB
@@ -70,7 +72,9 @@ func OpenFile(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	sqldb.SetMaxOpenConns(8)
+	// Idle connections are kept: opening one runs the pragmas and reads the schema again.
+	sqldb.SetMaxOpenConns(maxConns)
+	sqldb.SetMaxIdleConns(maxConns)
 	if err := sqldb.PingContext(ctx); err != nil {
 		_ = sqldb.Close()
 		return nil, fmt.Errorf("opening database %s: %w", path, err)

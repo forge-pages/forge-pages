@@ -50,7 +50,11 @@ type Options struct {
 
 func (o Options) withDefaults() Options {
 	if o.HTTPClient == nil {
-		o.HTTPClient = &http.Client{Timeout: 20 * time.Second}
+		// Lists ask a forge about many repositories at once. By default only two connections per host
+		// would be kept for the next ones.
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.MaxIdleConnsPerHost = 2 * creds.MaxLookups
+		o.HTTPClient = &http.Client{Timeout: 20 * time.Second, Transport: t}
 	}
 	if o.Resolver == nil {
 		o.Resolver = net.DefaultResolver

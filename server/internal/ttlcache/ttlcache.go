@@ -55,6 +55,13 @@ func (c *Cache[K, V]) Set(k K, v V) {
 	c.entries[k] = entry[V]{v, now.Add(c.ttl)}
 }
 
+// Delete removes the entry of k.
+func (c *Cache[K, V]) Delete(k K) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.entries, k)
+}
+
 // DeleteFunc removes the entries whose key matches.
 func (c *Cache[K, V]) DeleteFunc(match func(K) bool) {
 	c.mu.Lock()

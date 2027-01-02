@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/forge-pages/forge-pages/libs/repoconfig"
+	"github.com/forge-pages/forge-pages/server/internal/compress"
 	"github.com/forge-pages/forge-pages/server/internal/domains"
 	"github.com/forge-pages/forge-pages/server/internal/hosts"
 	"github.com/forge-pages/forge-pages/server/internal/sitestore"
@@ -383,10 +384,10 @@ func serveFile(w http.ResponseWriter, r *http.Request, s *Site, root *os.Root, u
 	}
 	// The same file is sent compressed, with a weak ETag, or as it is, with ranges.
 	out := w
-	encoding := negotiate(r, hd, fi.Size())
+	encoding := compress.Negotiate(r, hd, fi.Size())
 	if encoding >= 0 {
-		cw := newCompressedWriter(w, encoding, status)
-		defer cw.finish(fi.Size())
+		cw := compress.NewWriter(w, encoding, status)
+		defer cw.Finish(fi.Size())
 		out = cw
 	}
 	if status == http.StatusOK {

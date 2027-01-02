@@ -11,7 +11,6 @@ import (
 	"github.com/forge-pages/forge-pages/dev/fakeforge"
 	"github.com/forge-pages/forge-pages/libs/apitypes"
 	"github.com/forge-pages/forge-pages/libs/wire"
-	"github.com/forge-pages/forge-pages/server/internal/store"
 	"github.com/forge-pages/forge-pages/server/internal/store/db"
 )
 
@@ -40,10 +39,12 @@ func TestTokenRefreshRaces(t *testing.T) {
 		}
 		return ident
 	}
-	// refresh asks for a token of the stored identity as if it had expired.
+	// refresh asks for a token of the stored identity after it expired.
 	refresh := func(during func()) (string, error) {
+		if _, err := e.srv.Store.DB.ExecContext(t.Context(), "UPDATE forge_identities SET token_expiry = 1"); err != nil {
+			t.Fatal(err)
+		}
 		ident := stored()
-		ident.TokenExpiry = store.Ptr(int64(1))
 		meanwhile.Store(&during)
 		cred, err := e.srv.Accounts.Creds.IdentityToken(t.Context(), ident)
 		return cred.Token, err

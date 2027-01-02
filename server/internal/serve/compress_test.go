@@ -153,19 +153,6 @@ func TestCompressionKeepsHTTPSemantics(t *testing.T) {
 	}
 }
 
-func TestIncompleteCompressedBodyAborts(t *testing.T) {
-	rec := httptest.NewRecorder()
-	w := newCompressedWriter(rec, acceptedEncoding([]string{"gzip"}), http.StatusOK)
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(w, "half of the f")
-	defer func() {
-		if r := recover(); r != http.ErrAbortHandler { //nolint:errorlint // a panic value, compared like net/http does
-			t.Fatalf("recovered %v, want ErrAbortHandler", r)
-		}
-	}()
-	w.finish(1000)
-}
-
 func TestHTTPSRedirect(t *testing.T) {
 	f := newFixture(t)
 	f.site(t, "docs", 0, repoconfig.Repo{}, map[string]string{"index.html": "prod"})

@@ -1,4 +1,6 @@
-package serve
+// Package compress sends files with the content coding the client prefers: zstd, gzip or none. Deployed
+// sites and the embedded web applications share it.
+package compress
 
 import (
 	"io"
@@ -39,10 +41,10 @@ var encoders = []struct {
 	{"gzip", &sync.Pool{New: func() any { return gzip.NewWriter(nil) }}},
 }
 
-// negotiate picks the index in encoders of the coding to send a file in, or -1 to send it as it
+// Negotiate picks the index in encoders of the coding to send a file in, or -1 to send it as it
 // is. It adds Vary when the answer depends on the request. header must hold the response's final
 // Content-Type, Content-Encoding and Cache-Control.
-func negotiate(r *http.Request, header http.Header, size int64) int {
+func Negotiate(r *http.Request, header http.Header, size int64) int {
 	if size < minCompressSize || header.Get("Content-Encoding") != "" || !compressible(header.Get("Content-Type")) ||
 		hasToken(header.Values("Cache-Control"), "no-transform") {
 		return -1
@@ -128,9 +130,9 @@ func weakETag(tag string) string {
 	return "W/" + tag
 }
 
-// compressedWriter compresses a response body of status ok. Other statuses, such as 304, pass
-// through without a Content-Encoding.
-type compressedWriter struct {
+// Writer compresses a response body of status ok. Other statuses, such as 304, pass through without a
+// Content-Encoding.
+type Writer struct {
 	http.ResponseWriter
 	encoding int // index in encoders
 	ok       int // the status whose body is the file
@@ -139,14 +141,15 @@ type compressedWriter struct {
 	plain    bool
 }
 
-func newCompressedWriter(w http.ResponseWriter, encoding, ok int) *compressedWriter {
+// NewWriter returns a writer for a coding picked by Negotiate. The caller ends the body with Finish.
+func NewWriter(w http.ResponseWriter, encoding, ok int) *Writer {
 	h := w.Header()
 	h.Set("Content-Encoding", encoders[encoding].name)
 	h.Set("ETag", weakETag(h.Get("ETag")))
-	return &compressedWriter{ResponseWriter: w, encoding: encoding, ok: ok}
+	return &Writer{ResponseWriter: w, encoding: encoding, ok: ok}
 }
 
-func (c *compressedWriter) WriteHeader(status int) {
+func (c *Writer) WriteHeader(status int) {
 	h := c.Header()
 	if status == c.ok {
 		h.Del("Content-Length")
@@ -158,7 +161,7 @@ func (c *compressedWriter) WriteHeader(status int) {
 	c.ResponseWriter.WriteHeader(status)
 }
 
-func (c *compressedWriter) Write(b []byte) (int, error) {
+func (c *Writer) Write(b []byte) (int, error) {
 	if c.plain {
 		return c.ResponseWriter.Write(b)
 	}
@@ -171,8 +174,8 @@ func (c *compressedWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// finish completes a body of size bytes. A HEAD or 304 response has none.
-func (c *compressedWriter) finish(size int64) {
+// Finish completes a body of size bytes. A HEAD or 304 response has none.
+func (c *Writer) Finish(size int64) {
 	if c.enc == nil {
 		return
 	}

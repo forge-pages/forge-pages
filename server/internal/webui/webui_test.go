@@ -1,6 +1,8 @@
 package webui
 
 import (
+	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -92,6 +94,43 @@ func TestAssets(t *testing.T) {
 	rec = get(t, h, http.MethodHead, "/auth/viewer/styles-4DNQIWVL.css")
 	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
 		t.Errorf("HEAD: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+}
+
+// Assets are compressed like the files of a site, and revalidate with the same validator.
+func TestAssetCompression(t *testing.T) {
+	script := strings.Repeat("console.log('forge pages');\n", 500)
+	h := New(fstest.MapFS{
+		"dist/app/index.html":       {Data: []byte("<fp-root></fp-root>")},
+		"dist/app/main-SL7N2UBM.js": {Data: []byte(script)},
+	}, "viewer sign-in", "/auth/viewer/", testRoute, LocalImages)
+	request := func(accept, etag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/auth/viewer/main-SL7N2UBM.js", nil)
+		r.Header.Set("Accept-Encoding", accept)
+		if etag != "" {
+			r.Header.Set("If-None-Match", etag)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	rec := request("gzip, zstd", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "zstd" || rec.Header().Get("Vary") != "Accept-Encoding" ||
+		rec.Header().Get("Content-Length") != "" || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") || rec.Body.Len() > len(script)/10 {
+		t.Fatalf("zstd: %d, %d bytes, %v", rec.Code, rec.Body.Len(), rec.Header())
+	}
+	if cached := request("gzip, zstd", rec.Header().Get("ETag")); cached.Code != http.StatusNotModified || cached.Body.Len() != 0 {
+		t.Errorf("If-None-Match: %d, %d bytes", cached.Code, cached.Body.Len())
+	}
+	gz, err := gzip.NewReader(request("gzip", "").Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := io.ReadAll(gz); err != nil || string(body) != script {
+		t.Fatalf("gzip: %d bytes, %v", len(body), err)
+	}
+	if plain := request("", ""); plain.Header().Get("Content-Encoding") != "" || plain.Body.String() != script {
+		t.Errorf("identity: %d bytes, %v", plain.Body.Len(), plain.Header())
 	}
 }
 

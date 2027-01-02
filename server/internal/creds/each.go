@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/url"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/forge-pages/forge-pages/libs/apierr"
 	"github.com/forge-pages/forge-pages/server/internal/forge"
 )
@@ -39,6 +41,22 @@ func (ids Identities) Deny(denied error) error {
 		return ids.Unusable
 	}
 	return denied
+}
+
+// MaxLookups is how many questions one request asks the forges at a time.
+const MaxLookups = 10
+
+// Concurrently calls fn(0) to fn(n-1), at most MaxLookups at a time, and waits for all of them.
+func Concurrently(n int, fn func(i int)) {
+	var g errgroup.Group
+	g.SetLimit(MaxLookups)
+	for i := range n {
+		g.Go(func() error {
+			fn(i)
+			return nil
+		})
+	}
+	_ = g.Wait()
 }
 
 // RepoLookup is a repository as the account's identities see it.
